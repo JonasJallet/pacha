@@ -43,14 +43,6 @@ sudo apt install ./dist/pacha_0.5.0_amd64.deb
 
 That's it. Pacha is in your applications menu, and it starts with your session. The package, the command and the folders are all called `pacha`.
 
-<table>
-<tr>
-<td align="center" width="33%"><img src="docs/apercus/readme/brancher.png" width="250" alt="The bubble offering to connect to Claude Code"><br><sub><b>On first launch</b>, it offers to connect to Claude Code.</sub></td>
-<td align="center" width="33%"><img src="docs/apercus/readme/tableau.png" width="250" alt="The sessions board"><br><sub><b>Click on it</b>: the sessions board.</sub></td>
-<td align="center" width="33%"><img src="docs/apercus/readme/reglages.png" width="250" alt="The settings page"><br><sub><b>Settings</b>: startup, coat, sounds, auto close, language.</sub></td>
-</tr>
-</table>
-
 - **Connect** adds the cat to Claude Code's hooks and status line (`~/.claude/settings.json`). The file is backed up first, the order of your keys is kept, and nothing is written if the file has an unexpected shape: the bubble then tells you why. **Later** never asks again, the button stays in Settings until it is done, then a green pill reads “Connected to Claude Code”.
 - **Starting with the session** is set up for everyone by the package (`/etc/xdg/autostart`). The checkbox in Settings turns it off for you alone (a `~/.config/autostart/pacha.desktop` that masks it), ticking it again restores the default.
 - **Uninstall**, in this order: first `pacha uninstall`, which removes the cat from Claude Code's settings and restores your original status line, then `sudo apt remove pacha`. In the other order, Claude Code would keep calling a program that is gone, and your status line would stay empty. Your settings from before the connection are also kept next to them: `~/.claude/settings.json.avant-pacha-*`.
