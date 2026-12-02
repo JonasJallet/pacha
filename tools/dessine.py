@@ -8,8 +8,9 @@ du dessin : on le modifie, on le relance, on regarde la planche.
     python3 tools/dessine.py ecrire
         écrit skins/poli/motifs/*.svg (un modèle par motif, couleurs en rôles « @rôle@ »),
         skins/poli/chat.svg (taches, pelage taupe : le chat d'origine) et skins/poli/rig.json
-    python3 tools/dessine.py pelages SORTIE.png
+    python3 tools/dessine.py pelages SORTIE.png [--nu]
         chaque motif dans chaque pelage (skins/poli/pelages.json), assis ; et SORTIE-poses.png
+        (--nu : sans fond ni étiquettes, pour le README)
     python3 tools/dessine.py planche SORTIE.png [pose …]
         une image par pose, côte à côte (toutes les poses si aucune n'est citée)
     python3 tools/dessine.py film ANIMATION SORTIE.png [--images 12] [--pose sit]
@@ -628,9 +629,10 @@ MOTIF_LABELS = {'taches': 'Taches', 'uni': 'Uni', 'tigre': 'Tigré', 'siamois': 
                 'smoking': 'Smoking', 'tricolore': 'Tricolore'}
 
 
-def pelages(target):
+def pelages(target, bare=False):
     """Deux planches : chaque motif (rangée) dans chaque pelage (colonne), assis ; puis
-    couché et patte levée (`<cible>-poses.png`)."""
+    couché et patte levée (`<cible>-poses.png`). `bare` : sans fond ni étiquettes (celles du
+    README, demande de Jonas du 02/12/2026)."""
     moves, palettes = load_moves(), coats()
     width, height = CANVAS
     names = list(palettes)
@@ -638,7 +640,7 @@ def pelages(target):
         rows = len(MOTIFS) * len(poses)
         out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{len(names) * width}" height="{rows * height}" '
                f'viewBox="0 0 {len(names) * width} {rows * height}">',
-               '<rect width="100%" height="100%" fill="#22406e"/>']
+               '' if bare else '<rect width="100%" height="100%" fill="#22406e"/>']
         for m, motif in enumerate(MOTIFS):
             build(motif)
             for p, pose in enumerate(poses):
@@ -646,8 +648,9 @@ def pelages(target):
                 for c, coat in enumerate(names):
                     x = c * width
                     out.append(dress(render(base_values(moves['poses'][pose]), (x, y)), coat))
-                    out.append(f'<text x="{x + 12}" y="{y + 30}" font-family="sans-serif" font-size="26" '
-                               f'fill="#ffffff" fill-opacity=".85">{palettes[coat]["label"]} · {MOTIF_LABELS[motif]}</text>')
+                    if not bare:
+                        out.append(f'<text x="{x + 12}" y="{y + 30}" font-family="sans-serif" font-size="26" '
+                                   f'fill="#ffffff" fill-opacity=".85">{palettes[coat]["label"]} · {MOTIF_LABELS[motif]}</text>')
         out.append('</svg>')
         stem, extension = os.path.splitext(target)
         to_png('\n'.join(out), f'{stem}{suffix}{extension}', round(len(names) * width * scale))
@@ -842,9 +845,10 @@ def reference(target):
     print(f'{target} : {len(commands)} commandes, {len(samples)} relevés')
 
 
-def animate(target, line, length, fps=25, scale=0.55, wide=700, top=70, overlay=None):
+def animate(target, line, length, fps=25, scale=0.55, wide=700, top=70, overlay=None, transparent=False):
     """Rend une histoire (Timeline) en image animée. `overlay(t)` : du SVG posé par-dessus
-    le chat à l'instant t (un point rouge, une main), dans les coordonnées de la case."""
+    le chat à l'instant t (un point rouge, une main), dans les coordonnées de la case.
+    `transparent` : sans fond ni sol (les GIF du README, demande de Jonas du 02/12/2026)."""
     from PIL import Image
     count = round(length * fps)
     width, height = CANVAS[0], CANVAS[1] + top
@@ -856,22 +860,26 @@ def animate(target, line, length, fps=25, scale=0.55, wide=700, top=70, overlay=
         rows = math.ceil(len(batch) / columns)
         out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{columns * wide}" height="{rows * height}" '
                f'viewBox="0 0 {columns * wide} {rows * height}">',
-               '<rect width="100%" height="100%" fill="#22406e"/>']
+               '' if transparent else '<rect width="100%" height="100%" fill="#22406e"/>']
+        floor = '' if transparent else f'<rect y="{top + GROUND + 12}" width="{wide}" height="{height - top - GROUND - 12}" fill="#1b3358"/>'
         for slot, index in enumerate(batch):
             x, y = (slot % columns) * wide, (slot // columns) * height
             extra = overlay(index / fps) if overlay else ''
             out.append(f'<svg x="{x}" y="{y}" width="{wide}" height="{height}" viewBox="0 0 {wide} {height}">'
-                       f'<rect y="{top + GROUND + 12}" width="{wide}" height="{height - top - GROUND - 12}" fill="#1b3358"/>'
-                       + render(line.values(index / fps), (left, top)) + extra + '</svg>')
+                       + floor + render(line.values(index / fps), (left, top)) + extra + '</svg>')
         out.append('</svg>')
         sheet_file = f'{target}.planche.png'
         to_png('\n'.join(out), sheet_file, round(columns * wide * scale))
-        image = Image.open(sheet_file).convert('RGB')
+        image = Image.open(sheet_file).convert('RGBA' if transparent else 'RGB')
         cell_w, cell_h = round(wide * scale), round(height * scale)
         for slot in range(len(batch)):
             cx, cy = (slot % columns) * cell_w, (slot // columns) * cell_h
             frames.append(image.crop((cx, cy, cx + cell_w, cy + cell_h)))
         os.remove(sheet_file)
+    if transparent:
+        save_transparent(target, frames, fps)
+        print(f'{target} : {len(frames)} images, {length:.1f} s, {os.path.getsize(target) // 1024} Ko, fond transparent')
+        return
     # Une seule palette pour toutes les images : sans cela les couleurs trembleraient.
     sample = frames[::max(1, len(frames) // 16)][:16]
     strip = Image.new('RGB', (sample[0].width, sample[0].height * len(sample)))
@@ -882,6 +890,36 @@ def animate(target, line, length, fps=25, scale=0.55, wide=700, top=70, overlay=
     paletted[0].save(target, save_all=True, append_images=paletted[1:], duration=round(1000 / fps), loop=0,
                      optimize=False, disposal=1)
     print(f'{target} : {len(frames)} images, {length:.1f} s, {os.path.getsize(target) // 1024} Ko')
+
+
+def save_transparent(target, frames, fps):
+    """Un GIF à fond transparent. Le GIF n'a pas de demi-transparence : un index de la palette
+    vaut « vide » ; les bords à demi transparents sont fondus sur blanc, la couleur du liseré
+    d'autocollant du chat, sans frange donc sur un fond clair comme sur un sombre."""
+    from PIL import Image
+    key = 255
+    flat, holes = [], []
+    for frame in frames:
+        alpha = frame.getchannel('A')
+        white = Image.new('RGB', frame.size, (255, 255, 255))
+        white.paste(frame.convert('RGB'), mask=alpha)
+        flat.append(white)
+        holes.append(alpha.point(lambda value: 255 if value < 96 else 0))
+    # Une seule palette pour toutes les images : sans cela les couleurs trembleraient.
+    sample = flat[::max(1, len(flat) // 16)][:16]
+    strip = Image.new('RGB', (sample[0].width, sample[0].height * len(sample)))
+    for index, frame in enumerate(sample):
+        strip.paste(frame, (0, index * frame.height))
+    palette = strip.quantize(colors=key, method=Image.Quantize.MEDIANCUT)
+    colors = (palette.getpalette() + [0] * 768)[:key * 3] + [255, 0, 255]
+    paletted = []
+    for image, hole in zip(flat, holes):
+        indexed = image.quantize(palette=palette, dither=Image.Dither.NONE)
+        indexed.putpalette(colors)
+        indexed.paste(key, mask=hole)
+        paletted.append(indexed)
+    paletted[0].save(target, save_all=True, append_images=paletted[1:], duration=round(1000 / fps), loop=0,
+                     optimize=False, disposal=2, transparency=key)
 
 
 def demo(target, fps=25, scale=0.55, wide=700, top=70):
@@ -1001,7 +1039,7 @@ def gifs(folder, fps=20, scale=0.5, wide=740):
         line = Timeline(moves)
         left = (wide - CANVAS[0]) // 2
         length, overlay = scene(line, left, top) if scene in (scene_laser, scene_carried) else scene(line)
-        animate(os.path.join(folder, f'{name}.gif'), line, length, fps, scale, wide, top, overlay)
+        animate(os.path.join(folder, f'{name}.gif'), line, length, fps, scale, wide, top, overlay, transparent=True)
 
 
 # ───────────────────────────── commandes ─────────────────────────────
@@ -1027,7 +1065,7 @@ def main():
             output.write('\n')
         print(f'{len(PARTS)} pièces, {len(MOTIFS)} motifs écrits dans {SKIN}')
     elif command == 'pelages':
-        pelages(sys.argv[2])
+        pelages(sys.argv[2], bare='--nu' in sys.argv[3:])
     elif command == 'icone':
         icon(sys.argv[2])
     elif command == 'gifs':
