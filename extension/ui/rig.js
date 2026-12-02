@@ -1,9 +1,3 @@
-// Pantin articulé : le chat en pièces (tête, corps, pattes, queue, paupières…),
-// chacune tournant, glissant ou s'étirant autour de son point d'attache.
-//
-// Le dessin, les poses et les animations sont décrits dans un fichier de données
-// (rig.json). Ce fichier-ci ne fait que les jouer, en confiant chaque mouvement au
-// compositeur : le code du chat ne tourne qu'aux images-clés, jamais à chaque image.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import St from 'gi://St';
@@ -26,12 +20,6 @@ function ease(name) {
 }
 
 export class Rig {
-    /**
-     * @param {object} options
-     * @param {object} options.data - contenu de rig.json : canvas, parts, poses, animations
-     * @param {string} options.folder - dossier des images des pièces
-     * @param {number} options.height - hauteur à l'écran du canevas, en pixels
-     */
     constructor({data, folder, height}) {
         this._data = data;
         this._folder = folder;
@@ -47,8 +35,6 @@ export class Rig {
         this.height = Math.round(height);
         this.actor = new Clutter.Actor({width: this.width, height: this.height});
         this.actor.set_pivot_point(0.5, 1);
-        // Deux calques au même squelette : les liserés blancs derrière, les pièces devant.
-        // Ainsi le contour suit la silhouette entière, sans trait entre deux pièces.
         this._layers = [new Clutter.Actor(), new Clutter.Actor()];
         for (const layer of this._layers) {
             layer.set_size(this.width, this.height);
@@ -62,15 +48,12 @@ export class Rig {
         const parts = this._data.parts ?? [];
         const byId = new Map(parts.map(part => [part.id, part]));
         const texture = (file, width, height) => {
-            // L'image est chargée à sa taille d'origine (double définition), puis réduite
-            // à l'affichage : elle reste nette quand la pièce tourne ou s'étire.
             const actor = St.TextureCache.get_default().load_file_async(
                 Gio.File.new_for_path(`${this._folder}/${file}`), -1, -1, 1, 1);
             actor.set_size(width, height);
             actor.set_pivot_point(0.5, 0.5);
             return actor;
         };
-        // Les parents d'abord ; une pièce dont le parent manque est attachée à la racine.
         const depth = part => {
             let levels = 0;
             for (let current = part; current.parent && byId.has(current.parent) && levels < 8; current = byId.get(current.parent))
@@ -92,8 +75,6 @@ export class Rig {
             });
             this._parts.set(part.id, {holders, origin: [left, top], z: part.z ?? 0, parent});
         }
-        // Ordre d'empilement : parmi les pièces d'un même parent, z croissant ; une pièce
-        // au z négatif passe derrière l'image de son parent.
         for (const part of [...this._parts.values()].sort((a, b) => a.z - b.z)) {
             for (const holder of part.holders) {
                 const container = holder.get_parent();
@@ -113,12 +94,10 @@ export class Rig {
         return !!this._data.animations?.[animation];
     }
 
-    /** Vrai si le système autorise les animations (réglage d'accessibilité). */
     get animated() {
         return St.Settings.get().enable_animations;
     }
 
-    /** Amène chaque pièce à la place que lui donne la pose. */
     setPose(name, duration = 0, easing = 'inout') {
         const pose = this._data.poses?.[name];
         if (!pose || this._destroyed)
@@ -139,19 +118,12 @@ export class Rig {
         }
     }
 
-    /**
-     * Joue une animation : pour chaque pièce et chaque grandeur, une suite de valeurs
-     * à atteindre à des moments donnés (de 0 à 1). `loop` la rejoue sans fin ; `onDone`
-     * est appelé à la fin d'une animation simple.
-     */
     play(name, {onDone = null} = {}) {
         const animation = this._data.animations?.[name];
         if (!animation || this._destroyed)
             return false;
         const serial = ++this._serial;
         const duration = animation.duration ?? 400;
-        // Animations coupées par le système : une boucle n'a pas de sens, et une
-        // animation simple pose directement son dernier état.
         const instant = !this.animated || duration < MIN_STEP_MS;
         let pending = 0;
         const finished = () => {
@@ -161,7 +133,6 @@ export class Rig {
                 this.play(name, {onDone});
                 return;
             }
-            // « then » : la pose à reprendre une fois l'animation finie.
             if (animation.then && this._data.poses?.[animation.then])
                 this.setPose(animation.then, animation.settle ?? 200);
             onDone?.();
@@ -208,7 +179,6 @@ export class Rig {
         return true;
     }
 
-    /** Arrête ce qui se joue ; les pièces restent où elles sont. */
     stop() {
         this._serial++;
         for (const part of this._parts.values()) {
@@ -217,7 +187,6 @@ export class Rig {
         }
     }
 
-    /** Tourne le chat vers la droite (ou le remet vers la gauche). */
     setFlip(flipped) {
         if (flipped === this._flipped)
             return;
@@ -227,8 +196,6 @@ export class Rig {
             layer.set_pivot_point(0.5, 0.5);
             layer.scale_x = direction;
         }
-        // Les pièces marquées « noflip » (une photo, par exemple) gardent leur sens :
-        // leur image est retournée une seconde fois.
         for (const part of this._data.parts ?? []) {
             if (!part.noflip)
                 continue;

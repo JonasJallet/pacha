@@ -1,5 +1,3 @@
-//! Essais des pelages et des motifs : le chat d'origine reste le même, chaque
-//! combinaison se dessine, un nom ou un rôle inconnu est refusé.
 use std::sync::Arc;
 
 use pacha_lib::builtin;
@@ -8,9 +6,6 @@ use pacha_lib::paint::{Painter, View};
 use pacha_lib::skin::Model;
 use resvg::tiny_skia::Pixmap;
 
-/// Le dessin de référence : `skins/poli/chat.svg`, que `tools/dessine.py` écrit en pelage
-/// taupe et motif taches (le chat d'origine). Jusqu'au 28/11/2026, une copie figée du chat
-/// d'avant les pelages ; la tête a changé ce jour-là (menton arrondi).
 const BEFORE: &str = builtin::ART;
 
 fn model() -> Arc<Model> {

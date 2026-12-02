@@ -1,52 +1,31 @@
-//! Le branchement sur Claude Code : le chat s'ajoute comme script d'événement dans
-//! ses réglages (`~/.claude/settings.json`) et enveloppe la commande de la barre
-//! d'état pour y lire quotas et contexte. La désinstallation défait exactement cela.
-//!
-//! Ce fichier appartient à Jonas : on le sauvegarde avant d'y toucher, on garde
-//! l'ordre de ses clés, ses droits et son éventuel lien symbolique, et on n'écrit rien
-//! si quoi que ce soit a une forme inattendue ou change pendant l'opération.
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
-// Sous l'ancien nom aussi, les scripts d'événement et la barre d'état du chat sont
-// reconnus comme les siens : remplacés ou retirés comme eux.
 use crate::desk::OLD_NAME;
 
-/// Les événements de session que le chat écoute.
 pub const EVENTS: [&str; 7] =
     ["SessionStart", "UserPromptSubmit", "PermissionRequest", "Notification", "Stop", "StopFailure", "SessionEnd"];
 
 pub struct Setup {
-    /// Le programme du chat, à l'endroit où il restera.
     pub exe: PathBuf,
-    /// Les réglages de Claude Code de l'utilisateur.
     pub settings: PathBuf,
-    /// Le dossier de réglages du chat (la commande d'origine de la barre d'état y est gardée).
     pub config: PathBuf,
-    /// Vrai sous Windows : le script est lancé sans shell, et la barre d'état n'est pas enveloppée.
     pub windows: bool,
 }
 
 impl Setup {
-    /// L'entrée à placer dans les réglages pour chaque événement.
     fn hook(&self) -> Value {
         let exe = self.exe.to_string_lossy();
         if self.windows {
-            // Forme sans shell : le programme et ses arguments, tels quels. Aucun guillemet
-            // à choisir entre Git Bash et PowerShell, et un chemin avec espaces passe.
             json!({"type": "command", "command": exe, "args": ["hook"], "async": true})
         } else {
             json!({"type": "command", "command": format!("{} hook", quote(&exe)), "async": true})
         }
     }
 
-    /// La commande de barre d'état qui passe par le chat, ou rien si on ne l'enveloppe pas.
     fn bar(&self) -> Option<String> {
-        // Sous Windows la commande passe par Git Bash ou PowerShell selon la machine, et
-        // aucune écriture ne convient aux deux : tant que ce n'est pas essayé sur place,
-        // la barre d'état de Jonas reste comme elle est.
         (!self.windows).then(|| format!("{} statusline", quote(&self.exe.to_string_lossy())))
     }
 
@@ -55,13 +34,10 @@ impl Setup {
     }
 }
 
-/// Entre apostrophes pour le shell, une apostrophe du chemin comprise.
 fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
-/// Vrai pour un script d'événement du chat : le programme natif (sous son nom ou l'ancien),
-/// ou l'ancien script de l'extension GNOME (tous écrivent au même endroit, un seul suffit).
 pub fn is_ours(hook: &Value) -> bool {
     let Some(command) = hook.get("command").and_then(Value::as_str) else { return false };
     if command.contains("chat-meme/hooks/event.sh") {
@@ -80,8 +56,6 @@ fn is_our_bar(command: &str) -> bool {
         || ((command.contains("pacha") || command.contains(OLD_NAME)) && command.trim_end().ends_with(" statusline"))
 }
 
-/// Vrai si les réglages de Claude Code appellent encore le chat sous son ancien nom (un
-/// script d'événement ou la barre d'état) : il faut les rebrancher sur le programme actuel.
 pub fn calls_old_name(settings: &Path) -> bool {
     let Ok(raw) = std::fs::read_to_string(settings) else { return false };
     let Ok(value) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) else { return false };
@@ -94,14 +68,11 @@ pub fn calls_old_name(settings: &Path) -> bool {
     hooks || bar
 }
 
-/// Lit un fichier texte en ignorant une éventuelle marque d'ordre d'octets.
 fn read(path: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(path).map_err(|error| format!("{} : {error}", path.display()))?;
     Ok(text.strip_prefix('\u{feff}').map(String::from).unwrap_or(text))
 }
 
-/// Les réglages lus : un fichier vide vaut des réglages vides, tout ce qui n'est pas un
-/// objet est refusé.
 fn parse(raw: &str) -> Result<Map<String, Value>, String> {
     if raw.trim().is_empty() {
         return Ok(Map::new());
@@ -113,9 +84,6 @@ fn parse(raw: &str) -> Result<Map<String, Value>, String> {
     }
 }
 
-/// Réécrit les réglages : le lien symbolique est suivi, les droits gardés, le fichier
-/// remplacé d'un seul geste ; et rien n'est écrit si Claude Code les a changés depuis
-/// qu'on les a lus (`raw_before`).
 pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(), String> {
     let real = std::fs::canonicalize(path).map_err(|error| format!("{} : {error}", path.display()))?;
     if read(&real)? != raw_before {
@@ -126,14 +94,12 @@ pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(),
     let finish = || -> std::io::Result<()> {
         use std::io::Write;
         let permissions = std::fs::metadata(&real)?.permissions();
-        // Un reste d'un essai interrompu garderait ses propres droits : on repart de rien.
         match std::fs::remove_file(&temporary) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
             _ => {}
         }
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        // Le provisoire naît avec les droits des réglages : jamais plus lisible qu'eux, même un instant.
         #[cfg(unix)]
         {
             use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -144,8 +110,6 @@ pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(),
         file.sync_all()?;
         drop(file);
         std::fs::set_permissions(&temporary, permissions)?;
-        // Sous Windows, Claude Code qui relit ses réglages au même instant les rend
-        // intouchables une fraction de seconde : on insiste un peu.
         crate::desk::retrying(cfg!(windows), || std::fs::rename(&temporary, &real))
     };
     finish().map_err(|error| {
@@ -154,11 +118,9 @@ pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(),
     })
 }
 
-/// Date et heure (temps universel) pour nommer une sauvegarde : AAAAMMJJ-HHMMSS.
 fn stamp() -> String {
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs()).unwrap_or(0) as i64;
     let (days, rest) = (seconds.div_euclid(86400), seconds.rem_euclid(86400));
-    // Jours depuis 1970 → année, mois, jour (calendrier grégorien).
     let shifted = days + 719_468;
     let era = shifted.div_euclid(146_097);
     let day_of_era = shifted.rem_euclid(146_097);
@@ -171,7 +133,6 @@ fn stamp() -> String {
     format!("{year:04}{month:02}{day:02}-{:02}{:02}{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
 }
 
-/// Nom d'une nouvelle sauvegarde ; une sauvegarde existante n'est jamais écrasée.
 fn backup_name(path: &Path, label: &str) -> PathBuf {
     let base = format!("{}.{label}-{}", path.display(), stamp());
     let mut candidate = PathBuf::from(&base);
@@ -183,13 +144,9 @@ fn backup_name(path: &Path, label: &str) -> PathBuf {
     candidate
 }
 
-/// La commande de barre d'état d'avant le chat, lue dans la sauvegarde la plus récente
-/// qui en porte une : si Jonas a changé de barre d'état entre deux installations, c'est
-/// la dernière qu'on lui rend.
 fn original_from_backups(path: &Path) -> Option<String> {
     let folder = path.parent()?;
     let file = path.file_name()?.to_string_lossy();
-    // Celles d'avant le changement de nom comptent aussi ; la plus récente d'après sa date.
     let prefixes = [format!("{file}.avant-pacha-"), format!("{file}.avant-{OLD_NAME}-")];
     let mut backups: Vec<(String, PathBuf)> = std::fs::read_dir(folder)
         .ok()?
@@ -208,8 +165,6 @@ fn original_from_backups(path: &Path) -> Option<String> {
     })
 }
 
-/// Branche le chat sur Claude Code. Avec `dry`, dit ce qui serait fait sans rien écrire.
-/// Rend les lignes du compte rendu.
 pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
     let mut report = Vec::new();
     let path = &setup.settings;
@@ -221,8 +176,6 @@ pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
     let raw = if exists { read(path)? } else { String::new() };
     let mut settings = parse(&raw)?;
 
-    // Des scripts d'événement d'une forme inconnue ne sont pas à nous : plutôt renoncer
-    // que les écraser.
     let unexpected = |what: &str| format!("réglages inattendus ({what} n'a pas la forme prévue par Claude Code) : rien n'est modifié.");
     let mut hooks = match settings.get("hooks") {
         Some(Value::Object(hooks)) => hooks.clone(),
@@ -237,7 +190,6 @@ pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
         };
         let mut kept = Vec::new();
         for group in groups {
-            // Ce qui a une forme inattendue est gardé tel quel : ce n'est pas au chat d'y toucher.
             let Some(list) = group.get("hooks").and_then(Value::as_array) else {
                 kept.push(group);
                 continue;
@@ -264,8 +216,6 @@ pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
             if setup.original_file().exists() {
                 report.push("barre d'état : déjà enveloppée".into());
             } else {
-                // L'enveloppe est en place mais la commande d'origine a disparu : sans elle la
-                // barre reste vide. On la reprend dans une sauvegarde des réglages.
                 original = original_from_backups(path);
                 report.push(match original {
                     Some(_) => "barre d'état : commande d'origine retrouvée dans une sauvegarde des réglages".into(),
@@ -303,18 +253,13 @@ pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
     Ok(report)
 }
 
-/// Où en est le branchement sur Claude Code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wiring {
-    /// Les scripts d'événement du chat sont là, pour chaque événement.
     Hooked,
-    /// Pas tous, ou des réglages illisibles : « Brancher » dira pourquoi.
     Unhooked,
-    /// Pas de dossier de Claude Code : rien à brancher.
     Absent,
 }
 
-/// L'état du branchement, d'après les réglages de Claude Code.
 pub fn wiring(settings: &Path) -> Wiring {
     if !settings.parent().is_some_and(Path::is_dir) {
         return Wiring::Absent;
@@ -329,15 +274,10 @@ pub fn wiring(settings: &Path) -> Wiring {
     if wired { Wiring::Hooked } else { Wiring::Unhooked }
 }
 
-/// Vrai pour le programme posé par le paquet (sous /usr) : il sert tel quel, sans copie.
 pub fn packaged(exe: &Path) -> bool {
     cfg!(unix) && exe.starts_with("/usr")
 }
 
-/// La bulle « Brancher » : ce que fait « pacha install », sans le lancement à
-/// l'ouverture de session et sans copier le programme du paquet. `current` est le
-/// programme en marche, `installed` l'endroit où le ranger s'il ne vient pas du paquet.
-/// Les réglages sont d'abord lus à blanc : s'ils clochent, rien n'est copié ni écrit.
 pub fn hookup(current: &Path, installed: &Path, settings: &Path, config: &Path) -> Result<String, String> {
     if wiring(settings) == Wiring::Absent {
         let folder = settings.parent().unwrap_or(settings);
@@ -357,7 +297,6 @@ pub fn hookup(current: &Path, installed: &Path, settings: &Path, config: &Path) 
     }
 }
 
-/// Retire le chat des réglages de Claude Code et remet la barre d'état d'origine.
 pub fn uninstall(setup: &Setup) -> Result<Vec<String>, String> {
     let mut report = Vec::new();
     let path = &setup.settings;
@@ -422,9 +361,6 @@ pub fn uninstall(setup: &Setup) -> Result<Vec<String>, String> {
     Ok(report)
 }
 
-// ───────────────────────────── le programme lui-même ─────────────────────────────
-
-/// Le voisin d'un fichier : « pacha.exe » → « pacha.ancien.exe ».
 fn sibling(path: &Path, label: &str) -> PathBuf {
     match path.extension() {
         Some(extension) => path.with_extension(format!("{label}.{}", extension.to_string_lossy())),
@@ -432,22 +368,17 @@ fn sibling(path: &Path, label: &str) -> PathBuf {
     }
 }
 
-/// Range le programme `current` à l'endroit où les réglages de Claude Code renverront.
-/// `windows` : un programme en marche ne s'y remplace pas, il faut d'abord l'écarter.
 pub fn place_program(current: &Path, target: &Path, windows: bool) -> Result<Vec<String>, String> {
     if current == target {
         return Ok(vec![format!("déjà en place : {}", target.display())]);
     }
     let folder = target.parent().ok_or("dossier d'installation introuvable")?;
     std::fs::create_dir_all(folder).map_err(|error| format!("{} : {error}", folder.display()))?;
-    // Copie à côté puis renommage : un chat en marche garde l'ancien programme jusqu'à son arrêt.
     let temporary = sibling(target, "nouveau");
     let placed = (|| -> Result<(), String> {
         std::fs::copy(current, &temporary).map_err(|error| format!("copie de {} : {error}", current.display()))?;
         let stuck = |error: std::io::Error| format!("{} : {error} (arrêtez le chat avec « pacha stop », puis recommencez)", target.display());
         if windows && target.exists() {
-            // Un programme en marche ne peut être ni remplacé ni effacé, mais il se laisse
-            // renommer : on l'écarte, il sera retiré à la prochaine mise à jour.
             let old = sibling(target, "ancien");
             let _ = std::fs::remove_file(&old);
             std::fs::rename(target, &old).map_err(stuck)?;
@@ -461,8 +392,6 @@ pub fn place_program(current: &Path, target: &Path, windows: bool) -> Result<Vec
     Ok(vec![target.display().to_string()])
 }
 
-/// Retire le programme installé et celui qu'une mise à jour a écarté. Rend faux s'il n'y
-/// avait rien à retirer ; une erreur si le programme est là mais ne se laisse pas retirer.
 pub fn remove_program(target: &Path) -> Result<bool, String> {
     let _ = std::fs::remove_file(sibling(target, "ancien"));
     match std::fs::remove_file(target) {

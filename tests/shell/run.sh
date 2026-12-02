@@ -1,28 +1,4 @@
 #!/bin/bash
-# Joue un scénario dans un GNOME Shell de test : sans écran, à part de la session
-# en cours (bus, réglages, dossier personnel et dossier d'exécution séparés),
-# plafonné en mémoire et en durée. Rien n'est écrit hors du dossier de travail.
-#
-# Usage : tests/shell/run.sh SCENARIO.js [--no-extension] [--ubuntu] [--x11=CLASSE]…
-#   --no-extension  ne charge pas le chat (pour vérifier le banc d'essai seul)
-#   --ubuntu        mode de session Ubuntu (dock, icônes de bureau), plus lourd
-#   --x11=CLASSE    le scénario lance un programme X11 de cette classe (WM_CLASS).
-#                   L'outil de test du Shell fait ignorer à mutter toute fenêtre X11
-#                   qui n'est pas de ses propres programmes : sans cette option, elle
-#                   n'est jamais affichée.
-#   --screens=LxH,LxH…
-#                   plusieurs écrans virtuels (avec --no-extension seulement). L'outil
-#                   de test n'en monte qu'un : le Shell est alors lancé ici même, comme
-#                   l'outil le fait (mêmes dossiers, réglages, fond et filtre de fenêtres).
-#
-# Le Shell de test et le chat y parlent français (LANG=fr_FR.UTF-8, et PACHA_LANGUE=fr : sans
-# elle, le chat démarre en anglais), quelle que soit la machine : les scénarios cliquent sur
-# des libellés français.
-#
-# Variables : CHAT_MEME_TEST_TIMEOUT (secondes, défaut 90), CHAT_MEME_TEST_KEEP=1
-# pour garder le dossier de travail, TMPDIR pour choisir où il est créé,
-# CHAT_MEME_TEST_EXTENSION pour essayer une extension déjà assemblée (par défaut,
-# elle est assemblée ici par scripts/assemble-extension.sh, comme le fait install.sh).
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -47,7 +23,6 @@ done
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/chat-meme-test.XXXXXX")
 mkdir -p "$work/home/.claude/sessions" "$work/out"
-# Le dossier d'exécution porte des sockets : son chemin doit rester court.
 run_dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/cmt.XXXXXX")
 chmod 700 "$run_dir"
 
@@ -58,7 +33,6 @@ if (( with_extension )); then
         assembled="$work/extension"
         "$root/scripts/assemble-extension.sh" "$assembled" > /dev/null || { echo "Assemblage de l'extension impossible." >&2; exit 2; }
     fi
-    # Paquet de l'extension : une simple archive, sans compilation.
     python3 -I - "$assembled" "$work/chat-meme.zip" <<'EOF' || exit 2
 import os, sys, zipfile
 source, target = sys.argv[1], sys.argv[2]
@@ -71,7 +45,6 @@ EOF
     extension_args=(--extension "$work/chat-meme.zip")
 fi
 
-# Le lanceur : l'outil de test du Shell, ou, pour plusieurs écrans, le Shell lui-même.
 launcher=(gnome-shell-test-tool --headless "${x11_args[@]}" "${extension_args[@]}" "$scenario")
 if (( ${#screens[@]} > 0 )); then
     (( with_extension )) && { echo "--screens va avec --no-extension." >&2; exit 2; }
@@ -110,8 +83,6 @@ systemd-run --user --scope --quiet --unit="$unit" \
 status=$?
 systemctl --user stop "$unit.scope" 2>/dev/null
 systemctl --user reset-failed "$unit.scope" 2>/dev/null
-# Un Shell de test arrêté de force laisse des points de montage morts (portail de
-# documents, gvfs) dans son dossier d'exécution : on les détache avant de le supprimer.
 while read -r mount; do
     fusermount3 -uz "$mount" 2>/dev/null
 done < <(awk -v dir="$run_dir/" 'index($5, dir) == 1 {print $5}' /proc/self/mountinfo)

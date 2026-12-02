@@ -1,7 +1,3 @@
-// Les noms des sessions (demande de Jonas du 30/11/2026 : « les noms des sessions sont
-// bizarres ») : le nom qu'il a donné, sinon le titre que Claude Code écrit dans le journal
-// de la session, sinon le dossier ; le numéro du registre seulement pour distinguer deux
-// sessions d'un même dossier.
 import {assert, test} from './harness.js';
 import {A, B, T0, newEngine, record, session} from './fixtures.js';
 import {lastAiTitle} from '../../core/reader.js';

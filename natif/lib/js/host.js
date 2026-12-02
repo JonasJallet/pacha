@@ -1,27 +1,14 @@
-// Pont entre le chef d'orchestre (core/conductor.js) et le programme natif.
-//
-// Le programme ne fournit qu'une fonction, `__host(opération, arguments en JSON)`,
-// qui rend un résultat en JSON et lève une erreur en cas d'échec. Tout le reste est
-// construit ici : la plateforme attendue par le chef d'orchestre, le minuteur, les
-// surveillances de dossiers et la vue.
-//
-// Dans l'autre sens, le programme n'appelle qu'une fonction, `dispatch(nom,
-// arguments en JSON)`, quand il démarre, qu'une alarme sonne, qu'un dossier change
-// ou que Jonas fait un geste.
 import {Conductor} from './core/conductor.js';
 import {Director} from './core/director.js';
 import {Scheduler} from './core/scheduler.js';
 import {wellFormed} from './core/text.js';
 
-// Un texte venu d'ailleurs peut porter une moitié d'émoji isolée. JavaScript s'en
-// accommode ; le programme, lui, refuserait tout le message : on la remplace ici.
 const tidy = (key, value) => typeof value === 'string' ? wellFormed(value) : value;
 
 function call(operation, ...args) {
     return JSON.parse(__host(operation, JSON.stringify(args, tidy)));
 }
 
-/** La même demande, en promesse : un échec devient un rejet, pas une exception. */
 function later(operation, ...args) {
     return new Promise(resolve => resolve(call(operation, ...args)));
 }
@@ -45,13 +32,10 @@ const clock = {
     },
 };
 
-// Le metteur en scène traduit l'état du moteur en poses et en mouvements ; ses
-// commandes partent vers le programme par l'opération « cat ».
 let director = null;
 let directorAlarm = null;
 let directorDue = null;
 
-/** Envoie les commandes du metteur en scène et arme son prochain réveil. */
 function stage(at) {
     if (!director)
         return;
@@ -76,7 +60,6 @@ function stage(at) {
     });
 }
 
-/** Passe un événement au metteur en scène, puis envoie ce qu'il en fait. */
 function direct(act) {
     if (!director)
         return;
@@ -98,7 +81,6 @@ const view = {
         call('view', 'hideBubble', id);
         direct(at => director.bubbleGone(id, at));
     },
-    /** Une caresse, de la main ou demandée par `pacha caresse` : il ronronne, et le moteur l'apprend. */
     pet() {
         direct(at => director.gesture('pet', at));
         conductor?.action({type: 'pet'});
@@ -109,7 +91,6 @@ const view = {
         call('view', 'applySettings', settings);
         direct(at => director.configure(settings, at));
     },
-    /** Les choix de la page des réglages : pelage, motif, sons, volume. */
     applyPrefs: prefs => call('view', 'applyPrefs', prefs),
     setPortraits() {},
     destroy() {
@@ -123,7 +104,6 @@ const view = {
 };
 
 function platform(paths, version) {
-    // Les réglages de Claude Code, à côté de son registre des sessions.
     const claudeSettings = `${paths.registry.replace(/[\\/]+[^\\/]+[\\/]*$/, '')}/settings.json`;
     return {
         version,
@@ -145,8 +125,6 @@ function platform(paths, version) {
         },
         createScheduler: onError => new Scheduler(onError, clock),
         watch(folder, onChange) {
-            // Pas de surveillance, pas de chat : s'il ne voit rien arriver, il doit le dire
-            // (le démarrage échoue) plutôt que rester à l'écran, sourd.
             const id = call('watch', folder);
             if (!id)
                 throw new Error(`surveillance impossible de ${folder}`);
@@ -186,7 +164,6 @@ function platform(paths, version) {
 }
 
 const entries = {
-    /** Démarre le chat. `paths` : les chemins attendus par le chef d'orchestre. */
     start(paths, version) {
         conductor = new Conductor(platform(paths, version));
         conductor.start();
@@ -197,14 +174,12 @@ const entries = {
         conductor = null;
     },
 
-    /** Une alarme posée par `arm` vient de sonner. */
     fire(id) {
         const alarm = alarms.get(id);
         alarms.delete(id);
         alarm?.();
     },
 
-    /** Un dossier surveillé a changé. Avec le type « gone », la surveillance est finie. */
     watchEvent(id, name, type) {
         const listener = watches.get(id);
         if (type === 'gone')
@@ -212,16 +187,12 @@ const entries = {
         listener?.({name, type});
     },
 
-    /** Un geste de Jonas, tel que la vue le rapporte : {type, …}. */
     action(gesture) {
         conductor?.action(gesture);
-        // Une bulle fermée par Jonas l'est par la vue elle-même : le chef d'orchestre
-        // ne la fera pas cacher, c'est donc ici que le metteur en scène l'apprend.
         if (gesture?.type === 'bubbleClosed' && gesture.id !== undefined)
             direct(at => director.bubbleGone(gesture.id, at));
     },
 
-    /** Un geste sur le chat lui-même : « pet » (caresse), « hover » (survol). */
     gesture(type) {
         if (type === 'pet')
             view.pet();
@@ -229,25 +200,18 @@ const entries = {
             direct(at => director.gesture(type, at));
     },
 
-    /**
-     * Le jeu du laser commence ou s'arrête. C'est la vue qui le dit, quand elle a déroulé
-     * (ou replié) sa bande de jeu ; `field` : le terrain (voir Director.play).
-     */
     play(on, field) {
         direct(at => director.play(on === true, at, field));
     },
 
-    /** Le point rouge est en `x`, à `y` points au-dessus du sol ; ou a quitté l'écran de jeu (`x` nul). */
     pointer(x, y) {
         direct(at => director.pointer(x, y ?? 0, at));
     },
 
-    /** Attrapé par la main de Jonas (`on`), ou lâché (voir Director.carry). */
     carry(on) {
         direct(at => director.carry(on === true, at));
     },
 
-    /** Pour le diagnostic et les essais : ce que le chef d'orchestre sait de lui-même. */
     probe() {
         if (!conductor)
             return {alive: false};
@@ -258,7 +222,6 @@ const entries = {
     },
 };
 
-/** Seule porte d'entrée du programme : `name` parmi les entrées ci-dessus. */
 export function dispatch(name, json) {
     const entry = entries[name];
     if (!entry)

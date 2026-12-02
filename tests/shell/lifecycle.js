@@ -1,6 +1,3 @@
-// Scénario de solidité : arrêts et relances répétés (comme à chaque verrouillage
-// d'écran), événements arrivés pendant l'arrêt, coupe-circuit, mode sans échec,
-// absence de réveil au repos.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import System from 'system';
@@ -49,7 +46,6 @@ async function ready() {
     await waitFor(() => controller()?.view && controller()?.engine, 8000, 'chat prêt');
 }
 
-/** Mémoire propre au processus (hors fichiers), après plusieurs passes du ramasse-miettes. */
 async function settledMemory() {
     for (let pass = 0; pass < 4; pass++) {
         System.gc();
@@ -61,11 +57,8 @@ async function settledMemory() {
 let leftovers = 0;
 let remembered = 0;
 const past = [];
-// Objets suivis à chaque cycle : l'adaptateur GNOME, sa plateforme, le chef
-// d'orchestre, la vue et son acteur racine, le moteur, le minuteur.
 const TRACKED = 7;
 
-/** Garde une référence faible sur les objets du chat en cours, pour vérifier qu'ils disparaissent. */
 function remember() {
     const current = controller();
     remembered++;
@@ -80,8 +73,6 @@ async function cycles(count, waitReady) {
     for (let cycle = 0; cycle < count; cycle++) {
         await turnOff();
         leftovers += roots().length;
-        // Le ramasse-miettes passe de temps en temps, comme sur un vrai bureau : sans cela,
-        // les déchets de 50 démarrages s'empilent et la mesure confond déchets et fuite.
         if (cycle % 10 === 9)
             System.gc();
         await turnOn();
@@ -101,9 +92,6 @@ export async function run() {
     await sleep(1500);
     controller().engine.action({type: 'bubbleClosed'}, Date.now());
 
-    // ── arrêts et relances ───────────────────────────────────────────────────
-    // Témoin : mêmes cycles avec le chat à l'arrêt (fichier stop). Ce qui bouge
-    // alors vient du Shell lui-même (chargement de la feuille de style, réglages).
     GLib.file_set_contents(`${config}/stop`, '');
     await waitFor(() => roots().length === 0, 5000, 'chat arrêté pour la mesure témoin');
     await cycles(10, false);
@@ -127,12 +115,8 @@ export async function run() {
         withCat2: Math.round((real2 - real1) / 50),
     };
     note('cyclesMemoryKo', {idle0, idle1, real0, real1, real2, perCycle});
-    // La taille du processus est une mesure bruitée (± 1 Mo par série de 50) et inclut ce
-    // que le Shell garde pour lui : c'est une alarme. Le contrôle strict est plus bas
-    // (aucun objet d'un cycle passé ne reste vivant).
     check('100 cycles complets : moins de 250 Ko par cycle de taille de processus',
         (real2 - real0) - 2 * (idle1 - idle0) < 25600, JSON.stringify(perCycle));
-    // Cycles coupés en plein démarrage : ce qui compte ici est qu'il ne reste rien.
     await cycles(20, false);
     await ready();
     check('après 130 cycles, un seul chat à l\'écran', roots().length === 1, roots().length);
@@ -148,21 +132,18 @@ export async function run() {
     check('après 50 cycles, aucune erreur', controller()._errors === 0, controller()._lastError ?? '');
     check('trois surveillances de dossier, pas plus', controller()._monitors.length <= 3, controller()._monitors.length);
 
-    // ── événements arrivés pendant l'arrêt (écran verrouillé) ────────────────
     await turnOff();
-    await fire({session_id: A, cwd: '/home/jonas/Dev/test', hook_event_name: 'Stop', last_assistant_message: 'Fini.'});
-    await fire({session_id: B, cwd: '/home/jonas/Dev/game', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'dotnet build'}});
-    await fire({session_id: C, cwd: '/home/jonas/Dev/test', hook_event_name: 'StopFailure', error: 'rate_limit'});
-    // Une quatrième session a fini pendant l'arrêt, puis s'est remise au travail : son
-    // événement de fin attend dans le dossier, et le registre, plus frais, la dit occupée.
+    await fire({session_id: A, cwd: '/home/demo/Dev/test', hook_event_name: 'Stop', last_assistant_message: 'Fini.'});
+    await fire({session_id: B, cwd: '/home/demo/Dev/game', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'dotnet build'}});
+    await fire({session_id: C, cwd: '/home/demo/Dev/test', hook_event_name: 'StopFailure', error: 'rate_limit'});
     const D = 'dddddddd-0000-4000-8000-000000000004';
-    await fire({session_id: D, cwd: '/home/jonas/Dev/test', hook_event_name: 'Stop', last_assistant_message: 'Fini.'});
+    await fire({session_id: D, cwd: '/home/demo/Dev/test', hook_event_name: 'Stop', last_assistant_message: 'Fini.'});
     await sleep(300);
     const self = new Gio.Credentials().get_unix_pid();
     const startTime = new TextDecoder().decode(GLib.file_get_contents(`/proc/${self}/stat`)[1]).split(') ')[1].split(' ')[19];
     const registryFolder = `${GLib.get_home_dir()}/.claude/sessions`;
     GLib.file_set_contents(`${registryFolder}/${self}.json`, JSON.stringify({
-        pid: self, sessionId: D, cwd: '/home/jonas/Dev/test', name: 'test-d4', nameSource: 'derived',
+        pid: self, sessionId: D, cwd: '/home/demo/Dev/test', name: 'test-d4', nameSource: 'derived',
         status: 'busy', statusUpdatedAt: Date.now(), procStart: startTime, kind: 'interactive',
     }));
     await turnOn();
@@ -170,8 +151,6 @@ export async function run() {
     const bubble = () => controller().view._bubble;
     await waitFor(() => bubble()?.actor.visible && bubble().actor.opacity === 255, 6000, 'bulle de retour');
     await sleep(400);
-    // Pas de résumé « pendant ton absence » (Jonas, 01/12/2026) : la permission qui attend a
-    // sa bulle ordinaire ; la fin de tour se tait, la pastille compte ce qui attend.
     const first = bubble()._title.text;
     check('au retour, pas de résumé : la permission qui attend a sa bulle ordinaire',
         /permission/.test(first) && !/absence/.test(first), first);
@@ -189,9 +168,6 @@ export async function run() {
     controller().view.hideBubble(bubble().id);
     controller()._pump();
 
-    // ── repos : aucun réveil ────────────────────────────────────────────────
-    // On attend que le témoin de démarrage ait été retiré (10 s après le démarrage) :
-    // c'est le dernier réveil dû au démarrage lui-même.
     await sleep(12000);
     const wakeups = controller()._scheduler.wakeups;
     const events = controller()._health.events;
@@ -202,7 +178,6 @@ export async function run() {
     check('au repos, aucune lecture de fichier', controller()._health.events === events && controller()._health.registry === registry);
     note('deadlineAtRest', controller().engine.nextDeadline() - Date.now());
 
-    // ── coupe-circuit : le fichier stop arrête le chat à chaud ──────────────
     GLib.file_set_contents(`${config}/stop`, '');
     await waitFor(() => roots().length === 0, 5000, 'chat arrêté par le fichier stop');
     check('le fichier stop arrête le chat sans désactiver l\'extension', extension().state === ExtensionState.ACTIVE);
@@ -213,7 +188,6 @@ export async function run() {
     Gio.File.new_for_path(`${config}/stop`).delete(null);
     await turnOff();
 
-    // ── mode sans échec : un démarrage précédent interrompu ─────────────────
     const marker = `${GLib.get_user_state_dir()}/chat-meme/starting`;
     GLib.mkdir_with_parents(GLib.path_get_dirname(marker), 0o700);
     GLib.file_set_contents(marker, 'interrompu');

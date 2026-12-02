@@ -1,12 +1,8 @@
-//! Les commandes du programme autres que « montrer le chat » : installation,
-//! barre d'état, et les gestes qu'on peut faire au clavier (ou attacher à un raccourci).
 use std::io::{Read, Write};
 
-/// Comme `println!`, sans arrêter le programme si la sortie est fermée (tube rompu).
 macro_rules! println {
     ($($arg:tt)*) => {{ let _ = writeln!(std::io::stdout(), $($arg)*); }};
 }
-/// Comme `eprintln!`, sans arrêter le programme si la sortie d'erreur est fermée.
 macro_rules! eprintln {
     ($($arg:tt)*) => {{ let _ = writeln!(std::io::stderr(), $($arg)*); }};
 }
@@ -73,8 +69,6 @@ pub fn install(paths: &Paths, args: &[String]) -> i32 {
         return 1;
     }
     let ok = show("Réglages de Claude Code", setup::install(&setup_for(paths, target.clone()), dry));
-    // Le dossier de Claude Code que dit ce terminal est retenu : le chat lancé à
-    // l'ouverture de session, qui ne voit pas cette variable, regardera au même endroit.
     if ok && !dry {
         let given = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|value| !value.is_empty()).map(PathBuf::from);
         if let Err(error) = paths.remember_claude(given.as_deref()) {
@@ -106,8 +100,6 @@ pub fn uninstall(paths: &Paths) -> i32 {
     let setup = setup_for(paths, target.clone());
     let ok = show("Réglages de Claude Code", setup::uninstall(&setup));
     show("Ouverture de session", Startup::from_env().set(&target, false).map(|line| vec![line]));
-    // Tant que les réglages de Claude Code appellent encore le programme (une barre d'état
-    // restée enveloppée, par exemple), il reste en place : le retirer la casserait.
     let still_called = std::fs::read_to_string(&setup.settings).is_ok_and(|text| text.contains(&*target.to_string_lossy()));
     if still_called {
         println!("• Programme gardé : les réglages de Claude Code l'appellent encore ({}).", target.display());
@@ -126,9 +118,6 @@ pub fn uninstall(paths: &Paths) -> i32 {
     if ok { 0 } else { 1 }
 }
 
-/// `pacha statusline` : Claude Code donne l'état de la session (quotas, contexte)
-/// sur l'entrée ; on en garde une copie pour le chat, puis on rend la main à la
-/// commande de barre d'état d'origine, dont la sortie devient la barre d'état.
 pub fn statusline(paths: &Paths) -> i32 {
     let mut input = String::new();
     let _ = std::io::stdin().take(1_048_576).read_to_string(&mut input);
@@ -136,8 +125,6 @@ pub fn statusline(paths: &Paths) -> i32 {
         let valid = |id: &&str| (8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
         if let Some(id) = status["session_id"].as_str().filter(valid) {
             let folder = paths.runtime.join("status");
-            // Comme pour les événements : là où ce dossier survit à la session, rien n'y
-            // est déposé si aucun chat ne tourne pour le lire.
             if folder.is_dir() && (paths.volatile || paths.running()) {
                 let _ = write_text(&folder.join(format!("{id}.json")).to_string_lossy(), &input);
             }
@@ -152,8 +139,6 @@ pub fn statusline(paths: &Paths) -> i32 {
     child.wait().ok().and_then(|status| status.code()).unwrap_or(0)
 }
 
-/// Dépose une commande dans le dossier que le chat surveille et attend qu'il la prenne.
-/// Codes de retour : 0 prise ; 1 chat arrêté ou absent ; 3 pas de réponse à temps.
 fn send(paths: &Paths, command: &str, argument: &str) -> i32 {
     if paths.config.join("stop").exists() {
         eprintln!("Le chat est à l'arrêt (« pacha start » pour le relancer).");
@@ -182,7 +167,6 @@ fn send(paths: &Paths, command: &str, argument: &str) -> i32 {
     3
 }
 
-/// Note une préférence pour un chat qui ne tourne pas : appliquée à son démarrage.
 fn remember(paths: &Paths, key: &str, value: bool) -> Result<(), String> {
     std::fs::create_dir_all(&paths.config).map_err(|error| error.to_string())?;
     let file = paths.config.join("prefs.json");
@@ -236,7 +220,6 @@ fn etat(paths: &Paths, version: &str) -> i32 {
         }
         None => println!("  réglages Claude Code : introuvables ou illisibles ({})", setup.settings.display()),
     }
-    // Le même choix que le chat : le lecteur d'un essai, sinon celui du système.
     let reader = pacha_lib::sound::pick(std::env::var_os("PACHA_SOUND_PLAYER").map(PathBuf::from), pacha_lib::sound::on_path);
     let reader = match reader {
         Some(reader) => reader.name(),
@@ -247,7 +230,6 @@ fn etat(paths: &Paths, version: &str) -> i32 {
     if !alive {
         return 0;
     }
-    // Le chat écrit son état à la demande : on le lui demande, puis on le lit.
     let health = paths.runtime.join("health.json");
     let before = std::fs::metadata(&health).and_then(|meta| meta.modified()).ok();
     if send(paths, "dump", "") == 0 {
@@ -268,7 +250,6 @@ fn etat(paths: &Paths, version: &str) -> i32 {
     0
 }
 
-/// Les gestes au clavier. Rend le code de sortie, ou rien si la commande n'en est pas un.
 pub fn gesture(paths: &Paths, version: &str, command: &str, args: &[String]) -> Option<i32> {
     Some(match command {
         "etat" => etat(paths, version),

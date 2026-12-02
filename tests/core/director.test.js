@@ -1,4 +1,3 @@
-// Le metteur en scène : de l'état des sessions aux poses et aux mouvements du chat.
 import {assert, test} from './harness.js';
 import {readText} from './env.js';
 import {Director, soundFor} from '../../core/director.js';
@@ -20,7 +19,6 @@ function newDirector(settings = {}, seed = 7) {
     return new Director({settings: {life: 'vif', dozeMs: DOZE, ...settings}, seed});
 }
 
-/** Avance jusqu'à `until` en réveillant le metteur en scène à chacune de ses échéances. */
 function advance(director, until) {
     const commands = [...director.drain()];
     for (let guard = 0; guard < 20000; guard++) {
@@ -279,8 +277,6 @@ test('survolé, il penche la tête ; endormi, il remue une oreille', () => {
     assert.match(plays(asleep.drain()).join(), /^earTwitch/);
 });
 
-// ── défauts trouvés à la relecture du 25/11 ────────────────────────────────
-
 test('la bulle qui suit de près l\'échec ne rejoue pas l\'abattement', () => {
     const director = newDirector({life: 'fige'});
     director.view(WORKING, T0);
@@ -330,7 +326,6 @@ test('caressé, il ne se couche pas : l\'attente reprend quand la main s\'en va'
     assert.ok(plays(asleep).includes('plop'), plays(asleep).join());
 });
 
-/** Heure du premier mouvement `name` que la vie au repos lance d'elle-même. */
 function firstIdle(name, wanted) {
     const director = newDirector();
     director.view(wanted, T0);
@@ -453,7 +448,6 @@ test('après une longue absence, les mouvements en retard ne partent pas tous à
     const director = newDirector();
     director.view(WORKING, T0);
     director.drain();
-    // L'ordinateur a dormi une heure : aucun réveil entre-temps.
     director.tick(T0 + 3600000);
     assert.deepEqual(plays(director.drain()), []);
     assert.ok(director.nextDeadline() > T0 + 3600000);
@@ -472,8 +466,6 @@ test('un réveil à peine en retard joue quand même son mouvement', () => {
 });
 
 test('une animation qui ne tourne pas en boucle part du repos et y revient', () => {
-    // Une boucle entre et sort en fondu ; les autres n'ont pas de fondu : une onde
-    // décalée, ou qui ne finit pas son tour, ferait sauter la pièce au début ou à la fin.
     for (const [name, animation] of Object.entries(MOVES.animations)) {
         if (animation.loop)
             continue;
@@ -545,15 +537,12 @@ test('quoi qu\'il arrive, chaque commande cite une pose ou une animation du chat
                 } else if (command.type === 'play' || command.type === 'stop') {
                     assert.ok(MOVES.animations[command.name], `animation inconnue : ${command.name}`);
                     assert.ok(!safe, `mouvement en mode sans échec : ${command.name} (graine ${seed})`);
-                    // Une boucle lancée est toujours arrêtée avant qu'une autre ne parte.
                     if (command.type === 'stop')
                         looping.delete(command.name);
                     else if (MOVES.animations[command.name].loop)
                         looping.add(command.name);
                     assert.ok(looping.size <= 1, `boucles en même temps : ${[...looping].join()} (graine ${seed})`);
                 } else if (command.type === 'sound' || command.type === 'hush') {
-                    // Les sons : ceux de data/sons, jamais en mode sans échec ; un ronron
-                    // n'est jamais relancé avant d'avoir été tu.
                     assert.ok(!safe, `son en mode sans échec (graine ${seed})`);
                     if (command.type === 'sound') {
                         assert.ok(SOUND_NAMES.includes(command.name), `son inconnu : ${command.name}`);
@@ -575,7 +564,6 @@ test('quoi qu\'il arrive, chaque commande cite une pose ou une animation du chat
     }
 });
 
-// ───────────────────────────── les sons ─────────────────────────────
 const sounds = commands => commands.filter(command => command.type === 'sound').map(command => command.name);
 const hushes = commands => commands.filter(command => command.type === 'hush').length;
 
@@ -688,8 +676,6 @@ test('un « mrrp » n\'empêche pas le miaou d\'une session qui attend juste apr
     director.bubble({id: 3, kind: 'doneMany', mood: 'content'}, T0 + 3000);
     assert.deepEqual(sounds(director.drain()), [], 'deux « mrrp » en moins de 5 s n\'en font qu\'un');
 });
-
-// ───────────────────────────── attrapé, porté, lâché (01/12/2026) ─────────────────────────────
 
 test('porté : suspendu, pas de vie de repos, pas de jeu', () => {
     const director = newDirector();

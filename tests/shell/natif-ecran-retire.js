@@ -1,8 +1,3 @@
-// Un écran désactivé pendant que le chat y est assis : il doit revenir sur un écran qui reste
-// (Jonas, 01/12/2026 : « je ne vois plus le chat alors que l'application est lancée, suite à
-// la désactivation du second écran »). L'écran est désactivé comme le font les Paramètres de
-// GNOME : par org.gnome.Mutter.DisplayConfig.
-//   tests/shell/run.sh tests/shell/natif-ecran-retire.js --no-extension --x11=pacha --screens=1280x720,1024x768
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
@@ -44,7 +39,6 @@ async function stop(cat) {
     await waitFor(() => ours().length === 0, 5000, 'chat arrêté').catch(() => {});
 }
 
-/** Les écrans que le chat a vus, d'après sa trace : « écran NOM LxH+X+Y ». */
 function screensSeen(log) {
     const seen = [];
     for (const match of readText(`${OUT}/${log}`).matchAll(/écran (\S+) (\d+)x(\d+)\+(-?\d+)\+(-?\d+)/g)) {
@@ -67,7 +61,6 @@ async function placed() {
     return last;
 }
 
-/** Appel asynchrone : le service est dans ce processus même, un appel bloquant l'attendrait. */
 function displayConfig(method, parameters = null, type = null) {
     return new Promise((resolve, reject) => Gio.DBus.session.call('org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig',
         'org.gnome.Mutter.DisplayConfig', method, parameters, type ? new GLib.VariantType(type) : null,
@@ -80,7 +73,6 @@ function displayConfig(method, parameters = null, type = null) {
         }));
 }
 
-/** Applique une configuration où ne restent que les écrans logiques gardés par `keep(x)`. */
 async function applyScreens(keep) {
     const [serial, monitors, logical] = (await displayConfig('GetCurrentState')).deepUnpack();
     const current = new Map();
@@ -109,7 +101,6 @@ export async function run() {
     GLib.mkdir_with_parents(config(), 0o700);
     GLib.file_set_contents(`${config()}/settings.json`, JSON.stringify({life: 'fige'}));
 
-    // Le nom de l'écran 2, tel que le chat le voit, pour y retenir sa place.
     let cat = launch('chat-retire-0.log');
     await placed();
     await sleep(800);
@@ -129,7 +120,6 @@ export async function run() {
     check('le chat est d\'abord assis sur l\'écran 2', inside(start, second), JSON.stringify(start));
     await sleep(1500);
 
-    // ── l'écran 2 désactivé
     const traced = readText(`${OUT}/${log}`).length;
     try {
         await applyScreens(x => x === first.x);
@@ -142,8 +132,6 @@ export async function run() {
     await waitFor(() => monitorsNow().length === 1, 5000, 'un seul écran').catch(() => {});
     note('écrans après la désactivation', monitorsNow());
     const remaining = monitorsNow()[0];
-    // Mutter range parfois de lui-même la fenêtre sur l'écran qui reste (dans ce banc, oui ; chez
-    // Jonas, non) : c'est le chat qui doit s'y poser, dans son coin (48 points du bord droit).
     const corner = place => place !== null && place.x + place.width === remaining.x + remaining.width - 48 &&
         place.y + place.height === remaining.y + remaining.height;
     const moved = await waitFor(() => catWindow() !== null && corner(rectOf(catWindow())), 10000, 'chat revenu')
@@ -157,7 +145,6 @@ export async function run() {
         since.split('\n').filter(line => / écran |posée en/.test(line)).join(' | '));
     check('sa place retenue sur l\'écran 2 n\'est pas effacée', readText(`${config()}/prefs.json`).includes(other.name), readText(`${config()}/prefs.json`));
 
-    // ── l'écran 2 rendu : le chat y retourne, à sa place
     try {
         await applyScreensBack(first, second);
     } catch (error) {
@@ -175,7 +162,6 @@ export async function run() {
     finish();
 }
 
-/** L'écran 2 n'est plus dans l'état courant une fois désactivé : on le remet à droite du premier. */
 async function applyScreensBack(first, second) {
     const [serial, monitors, logical] = (await displayConfig('GetCurrentState')).deepUnpack();
     if (logical.length >= 2)

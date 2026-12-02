@@ -1,5 +1,3 @@
-// Tableau des sessions : le menu qui s'ouvre au clic sur le chat. Il sert aussi
-// de mode d'emploi, puisque chaque geste y a sa commande.
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
@@ -36,11 +34,6 @@ function quotaText(quota) {
 }
 
 export class TableMenu {
-    /**
-     * @param {Clutter.Actor} source - acteur au-dessus duquel le menu se place
-     * @param {Clutter.Actor} owner - acteur qui ouvre et ferme le menu (la tête du chat)
-     * @param {object} hooks - onAction(action), onOpenChanged(open), describeHealth()
-     */
     constructor(source, owner, {onAction, onOpenChanged, describeHealth}) {
         this._onAction = onAction;
         this._describeHealth = describeHealth;
@@ -68,10 +61,7 @@ export class TableMenu {
         this._menu.close();
     }
 
-    /** Reconstruit le contenu si quelque chose a changé. */
     refresh(view, extras = {}, force = false) {
-        // Pendant qu'un clic sur une ligne est traité, on ne touche pas aux lignes :
-        // les détruire empêcherait le Shell de fermer le menu et de rendre le clavier.
         if (!view || this._acting)
             return;
         const health = this._describeHealth();
@@ -155,8 +145,6 @@ export class TableMenu {
         const item = new PopupMenu.PopupSwitchMenuItem(text, active === true);
         item.connect('toggled', (source, value) => {
             this._act(toAction(value));
-            // Basculé par son bouton ou au clavier, l'interrupteur ne ferme pas le menu
-            // de lui-même : on le ferme, pour ne pas laisser un tableau périmé à l'écran.
             this._menu.close();
         });
         this._menu.addMenuItem(item);

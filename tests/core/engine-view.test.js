@@ -1,7 +1,7 @@
 import {assert, test} from './harness.js';
 import {A, B, C, T0, hook, newEngine, record, session} from './fixtures.js';
 
-test('le tableau place d\'abord ce qui attend Jonas, puis ce qui travaille, puis le repos', () => {
+test('le tableau place d\'abord ce qui attend une réponse, puis ce qui travaille, puis le repos', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     engine.hookEvent(hook(B, 'UserPromptSubmit'), T0);

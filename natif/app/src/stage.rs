@@ -1,9 +1,3 @@
-//! La scène : la fenêtre du chat, posée au bord bas de l'écran, et le petit panneau
-//! (bulle ou tableau des sessions) qui s'ouvre au-dessus de lui.
-//!
-//! La fenêtre ne décide de rien. À chaque réveil elle fait avancer le chat (`Cat::pump`),
-//! applique ce qu'il veut montrer, joue les poses demandées, et lui rapporte les gestes
-//! de Jonas. Quand rien ne bouge, elle dort : aucun minuteur régulier.
 use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -28,36 +22,26 @@ use serde_json::{Value, json};
 use crate::veil::{After, Veil};
 use crate::voice::Voice;
 
-// Marges autour du dessin, en unités du dessin : la place d'un saut au-dessus, de la
-// queue à droite quand il se couche, du liseré sous le sol.
 const TOP: f32 = 70.0;
 const RIGHT: f32 = 40.0;
 const BELOW: f32 = 14.0;
-/// Haut des oreilles du chat assis, dans le dessin : sert à lui donner sa hauteur à l'écran.
 const EARS: f32 = 30.0;
 
-/// Milieu du chat dans son dessin : il se retourne autour, et c'est lui qui court après le point.
 const MIDDLE: f32 = 200.0;
-/// Contre un bord (escalade) : côté de l'image carrée du chat, place du point d'appui
-/// depuis le haut de l'image et depuis le bord, hauteur de ce point au-dessus de sa place
-/// (le chat tourné dépasse d'autant sous son point d'appui), en unités du dessin.
 const CLING_SIDE: f32 = 420.0;
-/// Attraper le chat (demande de Jonas du 01/12/2026) : un appui sur lui devient une prise
-/// après ce temps (secondes) ou ce déplacement (points) ; avant, c'est un clic.
 const GRIP_SECONDS: f64 = 0.3;
 const GRIP_DISTANCE: f32 = 6.0;
-/// Lâché, il tombe avec cette accélération (points par seconde au carré).
 const GRAVITY: f64 = 2500.0;
-/// Suspendu, ses pattes pendent sous la ligne du sol : son image s'allonge d'autant (unités du dessin).
 const HELD_EXTRA: f32 = 130.0;
 
-/// Vrai si un appui commencé à `pressed_at`, et qui a bougé de `moved` points, devient une prise.
+fn offer_refused(offered: bool, commands: &[Value]) -> bool {
+    offered && !commands.iter().any(|command| command["type"] == "playing")
+}
+
 fn grip_after(pressed_at: f64, now: f64, moved: f32) -> bool {
     now - pressed_at >= GRIP_SECONDS - 1e-9 || moved >= GRIP_DISTANCE
 }
 
-/// La chute du chat lâché en `from` (milieu, hauteur) jusqu'au sol `ground`, en accélérant.
-/// Lâché plus bas que ce sol (un recoin sans écran), il y est posé aussitôt.
 fn fall(from: (f32, f32), ground: f32, start: f64) -> Motion {
     let height = from.1 - ground;
     if height <= 0.5 {
@@ -67,19 +51,71 @@ fn fall(from: (f32, f32), ground: f32, start: f64) -> Motion {
 }
 const CLING_UP: f32 = 160.0;
 const CLING_PAD: f32 = 6.0;
-/// Tourné contre le mur, la tête est à 140 unités au-dessus du point d'appui et la queue
-/// à 200 en dessous. La hauteur que vise le noyau est celle de ses pattes de devant, un peu
-/// sous la tête : le point d'appui est 80 unités plus bas ; jamais à moins de 220 du sol,
-/// pour que la queue n'y entre pas.
 const CLING_HEAD: f32 = 80.0;
 const CLING_LIFT: f32 = 220.0;
 
-/// La hauteur du point d'appui du chat accroché au mur, en points au-dessus du sol, pour
-/// une hauteur `y` du noyau (en points) à l'échelle `scale`.
 fn cling_support(y: f32, scale: f32) -> f32 {
     (y - CLING_HEAD * scale).max(CLING_LIFT * scale)
 }
-/// Au plus un envoi de la place du point rouge au cerveau par dixième de seconde.
+
+const TILT_UP: f64 = 0.2;
+const TILT_DOWN: f64 = 0.25;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Tilt {
+    right: bool,
+    from: f32,
+    to: f32,
+    start: f64,
+    seconds: f64,
+}
+
+impl Tilt {
+    fn weight(&self, at: f64) -> f32 {
+        if self.seconds <= 0.0 || at >= self.start + self.seconds {
+            return self.to;
+        }
+        let t = ((at - self.start) / self.seconds).clamp(0.0, 1.0) as f32;
+        self.from + (self.to - self.from) * t * t * (3.0 - 2.0 * t)
+    }
+
+    fn done(&self, at: f64) -> bool {
+        at >= self.start + self.seconds
+    }
+}
+
+fn tilt_toward(previous: Option<&Tilt>, was: Option<bool>, wall: Option<bool>, at: f64) -> Option<Tilt> {
+    if was == wall {
+        return previous.copied();
+    }
+    let right = wall.or(was)?;
+    let from = previous.filter(|tilt| !tilt.done(at)).map_or(if was.is_some() { 1.0 } else { 0.0 }, |tilt| tilt.weight(at));
+    let to = if wall.is_some() { 1.0 } else { 0.0 };
+    let full = if wall.is_some() { TILT_UP } else { TILT_DOWN };
+    Some(Tilt { right, from, to, start: at, seconds: full * f64::from((to - from).abs()) })
+}
+
+fn wall_placement(pivot: egui::Pos2, right: bool, scale: f32, ground: f32) -> (View, egui::Rect) {
+    let support = (if right { CLING_SIDE - CLING_PAD } else { CLING_PAD }, CLING_UP);
+    let view = View {
+        scale,
+        dx: (support.0 - MIDDLE) * scale,
+        dy: (support.1 - ground) * scale,
+        flip: right,
+        turn: if right { -90.0 } else { 90.0 },
+    };
+    let side = CLING_SIDE * scale;
+    (view, egui::Rect::from_min_size(pivot - egui::vec2(support.0, support.1) * scale, egui::vec2(side, side)))
+}
+
+fn leaning(stand: egui::Pos2, wall: egui::Pos2, right: bool, weight: f32, scale: f32, ground: f32) -> (View, egui::Rect) {
+    if weight >= 1.0 {
+        return wall_placement(wall, right, scale, ground);
+    }
+    let (mut view, rect) = wall_placement(stand.lerp(wall, weight), right, scale, ground);
+    view.turn = weight * if right { -90.0 } else { 90.0 };
+    (view, rect)
+}
 const POINTER_GAP: f64 = 0.09;
 
 const PANEL_WIDTH: f32 = 300.0;
@@ -91,27 +127,19 @@ const MUTED: egui::Color32 = egui::Color32::from_rgb(0x7d, 0x6c, 0x70);
 const URGENT: egui::Color32 = egui::Color32::from_rgb(0xe0, 0x55, 0x4f);
 const INFO: egui::Color32 = egui::Color32::from_rgb(0x3b, 0x82, 0xc4);
 const CALM: egui::Color32 = egui::Color32::from_rgb(0x5a, 0xa8, 0x72);
-/// « Quitter » : framboise sur rose pâle, à part des autres boutons sans crier.
 const QUIT: egui::Color32 = egui::Color32::from_rgb(0xb4, 0x37, 0x4a);
 const QUIT_FILL: egui::Color32 = egui::Color32::from_rgb(0xfb, 0xe8, 0xea);
-/// La pastille « Branché sur Claude Code » : vert profond sur vert d'eau, et son voyant.
 const WIRED: egui::Color32 = egui::Color32::from_rgb(0x2f, 0x7a, 0x4b);
 const WIRED_FILL: egui::Color32 = egui::Color32::from_rgb(0xe4, 0xf3, 0xe8);
 
-/// Pendant le jeu, les yeux suivent le point rouge : de combien ils peuvent glisser, de côté
-/// et en hauteur (unités du dessin).
 const GAZE_REACH: (f32, f32) = (11.0, 7.0);
 
-/// Écrit une ligne sur la sortie d'erreur. Jamais `eprintln!` : il arrête le programme
-/// quand cette sortie est fermée (terminal quitté après un lancement en arrière-plan).
 fn note(text: &str) {
     let _ = writeln!(std::io::stderr(), "[pacha] {text}");
 }
 
-/// Ce qui règle l'allure du chat à l'écran, tiré des réglages.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Look {
-    /// Hauteur du chat assis, en points.
     height: f32,
     margin_right: f32,
     margin_bottom: f32,
@@ -127,7 +155,6 @@ impl Look {
         }
     }
 
-    /// Points d'écran par unité du dessin.
     fn scale(&self, model: &Model) -> f32 {
         self.height / (model.ground - EARS)
     }
@@ -138,17 +165,14 @@ impl Look {
     }
 }
 
-/// La partie utile de l'écran où le chat se tient, en points : bord gauche et largeur.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Screen {
-    /// La zone utile de l'écran (l'écran moins les barres du système), en points.
     left: f32,
     top: f32,
     width: f32,
     height: f32,
 }
 
-/// Ce que les barres du système prennent sur chaque bord de l'écran, en pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct Insets {
     left: i32,
@@ -157,7 +181,6 @@ struct Insets {
     bottom: i32,
 }
 
-/// La zone utile d'un écran (origine et taille en pixels), à l'échelle `scale`.
 fn work_screen(origin: (i32, i32), area: (u32, u32), insets: Insets, scale: f64) -> Screen {
     let points = |pixels: i32| (pixels as f64 / scale) as f32;
     Screen {
@@ -168,10 +191,6 @@ fn work_screen(origin: (i32, i32), area: (u32, u32), insets: Insets, scale: f64)
     }
 }
 
-/// Un déplacement du chat pendant le jeu : de `from` à `to` (son milieu, et sa hauteur
-/// au-dessus du sol, en points), en `seconds` secondes à partir de `start`, avec un saut
-/// de `peak` points au-dessus du plus haut des deux bouts. La même courbe que le metteur
-/// en scène (core/director.js, `_height`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Motion {
     from: (f32, f32),
@@ -179,7 +198,6 @@ struct Motion {
     peak: f32,
     start: f64,
     seconds: f64,
-    /// Une chute : la hauteur baisse en accélérant (le carré du temps), sans arc.
     fall: bool,
 }
 
@@ -210,49 +228,29 @@ impl Motion {
     }
 }
 
-/// Une partie de laser. La fenêtre du chat couvre tous les écrans (la boîte qui les
-/// englobe) : le point rouge y suit la souris, le chat lui court après.
 struct Game {
-    /// Le terrain : la boîte des zones utiles, le bas le plus bas, le sol en marches.
     terrain: Terrain,
-    /// Les écrans au début de la partie : s'ils changent, elle se range.
     areas: Vec<Area>,
-    /// Où le chat se tenait au début de la partie (son milieu, comme `from` et `to`).
     origin: f32,
-    /// Le déplacement en cours du chat : son milieu (en points depuis le bord gauche du
-    /// terrain) et sa hauteur au-dessus du sol le plus bas.
     motion: Motion,
-    /// Accroché à un bord pendant l'escalade : à droite (vrai) ou à gauche.
     wall: Option<bool>,
-    /// Vrai : il regarde à droite.
+    tilt: Option<Tilt>,
     right: bool,
-    /// Le point rouge, dans la fenêtre.
     dot: Option<egui::Pos2>,
-    /// Dernier envoi de la place du point au cerveau, et ce qui reste à lui envoyer.
     sent: f64,
     unsent: Option<Option<(f32, f32)>>,
-    /// La partie est finie : la fenêtre n'a pas encore repris sa taille.
     over: bool,
-    /// Pas une partie, un transport : le chat est porté par la main de Jonas, à cet écart
-    /// (milieu, hauteur) du pointeur ; puis il tombe, lâché.
     carried: Option<(f32, f32)>,
     falling: bool,
-    /// La main qui le porte, en points d'écran : mise à jour seulement quand la souris bouge
-    /// (la fenêtre qui s'agrandit sous une main immobile ne la déplace pas).
     hand: egui::Pos2,
-    /// La partie a été arrêtée faute de bande de jeu ; on attend que le cerveau la range.
     abandoned: bool,
 }
 
-/// Une partie en cours dont la fenêtre, voile levé, n'est pas la bande de jeu : elle couvre
-/// les écrans et prend les clics, sans point rouge ni chat qui court (Jonas, 01/12/2026 :
-/// « tout est figé et pas de laser »). Elle doit s'arrêter.
 fn stalled(playing: bool, wide: bool, veiled: bool) -> bool {
     playing && !wide && !veiled
 }
 
 impl Game {
-    /// Vrai si une fenêtre de cette taille (en points) est la fenêtre de jeu de cette partie.
     fn fills(&self, width: f32, height: f32) -> bool {
         (width - self.terrain.width).abs() < 8.0 && (height - self.terrain.height).abs() < 8.0
     }
@@ -262,11 +260,17 @@ impl Game {
     }
 
     fn gliding(&self, at: f64) -> bool {
-        self.motion.gliding(at)
+        self.motion.gliding(at) || self.tilt.is_some_and(|tilt| !tilt.done(at))
+    }
+
+    fn lean(&self, at: f64) -> Option<(bool, f32)> {
+        if let Some(tilt) = self.tilt.filter(|tilt| !tilt.done(at)) {
+            return Some((tilt.right, tilt.weight(at)));
+        }
+        self.wall.map(|right| (right, 1.0))
     }
 }
 
-/// La bulle montrée, telle que le moteur la donne.
 #[derive(Debug, Clone)]
 struct Bubble {
     id: i64,
@@ -274,11 +278,9 @@ struct Bubble {
     lines: Vec<String>,
     actions: bool,
     urgent: bool,
-    /// Les réponses à une question : libellé du bouton, et l'action rendue au cerveau.
     choices: Vec<(String, Value)>,
 }
 
-/// Les réponses d'une bulle qui pose une question ; ce qui a une forme inattendue est laissé.
 fn choices(data: &Value) -> Vec<(String, Value)> {
     data["choices"]
         .as_array()
@@ -290,7 +292,6 @@ fn choices(data: &Value) -> Vec<(String, Value)> {
         .unwrap_or_default()
 }
 
-/// Reconnaît une caresse : le pointeur qui va et vient sur le chat.
 #[derive(Default)]
 struct Rub {
     last_x: Option<f32>,
@@ -302,7 +303,6 @@ struct Rub {
 }
 
 impl Rub {
-    /// Rend vrai quand le va-et-vient vaut une caresse.
     fn track(&mut self, x: Option<f32>, at: f64) -> bool {
         let Some(x) = x else {
             self.last_x = None;
@@ -341,20 +341,12 @@ pub fn run(paths: Paths, version: &'static str, carried: &[String]) -> Result<()
     for line in carried {
         note(&format!("passage de chat-meme à Pacha : {line}"));
     }
-    // À l'arrêt : inutile d'ouvrir une fenêtre pour la refermer aussitôt (à chaque
-    // ouverture de session, si le chat est lancé automatiquement).
     if paths.config.join("stop").exists() {
         note("à l'arrêt : « pacha start » pour le relancer");
         return Ok(());
     }
-    // Un seul chat à la fois : le verrou tient tant que le programme vit. Il est rangé
-    // à côté du témoin de démarrage, pas dans le dossier d'exécution : c'est l'absence
-    // de ce dossier-là qui dit au chat qu'il démarre pour la première fois.
     std::fs::create_dir_all(&paths.state).map_err(|error| format!("{} : {error}", paths.state.display()))?;
     let lock = std::fs::File::create(paths.state.join(LOCK)).map_err(|error| error.to_string())?;
-    // Une commande qui regarde au même instant si le chat tourne (« pacha etat », le
-    // script d'événement) tient le verrou une fraction de seconde : on insiste un peu
-    // avant de conclure qu'un autre chat est là.
     let mut held = lock.try_lock().is_ok();
     for _ in 0..10 {
         if held {
@@ -366,8 +358,6 @@ pub fn run(paths: Paths, version: &'static str, carried: &[String]) -> Result<()
     if !held {
         return Err("le chat tourne déjà (un seul à la fois)".into());
     }
-    // Le passage de l'ancien nom (voir passage.rs) : l'ancien chat encore en marche s'arrête,
-    // et Claude Code est rebranché sur ce programme s'il appelait encore l'ancien.
     let old = Paths::locate_named(&std::env::home_dir().unwrap_or_default(), |name| std::env::var(name).ok(), pacha_lib::desk::XDG, pacha_lib::desk::OLD_NAME);
     if pacha_lib::passage::stop_old(&old) {
         note("passage : l'ancien chat (chat-meme) tournait encore, il est prié de s'arrêter");
@@ -383,22 +373,17 @@ pub fn run(paths: Paths, version: &'static str, carried: &[String]) -> Result<()
     let model = Arc::new(Model::parse(builtin::RIG, builtin::MOVES)?);
     let look = Look::from(&Value::Null);
     let coats = Coats::parse(builtin::COATS)?;
-    // Le lecteur d'un essai passe avant celui du système.
     let reader = sound::pick(std::env::var_os("PACHA_SOUND_PLAYER").map(std::path::PathBuf::from), sound::on_path);
     let voice = Voice::new(paths.state.join("sons"), reader);
     let options = eframe::NativeOptions {
         viewport: overlay("Pacha").with_inner_size(look.window(&model)),
         renderer: eframe::Renderer::Glow,
         event_loop_builder: Some(Box::new(|builder| {
-            // Sous Linux, toujours X11 (XWayland dans une session Wayland) : c'est là
-            // qu'une fenêtre peut choisir sa place et rester au-dessus des autres.
             #[cfg(all(unix, not(target_os = "macos")))]
             if std::env::var_os("DISPLAY").is_some() && std::env::var_os("PACHA_WAYLAND").is_none() {
                 use winit::platform::x11::EventLoopBuilderExtX11;
                 builder.with_x11();
             }
-            // Sous macOS, ni icône dans le Dock ni barre de menus, et le chat ne prend pas
-            // la main à l'application de Jonas en démarrant.
             #[cfg(target_os = "macos")]
             {
                 use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
@@ -415,7 +400,6 @@ pub fn run(paths: Paths, version: &'static str, carried: &[String]) -> Result<()
         options,
         Box::new(move |creation| {
             creation.egui_ctx.set_visuals(egui::Visuals::light());
-            // Le japonais (interface, titres de session) : une police du système en secours.
             let japanese = crate::fonts::install(&creation.egui_ctx);
             if std::env::var_os("PACHA_TRACE").is_some() {
                 note(&format!("police japonaise : {}", japanese.map_or("aucune".into(), |path| path.display().to_string())));
@@ -477,6 +461,9 @@ pub fn run(paths: Paths, version: &'static str, carried: &[String]) -> Result<()
                 bubble: None,
                 menu: false,
                 panel_height: 120.0,
+                panel_veil: None,
+                panel_seen: None,
+                panel_kind: None,
                 over: false,
                 hand: false,
                 rub: Rub::default(),
@@ -486,7 +473,6 @@ pub fn run(paths: Paths, version: &'static str, carried: &[String]) -> Result<()
                 trace: std::env::var_os("PACHA_TRACE").is_some(),
                 #[cfg(all(unix, not(target_os = "macos")))]
                 shaper: crate::shape::Shaper::new(),
-                // Seulement si la fenêtre est sous X11 (voir `event_loop_builder`).
                 #[cfg(all(unix, not(target_os = "macos")))]
                 monitors: {
                     let waker = creation.egui_ctx.clone();
@@ -496,6 +482,8 @@ pub fn run(paths: Paths, version: &'static str, carried: &[String]) -> Result<()
                 },
                 #[cfg(all(unix, not(target_os = "macos")))]
                 monitor_list: None,
+                #[cfg(all(unix, not(target_os = "macos")))]
+                clear_tries: 3,
                 shaped: false,
                 was_wide: false,
                 veil: None,
@@ -506,8 +494,6 @@ pub fn run(paths: Paths, version: &'static str, carried: &[String]) -> Result<()
     .map_err(|error| error.to_string())
 }
 
-/// Une fenêtre de surimpression : transparente, sans bord, au-dessus des autres, sans
-/// entrée dans la barre des tâches, et qui ne prend pas la main en apparaissant.
 fn overlay(title: &str) -> egui::ViewportBuilder {
     let builder = egui::ViewportBuilder::default()
         .with_title(title)
@@ -519,22 +505,14 @@ fn overlay(title: &str) -> egui::ViewportBuilder {
         .with_active(false)
         .with_has_shadow(false)
         .with_always_on_top()
-        // Sous X11, le genre « dock » : devant les fenêtres ordinaires, jamais le
-        // clavier, et derrière une fenêtre en plein écran.
         .with_window_type(egui::X11WindowType::Dock);
-    // Sous Windows, « réduire toutes les fenêtres » (Win+M) n'emporte pas le chat.
     if cfg!(windows) { builder.with_minimize_button(false).with_maximize_button(false) } else { builder }
 }
 
-/// Ce que le système garde pour lui au bord droit et au bord bas de l'écran principal,
-/// en pixels : la barre des tâches de Windows, le Dock de macOS. Le chat se pose contre,
-/// pas derrière. Ailleurs : rien (la marge du bas se règle, `marginBottom`).
 #[allow(unused_variables)]
 #[allow(unused_variables)]
 fn reserved(origin: (i32, i32), area: (u32, u32), scale: f64, announced: &[(i32, i32, u32, u32)]) -> Insets {
     let (right, bottom) = (origin.0 + area.0 as i32, origin.1 + area.1 as i32);
-    // Une zone de travail (x, y, largeur, hauteur) n'est prise que si elle tient dans l'écran
-    // où le chat se pose (elle peut être celle d'un autre écran, ou de tous à la fois).
     let inside = |(x, y, width, height): (i32, i32, i32, i32)| {
         (width > 0 && height > 0 && x >= origin.0 && y >= origin.1 && x + width <= right && y + height <= bottom)
             .then(|| Insets { left: x - origin.0, top: y - origin.1, right: right - (x + width), bottom: bottom - (y + height) })
@@ -544,7 +522,6 @@ fn reserved(origin: (i32, i32), area: (u32, u32), scale: f64, announced: &[(i32,
         use windows_sys::Win32::Foundation::RECT;
         use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW};
         let mut work = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        // SAFETY : l'appel remplit le rectangle qu'on lui prête, et rien d'autre.
         let known = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut work).cast(), 0) } != 0;
         if let Some(insets) = known.then(|| inside((work.left, work.top, work.right - work.left, work.bottom - work.top))).flatten() {
             return insets;
@@ -554,10 +531,8 @@ fn reserved(origin: (i32, i32), area: (u32, u32), scale: f64, announced: &[(i32,
     {
         use objc2_app_kit::NSScreen;
         use objc2_foundation::MainThreadMarker;
-        // Le premier écran de la liste est l'écran principal, celui de la barre de menus.
         if let Some(screen) = MainThreadMarker::new().and_then(|main| NSScreen::screens(main).iter().next().map(|screen| (screen.frame(), screen.visibleFrame()))) {
             let (frame, visible) = screen;
-            // Chez Apple l'origine est en bas à gauche, en points.
             let pixels = |points: f64| (points.max(0.0) * scale).round() as i32;
             return Insets {
                 left: pixels(visible.origin.x - frame.origin.x),
@@ -567,8 +542,6 @@ fn reserved(origin: (i32, i32), area: (u32, u32), scale: f64, announced: &[(i32,
             };
         }
     }
-    // Sous X11 : la zone de travail de cet écran parmi celles qu'annonce le gestionnaire de
-    // fenêtres ; sinon, celle de tous les écrans, coupée à celui-ci.
     let clipped = |(x, y, width, height): (i32, i32, i32, i32)| {
         (x < right && y < bottom && x + width > origin.0 && y + height > origin.1).then(|| Insets {
             left: (x - origin.0).max(0),
@@ -585,28 +558,22 @@ fn reserved(origin: (i32, i32), area: (u32, u32), scale: f64, announced: &[(i32,
         .unwrap_or_default()
 }
 
-/// Réglages de la fenêtre que seul le système sait prendre, une fois qu'elle existe.
 #[allow(unused_variables)]
 fn settle(window: &winit::window::Window) {
-    // Sous Windows : pas de cadre d'ombre autour du vide, pas d'entrée dans la barre des tâches.
     #[cfg(windows)]
     {
         use winit::platform::windows::WindowExtWindows;
         window.set_undecorated_shadow(false);
         window.set_skip_taskbar(true);
     }
-    // Sous macOS : le chat est sur tous les bureaux (Spaces), pas seulement celui où il est né.
     #[cfg(target_os = "macos")]
     {
         use objc2_app_kit::{NSView, NSWindowCollectionBehavior};
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
         if let Ok(RawWindowHandle::AppKit(handle)) = window.window_handle().map(|handle| handle.as_raw()) {
-            // SAFETY : la poignée désigne la vue de cette fenêtre, vivante tant que `window`
-            // l'est ; on est sur le fil principal, celui de la fenêtre.
             let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
             if let Some(native) = view.window() {
                 let everywhere = NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::Stationary;
-                // SAFETY : simple réglage d'une fenêtre existante.
                 unsafe { native.setCollectionBehavior(everywhere) };
             }
         }
@@ -615,133 +582,83 @@ fn settle(window: &winit::window::Window) {
 
 struct Stage {
     _lock: std::fs::File,
-    /// La version du programme, montrée en bas de la page des réglages.
     version: &'static str,
     cat: Cat,
     model: Arc<Model>,
     painter: Painter,
     player: Player,
-    /// Les pelages, et le pelage, le motif et les sons choisis.
     coats: Coats,
     prefs: Prefs,
-    /// Les libellés de la fenêtre, dans la langue du chat (celle que dit le cerveau).
     texts: Texts,
-    /// Les drapeaux des langues pour la page des réglages, peints à la première ouverture.
     flag_textures: Vec<(&'static str, String, egui::TextureHandle)>,
-    /// Le personnage de Claude Code peint pour la page (à cette densité de l'écran).
     mascot: Option<(f32, egui::TextureHandle)>,
     voice: Voice,
-    /// La page des réglages est montrée à la place du tableau.
     page: bool,
-    /// Le lancement à l'ouverture de session, tel que le système le dit (relu à chaque
-    /// ouverture de la page), et pourquoi le changer a échoué.
     startup: Startup,
     startup_on: bool,
     startup_note: Option<String>,
-    /// Le volume pendant qu'on tire le curseur, avant qu'il soit lâché.
     volume_draft: Option<u8>,
-    /// Les commandes du panneau notées en dernier dans le journal de mise au point.
     noted: Vec<(String, [i32; 4])>,
-    /// Quand le tableau (ou la page) se fermera de lui-même ; rien tant que la souris est
-    /// dessus. Et le dernier survol d'une bulle signalé au moteur.
     panel_deadline: Option<Instant>,
     bubble_hover: bool,
-    /// Journal de mise au point : réveils de la fenêtre depuis le dernier relevé, et quand.
     wakes: u32,
     wakes_since: f64,
-    /// Journal de mise au point : silhouettes peintes par le processeur depuis la dernière
-    /// note et leur temps ; passages dans `ui` (le chat assemblé) et leur temps.
     drawn: (u32, Duration),
     framed: (u32, Duration),
-    /// Journal de mise au point : lectures des zones de travail auprès de X depuis la dernière note.
     area_reads: u32,
-    /// Les zones de travail lues auprès de X, pour quels écrans et à quelle heure : relues
-    /// seulement quand les écrans changent, et au plus toutes les 5 s (une barre, un dock).
     work_cache: Option<(String, f64, Vec<(i32, i32, u32, u32)>)>,
-    /// Ce qui a demandé le réveil suivant : une animation, une échéance du chat à moins de
-    /// 200 ms, la voix.
     asked: [u32; 3],
     look: Look,
-    /// La silhouette du chat, peinte par le processeur : la forme d'entrée et « sur le
-    /// chat ? ». Repeinte seulement quand elle change (fin d'un mouvement, deux fois par
-    /// seconde pendant un mouvement hors jeu, taille, pelage).
     pixmap: Option<Pixmap>,
-    /// Les couches du chat, peintes une fois, et leurs textures : à chaque image, la carte
-    /// graphique les assemble (01/12/2026 : un chat très peu gourmand).
     sprites: Option<Sprites>,
     layer_textures: Vec<egui::TextureHandle>,
     dirty: bool,
     was_moving: bool,
-    /// Départ de l'horloge des mouvements : elle ne recule jamais, même si l'heure du
-    /// système est corrigée.
     epoch: Instant,
-    /// Dernière fois que la forme d'entrée a été posée (horloge des mouvements).
     #[cfg(all(unix, not(target_os = "macos")))]
     shape_at: f64,
-    /// Taille du dernier rendu annoncé dans le journal de mise au point.
     rendered: Option<(u32, u32)>,
-    /// Heure (horloge des mouvements) du dernier dessin du chat : pendant qu'il bouge, il
-    /// n'est pas redessiné plus de 30 fois par seconde, même si la souris va plus vite.
     drawn_at: f64,
-    /// Mode sans échec : le chat ne joue aucune animation.
     safe: bool,
-    /// Taille de la fenêtre, écrans et place voulue pour lesquels elle a été placée.
     placed_for: Option<String>,
-    /// Place de la fenêtre du chat à l'écran, en points.
     anchor: Option<egui::Rect>,
-    /// L'écran où elle est posée : sa zone utile et son nom.
     screen: Option<Screen>,
     screen_name: Option<String>,
-    /// Les zones utiles de tous les écrans (sous Linux ; ailleurs, l'écran principal seul).
     areas: Vec<Area>,
-    /// La place retenue du chat : un écran et une fraction de son sol, là où un jeu ou la
-    /// main l'a laissé ; rien : dans son coin, à droite de l'écran principal.
     home: Option<Home>,
-    /// La partie de laser en cours ; celle qu'on vient de proposer au cerveau ; et la
-    /// demande de jouer, en attente de la prochaine image.
     game: Option<Game>,
     offered: Option<Game>,
     play_wanted: bool,
-    /// Dernier état rendu par le moteur (sessions, pastille, quotas…).
     state: Value,
     bubble: Option<Bubble>,
     menu: bool,
     panel_height: f32,
+    panel_veil: Option<Veil>,
+    panel_seen: Option<u64>,
+    panel_kind: Option<(bool, bool, Option<i64>)>,
     over: bool,
-    /// La main du pointeur est montrée (sur le chat ou sur sa pastille).
     hand: bool,
     rub: Rub,
-    /// Journal de mise au point : la dernière place notée de la pastille (nombre, centre, rayon).
     badge_noted: Option<(u64, i32, i32)>,
-    /// Un appui sur le chat, pas encore relâché : quand (horloge des mouvements) et où (dans la fenêtre).
     pressed: Option<(f64, egui::Pos2)>,
     quit: bool,
-    /// Journal de mise au point sur la sortie d'erreur (variable PACHA_TRACE).
     trace: bool,
-    /// Sous X11 : de quoi donner à la fenêtre la forme du chat pour la souris.
     #[cfg(all(unix, not(target_os = "macos")))]
     shaper: Option<crate::shape::Shaper>,
-    /// Sous X11 : les écrans lus à RandR, et le guet qui réveille le chat quand ils changent.
     #[cfg(all(unix, not(target_os = "macos")))]
     monitors: Option<crate::monitors::Monitors>,
-    /// Les derniers écrans lus, et quand (horloge des mouvements) : relus à chaque changement
-    /// annoncé, et au plus toutes les 5 s au cas où une annonce manquerait.
     #[cfg(all(unix, not(target_os = "macos")))]
     monitor_list: Option<(Vec<crate::monitors::Monitor>, f64)>,
-    /// Faux tant que la forme d'entrée ne correspond pas à ce qui est dessiné.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    clear_tries: u8,
     shaped: bool,
-    /// La fenêtre était la bande de jeu à l'image précédente.
     was_wide: bool,
-    /// Sous le voile : la fenêtre change de taille et de place, le chat n'est pas montré.
     veil: Option<Veil>,
-    /// Où la fenêtre a été posée en dernier, en pixels.
     placed_at: Option<(i32, i32)>,
 }
 
-/// Fermeture automatique des fenêtres : les crans de la page, en millisecondes (rien : jamais).
 const CLOSE_CHOICES: [Option<u32>; 8] = [Some(5000), Some(10000), Some(20000), Some(30000), Some(60000), Some(120000), Some(180000), None];
 
-/// Le nom d'un cran, dans la langue du chat : « 5 s », « 1 min », « Jamais ».
 fn close_label(texts: &Texts, close_ms: Option<u32>) -> String {
     match close_ms {
         Some(ms) if ms < 60000 => texts.fill("settings.seconds", &[("n", &(ms / 1000).to_string())]),
@@ -750,28 +667,20 @@ fn close_label(texts: &Texts, close_ms: Option<u32>) -> String {
     }
 }
 
-/// Les langues que la préférence accepte.
 const LANGUAGE_VALUES: [&str; 4] = ["auto", "fr", "en", "ja"];
 
-/// Le cran d'une durée ; une durée hors crans vaut 10 s.
 fn close_index(close_ms: Option<u32>) -> usize {
     CLOSE_CHOICES.iter().position(|ms| *ms == close_ms).unwrap_or(1)
 }
 
-/// Les choix de la page des réglages, tels que le chef d'orchestre les renvoie. Un
-/// pelage ou un motif inconnu, un volume hors de 0 à 100 : la valeur par défaut.
 #[derive(Debug, Clone, PartialEq)]
 struct Prefs {
     coat: String,
     pattern: String,
     sound: bool,
     volume: u8,
-    /// Fermeture automatique des fenêtres (rien : jamais).
     close_ms: Option<u32>,
-    /// Branché sur Claude Code ; rien : on ne sait pas, ou pas de Claude Code.
     hooked: Option<bool>,
-    /// La langue choisie (« auto » : celle du système), celle que le chat parle, et celle
-    /// que donnerait « auto ».
     language: String,
     language_shown: String,
     language_system: String,
@@ -803,7 +712,6 @@ impl Prefs {
             pattern: pattern.map_or(defaults.pattern, String::from),
             sound: value["sound"].as_bool().unwrap_or(defaults.sound),
             volume: value["volume"].as_u64().filter(|volume| *volume <= 100).map_or(defaults.volume, |volume| volume as u8),
-            // `null` : jamais ; absente ou hors crans : la valeur par défaut.
             close_ms: match value.get("closeMs") {
                 Some(Value::Null) => None,
                 Some(ms) => ms
@@ -821,44 +729,34 @@ impl Prefs {
     }
 }
 
-/// Ce que Jonas a fait dans le panneau.
 #[derive(Default)]
 struct Outcome {
     actions: Vec<Value>,
     close_menu: bool,
     quit: bool,
     height: f32,
-    /// Les commandes montrées et leur place dans le panneau (pour le journal des essais).
     controls: Vec<(String, egui::Rect)>,
-    /// Ouvrir la page des réglages ; revenir au tableau.
     settings: bool,
     back: bool,
-    /// Lancer (ou non) le chat à l'ouverture de session.
     startup: Option<bool>,
-    /// Le curseur de volume bouge ; il est lâché à cette valeur.
     volume_draft: Option<u8>,
     try_volume: Option<u8>,
-    /// La souris est sur le panneau.
     hovered: bool,
+    hidden: bool,
 }
 
-/// Ce que montre la page des réglages.
 struct PageView {
-    /// Identifiant, libellé, teinte principale, teinte claire.
     coats: Vec<(String, String, [u8; 3], [u8; 3])>,
     prefs: Prefs,
     volume: u8,
     startup_on: bool,
     startup_note: Option<String>,
     version: &'static str,
-    /// Les drapeaux des langues : code, nom dans la langue même, image.
     flags: Vec<(&'static str, String, egui::TextureId)>,
-    /// Le personnage de Claude Code, après « Branché sur Claude Code » : image et taille en points.
     mascot: Option<(egui::TextureId, egui::Vec2)>,
 }
 
 impl Stage {
-    /// L'heure des mouvements, en secondes.
     fn time(&self) -> f64 {
         self.epoch.elapsed().as_secs_f64()
     }
@@ -886,8 +784,6 @@ impl Stage {
                     self.look = look;
                     self.placed_for = None;
                     self.dirty = true;
-                    // En pleine partie, le terrain donné au début ne vaut plus : le jeu se
-                    // range, et c'est en se rangeant que la fenêtre prend sa nouvelle taille.
                     let running = self.game.as_ref().is_some_and(|game| !game.over);
                     if running || self.offered.is_some() {
                         self.report(self.cat.play(None));
@@ -924,6 +820,9 @@ impl Stage {
             "startPlay" => {
                 self.play_wanted = !self.safe;
                 self.menu = false;
+                if self.trace {
+                    note(&format!("jeu : demandé{}", if self.safe { " (sans échec : refusé)" } else { "" }));
+                }
             }
             "resetHome" => {
                 self.home = None;
@@ -935,8 +834,6 @@ impl Stage {
         }
     }
 
-    /// Les choix de la page des réglages : un autre pelage ou motif redessine le chat
-    /// (rien de plus à chaque image) ; les sons suivent.
     fn apply_prefs(&mut self, value: &Value) {
         let prefs = Prefs::from(value, &self.coats);
         if prefs.coat != self.prefs.coat || prefs.pattern != self.prefs.pattern {
@@ -953,7 +850,6 @@ impl Stage {
                         note(&format!("pelage {} · motif {}", prefs.coat, prefs.pattern));
                     }
                 }
-                // Le chat garde son dessin d'avant.
                 Err(error) => note(&format!("pelage {} · motif {} : {error}", prefs.coat, prefs.pattern)),
             }
         }
@@ -974,7 +870,6 @@ impl Stage {
             note(&format!("chat : {} {name} à {at:.1} s", command["type"].as_str().unwrap_or_default()));
         }
         match command["type"].as_str() {
-            // Le cerveau accepte la partie proposée : la fenêtre se déroule en bande de jeu.
             Some("playing") => {
                 if let Some(game) = self.offered.take() {
                     let size = egui::vec2(game.terrain.width, game.terrain.height);
@@ -986,7 +881,6 @@ impl Stage {
                     }
                 }
             }
-            // Les déplacements : course au sol, saut, escalade le long d'un bord.
             Some(kind @ ("move" | "leap" | "climb")) => {
                 let trace = self.trace;
                 if let Some(game) = self.game.as_mut().filter(|game| !game.over) {
@@ -1008,10 +902,17 @@ impl Stage {
             }
             Some("wall") => {
                 if let Some(game) = self.game.as_mut().filter(|game| !game.over) {
-                    game.wall = command["side"].as_str().map(|side| side == "right");
+                    let wall = command["side"].as_str().map(|side| side == "right");
+                    let tilt = tilt_toward(game.tilt.as_ref(), game.wall, wall, at);
+                    let turned = tilt != game.tilt;
+                    game.tilt = tilt;
+                    game.wall = wall;
                     self.dirty = true;
                     if self.trace {
                         note(&format!("jeu : mur {}", command["side"]));
+                        if let Some(tilt) = tilt.filter(|_| turned) {
+                            note(&format!("jeu : pivote {} en {:.2} s", if tilt.to > 0.5 { "contre le mur" } else { "sur ses pattes" }, tilt.seconds));
+                        }
                     }
                 }
             }
@@ -1020,7 +921,6 @@ impl Stage {
                     game.right = command["right"].as_bool().unwrap_or(false);
                 }
             }
-            // La partie est finie : le chat reste où elle l'a mené, la fenêtre reprend sa taille.
             Some("played") => {
                 self.offered = None;
                 let size = self.look.window(&self.model);
@@ -1030,15 +930,13 @@ impl Stage {
                     let ground = floor_at(&game.terrain.floors, here).map_or(0.0, |floor| floor.ground);
                     game.motion = Motion::still((here, ground));
                     game.wall = None;
+                    game.tilt = None;
                     game.over = true;
                     game.dot = None;
-                    // Il reste là où le jeu l'a mené, et s'en souviendra ; s'il n'a pas
-                    // bougé, il est toujours à sa place d'avant, et rien ne change.
                     let moved = (here - game.origin).abs() >= 1.0;
                     if self.trace {
                         note(&format!("jeu : fini, {} prise(s), chat en {here:.0}{}", command["catches"], if moved { "" } else { " (il n'a pas bougé)" }));
                     }
-                    // Sa place : l'écran sous son milieu, et la fraction de son sol.
                     if let Some(home) = moved.then(|| home_after(&game.terrain, &game.areas, here, MIDDLE * scale, size.x)).flatten() {
                         self.report(self.cat.action(json!({"type": "home", "screen": home.screen, "fraction": home.fraction})));
                         self.home = Some(home);
@@ -1072,9 +970,6 @@ impl Stage {
         self.dirty = true;
     }
 
-    /// Les écrans lus à RandR, sous X11 : (nom, x, y, largeur, hauteur, principal). Relus quand
-    /// le guet a vu un changement, ou au bout de 5 s ; une lecture vide (au milieu d'un
-    /// changement) garde la précédente. Rien ailleurs, ou si X ne répond pas : winit les donne.
     #[cfg(all(unix, not(target_os = "macos")))]
     fn read_monitors(&mut self, now: f64) -> Option<Vec<(String, i32, i32, u32, u32, bool)>> {
         let monitors = self.monitors.as_ref()?;
@@ -1097,21 +992,14 @@ impl Stage {
         None
     }
 
-    /// Pose la fenêtre au bord bas de l'écran, à droite, et retient où elle est.
     fn place(&mut self, frame: &eframe::Frame) {
         let Some(window) = frame.winit_window() else { return };
-        // La taille intérieure : la fenêtre n'a pas de cadre, et winit estime celui-ci par deux
-        // lectures de la géométrie qu'un changement de taille peut séparer (il l'a cru, une
-        // fois, de 2136 x 595 pixels, et l'a gardé en mémoire).
         let size = window.inner_size();
         if size.width == 0 {
             return;
         }
         let scale = window.scale_factor();
         let now = self.time();
-        // Tous les écrans sous Linux ; ailleurs, l'écran principal seul (conception du 01/12/2026).
-        // Chacun : (nom, origine, taille, principal). Sous X11, lus à RandR par le chat lui-même
-        // (voir monitors.rs : la liste de winit pouvait garder un écran désactivé).
         let monitors: Vec<(String, winit::dpi::PhysicalPosition<i32>, winit::dpi::PhysicalSize<u32>, bool)> = match self.read_monitors(now) {
             Some(list) => list
                 .into_iter()
@@ -1131,7 +1019,6 @@ impl Stage {
                     .collect()
             }
         };
-        // Les zones de travail : une question à X, pas à chaque image.
         let geometry = format!("{scale} {}", monitors.iter().map(|monitor| format!("{monitor:?}")).collect::<Vec<_>>().join(";"));
         if self.work_cache.as_ref().is_none_or(|(known, at, _)| *known != geometry || now - at > 5.0) {
             #[cfg(all(unix, not(target_os = "macos")))]
@@ -1157,7 +1044,6 @@ impl Stage {
             }
             self.areas = areas;
         }
-        // Rien n'a changé depuis la dernière fois : ni la fenêtre, ni les écrans, ni la place voulue.
         let key = format!("{}x{} {:?} {:?} {}", size.width, size.height, self.areas, self.home, (scale * 1000.0) as i64);
         if self.placed_for.as_deref() == Some(key.as_str()) {
             return;
@@ -1169,11 +1055,8 @@ impl Stage {
         let screen = work_screen((origin.x, origin.y), (monitor_size.width, monitor_size.height), insets, scale);
         self.screen_name = Some(area.name.clone());
         self.screen = Some(screen);
-        // Les écrans ont changé en pleine partie (un écran débranché, une résolution, une
-        // barre) : le terrain donné au début ne vaut plus, le jeu se range.
         if self.game.as_ref().is_some_and(|game| !game.over && game.areas != self.areas) {
             self.report(self.cat.play(None));
-            // Porté ou tombant : il est posé tout de suite sur le sol sous lui.
             if let Some(game) = self.game.as_mut().filter(|game| game.carried.is_some() || game.falling) {
                 let x = game.motion.to.0;
                 let ground = floor_at(&game.terrain.floors, x).map_or(0.0, |floor| floor.ground);
@@ -1182,10 +1065,6 @@ impl Stage {
                 game.motion = Motion::still((x, ground));
             }
         }
-        // Trois places : la bande de jeu, sur toute la largeur ; là où un jeu a laissé le
-        // chat ; ou son coin, à droite. C'est la largeur réelle de la fenêtre qui dit si
-        // elle est (encore, ou déjà) la bande d'une partie : elle ne bouge qu'une fois sa
-        // taille prise.
         let strip = self.game.as_ref().filter(|game| game.fills((size.width as f64 / scale) as f32, (size.height as f64 / scale) as f32));
         let left = origin.x + insets.left;
         let (x, y) = if let Some(game) = strip {
@@ -1212,55 +1091,47 @@ impl Stage {
         }
     }
 
-    /// La place de l'image du chat dans la fenêtre : toute la fenêtre, sauf pendant un
-    /// jeu, où la fenêtre couvre l'écran et le chat s'y déplace, saute et grimpe.
     fn cat_rect(&self, rect: egui::Rect, at: f64) -> egui::Rect {
         let (Some(game), Some(anchor)) = (&self.game, self.anchor) else { return rect };
         let scale = self.look.scale(&self.model);
         let (x, y) = game.motion.at(at);
-        // Contre un bord : une image carrée, le point d'appui collé au bord, assez haut pour
-        // que le chat tourné ne passe pas sous le sol.
-        // Le bas le plus bas du terrain, dans la fenêtre telle qu'elle est posée à cet instant.
         let base = rect.top() + game.terrain.top + game.terrain.base - anchor.top();
-        if let Some(right) = game.wall {
-            let side = CLING_SIDE * scale;
+        let size = self.look.window(&self.model);
+        if let Some((right, weight)) = game.lean(at) {
             let terrain = &game.terrain;
             let wall = if right { rect.left() + terrain.left + terrain.width - anchor.left() } else { rect.left() + terrain.left - anchor.left() };
             let ground = floor_at(&terrain.floors, if right { terrain.width } else { 0.0 }).map_or(0.0, |floor| floor.ground);
             let support = egui::pos2(wall, base - ground - cling_support(y - ground, scale));
-            let at_image = egui::vec2(if right { side - CLING_PAD * scale } else { CLING_PAD * scale }, CLING_UP * scale);
-            return egui::Rect::from_min_size(support - at_image, egui::vec2(side, side));
+            let stand = egui::pos2(rect.left() + terrain.left + x - anchor.left(), base - size.y - y + (TOP + self.model.ground) * scale);
+            return leaning(stand, support, right, weight, scale, self.model.ground).1;
         }
-        let size = self.look.window(&self.model);
-        // Milieu du chat à l'écran, moins le bord gauche de la fenêtre telle qu'elle est
-        // posée à cet instant (plein écran, ou encore petite) : le chat ne saute pas quand
-        // elle change ; et sa hauteur au-dessus du sol.
-        let left = game.terrain.left + x - self.view(1.0).x(&self.model, MIDDLE) - anchor.left();
-        // Suspendu, ses pattes pendent sous la ligne du sol : l'image s'allonge vers le bas.
+        let left = game.terrain.left + x - self.view(1.0, at).x(&self.model, MIDDLE) - anchor.left();
         let extra = if game.carried.is_some() || game.falling { HELD_EXTRA * scale } else { 0.0 };
         egui::Rect::from_min_size(egui::pos2(rect.left() + left.round(), (base - size.y - y).round()), size + egui::vec2(0.0, extra.round()))
     }
 
-    /// Propose une partie au cerveau, avec le terrain : où est le chat, jusqu'où il peut aller,
-    /// et le sol de tous les écrans.
     fn offer_game(&mut self) {
-        let Some(anchor) = self.anchor else { return };
-        let Some(terrain) = terrain(&self.areas) else { return };
+        let Some(anchor) = self.anchor else {
+            self.note_play("pas encore de place");
+            return;
+        };
+        let Some(terrain) = terrain(&self.areas) else {
+            self.note_play("pas d'écran");
+            return;
+        };
         if self.game.is_some() || self.offered.is_some() {
+            self.note_play(if self.game.is_some() { "une partie est déjà là" } else { "une proposition attend déjà sa réponse" });
             return;
         }
         let scale = self.look.scale(&self.model);
         let window = self.look.window(&self.model);
         let here = anchor.left() - terrain.left + MIDDLE * scale;
-        // La fenêtre du chat, une fois la partie finie, doit tenir dans le terrain où qu'il s'arrête.
         let (low, high) = (MIDDLE * scale, terrain.width - (self.model.canvas.0 - MIDDLE + RIGHT) * scale);
-        // Il faut de la place pour courir : au moins la largeur d'un chat de plus.
         if high - low < window.x {
+            self.note_play("pas la place de courir");
             return;
         }
         let ground = floor_at(&terrain.floors, here).map_or(0.0, |floor| floor.ground);
-        // Chaque marche : la hauteur que le chat peut atteindre au-dessus d'elle (sa propre
-        // taille ôtée du haut de son écran).
         let floors: Vec<Value> = terrain
             .floors
             .iter()
@@ -1274,6 +1145,7 @@ impl Stage {
             origin: here,
             motion: Motion::still((here, ground)),
             wall: None,
+            tilt: None,
             right: false,
             dot: None,
             sent: 0.0,
@@ -1285,26 +1157,25 @@ impl Stage {
             abandoned: false,
         });
         self.report(self.cat.play(Some(field)));
+        if self.trace {
+            note("jeu : partie proposée au cerveau");
+        }
     }
 
-    /// Comment le dessin se pose dans l'image du chat, à tant de points d'image par point d'écran.
-    fn view(&self, density: f32) -> View {
+    fn note_play(&self, why: &str) {
+        if self.trace {
+            note(&format!("jeu : demande sans suite, {why}"));
+        }
+    }
+
+    fn view(&self, density: f32, at: f64) -> View {
         let scale = self.look.scale(&self.model) * density;
-        // Contre un bord : tourné d'un quart de tour, tête en haut, pattes contre le mur.
-        if let Some(right) = self.game.as_ref().and_then(|game| game.wall) {
-            let support = (if right { CLING_SIDE - CLING_PAD } else { CLING_PAD }, CLING_UP);
-            return View {
-                scale,
-                dx: (support.0 - MIDDLE) * scale,
-                dy: (support.1 - self.model.ground) * scale,
-                flip: right,
-                turn: if right { -90.0 } else { 90.0 },
-            };
+        if let Some((right, weight)) = self.game.as_ref().and_then(|game| game.lean(at)) {
+            return leaning(egui::Pos2::ZERO, egui::Pos2::ZERO, right, weight, scale, self.model.ground).0;
         }
         View::framed(scale, TOP, RIGHT, self.game.as_ref().is_some_and(|game| game.right))
     }
 
-    /// Dessine le chat dans son image et la donne à la fenêtre.
     fn render(&mut self, ctx: &egui::Context, rect: egui::Rect, at: f64) {
         let density = ctx.pixels_per_point();
         let (width, height) = ((rect.width() * density).round() as u32, (rect.height() * density).round() as u32);
@@ -1318,7 +1189,7 @@ impl Stage {
             note(&format!("rendu {width}x{height}"));
             self.rendered = Some((width, height));
         }
-        let view = self.view(density);
+        let view = self.view(density, at);
         let Some(pixmap) = self.pixmap.as_mut() else { return };
         let started = Instant::now();
         pixmap.fill(Color::TRANSPARENT);
@@ -1327,8 +1198,6 @@ impl Stage {
         self.drawn.1 += started.elapsed();
     }
 
-    /// Les couches du chat, peintes une fois à deux fois l'échelle de l'écran, et données à
-    /// la carte graphique : refaites quand l'échelle ou le pelage change.
     fn ensure_layers(&mut self, ctx: &egui::Context) {
         let scale = self.look.scale(&self.model) * ctx.pixels_per_point() * 2.0;
         if self.sprites.as_ref().is_some_and(|sprites| (sprites.scale - scale).abs() < 1e-4) {
@@ -1352,12 +1221,10 @@ impl Stage {
         self.sprites = Some(sprites);
     }
 
-    /// Le chat, assemblé par la carte graphique dans `rect` : un quadrilatère par couche.
     fn paint_layers(&self, ui: &egui::Ui, rect: egui::Rect, at: f64) {
         let Some(sprites) = &self.sprites else { return };
-        let view = self.view(1.0);
+        let view = self.view(1.0, at);
         let mut values = self.player.values(at);
-        // Pendant le jeu, les yeux suivent le point rouge au lieu de nous regarder.
         let dot = self.game.as_ref().filter(|game| !game.over && game.carried.is_none()).and_then(|game| game.dot);
         if let (Some(dot), Some(eyes)) = (dot, self.model.part("eyes")) {
             let eye = locate(&self.model, &values, eyes, self.model.parts[eyes].pivot);
@@ -1379,7 +1246,6 @@ impl Stage {
         }
     }
 
-    /// Sous X11, donne à la fenêtre la forme du chat : le vide autour laisse passer les clics.
     #[cfg(all(unix, not(target_os = "macos")))]
     fn shape(&mut self, frame: &eframe::Frame, density: f32, at: f64) {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1389,7 +1255,8 @@ impl Stage {
             Ok(RawWindowHandle::Xcb(handle)) => handle.window.get(),
             _ => return,
         };
-        // La pastille est dessinée par-dessus l'image du chat : elle reçoit aussi la souris.
+        let size = window.inner_size();
+        let size = (size.width, size.height);
         let mut extra = Vec::new();
         if self.state["badge"]["count"].as_u64().is_some_and(|count| count > 0) {
             if let Some(head) = self.model.part("head") {
@@ -1405,8 +1272,6 @@ impl Stage {
                 });
             }
         }
-        // Pendant un jeu, la souris est le point rouge : les zones utiles de tous les écrans
-        // la reçoivent (pas les barres du système, ni les recoins sans écran).
         if let Some(game) = self.game.as_ref().filter(|game| !game.over) {
             let pixels = |value: f32| (value * density).round();
             let rects: Vec<(i16, i16, u16, u16)> = game
@@ -1417,26 +1282,24 @@ impl Stage {
                     (x as i16, y as i16, pixels(area.width) as u16, pixels(area.height) as u16)
                 })
                 .collect();
-            shaper.cover(id, &rects);
+            shaper.cover(id, size, &rects);
             if self.trace {
                 note(&format!("forme : les écrans, à {at:.3} s"));
             }
             return;
         }
-        shaper.apply(id, pixmap, &extra);
+        shaper.apply(id, size, pixmap, &extra);
         if self.trace {
             note(&format!("forme : la silhouette {}x{}, à {at:.3} s", pixmap.width(), pixmap.height()));
         }
     }
 
-    /// Pendant un jeu : le point rouge suit la souris dans la bande, un clic finit la partie.
     fn play_input(&mut self, ctx: &egui::Context, response: &egui::Response, strip: egui::Rect, at: f64) {
         let hover = response.hover_pos();
         let mut send = None;
         if let Some(game) = self.game.as_mut() {
             if game.dot != hover {
                 game.dot = hover;
-                // En points d'écran, puis mesuré depuis le bord gauche du terrain et le bas le plus bas.
                 let corner = self.anchor.map_or(strip.min, |anchor| anchor.min);
                 let terrain = &game.terrain;
                 game.unsent = Some(hover.map(|position| {
@@ -1445,8 +1308,6 @@ impl Stage {
                 }));
             }
             if let Some(place) = game.unsent {
-                // Le point sorti de la bande se dit tout de suite ; ses déplacements, au
-                // plus dix fois par seconde (le dernier n'est jamais perdu).
                 let wait = POINTER_GAP - (at - game.sent);
                 if place.is_none() || wait <= 0.0 {
                     game.sent = at;
@@ -1460,10 +1321,6 @@ impl Stage {
         if let Some(place) = send {
             self.report(self.cat.pointer(place));
         }
-        // Un clic range le jeu dès l'appui : en jouant, la souris bouge, et un clic n'est pas
-        // reconnu comme tel si elle a filé avant le relâchement. La fenêtre couvre toute la
-        // zone de jeu : tout appui qu'elle reçoit est sur elle (egui ne la dit pas encore
-        // « survolée » dans l'image de l'appui).
         let pressed = ctx.input(|input| input.pointer.any_pressed());
         if self.trace {
             let (down, up) = ctx.input(|input| (input.pointer.any_pressed(), input.pointer.any_released()));
@@ -1479,8 +1336,6 @@ impl Stage {
         }
     }
 
-    /// Demande une autre taille de fenêtre : le voile tombe, la taille part à la fin de cette
-    /// image, et la fenêtre est posée à sa place une fois à cette taille (voir veil.rs).
     fn resize(&mut self, ctx: &egui::Context, size: egui::Vec2) {
         let at = self.time();
         let send = match self.veil.as_mut() {
@@ -1490,7 +1345,6 @@ impl Stage {
                 true
             }
         };
-        // Elle part à la fin de cette image, qui ne montrera pas le chat.
         if send {
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
         }
@@ -1500,8 +1354,6 @@ impl Stage {
         }
     }
 
-    /// Le voile, à cette image : il se lève une image après
-    /// que la fenêtre est vue à la taille et à la place demandées (ou au bout du délai).
     fn lift_veil(&mut self, ctx: &egui::Context, frame: &eframe::Frame, at: f64) {
         let Some(veil) = self.veil.as_mut() else { return };
         let in_place = frame.winit_window().is_none_or(|window| {
@@ -1525,8 +1377,6 @@ impl Stage {
         }
     }
 
-    /// Le chat est attrapé, le pointeur en `pointer` (points d'écran) : la fenêtre couvre tous
-    /// les écrans, comme pour un jeu, et il pend sous la main.
     fn start_carry(&mut self, ctx: &egui::Context, pointer: egui::Pos2) {
         let (Some(anchor), Some(terrain)) = (self.anchor, terrain(&self.areas)) else { return };
         let scale = self.look.scale(&self.model);
@@ -1540,6 +1390,7 @@ impl Stage {
             origin: x,
             motion: Motion::still((x, ground)),
             wall: None,
+            tilt: None,
             right: false,
             dot: None,
             sent: 0.0,
@@ -1562,7 +1413,6 @@ impl Stage {
         }
     }
 
-    /// Pendant un transport : le chat suit la main ; lâché, il tombe, puis se pose.
     fn carry_input(&mut self, ctx: &egui::Context, whole: egui::Rect, at: f64) {
         let corner = self.anchor.map_or(whole.min, |anchor| anchor.min);
         let (latest, down, moved) = ctx.input(|input| {
@@ -1572,8 +1422,6 @@ impl Stage {
         let size = self.look.window(&self.model);
         let (low, high_margin) = (MIDDLE * scale, (self.model.canvas.0 - MIDDLE + RIGHT) * scale);
         let trace = self.trace;
-        // Sous le voile, la fenêtre n'est pas encore là où `corner` la croit : la main reste
-        // où elle était (le pointeur tenu ne bouge pas, ou bougera encore).
         let veiled = self.veil.is_some();
         if trace {
             let seen: Vec<String> = ctx.input(|input| input.events.iter().filter_map(|event| match event {
@@ -1598,8 +1446,6 @@ impl Stage {
                 self.dirty = true;
             }
             if !down {
-                // Lâché : il tombe tout droit jusqu'au sol sous lui ; sa fenêtre devra tenir
-                // dans le terrain, où qu'il tombe.
                 let (x, y) = game.motion.at(at);
                 let x = x.clamp(low, (game.terrain.width - high_margin).max(low));
                 let ground = floor_at(&game.terrain.floors, x).map_or(0.0, |floor| floor.ground);
@@ -1615,8 +1461,6 @@ impl Stage {
         if !game.falling || game.motion.gliding(at) {
             return;
         }
-        // Au sol : la fenêtre reprend sa taille, sur l'écran où il est tombé. Reposé là où on
-        // l'a pris (une prise sans bouger), sa place retenue ne change pas.
         game.falling = false;
         game.over = true;
         let here = game.motion.to.0;
@@ -1634,7 +1478,6 @@ impl Stage {
         }
     }
 
-    /// Vrai si ce point de la fenêtre (en points) est sur le chat, pas dans le vide autour.
     fn on_cat(&self, ctx: &egui::Context, rect: egui::Rect, position: egui::Pos2) -> bool {
         let Some(pixmap) = &self.pixmap else { return false };
         let density = ctx.pixels_per_point();
@@ -1645,31 +1488,24 @@ impl Stage {
         pixmap.pixel(x as u32, y as u32).is_some_and(|pixel| pixel.alpha() > 24)
     }
 
-    /// La pastille : combien de sessions attendent un regard, accrochée à la tête.
-    /// La pastille, si elle est montrée : le point où elle s'accroche, l'échelle (points par
-    /// unité du dessin), le nombre qu'elle porte, et si elle est urgente.
     fn badge_spot(&self, rect: egui::Rect, at: f64) -> Option<(egui::Pos2, f32, u64, bool)> {
         let badge = &self.state["badge"];
         let count = badge["count"].as_u64().filter(|count| *count > 0)?;
         let head = self.model.part("head")?;
-        let view = self.view(1.0);
+        let view = self.view(1.0, at);
         let (x, y) = locate(&self.model, &self.player.values(at), head, BADGE_AT);
         let point = egui::pos2(rect.left() + view.x(&self.model, x), rect.top() + view.dy + y * view.scale);
         Some((point, view.scale, count, badge["tone"] == "urgent"))
     }
 
-    /// Le rayon de la pastille, en points (un rond, comme avant : choix de Jonas du 01/12/2026).
     fn badge_radius(&self) -> f32 {
         (11.0 * (self.look.height / 170.0)).max(8.0)
     }
 
-    /// Vrai si ce point de la fenêtre est sur la pastille (une petite marge autour).
     fn on_badge(&self, rect: egui::Rect, at: f64, position: egui::Pos2) -> bool {
         self.badge_spot(rect, at).is_some_and(|(center, ..)| position.distance(center) <= self.badge_radius() + 4.0)
     }
 
-    /// La pastille : combien de sessions attendent un regard, en rouge quand l'une d'elles
-    /// l'attend ; un clic dessus ouvre le tableau.
     fn badge(&mut self, ui: &egui::Ui, rect: egui::Rect, at: f64) {
         let Some((center, _, count, urgent)) = self.badge_spot(rect, at) else { return };
         let radius = self.badge_radius();
@@ -1690,19 +1526,29 @@ impl Stage {
         );
     }
 
-    /// Le panneau au-dessus du chat : la bulle, ou le tableau des sessions.
     fn panel(&mut self, ctx: &egui::Context) {
         let Some(anchor) = self.anchor else { return };
         let scale = self.look.scale(&self.model);
-        // La pointe de la bulle vise le dessus de la tête du chat assis.
         let tip = egui::pos2(anchor.left() + 185.0 * scale, anchor.top() + (TOP + EARS - 4.0) * scale);
         let left = (anchor.right() - PANEL_WIDTH).min(tip.x - 60.0).max(0.0);
         let height = self.panel_height;
-        let builder = overlay("Pacha")
-            .with_inner_size([PANEL_WIDTH, height])
-            .with_position([left, tip.y - height]);
+        let place = egui::pos2(left, tip.y - height);
+        let builder = overlay("Pacha").with_inner_size([PANEL_WIDTH, height]).with_position(place);
+        let frame_nr = ctx.cumulative_frame_nr();
+        let fresh = self.panel_seen.is_none_or(|seen| seen + 1 < frame_nr);
+        self.panel_seen = Some(frame_nr);
+        let kind = (self.menu, self.menu && self.page, if self.menu { None } else { self.bubble.as_ref().map(|bubble| bubble.id) });
+        let now = self.time();
+        if fresh || self.panel_kind != Some(kind) {
+            self.panel_veil = Some(Veil::new((PANEL_WIDTH, height), now));
+        }
+        self.panel_kind = Some(kind);
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if fresh {
+            self.clear_tries = 3;
+        }
+        let mut veil = self.panel_veil.take();
         let (bubble, state, menu, moved) = (self.bubble.clone(), self.state.clone(), self.menu, self.home.is_some());
-        // Les drapeaux de la page, peints une fois (à deux fois la taille affichée, pour rester nets).
         if menu && self.page && self.flag_textures.is_empty() {
             for (code, name) in languages() {
                 if let Some(pixmap) = flags::flag(code, 40) {
@@ -1711,7 +1557,6 @@ impl Stage {
                 }
             }
         }
-        // Le personnage de Claude Code, peint à la résolution de l'écran (12 points de haut).
         let ppp = ctx.pixels_per_point();
         if menu && self.page && self.mascot.as_ref().is_none_or(|(known, _)| (*known - ppp).abs() > 0.01) {
             let height = (12.0 * ppp).round().max(5.0) as u32;
@@ -1741,11 +1586,22 @@ impl Stage {
         let tail_x = tip.x - left;
         let trace = self.trace;
         let texts = &self.texts;
+        let clock = now;
         let outcome = ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("pacha-panneau"), builder, |ui, _class| {
+            let in_place = ui.input(|input| input.viewport().inner_rect).is_some_and(|rect| {
+                (rect.left() - place.x).abs() <= 1.0 && (rect.top() - place.y).abs() <= 1.0 && (rect.width() - PANEL_WIDTH).abs() <= 1.0 && (rect.height() - height).abs() <= 1.0
+            });
+            let hidden = veil.as_mut().is_some_and(|veil| veil.after(in_place, clock) == After::Hidden);
+            if hidden {
+                ui.set_invisible();
+            }
             if trace {
                 let (hover, pressed, released) = ui.input(|input| (input.pointer.hover_pos(), input.pointer.any_pressed(), input.pointer.any_released()));
                 if pressed || released {
                     note(&format!("panneau : pointeur {hover:?}, appui {pressed}, relâche {released}, taille {:?}", ui.max_rect().size()));
+                }
+                for line in button_events(ui.ctx()) {
+                    note(&format!("panneau à {clock:.3} s : {line}"));
                 }
             }
             let mut outcome = if let Some(page) = &page {
@@ -1758,18 +1614,29 @@ impl Stage {
                 Outcome::default()
             };
             outcome.hovered = ui.input(|input| input.pointer.hover_pos().is_some());
+            outcome.hidden = hidden;
             outcome
         });
+        if !outcome.hidden && veil.take().is_some() && trace {
+            note(&format!("panneau : montré à {now:.3} s"));
+        }
         if (outcome.height - self.panel_height).abs() > 0.5 && outcome.height > 0.0 {
             self.panel_height = outcome.height;
+            match veil.as_mut() {
+                Some(veil) => {
+                    veil.retarget((PANEL_WIDTH, outcome.height));
+                }
+                None => veil = Some(Veil::new((PANEL_WIDTH, outcome.height), now)),
+            }
+        }
+        if veil.is_some() {
             ctx.request_repaint();
         }
+        self.panel_veil = veil;
         for action in outcome.actions {
             if self.trace {
                 note(&format!("geste : {action}"));
             }
-            // Une bulle fermée par Jonas disparaît tout de suite : le moteur en prend
-            // note mais ne la fait pas cacher lui-même.
             if action["type"] == "bubbleClosed" {
                 self.bubble = None;
             }
@@ -1805,8 +1672,6 @@ impl Stage {
             self.volume_draft = Some(volume);
         }
         if let Some(volume) = outcome.try_volume {
-            // Le choix part au chef d'orchestre (avec les autres gestes) ; on fait entendre
-            // tout de suite le nouveau volume.
             self.volume_draft = None;
             self.voice.set(self.prefs.sound, volume);
             let result = self.voice.play("mrrp");
@@ -1817,8 +1682,6 @@ impl Stage {
         if outcome.close_menu {
             self.menu = false;
         }
-        // Fermeture automatique du tableau et de la page : le décompte part quand la souris
-        // n'est pas dessus, et reprend complet à chaque sortie ; à l'échéance, ils se ferment.
         if self.menu {
             if outcome.hovered {
                 self.panel_deadline = None;
@@ -1829,7 +1692,6 @@ impl Stage {
                 let now = Instant::now();
                 if now >= deadline {
                     self.menu = false;
-                    // Une image de plus, sans le panneau : c'est elle qui retire sa fenêtre.
                     ctx.request_repaint();
                     if self.trace {
                         note("panneau : fermé de lui-même");
@@ -1842,7 +1704,6 @@ impl Stage {
         if !self.menu {
             self.panel_deadline = None;
         }
-        // Une bulle : le moteur décide de sa fin ; il apprend quand la souris y entre ou en sort.
         if !self.menu && self.bubble.is_some() && outcome.hovered != self.bubble_hover {
             self.bubble_hover = outcome.hovered;
             self.report(self.cat.action(json!({"type": "bubbleHover", "on": outcome.hovered})));
@@ -1855,7 +1716,6 @@ impl Stage {
         }
     }
 
-    /// Relit auprès du système si le chat est lancé à l'ouverture de session.
     fn read_startup(&mut self) {
         self.startup_on = self.startup.enabled();
         if self.trace {
@@ -1865,19 +1725,15 @@ impl Stage {
 }
 
 impl Stage {
-    /// Une image de la fenêtre : la place, le dessin du chat, les gestes, le panneau.
     fn frame_ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.place(frame);
         let at = self.time();
         self.lift_veil(&ctx, frame, at);
         let whole = ui.max_rect();
-        // Une demande de jeu attendait de savoir où est l'écran.
         if std::mem::take(&mut self.play_wanted) {
             self.offer_game();
         }
-        // La fenêtre est-elle, à cet instant, la bande de jeu ? Elle le devient un peu
-        // après le début d'une partie, et le reste un peu après sa fin.
         let wide = self.game.as_ref().is_some_and(|game| game.fills(whole.width(), whole.height()));
         if !wide && self.game.as_ref().is_some_and(|game| game.over) {
             self.game = None;
@@ -1886,13 +1742,9 @@ impl Stage {
         let playing = self.game.as_ref().is_some_and(|game| !game.over);
         let rect = self.cat_rect(whole, at);
         let moving = self.player.moving(at);
-        // L'image du chat a toujours la taille de sa fenêtre ordinaire : si celle-ci change
-        // (réglage de hauteur appliqué un instant plus tard, échelle de l'écran), on redessine.
         let density = ctx.pixels_per_point();
         let wanted = ((rect.width() * density).round() as u32, (rect.height() * density).round() as u32);
         let resized = self.pixmap.as_ref().is_none_or(|pixmap| (pixmap.width(), pixmap.height()) != wanted);
-        // La silhouette (peinte par le processeur) ne sert qu'à la forme d'entrée et à « sur le
-        // chat ? » : pendant un jeu ou un transport, la forme couvre déjà tous les écrans.
         let outline_due = moving && at - self.drawn_at >= 0.5;
         if self.game.is_none() && (outline_due || (self.was_moving && !moving) || self.dirty || resized) {
             self.render(&ctx, rect, at);
@@ -1901,9 +1753,6 @@ impl Stage {
             self.shaped = false;
         }
         self.ensure_layers(&ctx);
-        // La forme d'entrée suit la silhouette : une fois le mouvement fini, et deux fois par
-        // seconde pendant un mouvement qui dure ; et tout de suite quand la fenêtre devient
-        // (ou cesse d'être) la bande de jeu.
         #[cfg(all(unix, not(target_os = "macos")))]
         if (!moving && !self.shaped) || (moving && at - self.shape_at > 0.5) || wide != self.was_wide {
             self.shape(frame, ctx.pixels_per_point(), at);
@@ -1913,18 +1762,24 @@ impl Stage {
         self.was_wide = wide;
         self.was_moving = moving;
         self.interact(&ctx, ui, whole, rect, at, wide, playing);
-        // Le dessin vient après les gestes : une prise ou une pose qui fait tomber le voile
-        // dans cette image la laisse déjà vide (voir veil.rs).
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if self.clear_tries > 0 {
+            self.clear_tries -= 1;
+            let cleared = self.shaper.as_mut().map(|shaper| shaper.clear_backgrounds()).unwrap_or_default();
+            if self.trace {
+                for id in cleared {
+                    note(&format!("fond transparent : fenêtre {id:#x}"));
+                }
+            }
+        }
         if self.veil.is_some() {
             return;
         }
         let rect = self.cat_rect(whole, at);
         self.paint_layers(ui, rect, at);
-        // Accroché au mur, tête en haut, la pastille ne tomberait plus sur sa tête.
-        if self.game.as_ref().is_none_or(|game| game.wall.is_none()) {
+        if self.game.as_ref().is_none_or(|game| game.lean(at).is_none()) {
             self.badge(ui, rect, at);
         }
-        // Le point rouge, sous la souris.
         if let Some(dot) = self.game.as_ref().filter(|game| !game.over).and_then(|game| game.dot) {
             let painter = ui.painter();
             painter.circle_filled(dot, 11.0, egui::Color32::from_rgba_unmultiplied(0xff, 0x2d, 0x2d, 50));
@@ -1933,14 +1788,15 @@ impl Stage {
         }
     }
 
-    /// Les gestes de cette image : la main qui porte, le point rouge, ou le survol, la
-    /// caresse, les clics et la prise ; puis le panneau.
     #[allow(clippy::too_many_arguments)]
     fn interact(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, whole: egui::Rect, rect: egui::Rect, at: f64, wide: bool, playing: bool) {
+        if self.trace {
+            for line in button_events(ctx) {
+                note(&format!("fenêtre du chat à {at:.3} s : {line}"));
+            }
+        }
         let response = ui.allocate_rect(whole, egui::Sense::click());
         if self.game.is_some() {
-            // Pendant un jeu, la souris est le point rouge ; pendant un transport, la main qui
-            // porte le chat : ni survol, ni caresse, ni tableau.
             self.over = false;
             let carrying = self.game.as_ref().is_some_and(|game| game.carried.is_some() || game.falling);
             if carrying {
@@ -1958,14 +1814,12 @@ impl Stage {
             return;
         }
 
-        // Les gestes : survol, caresse (va-et-vient ou molette), clic.
         let pointer = response.hover_pos().filter(|position| self.on_cat(ctx, rect, *position));
         if pointer.is_some() && !self.over {
             self.report(self.cat.gesture("hover"));
         }
         self.over = pointer.is_some();
         let scrolled = pointer.is_some() && ctx.input(|input| input.smooth_scroll_delta.length_sq() > 0.0);
-        // Un appui sur le chat : relâché vite, c'est un clic ; maintenu ou déplacé, une prise.
         let (pressed_now, primary_down, latest) = ctx.input(|input| (input.pointer.primary_pressed(), input.pointer.primary_down(), input.pointer.latest_pos()));
         if pressed_now && self.over {
             self.pressed = latest.map(|position| (at, position));
@@ -1991,9 +1845,6 @@ impl Stage {
         if self.trace && (response.clicked() || response.secondary_clicked()) {
             note(&format!("clic sur la fenêtre du chat (sur le chat : {})", self.over));
         }
-        // La pastille et le chat : la main du pointeur dit qu'ils se cliquent (demandes de Jonas
-        // du 01/12 pour la pastille, du 02/12/2026 pour le chat) ; la pastille ouvre le tableau
-        // comme le chat.
         let on_badge = response.hover_pos().is_some_and(|position| self.on_badge(rect, at, position));
         let hand = self.over || on_badge;
         if hand {
@@ -2012,13 +1863,10 @@ impl Stage {
                 self.report(self.cat.action(json!({"type": "menuOpened"})));
             }
         }
-        // Le clic du milieu : jouer au laser.
         if response.middle_clicked() && self.over {
             self.report(self.cat.action(json!({"type": "play"})));
         }
 
-        // Le tableau fermé, par quelque chemin que ce soit (clic sur le chat, bulle, jeu) :
-        // son échéance ne vaut plus ; la prochaine ouverture repart d'un décompte neuf.
         if !self.menu {
             self.panel_deadline = None;
         }
@@ -2035,7 +1883,6 @@ impl eframe::App for Stage {
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if self.trace {
-            // Combien de fois la fenêtre se réveille : au repos, presque jamais.
             self.wakes += 1;
             let now = self.time();
             if now - self.wakes_since >= 5.0 {
@@ -2058,8 +1905,16 @@ impl eframe::App for Stage {
             self.apply_view(&method, &data, ctx);
         }
         let at = self.time();
-        for command in self.cat.take_commands() {
+        let commands = self.cat.take_commands();
+        let refused = offer_refused(self.offered.is_some(), &commands);
+        for command in commands {
             self.apply_command(&command, at, ctx);
+        }
+        if refused {
+            self.offered = None;
+            if self.trace {
+                note("jeu : le cerveau n'a pas pris la partie");
+            }
         }
         self.player.prune(at);
         let before = self.trace.then(|| self.voice.status());
@@ -2076,9 +1931,6 @@ impl eframe::App for Stage {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        // Prochain réveil : la prochaine image si quelque chose bouge, à la cadence qu'il lui
-        // faut (une respiration endormie se contente de quelques images par seconde) ; et la
-        // prochaine échéance du chat. Rien des deux : la fenêtre dort.
         let gliding = self.game.as_ref().is_some_and(|game| game.gliding(at));
         let fps = if gliding { Some(pacha_lib::anim::DEFAULT_FPS) } else { self.player.wanted_fps(at) };
         if let Some(fps) = fps {
@@ -2096,6 +1948,9 @@ impl eframe::App for Stage {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let started = Instant::now();
         self.frame_ui(ui, frame);
+        if self.cat.has_output() {
+            ui.ctx().request_repaint();
+        }
         self.framed.0 += 1;
         self.framed.1 += started.elapsed();
     }
@@ -2106,18 +1961,30 @@ impl eframe::App for Stage {
     }
 }
 
-/// La place de la croix « Fermer », en haut à droite d'un cadre : le contenu laisse ce
-/// coin libre (titre court sur la première ligne, ou première ligne raccourcie).
+fn button_events(ctx: &egui::Context) -> Vec<String> {
+    ctx.input(|input| {
+        input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                egui::Event::PointerButton { pos, button, pressed, .. } => {
+                    Some(format!("{button:?} {} en ({:.0}, {:.0})", if *pressed { "appuyé" } else { "relâché" }, pos.x, pos.y))
+                }
+                egui::Event::PointerGone => Some("pointeur parti".into()),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
 const CROSS: f32 = 26.0;
 
-/// Ce que rend le cadre d'une bulle : la hauteur utilisée, et sa croix (place, cliquée).
 struct Framed {
     height: f32,
     cross: egui::Rect,
     closed: bool,
 }
 
-/// Le cadre d'une bulle, avec sa pointe vers le chat et sa croix « Fermer ».
 fn balloon(ui: &mut egui::Ui, tail_x: f32, content: impl FnOnce(&mut egui::Ui)) -> Framed {
     let frame = egui::Frame::new()
         .fill(PAPER)
@@ -2132,7 +1999,6 @@ fn balloon(ui: &mut egui::Ui, tail_x: f32, content: impl FnOnce(&mut egui::Ui)) 
             content(ui);
         })
         .response;
-    // La pointe : un triangle posé sous le cadre, sans trait à la jointure.
     let base = response.rect.bottom() - 2.0;
     let x = tail_x.clamp(response.rect.left() + 26.0, response.rect.right() - 26.0);
     let (left, right, tip) = (egui::pos2(x - 9.0, base - 1.5), egui::pos2(x + 9.0, base - 1.5), egui::pos2(x + 3.0, base + TAIL));
@@ -2140,7 +2006,6 @@ fn balloon(ui: &mut egui::Ui, tail_x: f32, content: impl FnOnce(&mut egui::Ui)) 
     painter.add(egui::Shape::convex_polygon(vec![left, right, tip], PAPER, egui::Stroke::NONE));
     painter.line_segment([egui::pos2(left.x, base), tip], egui::Stroke::new(1.5, INK));
     painter.line_segment([egui::pos2(right.x, base), tip], egui::Stroke::new(1.5, INK));
-    // La croix, dans le coin haut droit du cadre.
     let cross = egui::Rect::from_center_size(egui::pos2(response.rect.right() - 20.0, response.rect.top() + 19.0), egui::vec2(22.0, 22.0));
     let clicked = ui.interact(cross, ui.scope_id().with("fermer"), egui::Sense::click());
     let painter = ui.painter();
@@ -2154,13 +2019,11 @@ fn balloon(ui: &mut egui::Ui, tail_x: f32, content: impl FnOnce(&mut egui::Ui)) 
     Framed { height: response.rect.height() + TAIL + 2.0, cross, closed: clicked.clicked() }
 }
 
-/// La bulle : ce que le chat a à dire, et de quoi lui répondre.
 fn speech(ui: &mut egui::Ui, bubble: &Bubble, tail_x: f32, texts: &Texts) -> Outcome {
     let mut outcome = Outcome::default();
     let framed = balloon(ui, tail_x, |ui| {
         for (index, line) in bubble.lines.iter().enumerate() {
             if index == 0 {
-                // La première ligne s'arrête avant la croix.
                 let text = egui::RichText::new(line).size(15.0).color(INK);
                 let width = ui.available_width() - CROSS;
                 ui.allocate_ui(egui::vec2(width, 0.0), |ui| ui.add(egui::Label::new(text).wrap()));
@@ -2172,7 +2035,6 @@ fn speech(ui: &mut egui::Ui, bubble: &Bubble, tail_x: f32, texts: &Texts) -> Out
             ui.add_space(2.0);
             ui.horizontal(|ui| {
                 for (index, (label, action)) in bubble.choices.iter().enumerate() {
-                    // La première réponse est celle qu'on propose ; les autres, en retrait.
                     let text = egui::RichText::new(label).size(13.0).color(if index == 0 { INK } else { MUTED });
                     let response = ui.button(text);
                     outcome.controls.push((label.clone(), response.rect));
@@ -2203,12 +2065,9 @@ fn speech(ui: &mut egui::Ui, bubble: &Bubble, tail_x: f32, texts: &Texts) -> Out
     outcome
 }
 
-/// Le tableau : les sessions, les quotas, et ses boutons (laser, réglages, tout vu, quitter).
-/// `moved` : un jeu a laissé le chat ailleurs que dans son coin.
 fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, texts: &Texts) -> Outcome {
     let mut outcome = Outcome::default();
     let framed = balloon(ui, tail_x, |ui| {
-        // Un titre court : le coin haut droit reste à la croix.
         ui.label(egui::RichText::new(texts.get("table.title")).size(12.5).color(MUTED));
         let sessions = state["sessions"].as_array().cloned().unwrap_or_default();
         if sessions.is_empty() {
@@ -2245,13 +2104,12 @@ fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, texts: &Tex
         if let Some(line) = quota_line(texts, state["quota"]["fiveHour"]["pct"].as_f64(), state["quota"]["sevenDay"]["pct"].as_f64()) {
             ui.label(egui::RichText::new(line).size(12.0).color(MUTED));
         }
-        // « Silence » et « Discret » ne sont plus dans le tableau (demande de Jonas du
-        // 28/11/2026) : ils restent en commandes, `pacha silence` et `pacha discret`.
         ui.separator();
-        // Les gestes d'abord ; puis « Réglages », juste avant « Quitter » (demande de Jonas
-        // du 01/12/2026), qui se distingue en framboise.
         ui.horizontal(|ui| {
-            if ui.button(egui::RichText::new(texts.get("table.play")).size(12.5)).clicked() {
+            let label = texts.get("table.play");
+            let button = ui.button(egui::RichText::new(&label).size(12.5));
+            outcome.controls.push((label, button.rect));
+            if button.clicked() {
                 outcome.actions.push(json!({"type": "play"}));
                 outcome.close_menu = true;
             }
@@ -2288,8 +2146,6 @@ fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, texts: &Tex
     outcome
 }
 
-/// Ce que la page dit sous la case du lancement automatique, après une demande : l'erreur
-/// s'il y en a une ; sinon, si le système n'en a rien fait, que la demande n'a pas pris.
 fn startup_note(texts: &Texts, wanted: bool, now: bool, result: Result<String, String>) -> Option<String> {
     match result {
         Err(error) => Some(error),
@@ -2298,12 +2154,6 @@ fn startup_note(texts: &Texts, wanted: bool, now: bool, result: Result<String, S
     }
 }
 
-/// Le personnage de Claude Code, d'après le logo que Claude Code dessine dans le terminal en
-/// quarts de bloc (« ▐▛███▜▌ / ▝▜█████▛▘ / ▘▘ ▝▝ ») : un caractère fait deux pixels de large
-/// et deux de haut, d'où 18 × 5 ici (la dernière demi-ligne est vide). « o » : un œil (un trou
-/// dans le logo, rempli de foncé pour se voir sur la pastille claire). Montré après « Branché
-/// sur Claude Code » (choix de Jonas du 02/12/2026, parmi trois maquettes) ; c'est la marque
-/// d'Anthropic : pour l'usage personnel de Pacha.
 const CLAUDE_MASCOT: [&str; 5] = [
     "...############...",
     "...##o######o##...",
@@ -2311,18 +2161,13 @@ const CLAUDE_MASCOT: [&str; 5] = [
     "...############...",
     "....#.#....#.#....",
 ];
-/// L'orange de Claude.
 const CLAUDE_ORANGE: egui::Color32 = egui::Color32::from_rgb(0xd9, 0x77, 0x57);
 
-/// Le personnage de Claude Code peint en `height` pixels de haut, d'un seul tenant (ses
-/// pixels sont deux fois plus hauts que larges, comme ceux d'un terminal) : une seule forme
-/// lissée, sans les coutures que laissent des carrés peints un à un.
 fn mascot_pixmap(height: u32) -> Option<Pixmap> {
     use pacha_lib::tiny_skia::{FillRule, Paint, PathBuilder, Rect, Transform};
     let cell_h = height as f32 / CLAUDE_MASCOT.len() as f32;
     let cell_w = cell_h / 2.0;
     let mut pixmap = Pixmap::new((cell_w * CLAUDE_MASCOT[0].len() as f32).ceil() as u32, height)?;
-    // Le corps (yeux compris), puis les yeux par-dessus.
     for (marks, color) in [("#o", CLAUDE_ORANGE), ("o", INK)] {
         let mut builder = PathBuilder::new();
         for (row, line) in CLAUDE_MASCOT.iter().enumerate() {
@@ -2340,7 +2185,6 @@ fn mascot_pixmap(height: u32) -> Option<Pixmap> {
     Some(pixmap)
 }
 
-/// Un drapeau de langue, rond comme une pastille de pelage, cerclé s'il est choisi.
 fn flag_button(ui: &mut egui::Ui, texture: egui::TextureId, chosen: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
     let (center, radius) = (rect.center(), 10.0);
@@ -2354,7 +2198,6 @@ fn flag_button(ui: &mut egui::Ui, texture: egui::TextureId, chosen: bool) -> egu
     response
 }
 
-/// Une pastille de pelage : moitié couleur principale, moitié claire ; cerclée si choisie.
 fn swatch(ui: &mut egui::Ui, main: [u8; 3], light: [u8; 3], chosen: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
     let color = |rgb: [u8; 3]| egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
@@ -2375,15 +2218,12 @@ fn swatch(ui: &mut egui::Ui, main: [u8; 3], light: [u8; 3], chosen: bool) -> egu
     response
 }
 
-/// La ligne des quotas du tableau, en français « Quota - 5 h : 8 % · 7 j : 78 % » (tiret
-/// simple, demande de Jonas du 01/12/2026) ; rien sans quota connu.
 fn quota_line(texts: &Texts, five_hour: Option<f64>, seven_day: Option<f64>) -> Option<String> {
     let part = |label: &str, pct: f64| texts.fill("table.quotaPart", &[("label", &texts.get(label)), ("pct", &format!("{pct:.0}"))]);
     let parts: Vec<String> = [five_hour.map(|pct| part("quota.5h", pct)), seven_day.map(|pct| part("quota.7d", pct))].into_iter().flatten().collect();
     (!parts.is_empty()).then(|| texts.fill("table.quota", &[("parts", &parts.join(" · "))]))
 }
 
-/// La page des réglages : lancement à l'ouverture de session, pelage, motif, sons.
 fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> Outcome {
     let mut outcome = Outcome::default();
     let text = |label: &str| egui::RichText::new(label).size(12.5).color(INK);
@@ -2400,7 +2240,6 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
         if let Some(note) = &view.startup_note {
             ui.label(egui::RichText::new(note).size(10.5).color(MUTED));
         }
-        // Le branchement sur Claude Code : un bouton tant qu'il n'est pas fait.
         match view.prefs.hooked {
             Some(false) => {
                 let label = texts.get("settings.hookup");
@@ -2411,7 +2250,6 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
                 }
             }
             Some(true) => {
-                // Une pastille vert d'eau, son voyant allumé : branché, sans phrase de plus.
                 let pill = egui::Frame::new().fill(WIRED_FILL).corner_radius(9).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
@@ -2468,7 +2306,6 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
             if response.changed() {
                 outcome.volume_draft = Some(volume);
             }
-            // Lâché (ou un simple clic sur le rail) : le choix est fait.
             if response.drag_stopped() || response.clicked() {
                 outcome.try_volume = Some(volume);
                 outcome.actions.push(json!({"type": "volume", "value": volume}));
@@ -2486,8 +2323,6 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
                 outcome.actions.push(json!({"type": "closeMs", "value": CLOSE_CHOICES[index]}));
             }
         });
-        // La langue : un drapeau rond par langue, son nom au survol (demande de Jonas du
-        // 02/12/2026 : pas d'« Automatique », et plus joli que des mots).
         ui.horizontal(|ui| {
             ui.label(text(&texts.get("settings.language")));
             for (code, name, texture) in &view.flags {
@@ -2499,8 +2334,6 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
             }
         });
         ui.add_space(2.0);
-        // Une rangée de hauteur fixe : une mise en page de droite à gauche prendrait toute
-        // la hauteur libre, et la bulle grandirait à chaque image.
         let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
         ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let label = texts.get("settings.back");
@@ -2509,7 +2342,6 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
             if response.clicked() {
                 outcome.back = true;
             }
-            // À gauche, la version : petite et pâle, comme une signature.
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let label = egui::RichText::new(format!("Pacha {}", view.version)).size(10.5).italics().color(MUTED);
                 let response = ui.label(label);
@@ -2527,14 +2359,80 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
 
 #[cfg(test)]
 mod tests {
-    use super::{CLAUDE_MASCOT, mascot_pixmap, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, quota_line, reserved, stalled, startup_note, work_screen};
+    use super::{CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, TILT_DOWN, TILT_UP, mascot_pixmap, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, leaning, offer_refused, quota_line, reserved, stalled, startup_note, tilt_toward, wall_placement, work_screen};
     use pacha_lib::texts::Texts;
     use eframe::egui;
 
     #[test]
+    fn au_mur_il_se_dresse_puis_y_reste() {
+        let tilt = tilt_toward(None, None, Some(true), 1.0).expect("un passage");
+        assert!(tilt.right, "le mur de droite");
+        assert_eq!(tilt.weight(1.0), 0.0, "il part debout");
+        let middle = tilt.weight(1.0 + TILT_UP / 2.0);
+        assert!(middle > 0.3 && middle < 0.7, "{middle}");
+        assert_eq!(tilt.weight(1.0 + TILT_UP), 1.0, "puis collé au mur");
+    }
+
+    #[test]
+    fn en_bas_du_mur_il_pivote_jusqu_a_ses_pattes() {
+        let tilt = tilt_toward(None, Some(false), None, 2.0).expect("un passage");
+        assert!(!tilt.right, "le mur de gauche");
+        assert_eq!(tilt.weight(2.0), 1.0, "il part collé au mur");
+        assert_eq!(tilt.weight(2.0 + TILT_DOWN), 0.0, "puis debout");
+        assert!(TILT_DOWN <= 0.25);
+    }
+
+    #[test]
+    fn un_passage_interrompu_repart_d_ou_il_en_est() {
+        let up = tilt_toward(None, None, Some(true), 0.0).unwrap();
+        let halfway = up.weight(TILT_UP / 2.0);
+        let down = tilt_toward(Some(&up), Some(true), None, TILT_UP / 2.0).unwrap();
+        assert!((down.weight(TILT_UP / 2.0) - halfway).abs() < 1e-6, "pas de saut");
+        assert!(down.seconds < TILT_DOWN, "il a moins de chemin à faire");
+        assert_eq!(down.weight(TILT_UP / 2.0 + down.seconds), 0.0);
+    }
+
+    #[test]
+    fn sans_changement_de_mur_pas_de_nouveau_passage() {
+        assert_eq!(tilt_toward(None, Some(true), Some(true), 0.0), None);
+        assert_eq!(tilt_toward(None, None, None, 0.0), None);
+        let up = tilt_toward(None, None, Some(false), 0.0).unwrap();
+        assert_eq!(tilt_toward(Some(&up), Some(false), Some(false), 0.1), Some(up), "le passage en cours continue");
+    }
+
+    #[test]
+    fn le_passage_finit_exactement_sur_les_poses_de_part_et_d_autre() {
+        let (scale, ground) = (0.38, 330.0);
+        let stand = egui::pos2(900.0, 1100.0);
+        let wall = egui::pos2(1920.0, 1020.0);
+        for right in [false, true] {
+            assert_eq!(leaning(stand, wall, right, 1.0, scale, ground), wall_placement(wall, right, scale, ground));
+            for w in [0.0, 0.25, 0.5, 1.0] {
+                let (view, rect) = leaning(stand, wall, right, w, scale, ground);
+                let pivot = rect.min + egui::vec2(view.dx + MIDDLE * scale, view.dy + ground * scale);
+                let expected = stand.lerp(wall, w);
+                assert!((pivot - expected).length() < 1e-3, "{w} : {pivot:?} contre {expected:?}");
+                assert_eq!(view.turn, w * if right { -90.0 } else { 90.0 });
+                assert_eq!(view.flip, right, "tourné vers son mur tout du long");
+                assert!((rect.width() - CLING_SIDE * scale).abs() < 1e-3, "{}", rect.width());
+            }
+        }
+        let (_, rect) = wall_placement(wall, false, scale, ground);
+        assert!((rect.min - (wall - egui::vec2(CLING_PAD * scale, CLING_UP * scale))).length() < 1e-3, "{:?}", rect.min);
+    }
+
+    #[test]
+    fn une_partie_refusee_par_le_cerveau_ne_bloque_pas_les_suivantes() {
+        use serde_json::json;
+        let accepted = [json!({"type": "pose", "name": "stand"}), json!({"type": "playing"})];
+        assert!(!offer_refused(true, &accepted));
+        assert!(offer_refused(true, &[json!({"type": "pose", "name": "stand"})]), "pas de « playing » : refusée");
+        assert!(offer_refused(true, &[]));
+        assert!(!offer_refused(false, &[]), "rien n'était proposé");
+    }
+
+    #[test]
     fn une_partie_dont_la_fenetre_n_est_pas_la_bande_de_jeu_s_arrete() {
-        // Jonas, 01/12/2026 : « des fois quand je lance jouer au laser ça bug tout est figé et
-        // pas de laser ». La fenêtre couvre les écrans et prend les clics, sans point rouge.
         assert!(stalled(true, false, false), "partie, fenêtre pas la bande, voile levé");
         assert!(!stalled(true, false, true), "sous le voile, elle est en train de changer");
         assert!(!stalled(true, true, false), "la bande : le jeu va");
@@ -2543,33 +2441,25 @@ mod tests {
 
     #[test]
     fn au_mur_les_pattes_sont_a_la_hauteur_du_noyau() {
-        // À l'échelle 0,5 : au départ, la queue ne passe pas sous le sol ; plus haut, le point
-        // d'appui est 40 points sous la hauteur visée (la tête 70 au-dessus de lui).
         assert_eq!(cling_support(0.0, 0.5), 110.0);
         assert_eq!(cling_support(500.0, 0.5), 460.0);
     }
 
     #[test]
     fn la_zone_utile_retire_les_quatre_bords() {
-        // Un écran de 1280 × 720 points, une barre de 27 points en haut (celle de GNOME).
         let screen = work_screen((0, 0), (1280, 720), Insets { left: 0, top: 27, right: 0, bottom: 0 }, 1.0);
         assert_eq!((screen.left, screen.top, screen.width, screen.height), (0.0, 27.0, 1280.0, 693.0));
-        // À l'échelle 2 (pixels doubles), un dock de 80 pixels à gauche, une barre de 60 en bas.
         let screen = work_screen((100, 0), (2560, 1440), Insets { left: 80, top: 0, right: 0, bottom: 60 }, 2.0);
         assert_eq!((screen.left, screen.top, screen.width, screen.height), (90.0, 0.0, 1240.0, 690.0));
     }
 
     #[test]
     fn les_zones_de_travail_de_gnome_se_prennent_ecran_par_ecran() {
-        // Ce que GNOME annonce chez Jonas : une zone par écran (_GTK_WORKAREAS), puis la zone
-        // de tous les écrans à la fois (_NET_WORKAREA).
         let announced = [(1969, 32, 1871, 1048), (3840, 0, 1920, 1200), (0, 0, 1920, 1080), (0, 32, 5760, 1168)];
         assert_eq!(reserved((1920, 0), (1920, 1080), 1.0, &announced), Insets { left: 49, top: 32, right: 0, bottom: 0 }, "le dock et la barre");
         assert_eq!(reserved((0, 0), (1920, 1080), 1.0, &announced), Insets::default());
         assert_eq!(reserved((3840, 0), (1920, 1200), 1.0, &announced), Insets::default());
-        // Sans zones par écran : la zone de tous les écrans, coupée à celui-ci.
         assert_eq!(reserved((0, 0), (1920, 1080), 1.0, &[(0, 32, 5760, 1168)]), Insets { left: 0, top: 32, right: 0, bottom: 0 });
-        // Un seul écran, comme aujourd'hui.
         assert_eq!(reserved((0, 0), (1280, 720), 1.0, &[(0, 27, 1280, 693)]), Insets { left: 0, top: 27, right: 0, bottom: 0 });
         assert_eq!(reserved((0, 0), (1280, 720), 1.0, &[]), Insets::default());
     }
@@ -2593,8 +2483,6 @@ mod tests {
 
     #[test]
     fn lache_sous_son_sol_il_s_y_pose_aussitot() {
-        // Lâché plus bas que le sol de l'écran sous lui (un recoin sans écran, sous l'écran
-        // du milieu chez Jonas) : il est posé sur ce sol, sans chute.
         let drop = fall((2500.0, 50.0), 120.0, 0.0);
         assert_eq!(drop.at(0.0), (2500.0, 120.0));
         assert!(!drop.gliding(0.0));
@@ -2607,7 +2495,6 @@ mod tests {
         assert!((x - 200.0).abs() <= 1.0 && (y - 80.0).abs() <= 1.0, "({x}, {y})");
         assert_eq!(leap.at(11.0), (300.0, 0.0));
         assert_eq!(leap.at(9.0), (100.0, 0.0));
-        // D'un mur vers le sol : le sommet est au-dessus du plus haut des deux bouts.
         let drop = Motion { from: (0.0, 200.0), to: (0.0, 0.0), peak: 0.0, start: 0.0, seconds: 1.0, fall: false };
         assert_eq!(drop.at(0.5), (0.0, 100.0));
         assert!(leap.gliding(10.5) && !leap.gliding(11.0));
@@ -2678,8 +2565,6 @@ mod tests {
         assert_eq!((prefs.language.as_str(), prefs.language_shown.as_str(), prefs.language_system.as_str()), ("en", "en", "en"));
     }
 
-    /// Le personnage de Claude Code, tel que son logo en quarts de bloc le dessine :
-    /// « ▐▛███▜▌ / ▝▜█████▛▘ / ▘▘ ▝▝ ».
     #[test]
     fn le_personnage_de_claude_code_suit_son_logo() {
         assert_eq!(CLAUDE_MASCOT.len(), 5, "deux lignes de caractères pour le corps, une demi pour les pattes");
@@ -2693,19 +2578,15 @@ mod tests {
         assert_eq!(CLAUDE_MASCOT[2].chars().position(|c| c == '#'), Some(1), "les bras dépassent du corps");
     }
 
-    /// Peint d'un seul tenant : pas de jour entre ses pixels (rendu du 02/12 : des carrés
-    /// peints un à un laissaient des rayures claires).
     #[test]
     fn le_personnage_est_peint_sans_couture() {
         let pixmap = mascot_pixmap(24).expect("peint");
         assert_eq!(pixmap.height(), 24);
         assert_eq!(pixmap.width(), 44, "18 colonnes de 2,4 pixels, arrondi au-dessus");
-        // La ligne des bras (la troisième) : pleine d'un bout à l'autre du corps.
         for x in 3..40 {
             let alpha = pixmap.pixel(x, 12).unwrap().alpha();
             assert!(alpha > 230, "couture en x = {x} (opacité {alpha})");
         }
-        // Les yeux sont foncés, le corps orange.
         let eye = pixmap.pixel((5.5 * 2.4) as u32, 7).unwrap().demultiply();
         assert!(eye.red() < 120, "œil : {eye:?}");
         let body = pixmap.pixel(20, 7).unwrap().demultiply();
@@ -2726,7 +2607,6 @@ mod tests {
         }
     }
 
-    /// Le japonais n'a pas d'espaces : une ligne de bulle doit pourtant se couper dans sa largeur.
     #[test]
     fn une_ligne_japonaise_se_coupe_dans_la_bulle() {
         let ctx = egui::Context::default();
@@ -2738,7 +2618,6 @@ mod tests {
             size = galley.size();
             rows = galley.rows.len();
         });
-        // Pas de carte graphique ici : les textures produites ne vont nulle part.
         output.textures_delta.clear();
         assert!(rows > 1, "{rows} ligne(s)");
         assert!(size.x <= 241.0, "largeur {}", size.x);

@@ -1,7 +1,4 @@
 #!/bin/bash
-# Vérifie les deux scripts que Claude Code lance : le dépôt des événements de
-# session (hooks/event.sh) et l'enveloppe de la barre d'état (hooks/statusline.sh).
-# Tout se passe dans un dossier temporaire ; rien n'est lu ni écrit ailleurs.
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -29,8 +26,6 @@ count() { find "$1" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l; }
 
 SID='aaaaaaaa-0000-4000-8000-000000000001'
 payload="{\"session_id\":\"$SID\",\"cwd\":\"/tmp/x\",\"hook_event_name\":\"Stop\",\"last_assistant_message\":\"Fini.\"}"
-
-# ── hooks/event.sh ──────────────────────────────────────────────────────────
 
 out=$(printf '%s' "$payload" | "$event" 2>&1); code=$?
 check "sans dossier du chat, le script ne fait rien et réussit" \
@@ -97,8 +92,6 @@ elapsed=$(( (${EPOCHREALTIME/[.,]/} - start) / 1000 ))
 check "100 dépôts prennent moins de 2 s (ici ${elapsed} ms)" '[[ $elapsed -lt 2000 && $(count "$events") -eq 100 ]]'
 rm -f "$events"/*.json
 echo "Dépôt d'un événement : $((elapsed / 100)) ms en moyenne (100 essais)"
-
-# ── hooks/statusline.sh ─────────────────────────────────────────────────────
 
 json="{\"session_id\":\"$SID\",\"context_window\":{\"used_percentage\":43.2},\"rate_limits\":{\"five_hour\":{\"used_percentage\":20,\"resets_at\":1795542600}}}"
 

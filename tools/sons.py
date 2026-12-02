@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Les sons du chat, découpés dans de vrais enregistrements de chats en domaine public
-(CC0 ou domaine public : voir data/sons/SOURCES.md).
-
-    python3 -I tools/sons.py depuis DOSSIER
-                                     écrit data/sons/*.wav depuis les fichiers d'origine
-                                     rangés dans DOSSIER, sous leur nom de SOURCES.md
-    python3 -I tools/sons.py verifie contrôle format, durées, crêtes, fondus et taille
-    python3 -I tools/sons.py ecoute SORTIE.wav
-                                     tous les sons à la suite, pour les écouter d'une traite
-
-Format : PCM 16 bits, mono, 22 050 Hz. La conversion passe par GStreamer (gst-launch-1.0),
-la découpe par la bibliothèque standard.
-"""
 import math
 import os
 import struct
@@ -23,11 +10,10 @@ import wave
 HERE = os.path.dirname(os.path.abspath(__file__))
 FOLDER = os.path.join(os.path.dirname(HERE), 'data', 'sons')
 RATE = 22050
-PEAK = 10 ** (-3 / 20)          # crête visée : -3 dBFS
-CEILING = 10 ** (-1 / 20)       # crête permise : -1 dBFS
+PEAK = 10 ** (-3 / 20)
+CEILING = 10 ** (-1 / 20)
 TOTAL_MAX = 300 * 1024
 
-# Les enregistrements d'origine : court nom → nom du fichier téléchargé.
 SOURCES = {
     'steffcaffrey': '262312_1844073-hq.mp3',
     'tuberatanka': '110011_1537422-hq.mp3',
@@ -36,8 +22,6 @@ SOURCES = {
     'whiskers': "Whiskers'_purr_edit.ogg",
 }
 
-# Chaque son : des morceaux (source, début, fin, en secondes) ou des silences (durée),
-# puis ses fondus d'entrée et de sortie.
 RECIPES = {
     'miaou': {'parts': [('steffcaffrey', 0.00, 0.56)], 'fade': (0.02, 0.04)},
     'miaouLong': {'parts': [('tuberatanka', 0.15, 1.22)], 'fade': (0.03, 0.05)},
@@ -45,7 +29,6 @@ RECIPES = {
                     'fade': (0.02, 0.04)},
     'miaouTriste': {'parts': [('siamois', 0.18, 1.08)], 'fade': (0.03, 0.05)},
     'mrrp': {'parts': [('mafon2', 0.03, 0.38)], 'fade': (0.02, 0.08)},
-    # Une respiration entière : l'expiration forte, puis l'inspiration douce.
     'ronron': {'parts': [('whiskers', 5.75, 7.55)], 'fade': (0.05, 0.08)},
 }
 
@@ -75,7 +58,6 @@ def read(path):
 
 
 def convert(source, target):
-    """N'importe quel fichier son → WAV mono 16 bits à RATE Hz, par GStreamer."""
     subprocess.run(['gst-launch-1.0', '-q', 'filesrc', f'location={source}', '!', 'decodebin', '!',
                     'audioconvert', '!', 'audioresample', '!',
                     f'audio/x-raw,rate={RATE},channels=1,format=S16LE', '!', 'wavenc', '!',
@@ -83,7 +65,6 @@ def convert(source, target):
 
 
 def finish(samples, fade):
-    """Crête à -3 dBFS, fondus d'entrée et de sortie (en secondes)."""
     top = max(abs(value) for value in samples) or 1.0
     inward, outward = (max(1, int(seconds * RATE)) for seconds in fade)
     last = len(samples) - 1
@@ -99,7 +80,7 @@ def cook(recipe, takes):
             continue
         name, start, end = part
         piece = takes[name][int(start * RATE):int(end * RATE)]
-        samples += finish(piece, recipe['fade'])     # chaque morceau garde ses propres fondus
+        samples += finish(piece, recipe['fade'])
     return finish(samples, recipe['fade'])
 
 

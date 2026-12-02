@@ -1,32 +1,4 @@
 #!/bin/bash
-# Fabrique le paquet Debian / Ubuntu du chat : dist/pacha_<version>_<arch>.deb.
-#
-#   tools/paquet-deb.sh       compile la version à distribuer (par tools/cargo-borne.sh),
-#                             puis fabrique le paquet
-#
-#   CHAT_MEME_BINARY          un programme déjà compilé, mis tel quel (rien n'est compilé)
-#   CHAT_MEME_PAQUET_SORTIE   le dossier où poser le paquet (dist/ par défaut)
-#
-# Le paquet pose :
-#   /usr/bin/pacha                          le programme
-#   /usr/share/applications/pacha.desktop   l'entrée du menu des applications
-#   /usr/share/icons/hicolor/…/pacha.*      l'icône, la tête du chat
-#   /etc/xdg/autostart/pacha.desktop        le lancement avec la session, pour tout le
-#                                               monde ; la page Réglages le désactive pour soi
-#   /usr/share/doc/pacha/copyright          d'où viennent les sons
-#   /usr/bin/chat-meme → pacha              l'ancien nom (jusqu'au 01/12/2026) : les réglages
-#                                           de Claude Code qui l'appellent encore marchent
-#                                           jusqu'à ce que le chat les rebranche
-#                                           (natif/lib/src/passage.rs)
-# Le paquet remplace celui de l'ancien nom (chat-meme).
-# Aucun script ne s'exécute à l'installation : rien n'est écrit dans les dossiers personnels.
-#
-# Installer :  sudo apt install ./dist/pacha_<version>_amd64.deb
-#              (à la place de chat-meme, sur une machine qui l'avait : puis sudo apt purge
-#              chat-meme, qui efface l'entrée de démarrage que l'ancien paquet laisse)
-# Retirer :    pacha uninstall (le chat quitte les réglages de Claude Code), PUIS
-#              sudo apt remove pacha ; dans l'autre ordre, Claude Code appellerait un
-#              programme disparu.
 set -euo pipefail
 umask 022
 
@@ -38,10 +10,6 @@ out="${CHAT_MEME_PAQUET_SORTIE:-$here/dist}"
 
 binary="${CHAT_MEME_BINARY:-}"
 if [[ -z $binary ]]; then
-    # Les chemins de compilation restent dans les messages d'erreur du programme (Rust,
-    # et le C de QuickJS) : le dossier personnel y est remplacé par /build. Dossier cible
-    # à part, pour ne pas défaire la compilation habituelle (d'autres options, tout serait
-    # recompilé).
     target="$here/natif/target/paquet"
     CARGO_TARGET_DIR="$target" RUSTFLAGS="--remap-path-prefix=$HOME=/build" CFLAGS="-ffile-prefix-map=$HOME=/build" \
         "$here/tools/cargo-borne.sh" build --release -p pacha
@@ -54,7 +22,6 @@ trap 'rm -rf "$stage"' EXIT
 root="$stage/pacha"
 mkdir -p "$root"
 
-# ── le programme, le menu, l'icône ──────────────────────────────────────────
 install -D -m 755 "$binary" "$root/usr/bin/pacha"
 ln -s pacha "$root/usr/bin/chat-meme"
 
@@ -83,7 +50,6 @@ for size in 48 128 256; do
     install -D -m 644 "$stage/icone/pacha-$size.png" "$root/usr/share/icons/hicolor/${size}x${size}/apps/pacha.png"
 done
 
-# ── le lancement avec la session ────────────────────────────────────────────
 install -d "$root/etc/xdg/autostart"
 cat > "$root/etc/xdg/autostart/pacha.desktop" <<'EOF'
 [Desktop Entry]
@@ -99,7 +65,6 @@ NoDisplay=true
 X-GNOME-Autostart-enabled=true
 EOF
 
-# ── d'où viennent les sons ──────────────────────────────────────────────────
 install -d "$root/usr/share/doc/pacha"
 {
     echo "Pacha : le chat qui veille sur les sessions de Claude Code (paquet et commande : pacha)."
@@ -108,9 +73,6 @@ install -d "$root/usr/share/doc/pacha"
 } > "$root/usr/share/doc/pacha/copyright"
 chmod 644 "$root"/usr/share/applications/*.desktop "$root"/etc/xdg/autostart/*.desktop "$root"/usr/share/doc/pacha/*
 
-# ── les dépendances ─────────────────────────────────────────────────────────
-# Celles que le programme lie (ldd), et celles qu'il charge à l'exécution pour
-# l'affichage (OpenGL, Wayland, X11, clavier) : ldd ne les voit pas.
 LOADED=(libEGL.so.1 libGL.so.1 libwayland-client.so.0 libwayland-egl.so.1 libxkbcommon.so.0
         libxkbcommon-x11.so.0 libX11.so.6 libX11-xcb.so.1 libXcursor.so.1 libXi.so.6 libXrender.so.1)
 owner() {
@@ -135,7 +97,6 @@ while read -r path; do
 done <<< "$paths"
 depends=$(printf '%s\n' "${packages[@]}" | sort -u | paste -sd, | sed 's/,/, /g')
 
-# ── le contrôle ─────────────────────────────────────────────────────────────
 size=$(du -sk "$root" | cut -f1)
 install -d "$root/DEBIAN"
 cat > "$root/DEBIAN/control" <<EOF

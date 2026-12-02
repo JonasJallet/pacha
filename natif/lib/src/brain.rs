@@ -1,10 +1,3 @@
-//! Le cerveau du chat : le moteur de décision et le chef d'orchestre sont écrits en
-//! JavaScript (dossier `core/` du projet, partagé avec l'extension GNOME). Ils
-//! tournent ici dans QuickJS, un petit interpréteur embarqué dans l'exécutable.
-//!
-//! La frontière tient en deux fonctions : le cerveau demande tout au programme par
-//! `Host::call(opération, arguments)`, et le programme lui parle par `Brain::send(nom,
-//! arguments)`. Dans les deux sens, les valeurs sont du JSON.
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -14,18 +7,10 @@ use rquickjs::prelude::Func;
 use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Exception, Function, Module, Object, Persistent, Runtime};
 use serde_json::Value;
 
-/// Ce que le programme fait pour le cerveau.
-///
-/// Opérations : `now`, `log`, `kind`, `ensureFolder`, `readBounded`, `readTail`, `writeText`,
-/// `remove`, `list`, `arm`, `disarm`, `watch`, `unwatch`, `processInfo`, `quiet`,
-/// `history`, `historyClear`, `goTo`, `view` (l'état et les bulles), `cat` (les poses
-/// et mouvements décidés par le metteur en scène), `stopped` (voir `natif/lib/js/host.js`).
-/// Une opération ne doit jamais rappeler le cerveau : elle note, il sera rappelé après.
 pub trait Host {
     fn call(&mut self, operation: &str, args: &[Value]) -> Result<Value, String>;
 }
 
-/// Les modules JavaScript livrés dans l'exécutable.
 const EMBEDDED: &[(&str, &str)] = &[
     ("host.js", include_str!("../js/host.js")),
     ("core/conductor.js", include_str!("../../../core/conductor.js")),
@@ -37,8 +22,6 @@ const EMBEDDED: &[(&str, &str)] = &[
     ("core/text.js", include_str!("../../../core/text.js")),
 ];
 
-/// D'où viennent les modules : de l'exécutable, ou d'un dossier (les essais y lisent
-/// le projet tel qu'il est sur disque).
 #[derive(Debug, Clone, Default)]
 pub struct Modules {
     root: Option<PathBuf>,
@@ -54,7 +37,6 @@ impl Modules {
         Modules { root: Some(root.into()), aliases: Vec::new() }
     }
 
-    /// Fait charger `file` chaque fois que le module `name` est demandé.
     pub fn with_alias(mut self, name: &str, file: &str) -> Modules {
         self.aliases.push((name.to_string(), file.to_string()));
         self
@@ -92,8 +74,6 @@ impl Loader for Modules {
     }
 }
 
-/// Nom complet d'un module importé par `base` : « ./x » et « ../x » partent du dossier
-/// de `base`, tout autre nom est pris tel quel.
 pub fn join(base: &str, name: &str) -> String {
     if !name.starts_with('.') {
         return name.to_string();
@@ -112,7 +92,6 @@ pub fn join(base: &str, name: &str) -> String {
     parts.join("/")
 }
 
-/// Message et pile d'une erreur JavaScript.
 pub fn describe(error: CaughtError<'_>) -> String {
     match error {
         CaughtError::Exception(exception) => {
@@ -125,7 +104,6 @@ pub fn describe(error: CaughtError<'_>) -> String {
 }
 
 pub struct Brain {
-    // L'ordre compte : ce qui vit dans l'interpréteur est libéré avant lui.
     entry: Persistent<Object<'static>>,
     context: Context,
     runtime: Runtime,
@@ -133,7 +111,6 @@ pub struct Brain {
 }
 
 impl Brain {
-    /// Prépare l'interpréteur et charge le cerveau. Rien ne démarre avant `send("start", …)`.
     pub fn new(host: Rc<RefCell<dyn Host>>) -> Result<Brain, String> {
         let runtime = Runtime::new().map_err(|error| format!("interpréteur : {error}"))?;
         runtime.set_memory_limit(48 * 1024 * 1024);
@@ -165,8 +142,6 @@ impl Brain {
         Ok(brain)
     }
 
-    /// Appelle une entrée du cerveau (`start`, `stop`, `fire`, `watchEvent`, `action`,
-    /// `probe`) avec ses arguments, puis laisse finir tout ce que cela a déclenché.
     pub fn send(&self, name: &str, args: Value) -> Result<Value, String> {
         let answer = self.context.with(|ctx| -> Result<String, String> {
             let namespace = self.entry.clone().restore(&ctx).map_err(|error| error.to_string())?;
@@ -177,7 +152,6 @@ impl Brain {
         serde_json::from_str(&answer?).map_err(|error| format!("réponse illisible : {error}"))
     }
 
-    /// Fait tourner les suites de promesses jusqu'à ce qu'il n'en reste plus.
     fn settle(&self) {
         loop {
             match self.runtime.execute_pending_job() {
@@ -205,7 +179,6 @@ impl Brain {
         }
     }
 
-    /// Mémoire utilisée par l'interpréteur, en octets.
     pub fn memory(&self) -> i64 {
         self.runtime.memory_usage().memory_used_size
     }

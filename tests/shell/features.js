@@ -1,5 +1,3 @@
-// Scénario des fonctions : quota et contexte lus par la vraie enveloppe de barre
-// d'état, jeu du laser, clics qui traversent, plein écran, vue d'ensemble, mode discret.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -86,7 +84,6 @@ export async function run() {
     await closeBubble(view);
     await sleep(600);
 
-    // ── quota et contexte, par la vraie enveloppe de la barre d'état ─────────
     const reset = Math.floor(Date.now() / 1000) + 3 * 3600;
     const bar = (context, quota) => ({
         session_id: A, session_name: 'Migration des factures',
@@ -94,14 +91,14 @@ export async function run() {
         rate_limits: {five_hour: {used_percentage: quota, resets_at: reset}, seven_day: {used_percentage: 56, resets_at: reset + 86400}},
         cost: {total_cost_usd: 1.2},
     });
-    await fire({session_id: A, cwd: '/home/jonas/Dev/test', hook_event_name: 'UserPromptSubmit', prompt: 'x'});
+    await fire({session_id: A, cwd: '/home/demo/Dev/test', hook_event_name: 'UserPromptSubmit', prompt: 'x'});
     await statusLine(bar(60, 40));
     await sleep(2200);
     check('la barre d\'état donne le contexte de la session', controller().engine.view(Date.now()).sessions[0]?.contextPct === 60,
         JSON.stringify(controller().engine.view(Date.now()).sessions[0] ?? null));
     check('le nom de session de la barre d\'état sert de titre', controller().engine.view(Date.now()).sessions[0]?.name === 'Migration des factures');
     await statusLine(bar(72, 51));
-    await fire({session_id: A, cwd: '/home/jonas/Dev/test', hook_event_name: 'UserPromptSubmit', prompt: 'y'});
+    await fire({session_id: A, cwd: '/home/demo/Dev/test', hook_event_name: 'UserPromptSubmit', prompt: 'y'});
     const quotaText = await bubbleShown(view, 'bulle de quota');
     check('franchir 50 % du quota de 5 h produit une bulle', /quota de 5 h est à 51 %/.test(quotaText), quotaText);
     await capture('20-quota');
@@ -111,7 +108,6 @@ export async function run() {
     await capture('21-contexte');
     await closeBubble(view);
 
-    // ── le tableau montre quota et contexte ──────────────────────────────────
     const [buttonX, buttonY] = view._button.get_transformed_position();
     const [buttonWidth, buttonHeight] = view._button.get_transformed_size();
     await moveTo(buttonX + buttonWidth / 2, buttonY + Math.min(10, buttonHeight / 2));
@@ -133,7 +129,6 @@ export async function run() {
     view._menu.close();
     await sleep(500);
 
-    // ── les clics traversent partout sauf sur la tête ────────────────────────
     const monitor = Main.layoutManager.primaryMonitor;
     const far = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, monitor.width / 2, monitor.height / 2);
     check('au milieu de l\'écran, un clic ne touche pas le chat', !inside(far, view._root), far?.constructor.name);
@@ -148,7 +143,6 @@ export async function run() {
     const ears = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, view._box.x + view._size / 2, monitor.height - 8);
     check('sur les oreilles, un clic touche le chat', ears === view._button, ears?.constructor.name);
 
-    // ── jeu du laser ─────────────────────────────────────────────────────────
     const homeBefore = view._box.x;
     view.startPlay();
     await sleep(500);
@@ -169,17 +163,13 @@ export async function run() {
     check('le chat reste où le jeu l\'a mené', Math.abs(view._box.x - moved) < 60 && view.moved, `${view._box.x} contre ${Math.round(moved)}`);
     await sleep(600);
     const [, prefsBytes] = GLib.file_get_contents(`${config}/prefs.json`);
-    // La place : {screen, fraction} depuis le 01/12/2026 (l'extension n'a qu'un écran : screen nul).
     const home = JSON.parse(new TextDecoder().decode(prefsBytes)).home;
     check('la nouvelle place est gardée sur disque', typeof home?.fraction === 'number' && home.screen === null, JSON.stringify(home));
-    // Pas de score à la fin d'une partie (demande de Jonas du 28/11/2026).
     await sleep(2000);
     check('pas de bulle de score à la fin du jeu', !(view._bubble?.actor.visible ?? false), view._bubble?._title.text ?? '');
     await capture('24-fin-du-jeu');
 
-    // ── mode discret, demandé par un fichier de commande ─────────────────────
-    // Une bulle qui cite une session est à l'écran, et l'historique en garde d'autres.
-    await fire({session_id: B, cwd: '/home/jonas/Dev/game', hook_event_name: 'Stop', last_assistant_message: 'Le mot de passe est changé.'});
+    await fire({session_id: B, cwd: '/home/demo/Dev/game', hook_event_name: 'Stop', last_assistant_message: 'Le mot de passe est changé.'});
     await bubbleShown(view, 'bulle avant le mode discret');
     check('avant le mode discret, la bulle cite la session', view._bubble._quote.visible);
     check('avant le mode discret, l\'historique des notifications existe', controller()._source !== null);
@@ -189,13 +179,12 @@ export async function run() {
     await sleep(500);
     check('activer le mode discret retire la bulle affichée', !view._bubble.actor.visible || view._bubble.actor.opacity < 255);
     check('activer le mode discret vide l\'historique des notifications', controller()._source === null);
-    await fire({session_id: B, cwd: '/home/jonas/Dev/game', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'dotnet publish --secret'}});
+    await fire({session_id: B, cwd: '/home/demo/Dev/game', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'dotnet publish --secret'}});
     const discreetText = await bubbleShown(view, 'bulle en mode discret');
     check('en mode discret, la bulle ne cite rien de la session', !view._bubble._quote.visible && !/secret/.test(discreetText), discreetText);
     await capture('25-discret');
     await closeBubble(view);
 
-    // ── vue d'ensemble et plein écran ────────────────────────────────────────
     Main.overview.show();
     await waitFor(() => Main.overview.visible, 4000, 'vue d\'ensemble ouverte');
     await sleep(400);
@@ -221,7 +210,6 @@ export async function run() {
     }
     await Scripting.destroyTestWindows();
 
-    // ── portraits relus à chaud ──────────────────────────────────────────────
     const portraits = `${config}/portraits`;
     GLib.mkdir_with_parents(portraits, 0o700);
     await sleep(1200);
@@ -231,9 +219,6 @@ export async function run() {
     check('un portrait déposé dans le dossier est pris sans rouvrir la session', view._image.startsWith(`${portraits}/calme.png`));
     const firstImage = view._image;
     await sleep(1100);
-    // L'image de remplacement est préparée à côté, avec exactement la même date que la
-    // première (une copie garde souvent la date d'origine), puis glissée à sa place :
-    // seul son contenu dit qu'elle a changé.
     const dated = 'time::modified,time::modified-usec';
     const firstDate = Gio.File.new_for_path(`${portraits}/calme.png`).query_info(dated, Gio.FileQueryInfoFlags.NONE, null);
     const replacement = Gio.File.new_for_path(`${config}/remplacement.png`);
@@ -252,7 +237,7 @@ export async function run() {
     Gio.File.new_for_path(portraits).delete(null);
     await sleep(1500);
     check('le dossier des portraits supprimé, sa surveillance est retirée', controller()._portraitsMonitor === null);
-    check('sans portrait de Jonas, le chat reprend celui livré', view._image.endsWith('/images/poli.png'), view._image);
+    check('sans portrait personnalisé, le chat reprend celui livré', view._image.endsWith('/images/poli.png'), view._image);
 
     check('aucune erreur dans le chat', controller()._errors === 0, controller()._lastError ?? '');
     finish();

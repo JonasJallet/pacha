@@ -1,6 +1,3 @@
-//! Le noyau partagé (core/, écrit en JavaScript) doit passer ses propres essais dans
-//! l'interpréteur embarqué, comme il les passe déjà sous gjs et sous node : ce sont
-//! les mêmes fichiers d'essais (tests/core), lus ici sur le disque.
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
@@ -9,13 +6,9 @@ use pacha_lib::brain::{Modules, describe};
 use rquickjs::prelude::Func;
 use rquickjs::{CatchResultExt, Context, Function, Runtime};
 
-/// Joue un fichier d'essais ; rend le code de sortie (aucun si les essais ne sont pas
-/// allés au bout), ce qui a été affiché, et les erreurs de suites de promesses.
 fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
     let runtime = Runtime::new().expect("interpréteur");
     runtime.set_max_stack_size(1024 * 1024);
-    // QuickJS ne sait pas réimporter un module qui dépend d'un module à « await » de
-    // premier niveau : il reçoit sa propre variante de env.js, qui n'en a pas.
     let modules = Modules::disk(root).with_alias("tests/core/env.js", "tests/core/env.embedded.js");
     runtime.set_loader(modules.clone(), modules);
     let context = Context::full(&runtime).expect("contexte");
@@ -44,7 +37,6 @@ fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
         let exit = code.clone();
         globals.set("__exit", Func::from(move |value: i32| exit.set(Some(value)))).unwrap();
         globals.set("__file", file).unwrap();
-        // Un échec de chargement doit se voir : il sort avec le code 2 et sa raison.
         ctx.eval::<(), _>(
             r#"
             globalThis.__chatMemeTestHost = {
@@ -71,7 +63,6 @@ fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
         .expect("lancement des essais");
     });
 
-    // La boucle d'événements : d'abord les suites de promesses, puis un rappel différé.
     let mut job_errors = Vec::new();
     for _ in 0..1_000_000 {
         loop {
@@ -106,8 +97,6 @@ fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
 
 #[test]
 fn le_noyau_passe_tous_ses_essais_dans_l_interpreteur_embarque() {
-    // Pas `canonicalize` : sous Windows il rend un chemin « \\?\ » où les « / » des noms de
-    // modules (« tests/core/run.js ») ne sont plus des séparateurs, et rien ne se lit.
     let root = std::path::absolute(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).expect("racine du projet");
     let mut files: Vec<String> = std::fs::read_dir(root.join("tests/core"))
         .expect("dossier des essais")

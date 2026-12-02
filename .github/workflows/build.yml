@@ -1,8 +1,3 @@
-# Compile et essaie le programme natif sur les trois systèmes, puis garde les exécutables.
-#
-# Ce fichier n'a jamais tourné : le projet n'est pas (encore) sur GitHub. Il est là
-# pour que la première compilation sous Windows et macOS se fasse sur des machines
-# de GitHub plutôt qu'à la main. S'attendre à des corrections au premier passage.
 name: programme
 
 on:
@@ -19,7 +14,6 @@ jobs:
           - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu, exe: pacha,     essais: true }
           - { os: windows-latest, target: x86_64-pc-windows-msvc,   exe: pacha.exe, essais: true }
           - { os: macos-latest,   target: aarch64-apple-darwin,     exe: pacha,     essais: true }
-          # Processeur Intel, compilé sur une machine Apple Silicon : pas d'essais.
           - { os: macos-latest,   target: x86_64-apple-darwin,      exe: pacha,     essais: false }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -29,8 +23,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Rust
         run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
-      # Le pantin, le cerveau embarqué (les essais du noyau JavaScript y sont rejoués),
-      # les fichiers et la surveillance des dossiers, l'installateur.
       - name: Essais
         if: matrix.essais
         run: cargo test --locked -p pacha-lib --target ${{ matrix.target }}

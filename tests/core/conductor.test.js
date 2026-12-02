@@ -1,5 +1,3 @@
-// Le chef d'orchestre, essayé sur une plateforme tout en mémoire : démarrage,
-// relecture du disque, coupe-circuit, mode sans échec, pannes, préférences, commandes.
 import {assert, test} from './harness.js';
 import {A, B, T0} from './fixtures.js';
 import {PATHS, memoryPlatform, settle} from './memory-platform.js';
@@ -17,7 +15,6 @@ function record(sessionId, pid, fields = {}) {
     });
 }
 
-/** Démarre un chef d'orchestre ; `prepare` garnit le faux disque avant. */
 async function boot(prepare = () => {}, {firstRun = false} = {}) {
     const platform = memoryPlatform();
     if (!firstRun)
@@ -31,8 +28,6 @@ async function boot(prepare = () => {}, {firstRun = false} = {}) {
 
 const kinds = view => view.bubbles.map(bubble => bubble.kind);
 const sessionOf = (conductor, platform, id) => conductor.engine.view(platform.time).sessions.find(line => line.id === id);
-
-// ───────────────────────────── démarrage ─────────────────────────────
 
 test('chef d\'orchestre : au premier démarrage, il crée ses dossiers, la vue, et dit bonjour', async () => {
     const {platform, conductor, view} = await boot(() => {}, {firstRun: true});
@@ -93,8 +88,6 @@ test('chef d\'orchestre : les réglages et préférences de l\'utilisateur sont 
     conductor.stop();
 });
 
-// ───────────────────────────── relecture du disque ─────────────────────────────
-
 test('chef d\'orchestre : le titre de la session vient de la fin de son journal', async () => {
     const journal = `/home/.claude/projects/-home-x-Dev-private/${A}.jsonl`;
     const {conductor, view} = await boot(p => {
@@ -146,7 +139,6 @@ test('chef d\'orchestre : le registre, plus frais, corrige ce que disent de vieu
 
 test('chef d\'orchestre : les événements en attente sont joués du plus ancien au plus récent', async () => {
     const {platform, conductor} = await boot(p => {
-        // Noms dans le désordre : seule l'heure du fichier compte.
         p.put(`${PATHS.events}/9.json`, hook(A, 'UserPromptSubmit', {prompt: 'x'}), T0 - 50000);
         p.put(`${PATHS.events}/1.json`, hook(A, 'Stop', {last_assistant_message: 'Fini.'}), T0 - 10000);
     });
@@ -186,8 +178,6 @@ test('chef d\'orchestre : l\'état est repris d\'un démarrage à l\'autre', asy
     assert.equal(sessionOf(next, platform, A).state, 'busy');
     next.stop();
 });
-
-// ───────────────────────────── événements en marche ─────────────────────────────
 
 test('chef d\'orchestre : un événement déposé en marche fait parler le chat', async () => {
     const {platform, conductor, view} = await boot();
@@ -259,8 +249,6 @@ test('chef d\'orchestre : un fichier illisible est compté et supprimé', async 
     conductor.stop();
 });
 
-// ───────────────────────────── registre et barre d'état ─────────────────────────────
-
 test('chef d\'orchestre : les signaux du registre sont regroupés avant lecture', async () => {
     const {platform, conductor} = await boot();
     platform.put(`${PATHS.registry}/101.json`, record(A, 101, {status: 'busy', statusUpdatedAt: T0}));
@@ -308,8 +296,6 @@ test('chef d\'orchestre : la fin d\'une session supprime sa copie de barre d\'é
     conductor.stop();
 });
 
-// ───────────────────────────── coupe-circuit et mode sans échec ─────────────────────────────
-
 test('chef d\'orchestre : le fichier stop empêche tout démarrage', async () => {
     const {platform, conductor, view} = await boot(p => p.put(PATHS.stop, ''));
     assert.equal(view, null, 'aucune vue');
@@ -347,7 +333,6 @@ test('chef d\'orchestre : le témoin de démarrage est posé, puis retiré aprè
 
 test('chef d\'orchestre : après un démarrage interrompu, le suivant est en mode sans échec', async () => {
     const first = await boot(() => {}, {firstRun: true});
-    // Le premier chef d'orchestre disparaît sans arrêt propre : son témoin reste.
     const conductor = new Conductor(first.platform);
     first.platform.views.length = 0;
     conductor.start();
@@ -375,11 +360,8 @@ test('chef d\'orchestre : en mode sans échec, pas de bonjour même au premier d
     conductor.stop();
 });
 
-// ───────────────────────────── pannes ─────────────────────────────
-
 test('chef d\'orchestre : cinq erreurs rendent le chat malade, vingt-cinq l\'arrêtent', async () => {
     const {platform, conductor, view} = await boot();
-    // Chaque événement lu échoue à la suppression de son fichier : une erreur par événement.
     platform.failing.push((operation, path) => operation === 'remove' && path.startsWith(PATHS.events));
     for (let n = 1; n <= 4; n++)
         platform.drop(PATHS.events, `${n}.json`, hook(A, 'UserPromptSubmit', {prompt: 'x'}));
@@ -472,8 +454,6 @@ test('chef d\'orchestre : l\'historique en panne ne casse rien et n\'est plus so
     conductor.stop();
 });
 
-// ───────────────────────────── surveillances ─────────────────────────────
-
 test('chef d\'orchestre : un dossier surveillé qui disparaît n\'est plus surveillé', async () => {
     const {platform, conductor} = await boot(p => p.mkdir(PATHS.portraits));
     assert.ok(platform.watched().includes(PATHS.portraits));
@@ -516,7 +496,6 @@ test('chef d\'orchestre : des portraits impossibles à surveiller n\'empêchent 
     assert.equal(conductor.portraitsWatch, null);
     assert.equal(conductor.errors, 0, conductor.lastError ?? '');
     assert.equal(platform.warnings.filter(line => /portraits/.test(line)).length, 1, platform.warnings.join(' | '));
-    // La panne est dite une fois, pas à chaque relecture.
     platform.drop(PATHS.config, 'settings.json', JSON.stringify({settleMs: 200}));
     await platform.advance(500);
     assert.equal(conductor.settings.settleMs, 200);
@@ -552,8 +531,6 @@ test('chef d\'orchestre : les réglages sont relus à chaud', async () => {
     assert.equal(view.calls.filter(call => call[0] === 'applySettings').length, 1);
     conductor.stop();
 });
-
-// ───────────────────────────── préférences, gestes, commandes ─────────────────────────────
 
 test('chef d\'orchestre : silence et mode discret sont gardés dans les préférences', async () => {
     const {platform, conductor, view} = await boot();
@@ -791,9 +768,6 @@ test('chef d\'orchestre : une commande restée en attente trop longtemps n\'est 
     conductor.stop();
 });
 
-// ───────────────────────────── frontière avec l'hôte ─────────────────────────────
-
-/** Vrai si la valeur peut partir telle quelle dans un message : ni fonction, ni objet du moteur. */
 function assertPlain(value, where) {
     if (value === null || typeof value === 'string' || typeof value === 'boolean')
         return;
@@ -846,7 +820,6 @@ test('chef d\'orchestre : sans jeton d\'annulation, ce qui arrive après l\'arr�
     assert.equal(early.has(PATHS.events), false, 'rien n\'est créé après l\'arrêt');
     assert.equal(first.errors, 0);
 
-    // Arrêté pendant la lecture du coupe-circuit : il ne conclut rien de ce qu'il lit ensuite.
     const halted = memoryPlatform({minimal: true});
     halted.put(PATHS.stop, '');
     const stopped = new Conductor(halted);
@@ -919,14 +892,11 @@ test('chef d\'orchestre : tout ce qui part vers la vue et la plateforme est fait
 });
 
 test('chef d\'orchestre : la vue ne partage aucun objet avec le moteur', async () => {
-    // Des relances remises dans les réglages de l'utilisateur : il y a un tableau à abîmer.
     const {platform, conductor, view} = await boot(platform =>
         platform.put(PATHS.userSettings, JSON.stringify({remind: {permission: [120000, 600000]}})));
     platform.drop(PATHS.events, '1.json', hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}));
-    // Le registre confirme l'attente : la relance aura lieu.
     platform.drop(PATHS.registry, '101.json', record(A, 101, {status: 'waiting', waitingFor: 'permission prompt', statusUpdatedAt: T0}));
     await platform.advance(1000);
-    // Une vue maladroite abîme tout ce qu'elle a reçu.
     view.options.settings.size = 1;
     view.options.settings.remind.permission.length = 0;
     view.bubbles[0].lines.length = 0;
@@ -992,8 +962,6 @@ test('chef d\'orchestre : il ne sert qu\'une fois', async () => {
     assert.equal(platform.stops, 1);
 });
 
-// ───────────────────────────── arrêt et économie ─────────────────────────────
-
 test('chef d\'orchestre : l\'état est sauvegardé deux secondes après un changement', async () => {
     const {platform, conductor} = await boot();
     platform.drop(PATHS.events, '1.json', hook(A, 'UserPromptSubmit', {prompt: 'x'}));
@@ -1034,9 +1002,6 @@ test('chef d\'orchestre : l\'arrêt libère tout, une seule fois', async () => {
     assert.equal(health.errors, 0);
 });
 
-// ───────────────────────────── branchement sur Claude Code ─────────────────────────────
-
-/** Une plateforme qui sait dire et faire le branchement (le programme natif). */
 function wiring(status, result = {ok: true, message: 'branché'}) {
     return p => {
         p.hookups = 0;

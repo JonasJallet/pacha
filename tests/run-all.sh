@@ -1,7 +1,4 @@
 #!/bin/bash
-# Lance tous les essais, du plus léger au plus lourd. Les scénarios du Shell de
-# test sont joués un par un : jamais deux GNOME Shell de test à la fois.
-# Usage : tests/run-all.sh [--sans-shell]
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 failed=0
@@ -11,8 +8,6 @@ step() {
     shift
     "$@" || failed=$((failed + 1))
 }
-# Le noyau partagé (moteur de décision, lecture des formats, chef d'orchestre,
-# minuteur) passe les mêmes essais sur chaque moteur JavaScript disponible.
 step "Noyau partagé sous gjs (le moteur de GNOME)" gjs -m "$root/tests/core/run.js"
 if command -v node >/dev/null; then
     step "Noyau partagé sous node" node "$root/tests/core/run.js"
@@ -22,8 +17,6 @@ else
 fi
 step "Scripts lancés par Claude Code" "$root/tests/hooks/test.sh"
 step "Installation et désinstallation (faux dossier personnel)" "$root/tests/install/test.sh"
-# Le programme natif (Rust) : ses essais compilent ce qu'il faut, sous plafond de
-# mémoire, une compilation à la fois (tools/cargo-borne.sh).
 native=0
 if [[ -x ${CARGO:-$HOME/.cargo/bin/cargo} ]]; then
     native=1
@@ -46,6 +39,8 @@ if [[ ${1:-} != --sans-shell ]]; then
             "$root/tests/shell/run.sh" "$root/tests/shell/natif-reglages.js" --no-extension --x11=pacha
         step "Shell de test : le programme natif, le jeu du laser" env CHAT_MEME_TEST_TIMEOUT=150 \
             "$root/tests/shell/run.sh" "$root/tests/shell/natif-jeu.js" --no-extension --x11=pacha
+        step "Shell de test : le programme natif, ses clics (tableau entier, laser immédiat)" env CHAT_MEME_TEST_TIMEOUT=150 \
+            "$root/tests/shell/run.sh" "$root/tests/shell/natif-clics.js" --no-extension --x11=pacha --screens=1920x1200
         step "Shell de test : le programme natif, son branchement sur Claude Code" env CHAT_MEME_TEST_TIMEOUT=120 \
             "$root/tests/shell/run.sh" "$root/tests/shell/natif-branchement.js" --no-extension --x11=pacha
         step "Shell de test à deux écrans : le banc" env CHAT_MEME_TEST_TIMEOUT=60 \

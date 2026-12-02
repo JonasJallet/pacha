@@ -1,14 +1,3 @@
-//! Les écrans, sous X11, lus à RandR par le chat lui-même, et un guet qui le réveille quand
-//! ils changent.
-//!
-//! winit garde sa liste d'écrans en mémoire et ne la relit qu'à un seul des événements de
-//! RandR (le changement de taille de l'écran X) : un écran désactivé y restait, et le chat
-//! restait assis dessus, invisible (Jonas, 01/12/2026 : « je ne vois plus le chat alors que
-//! l'application est lancée, suite à la désactivation du second écran »). Et un chat au
-//! repos ne dessine rien : sans réveil, il ne l'aurait pas remarqué non plus.
-//!
-//! Les écrans sont comptés comme winit les compte (un par CRTC allumé, au nom de sa première
-//! sortie) : les places retenues gardent leurs noms.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -16,7 +5,6 @@ use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::randr::{self, ConnectionExt as _, NotifyMask};
 use x11rb::rust_connection::RustConnection;
 
-/// Un écran allumé : le nom de sa sortie, sa place et sa taille en pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Monitor {
     pub name: String,
@@ -27,7 +15,6 @@ pub struct Monitor {
     pub primary: bool,
 }
 
-/// Un CRTC tel que RandR le décrit, avec sa première sortie (numéro et nom), s'il en a une.
 #[derive(Debug, Clone)]
 pub struct Crtc {
     pub x: i16,
@@ -37,8 +24,6 @@ pub struct Crtc {
     pub output: Option<(u32, String)>,
 }
 
-/// Les écrans allumés : un par CRTC qui a une taille et une sortie. Le principal est celui
-/// dont la sortie est la sortie principale ; à défaut, le premier.
 pub fn lit(crtcs: Vec<Crtc>, primary: u32) -> Vec<Monitor> {
     let mut monitors: Vec<Monitor> = crtcs
         .into_iter()
@@ -56,7 +41,6 @@ pub fn lit(crtcs: Vec<Crtc>, primary: u32) -> Vec<Monitor> {
     monitors
 }
 
-/// La lecture des écrans, et le guet qui dit quand les relire.
 pub struct Monitors {
     connection: RustConnection,
     root: u32,
@@ -64,9 +48,6 @@ pub struct Monitors {
 }
 
 impl Monitors {
-    /// Deux liaisons au serveur X : l'une pour lire les écrans ; l'autre, dans un fil à part,
-    /// attend les événements de RandR (un écran allumé, éteint, déplacé, une résolution) et
-    /// appelle `wake`. Rien si X ou RandR manquent.
     pub fn new(wake: impl Fn() + Send + 'static) -> Option<Monitors> {
         let (connection, root) = open()?;
         let (watch, watch_root) = open()?;
@@ -88,17 +69,14 @@ impl Monitors {
         Some(Monitors { connection, root, changed })
     }
 
-    /// Vrai si les écrans ont changé depuis la dernière question (une fois par changement).
     pub fn changed(&self) -> bool {
         self.changed.swap(false, Ordering::AcqRel)
     }
 
-    /// Les écrans allumés, à cet instant. Rien si X ne répond pas.
     pub fn read(&self) -> Option<Vec<Monitor>> {
         let connection = &self.connection;
         let resources = connection.randr_get_screen_resources_current(self.root).ok()?.reply().ok()?;
         let primary = connection.randr_get_output_primary(self.root).ok()?.reply().ok()?.output;
-        // Toutes les questions d'abord, puis toutes les réponses : un seul aller-retour.
         let cookies: Vec<_> = resources
             .crtcs
             .iter()
@@ -121,7 +99,6 @@ impl Monitors {
     }
 }
 
-/// Une liaison au serveur X, RandR 1.3 au moins (les ressources « courantes »), et sa racine.
 fn open() -> Option<(RustConnection, u32)> {
     let (connection, number) = x11rb::connect(None).ok()?;
     let root = connection.setup().roots.get(number)?.root;
@@ -144,7 +121,6 @@ mod tests {
 
     #[test]
     fn un_ecran_eteint_n_est_pas_compte() {
-        // L'écran désactivé garde son CRTC, sans taille ni sortie.
         let crtcs = vec![crtc(0, 1920, Some((61, "HDMI-1"))), crtc(0, 0, None), crtc(1920, 1920, Some((63, "DP-1")))];
         assert_eq!(lit(crtcs, 63), vec![monitor("HDMI-1", 0, false), monitor("DP-1", 1920, true)]);
     }
@@ -156,7 +132,6 @@ mod tests {
 
     #[test]
     fn sans_sortie_principale_le_premier_l_est() {
-        // Le principal vient d'être désactivé : il n'y en a plus d'annoncé.
         let crtcs = vec![crtc(0, 1920, Some((65, "eDP-1"))), crtc(1920, 1920, Some((61, "HDMI-1")))];
         assert_eq!(lit(crtcs, 63), vec![monitor("eDP-1", 0, true), monitor("HDMI-1", 1920, false)]);
     }

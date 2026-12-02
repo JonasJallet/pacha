@@ -1,6 +1,3 @@
-// Le programme natif sur deux écrans de tailles différentes : la place retenue avec son
-// écran, le jeu du laser d'un écran à l'autre, et le chat qu'on attrape pour le déplacer.
-//   tests/shell/run.sh tests/shell/natif-ecrans.js --no-extension --x11=pacha --screens=1280x720,1024x768
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -36,7 +33,6 @@ const config = () => `${GLib.get_user_config_dir()}/pacha`;
 const prefsFile = () => `${config()}/prefs.json`;
 
 function launch(log) {
-    // Le témoin de démarrage d'un lancement arrêté tôt ferait repartir le chat en mode sans échec.
     GLib.unlink(`${GLib.get_home_dir()}/.local/state/pacha/starting`);
     const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
     launcher.setenv('PACHA_TRACE', '1', true);
@@ -63,7 +59,6 @@ async function moveTo(x, y, pause = 60) {
     await sleep(pause);
 }
 
-/** Glisse la souris jusqu'en (x, y), comme une main : par petits pas. */
 async function glide(fromX, x, y) {
     const steps = Math.max(2, Math.round(Math.abs(x - fromX) / 40));
     for (let step = 1; step <= steps; step++)
@@ -80,7 +75,6 @@ async function release(button = Clutter.BUTTON_PRIMARY) {
     await sleep(120);
 }
 
-/** Temps de processeur du chat, en centièmes de seconde. */
 function cpu(pid) {
     const fields = readText(`/proc/${pid}/stat`).split(') ')[1].split(' ');
     return Number(fields[11]) + Number(fields[12]);
@@ -91,7 +85,6 @@ async function stop(cat) {
     await waitFor(() => ours().length === 0, 5000, 'chat arrêté').catch(() => {});
 }
 
-/** Les écrans que le chat a vus, d'après sa trace : « écran NOM LxH+X+Y ». */
 function screensSeen(log) {
     const seen = [];
     for (const match of readText(`${OUT}/${log}`).matchAll(/écran (\S+) (\d+)x(\d+)\+(-?\d+)\+(-?\d+)( \(principal\))?/g)) {
@@ -101,7 +94,6 @@ function screensSeen(log) {
     return seen;
 }
 
-/** Attend que la fenêtre du chat soit posée et immobile, et rend sa place. */
 async function placed() {
     let last = null;
     let stable = 0;
@@ -128,7 +120,6 @@ export async function run() {
     GLib.mkdir_with_parents(config(), 0o700);
     GLib.file_set_contents(`${config()}/settings.json`, JSON.stringify({life: 'fige'}));
 
-    // ── les écrans vus, et la place sur l'autre écran
     let cat = launch('chat-ecrans-1.log');
     await placed();
     await sleep(800);
@@ -160,7 +151,6 @@ export async function run() {
     check('et la place retenue n\'est pas effacée', readJson(prefsFile())?.home?.screen === 'ECRAN-DEBRANCHE', readText(prefsFile()));
     await stop(cat);
 
-    // ── le laser sur les deux écrans
     GLib.unlink(prefsFile());
     try {
         await game(first, second, other);
@@ -168,7 +158,6 @@ export async function run() {
         check(`le jeu sur deux écrans va au bout (${error.message})`, false);
     }
 
-    // ── attraper le chat, le porter sur l'autre écran
     GLib.unlink(prefsFile());
     try {
         await carry(first, second, other);
@@ -178,7 +167,6 @@ export async function run() {
     finish();
 }
 
-/** Les commandes du panneau, telles que le chat les note : « commande « libellé » x y l h ». */
 function controls(log) {
     const found = {};
     for (const match of readText(`${OUT}/${log}`).matchAll(/commande « (.+?) » (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)/g))
@@ -198,7 +186,6 @@ async function carry(first, second, other) {
     const cat = launch(log);
     const start = await placed();
     await sleep(1500);
-    // Un clic court : le tableau, comme toujours.
     const middle = {x: start.x + start.width * 0.42, y: start.y + start.height * 0.55};
     await moveTo(middle.x, middle.y, 200);
     await press();
@@ -208,7 +195,6 @@ async function carry(first, second, other) {
     await press();
     await release();
     await sleep(800);
-    // Attrapé sans bouger, puis lâché : il reste où il était, et sa place ne change pas.
     await moveTo(middle.x, middle.y, 200);
     await press();
     await sleep(700);
@@ -219,7 +205,6 @@ async function carry(first, second, other) {
         JSON.stringify({start, still}));
     check('et sa place retenue ne change pas', (readJson(prefsFile())?.home ?? null) === null, readText(prefsFile()));
     await sleep(800);
-    // Une bulle est montrée, puis on attrape le chat.
     await command('essai');
     await waitFor(() => panelWindow() !== null, 4000, 'bulle').catch(() => {});
     const bubbleBefore = panelWindow() !== null;
@@ -230,7 +215,6 @@ async function carry(first, second, other) {
     check('un appui maintenu attrape le chat', count('transport : porté') >= 2, text().split('\n').filter(line => line.includes('transport')).join(' | '));
     check('le pointeur est une main fermée pendant le transport', /curseur : main fermée/.test(text()));
     check('la bulle se cache pendant le transport', bubbleBefore && panelWindow() === null, `bulle avant : ${bubbleBefore}`);
-    // Porté au-dessus de l'écran 2, en l'air, puis lâché.
     const aloft = {x: second.x + Math.round(second.width / 2), y: second.y + 200};
     for (let step = 1; step <= 20; step++)
         await moveTo(middle.x + (aloft.x - middle.x) * step / 20, middle.y + (aloft.y - middle.y) * step / 20, 40);
@@ -247,7 +231,6 @@ async function carry(first, second, other) {
     await capture('pose-apres-transport');
     await sleep(3000);
     await stop(cat);
-    // Relancé : il est là où on l'a posé.
     const again = launch('chat-ecrans-porte-2.log');
     const back = await placed();
     check('relancé, il revient là où on l\'a posé', back !== null && back.x >= second.x && back.y + back.height === second.y + second.height, JSON.stringify(back));
@@ -271,7 +254,6 @@ async function game(first, second, other) {
     await waitFor(covers, 6000, 'fenêtre de jeu sur les deux écrans').catch(() => {});
     note('fenêtre de jeu', catWindow() ? rectOf(catWindow()) : null);
     check('pendant la partie, la fenêtre couvre les deux écrans', covers(), JSON.stringify(catWindow() ? rectOf(catWindow()) : null));
-    // Le point rouge sur l'autre écran, au ras de son sol : le chat y passe.
     const before = cpu(pid);
     const raced = GLib.get_monotonic_time();
     await glide(first.x + 300, second.x + 600, second.y + second.height - 30);
@@ -282,7 +264,6 @@ async function game(first, second, other) {
     check('un point sur l\'autre écran fait passer le chat, d\'un saut à la marche', /jeu : saute de \(\d+, \d+\) vers \(\d+, 0\)/.test(text()) &&
         /jeu : court de \(\d+, 0\) vers \((1[3-9]\d\d|2\d\d\d), 0\)/.test(text()), jumps.join(' | '));
     await capture('jeu-deux-ecrans');
-    // Le coût : le point va et vient d'un écran à l'autre.
     for (let lap = 0; lap < 2; lap++) {
         await glide(second.x + 600, first.x + 900, first.y + first.height - 30);
         await glide(first.x + 900, second.x + 600, second.y + second.height - 30);
@@ -291,10 +272,7 @@ async function game(first, second, other) {
     const share = (cpu(pid) - before) / (seconds * 100);
     METRICS.deuxEcrans = share;
     note('processeur pendant une partie sur deux écrans (part d\'un cœur)', share.toFixed(3));
-    // Repère : 35 % au plus pour une course sur un écran de 1280×720 ; ici, près de deux fois la
-    // surface (2304×768), et la conception permet 1,5 fois le coût à surface égale.
     check('une partie sur deux écrans coûte au plus 60 % d\'un cœur', share <= 0.6, `${(share * 100).toFixed(1)} %`);
-    // Un clic range le jeu : le chat reste sur l'écran 2, et sa place le dit.
     await press();
     await release();
     await waitFor(() => !covers(), 5000, 'fin de partie').catch(() => {});

@@ -1,7 +1,4 @@
 #!/bin/bash
-# Le chat attrapé, lâché, puis le laser, filmés sur deux écrans : aucune image ne doit montrer
-# un chat en trop (tools/doublon.py). Les images (une vingtaine de Mo) sont effacées si tout va.
-#   tests/shell/prise-filmee.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)

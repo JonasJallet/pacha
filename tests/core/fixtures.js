@@ -1,4 +1,3 @@
-// Données et raccourcis communs aux tests du moteur.
 import {Engine} from '../../core/engine.js';
 import {readText} from './env.js';
 
@@ -8,7 +7,6 @@ function load(name) {
 
 export const SETTINGS = load('settings.json');
 export const PHRASES = load('langues/fr.json').phrases;
-/** Relances d'avant le 01/12/2026 : le mécanisme reste, pour qui les remet dans ses réglages. */
 export const REMINDERS = {remind: {permission: [120000, 600000], question: [300000, 1200000], failed: [600000]}};
 
 export const T0 = 1_800_000_000_000;
@@ -20,7 +18,6 @@ export function newEngine(overrides = {}) {
     return new Engine({settings: {...SETTINGS, ...overrides}, phrases: PHRASES});
 }
 
-/** Événement de session tel que le rend reader.parseHook. */
 export function hook(sessionId, event, fields = {}) {
     return {
         event, sessionId, cwd: '/home/x/Dev/test', title: null, source: null, reason: null,
@@ -30,7 +27,6 @@ export function hook(sessionId, event, fields = {}) {
     };
 }
 
-/** Fiche du registre telle que la rend reader.parseRegistry. */
 export function record(sessionId, pid, fields = {}) {
     return {
         pid, sessionId, cwd: '/home/x/Dev/test', name: `test-${String(pid).slice(-2)}`,
@@ -48,10 +44,6 @@ export function bubbles(effects) {
     return effects.filter(e => e.type === 'bubble');
 }
 
-/**
- * Fait avancer l'horloge jusqu'à `until` en réveillant le moteur à chacune de ses
- * échéances, comme le fait le minuteur unique de l'extension. Rend tous les effets.
- */
 export function advance(engine, until) {
     const effects = [...engine.drainEffects()];
     for (let guard = 0; guard < 1000; guard++) {

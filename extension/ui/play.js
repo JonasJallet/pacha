@@ -1,6 +1,3 @@
-// Jeu du laser : un point rouge suit la souris dans une bande au bas de l'écran,
-// le chat lui court après. Aucun suivi de la souris hors de cette bande, et
-// aucun minuteur régulier : seuls les mouvements de souris font avancer le jeu.
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
@@ -16,17 +13,6 @@ function clamp(value, low, high) {
 }
 
 export class Play {
-    /**
-     * @param {object} context
-     * @param {Clutter.Actor} context.layer - calque du chat (aux dimensions de l'écran)
-     * @param {Clutter.Actor} context.box - boîte du chat, déplacée par translation
-     * @param {Clutter.Actor} context.head - portrait, incliné et soulevé pendant le jeu
-     * @param {number} context.size - côté du chat en pixels
-     * @param {object} context.settings - réglages (playIdleStopMs, playMaxMs)
-     * @param {object} context.scheduler - minuteur unique de l'extension
-     * @param {Function} context.onEnd - appelé avec {catches, x} à la fin du jeu
-     * @param {Function} context.guard - enveloppe de protection des rappels
-     */
     constructor({layer, box, head, size, settings, scheduler, onEnd, guard}) {
         this._layer = layer;
         this._box = box;
@@ -66,14 +52,12 @@ export class Play {
         this._lastMotion = this._started;
         this._lastTarget = 0;
         this._lastPounce = 0;
-        // La bande va tout au fond du calque : la bulle et la tête restent cliquables.
         this._layer.insert_child_at_index(this._strip, 0);
         this._layer.add_child(this._dot);
         this._dot.set_position(this._box.x - this._size, this._layer.height - this._size * 0.6);
         this._arm();
     }
 
-    /** Arrête le jeu ; le chat reste où le jeu l'a mené. */
     stop() {
         if (!this._running)
             return;

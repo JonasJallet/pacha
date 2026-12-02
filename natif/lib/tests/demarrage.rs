@@ -1,5 +1,3 @@
-//! Le lancement à l'ouverture de session, dans un faux dossier personnel : il
-//! s'active, se lit et se désactive sans jamais toucher au vrai.
 #![cfg(all(unix, not(target_os = "macos")))]
 use std::path::{Path, PathBuf};
 
@@ -74,16 +72,13 @@ fn cible_installee_si_presente() {
 fn retirer_impossible_le_dit() {
     let home = scratch("impossible");
     let startup = startup(&home);
-    // À la place de l'entrée, un dossier : on ne peut pas la retirer comme un fichier.
     std::fs::create_dir_all(startup.file().unwrap()).unwrap();
     let error = startup.set(Path::new("/opt/pacha"), false).unwrap_err();
     assert!(error.contains("pacha.desktop"), "{error}");
-    // Déjà absente : rien à retirer, ce n'est pas une erreur.
     let empty = scratch("deja-absente");
     assert!(self::startup(&empty).set(Path::new("/opt/pacha"), false).is_ok());
 }
 
-/// Un faux paquet installé : son entrée de démarrage dans un faux `/etc/xdg`.
 fn with_package(home: &Path) -> (Startup, PathBuf) {
     let system = home.join("etc-xdg");
     let entry = system.join("autostart/pacha.desktop");

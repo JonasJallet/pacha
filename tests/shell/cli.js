@@ -1,4 +1,3 @@
-// Scénario de la commande « chat-meme » : essai, état, vu, journal.
 import Gio from 'gi://Gio';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -44,7 +43,7 @@ export async function run() {
     await waitFor(() => view._bubble.actor.visible && /Essai réussi/.test(view._bubble._title.text), 5000, 'bulle d\'essai');
 
     await run_([`${ROOT}/hooks/event.sh`], JSON.stringify({
-        session_id: A, cwd: '/home/jonas/Dev/test', hook_event_name: 'PermissionRequest',
+        session_id: A, cwd: '/home/demo/Dev/test', hook_event_name: 'PermissionRequest',
         tool_name: 'Bash', tool_input: {command: 'npm run build'},
     }));
     await waitFor(() => controller().engine.view(Date.now()).badge?.count === 1, 5000, 'session en attente');

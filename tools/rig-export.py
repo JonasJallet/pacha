@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Découpe un dessin du chat (maitre.svg) en pièces pour le pantin.
-
-Chaque groupe de premier niveau <g id="NOM"> devient NOM.png, recadré au plus
-près ; sa place dans le dessin est notée dans pieces.json. Le rendu passe par
-gjs (GdkPixbuf), présent sur tout bureau GNOME : aucune dépendance de plus.
-
-Usage : python3 tools/rig-export.py maitre.svg DOSSIER_DE_SORTIE
-"""
 import copy
 import json
 import os
@@ -40,7 +32,6 @@ def main():
         for child in shared:
             single.append(copy.deepcopy(child))
         visible = copy.deepcopy(group)
-        # Une pièce cachée dans le dessin maître (paupières) est rendue visible ici.
         for key in ('opacity', 'display', 'visibility'):
             visible.attrib.pop(key, None)
         style = ';'.join(part for part in visible.get('style', '').split(';')
@@ -50,7 +41,6 @@ def main():
         else:
             visible.attrib.pop('style', None)
         single.append(visible)
-        # Le fichier provisoire reste à côté du maître : les images liées sont retrouvées.
         temporary = os.path.join(os.path.dirname(master), f'.piece-{name}.svg')
         rendered = os.path.join(target, f'.piece-{name}.png')
         ET.ElementTree(single).write(temporary, encoding='utf-8', xml_declaration=True)

@@ -1,5 +1,3 @@
-//! Le bureau du chat sur de vrais dossiers : fichiers, alarmes, dossiers surveillés,
-//! puis le chat entier (cerveau + bureau) qui lit un événement de session sur disque.
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,15 +9,12 @@ use pacha_lib::desk::{Change, Desk, Paths, now, retrying, write_text};
 use serde_json::{Value, json};
 
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
-/// Les essais qui posent des surveillances passent un par un : l'un d'eux compte celles
-/// que ce programme a ouvertes.
 static WATCHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn alone() -> std::sync::MutexGuard<'static, ()> {
     WATCHING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Un dossier de travail neuf, effacé à la fin de l'essai.
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -50,7 +45,6 @@ fn quiet_desk() -> Desk {
     desk
 }
 
-/// Attend qu'un changement de ce genre arrive pour ce fichier, au plus cinq secondes.
 fn wait_for(desk: &mut Desk, name: &str, kind: &str) -> Vec<Change> {
     let started = Instant::now();
     let mut seen = Vec::new();
@@ -82,8 +76,6 @@ fn sous_linux_les_dossiers_sont_ceux_de_l_extension() {
 
 #[test]
 fn hors_de_linux_les_variables_xdg_ne_comptent_pas() {
-    // Un terminal peut les définir, pas le programme lancé à l'ouverture de session : le
-    // chat et son script d'événement doivent pourtant tomber sur les mêmes dossiers.
     let variables = |name: &str| match name {
         "XDG_RUNTIME_DIR" => Some("/tmp/run".to_string()),
         "XDG_CONFIG_HOME" => Some("/Users/j/.cfg".to_string()),
@@ -107,7 +99,6 @@ fn sans_dossier_d_execution_tout_tient_sous_le_dossier_personnel() {
     assert_eq!(paths.config, Path::new("/Users/j/.config/pacha"));
     assert_eq!(paths.registry, Path::new("/Users/j/.claude-pro/sessions"));
     assert!(!paths.volatile);
-    // Une variable vide ne compte pas.
     let empty = Paths::locate(Path::new("/Users/j"), |_| Some(String::new()), true);
     assert_eq!(empty.config, Path::new("/Users/j/.config/pacha"));
     assert!(!empty.volatile);
@@ -121,19 +112,14 @@ fn le_dossier_de_claude_code_retenu_a_l_installation_est_retrouve_sans_la_variab
     let custom = |name: &str| (name == "CLAUDE_CONFIG_DIR").then(|| "/ailleurs/.claude-pro".to_string());
     assert_eq!(Paths::from_env(&home, nothing).registry, home.join(".claude").join("sessions"), "rien de retenu : le dossier habituel");
 
-    // À l'installation, la variable est là (terminal de Jonas) : on la retient.
     let installing = Paths::locate(&home, custom, false);
     installing.remember_claude(Some(Path::new("/ailleurs/.claude-pro"))).expect("retenu");
-    // Le chat lancé à l'ouverture de session ne la voit pas : il la retrouve.
     assert_eq!(Paths::from_env(&home, nothing).registry, Path::new("/ailleurs/.claude-pro").join("sessions"));
     assert_eq!(Paths::from_env(&home, nothing).claude(), Path::new("/ailleurs/.claude-pro"));
-    // La variable, quand elle est là, l'emporte sur ce qui est retenu.
     let other = |name: &str| (name == "CLAUDE_CONFIG_DIR").then(|| "/encore/autre".to_string());
     assert_eq!(Paths::from_env(&home, other).registry, Path::new("/encore/autre").join("sessions"));
-    // `locate` ne lit rien : c'est l'environnement seul, celui que suit l'installation.
     assert_eq!(Paths::locate(&home, nothing, false).registry, home.join(".claude").join("sessions"));
 
-    // Une installation sans la variable revient au dossier habituel.
     installing.remember_claude(None).expect("oublié");
     assert_eq!(Paths::from_env(&home, nothing).registry, home.join(".claude").join("sessions"));
     installing.remember_claude(None).expect("oublier deux fois n'est pas une erreur");
@@ -155,7 +141,6 @@ fn un_chat_qui_tourne_se_reconnait_a_son_verrou() {
 
 #[test]
 fn un_fichier_refuse_un_instant_est_reessaye_quand_on_le_demande() {
-    // Sous Windows, un fichier qu'un autre programme tient ouvert se refuse brièvement.
     let busy = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
     let mut calls = 0;
     let patient = retrying(true, || {
@@ -199,7 +184,6 @@ fn le_chef_d_orchestre_recoit_tous_ses_chemins() {
     ] {
         assert!(paths[key].as_str().is_some_and(|path| !path.is_empty()), "chemin {key}");
     }
-    // Comparés en chemins, pas en texte : sous Windows les barres ne sont pas les mêmes.
     assert_eq!(Path::new(paths["events"].as_str().unwrap()), located.runtime.join("events"));
     assert_eq!(Path::new(paths["stop"].as_str().unwrap()), located.config.join("stop"));
     assert_eq!(Path::new(paths["registry"].as_str().unwrap()), Path::new("/home/j").join(".claude").join("sessions"));
@@ -271,7 +255,6 @@ fn l_horloge_du_bureau_avance_sans_jamais_reculer() {
     std::thread::sleep(Duration::from_millis(15));
     let second = desk.clock();
     assert!(first >= 0.0 && second - first >= 14.0 && second - first < 500.0, "{first} puis {second}");
-    // Sans rapport avec l'heure du monde, que le système peut corriger à tout moment.
     assert!(second < 60_000.0 && now() > 1_600_000_000_000.0);
 }
 
@@ -290,13 +273,11 @@ fn un_fichier_ecrit_dans_un_dossier_surveille_est_signale() {
     let watch = desk.call("watch", &[json!(folder)]).unwrap().as_u64().unwrap() as u32;
     assert!(watch > 0);
 
-    // Écriture directe, comme le script d'événement.
     std::fs::write(scratch.0.join("events/1.json"), "{}").unwrap();
     let seen = wait_for(&mut desk, "1.json", "written");
     assert!(seen.iter().all(|change| change.watch == watch));
     assert!(woken.load(Ordering::SeqCst) > 0, "la fenêtre est réveillée");
 
-    // Écriture à côté puis renommage : signalée une fois le fichier complet.
     write_text(&scratch.path("events/2.json"), "{\"a\":1}").unwrap();
     wait_for(&mut desk, "2.json", "written");
 
@@ -341,7 +322,6 @@ fn surveiller_un_dossier_absent_est_une_erreur_dite() {
     assert_eq!(desk.watch_count(), 0);
 }
 
-/// Nombre de surveillances du système (inotify) ouvertes par ce programme pour ce dossier d'essai.
 #[cfg(target_os = "linux")]
 fn inotify_instances() -> usize {
     std::fs::read_dir("/proc/self/fd")
@@ -393,7 +373,6 @@ fn si_le_systeme_refuse_de_surveiller_le_chat_interroge_le_dossier() {
     assert_eq!(inotify_instances(), before, "c'est bien le repli : aucune surveillance du système n'est prise");
     let started = Instant::now();
     std::fs::write(scratch.0.join("events/1.json"), "{}").unwrap();
-    // Sans signal de fermeture, le fichier est déclaré écrit après un court calme.
     let seen = wait_for(&mut desk, "1.json", "written");
     assert!(seen.iter().any(|change| change.kind == "changed"), "{seen:?}");
     println!("repli : fichier vu en {:.2} s", started.elapsed().as_secs_f64());
@@ -413,8 +392,6 @@ fn l_etat_d_un_processus_se_lit() {
     assert_eq!(nobody["state"], "missing");
 }
 
-/// Hors de Linux (macOS, BSD) il n'y a pas de /proc : l'état se demande à `ps`. La même
-/// lecture est essayée ici avec le `ps` de la machine.
 #[cfg(unix)]
 #[test]
 fn l_etat_d_un_processus_se_demande_aussi_a_ps() {
@@ -425,7 +402,6 @@ fn l_etat_d_un_processus_se_demande_aussi_a_ps() {
     assert_eq!(own["startTime"], Value::Null, "pas d'heure de départ comparable à celle du registre");
     assert_eq!(process_info_by_ps(4_000_000)["state"], "missing");
 
-    // Un processus suspendu (Ctrl+Z) est dit arrêté.
     let mut child = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
     let pid = child.id().to_string();
     let signal = |name: &str| std::process::Command::new("kill").args([name, &pid]).status().expect("kill").success();
@@ -452,7 +428,6 @@ fn layout(scratch: &Scratch) -> Paths {
     }
 }
 
-/// Fait vivre le chat jusqu'à ce que `done` soit vrai, au plus `limit`.
 fn live(cat: &Cat, limit: Duration, mut done: impl FnMut(&[(String, Value)], &[Value]) -> bool) -> (Vec<(String, Value)>, Vec<Value>) {
     let started = Instant::now();
     let (mut views, mut commands) = (Vec::new(), Vec::new());
@@ -473,7 +448,6 @@ fn le_chat_entier_lit_un_evenement_sur_disque_et_l_annonce() {
     let _alone = alone();
     let scratch = Scratch::new();
     let paths = layout(&scratch);
-    // Pas un premier démarrage, et des délais courts écrits dans les réglages de Jonas.
     std::fs::create_dir_all(paths.runtime.join("events")).unwrap();
     std::fs::create_dir_all(&paths.config).unwrap();
     std::fs::write(paths.config.join("settings.json"), r#"{"settleMs": 60, "gapMs": 60, "life": "fige"}"#).unwrap();
@@ -483,9 +457,8 @@ fn le_chat_entier_lit_un_evenement_sur_disque_et_l_annonce() {
     cat.start(&paths, "essai").expect("démarrage");
     let (views, commands) = live(&cat, Duration::from_secs(3), |views, _| views.iter().any(|(method, _)| method == "update"));
     assert_eq!(views[0].0, "create");
-    assert_eq!(views[0].1["settings"]["settleMs"], 60, "les réglages de Jonas sont lus");
+    assert_eq!(views[0].1["settings"]["settleMs"], 60, "les réglages de l'utilisateur sont lus");
     assert_eq!(commands[0], json!({"type": "pose", "name": "loaf", "seconds": 0, "ease": "inout"}));
-    // Vie figée : seuls restent les réveils uniques du démarrage (témoin à retirer, état à sauvegarder).
     assert!(cat.desk().borrow().alarm_count() <= 2, "{} alarmes au repos", cat.desk().borrow().alarm_count());
 
     let event = json!({
@@ -526,4 +499,28 @@ fn le_fichier_stop_empeche_le_chat_de_demarrer() {
     }
     assert!(cat.stopped(), "le chat s'arrête de lui-même");
     assert!(cat.take_views().iter().all(|(method, _)| method != "create"), "aucune vue n'est créée");
+}
+
+#[test]
+fn le_chat_dit_quand_une_reponse_attend_la_fenetre() {
+    let _alone = alone();
+    let scratch = Scratch::new();
+    let paths = layout(&scratch);
+    std::fs::create_dir_all(paths.runtime.join("events")).unwrap();
+    std::fs::create_dir_all(&paths.config).unwrap();
+    std::fs::write(paths.config.join("settings.json"), r#"{"life": "fige"}"#).unwrap();
+    let cat = Cat::new(|| {}).expect("chat");
+    cat.desk().borrow_mut().verbose = false;
+    assert!(!cat.has_output(), "rien avant le démarrage");
+    cat.start(&paths, "essai").expect("démarrage");
+    assert!(cat.has_output(), "le démarrage laisse la vue à créer");
+    let _ = live(&cat, Duration::from_secs(3), |views, _| views.iter().any(|(method, _)| method == "update"));
+    cat.take_views();
+    cat.take_commands();
+    assert!(!cat.has_output(), "tout a été pris");
+
+    cat.action(json!({"type": "play"})).expect("geste");
+    assert!(cat.has_output(), "la demande de partie attend la fenêtre");
+    assert!(cat.take_views().iter().any(|(method, _)| method == "startPlay"));
+    cat.stop().expect("arrêt");
 }

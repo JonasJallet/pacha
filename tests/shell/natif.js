@@ -1,7 +1,3 @@
-// Le programme natif dans le Shell de test, de bout en bout : fenêtre, bulles,
-// script d'événement intégré, clics, tableau, voisinage avec les autres fenêtres,
-// mémoire et processeur au repos.
-//   tests/shell/run.sh tests/shell/natif.js --no-extension --x11=pacha
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -12,7 +8,6 @@ import {OUT, ROOT, capture, check, finish, note, settle, sleep, waitFor} from '.
 
 export const METRICS = {};
 
-// CHAT_MEME_BINARY : pour essayer la version à distribuer (natif/target/release/pacha).
 const BINARY = GLib.getenv('CHAT_MEME_BINARY') ?? `${ROOT}/natif/target/debug/pacha`;
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const B = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -25,7 +20,6 @@ function launch() {
     return launcher.spawnv([BINARY]);
 }
 
-/** Envoie un événement de session comme le fait Claude Code : par le script d'événement. */
 function fire(payload) {
     const process = Gio.Subprocess.new([BINARY, 'hook'], Gio.SubprocessFlags.STDIN_PIPE);
     return new Promise((resolve, reject) => {
@@ -40,7 +34,6 @@ function fire(payload) {
     });
 }
 
-/** Une fenêtre ordinaire, native Wayland, pour voir comment le chat se tient à côté. */
 function launchWindow() {
     const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
     launcher.setenv('GDK_BACKEND', 'wayland', true);
@@ -60,7 +53,6 @@ const rectOf = actor => {
     const rect = actor.meta_window.get_frame_rect();
     return {x: rect.x, y: rect.y, width: rect.width, height: rect.height};
 };
-/** La fenêtre du chat est la plus basse ; le panneau (bulle ou tableau) est au-dessus. */
 const catWindow = () => ours().sort((a, b) => rectOf(b).y + rectOf(b).height - rectOf(a).y - rectOf(a).height)[0] ?? null;
 const panelWindow = () => {
     const cat = catWindow();
@@ -80,7 +72,6 @@ async function moveTo(x, y, pause = 60) {
 }
 
 async function click(x, y) {
-    // Comme une vraie souris : le pointeur arrive, se pose, puis le bouton est pressé.
     await moveTo(x - 4, y - 3, 180);
     await moveTo(x, y, 180);
     device().notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
@@ -89,14 +80,12 @@ async function click(x, y) {
     await sleep(250);
 }
 
-/** Clique sur le n-ième bouton de la dernière rangée du panneau (comptés depuis la gauche). */
 async function clickButton(offset) {
     const panel = rectOf(panelWindow());
     note(`clic sur le panneau (${offset})`, {panel, x: panel.x + offset, y: panel.y + panel.height - 40});
     await click(panel.x + offset, panel.y + panel.height - 40);
 }
 
-/** La place d'une commande du panneau, telle que le chat la note : « commande « libellé » x y l h ». */
 function control(label) {
     let text = '';
     try {
@@ -106,7 +95,6 @@ function control(label) {
     return found ? {x: Number(found[2]), y: Number(found[3]), width: Number(found[4]), height: Number(found[5])} : null;
 }
 
-/** Temps de processeur de chaque fil du chat : {nom (tid): centièmes de seconde}. */
 function threads(pid) {
     const found = {};
     const dir = Gio.File.new_for_path(`/proc/${pid}/task`);
@@ -123,8 +111,6 @@ function threads(pid) {
     return found;
 }
 
-/** Ce que la police japonaise projetée en mémoire occupe vraiment (Ko) : ses pages lues, et
- *  leur part propre au chat (Pss, partagée avec les autres programmes qui l'utilisent). */
 function fontMemory(pid) {
     let text = '';
     try {
@@ -149,7 +135,6 @@ function fontMemory(pid) {
     return found.file === null ? null : found;
 }
 
-/** Mémoire (Ko) et temps de processeur (centièmes de seconde) du chat. */
 function usage(pid) {
     const [, status] = GLib.file_get_contents(`/proc/${pid}/status`);
     const text = new TextDecoder().decode(status);
@@ -161,15 +146,12 @@ function usage(pid) {
 
 export async function run() {
     await settle();
-    // CHAT_MEME_TEST_PREFS : des choix de la page des réglages à poser avant le lancement
-    // (pour mesurer, par exemple, un autre pelage).
     const prefs = GLib.getenv('CHAT_MEME_TEST_PREFS');
     const settings = GLib.getenv('CHAT_MEME_TEST_SETTINGS');
     const config = `${GLib.get_user_config_dir()}/pacha`;
     GLib.mkdir_with_parents(config, 0o700);
     if (prefs)
         GLib.file_set_contents(`${config}/prefs.json`, prefs);
-    // CHAT_MEME_TEST_SETTINGS : des réglages à poser avant le lancement (pour une mesure).
     if (settings)
         GLib.file_set_contents(`${config}/settings.json`, settings);
     const cat = launch();
@@ -188,7 +170,6 @@ async function play(cat) {
     const monitor = Main.layoutManager.primaryMonitor;
     const pid = Number(cat.get_identifier());
 
-    // ── la fenêtre du chat
     await waitFor(() => catWindow() !== null, 15000, 'fenêtre du chat');
     await sleep(800);
     const actor = catWindow();
@@ -201,7 +182,6 @@ async function play(cat) {
     check('il n\'est pas dans la barre des tâches', window.is_skip_taskbar());
     check('il n\'a pas pris le clavier', !window.has_focus());
 
-    // ── premier démarrage : il se présente dans une bulle
     await waitFor(() => panelWindow() !== null, 8000, 'bulle de bienvenue');
     await sleep(900);
     const hello = rectOf(panelWindow());
@@ -209,7 +189,6 @@ async function play(cat) {
     check('la bulle est au-dessus du chat', hello.y + hello.height <= place.y + place.height / 2 && hello.y >= 0, JSON.stringify(hello));
     check('elle ne déborde pas de l\'écran', hello.x >= 0 && hello.x + hello.width <= monitor.width);
     await capture('1-bienvenue');
-    // « Fermer » : une croix en haut à droite de la bulle.
     await waitFor(() => control('Fermer') !== null, 3000, 'croix de la bulle').catch(() => {});
     const cross = control('Fermer');
     check('la bulle a sa croix en haut à droite', cross !== null && cross.x + cross.width > hello.width - 40 && cross.y < 30,
@@ -223,7 +202,6 @@ async function play(cat) {
     check('la croix ferme la bulle', panelWindow() === null);
     await sleep(1600);
 
-    // ── une session demande une permission
     await fire({session_id: A, cwd: '/home/demo/Dev/boutique', hook_event_name: 'UserPromptSubmit', prompt: 'x', session_title: 'Migration des factures'});
     await sleep(400);
     await capture('2-au-travail');
@@ -231,12 +209,11 @@ async function play(cat) {
     await waitFor(() => panelWindow() !== null, 8000, 'bulle de permission');
     await sleep(1200);
     await capture('3-permission');
-    await clickButton(32);                               // « Vu »
+    await clickButton(32);
     await waitFor(() => panelWindow() === null, 4000, 'bulle fermée par « Vu »');
     check('« Vu » ferme la bulle de permission', panelWindow() === null);
     await sleep(1500);
 
-    // ── une autre session finit son tour
     await fire({session_id: B, cwd: '/home/demo/Dev/jeu', hook_event_name: 'Stop', last_assistant_message: 'J\'ai corrigé le shader.\n\nTout compile.'});
     await waitFor(() => panelWindow() !== null, 8000, 'bulle de fin de tour');
     await sleep(700);
@@ -244,7 +221,6 @@ async function play(cat) {
     await sleep(1800);
     await capture('5-fin-de-tour');
 
-    // ── un clic sur le chat ouvre le tableau des sessions
     await click(place.x + place.width * 0.42, place.y + place.height * 0.55);
     await sleep(900);
     await capture('6-tableau');
@@ -252,10 +228,9 @@ async function play(cat) {
     note('tableau', table);
     check('un clic sur le chat ouvre le tableau', table !== null && table.height > 120, JSON.stringify(table));
 
-    // ── la pastille de notification, cliquable comme le chat (demande de Jonas du 01/12/2026)
     const chatLog = () => new TextDecoder().decode(GLib.file_get_contents(`${OUT}/chat.log`)[1]);
     const tables = () => (chatLog().match(/commande « Quitter »/g) ?? []).length;
-    await click(place.x + place.width * 0.42, place.y + place.height * 0.55);       // referme le tableau
+    await click(place.x + place.width * 0.42, place.y + place.height * 0.55);
     await sleep(900);
     const spot = [...chatLog().matchAll(/pastille (\d+) en \((-?[\d.]+), (-?[\d.]+)\), rayon ([\d.]+)/g)].pop();
     check('la pastille est montrée à côté du chat', spot !== undefined, chatLog().split('\n').filter(line => line.includes('pastille')).slice(-2).join(' | '));
@@ -265,11 +240,10 @@ async function play(cat) {
         await waitFor(() => tables() > before, 3000, 'tableau par la pastille').catch(() => {});
         check('un clic sur la pastille ouvre le tableau', tables() > before, `${before} → ${tables()}`);
         await capture('6b-tableau-par-la-pastille');
-        await click(place.x + place.width * 0.42, place.y + place.height * 0.55);   // le referme
+        await click(place.x + place.width * 0.42, place.y + place.height * 0.55);
         await sleep(600);
     }
 
-    // ── la main du pointeur sur le chat, comme sur la pastille (demande de Jonas du 02/12/2026)
     const hands = pattern => (chatLog().match(pattern) ?? []).length;
     await moveTo(200, 200, 400);
     const [handsBefore, arrowsBefore] = [hands(/curseur : main$/gm), hands(/curseur : flèche$/gm)];
@@ -280,7 +254,6 @@ async function play(cat) {
     check('hors du chat, la flèche revient', hands(/curseur : flèche$/gm) > arrowsBefore,
         chatLog().split('\n').filter(line => line.includes('curseur')).slice(-3).join(' | '));
 
-    // ── à côté des autres fenêtres
     const other = launchWindow();
     let neighbour = null;
     await waitFor(() => {
@@ -294,10 +267,9 @@ async function play(cat) {
     let order = global.get_window_actors();
     check('le chat reste devant une fenêtre ordinaire', order.indexOf(actor) > order.indexOf(neighbour));
     check('la voisine garde le clavier', neighbour.meta_window.has_focus());
-    await click(place.x + place.width * 0.42, place.y + place.height * 0.55);    // referme le tableau
+    await click(place.x + place.width * 0.42, place.y + place.height * 0.55);
     await sleep(500);
     check('un clic sur le chat ne lui donne pas le clavier', neighbour.meta_window.has_focus() && !window.has_focus());
-    // Le vide autour du chat (bord gauche de sa fenêtre, loin de la bulle) laisse la souris à la voisine.
     await sleep(600);
     const under = (x, y) => {
         let found = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
@@ -319,7 +291,6 @@ async function play(cat) {
     other.force_exit();
     await sleep(600);
 
-    // ── une caresse : le pointeur va et vient sur le chat
     const [cx, cy] = [place.x + place.width * 0.42, place.y + place.height * 0.5];
     for (let step = 0; step < 14; step++)
         await moveTo(cx + (step % 2 ? 22 : -22), cy, 70);
@@ -327,8 +298,6 @@ async function play(cat) {
     await capture('8-caresse');
     await moveTo(200, 200, 200);
 
-    // ── au repos : mémoire, et processeur sur vingt secondes (le chat éveillé cligne et
-    // remue la queue de temps en temps : une fenêtre trop courte tombe ou non dessus)
     await sleep(4000);
     const before = usage(pid);
     const threadsBefore = threads(pid);
@@ -347,14 +316,10 @@ async function play(cat) {
     note('police japonaise en mémoire (Ko)', font);
     check('la police japonaise est projetée, pas copiée : moins de 2 Mo lus', font === null || font.rss < 2048, JSON.stringify(font));
     note('processeur sur 20 s de repos (centièmes de seconde)', after.cpu - before.cpu);
-    // Chaque image du chat est peinte par le processeur (3 à 4 ms) ; le seuil attrape une
-    // boucle qui tournerait sans fin, pas les clignements de la vie au repos.
     check('au repos le chat consomme moins de 5 % d\'un cœur (sur 20 s)', after.cpu - before.cpu <= 100, `${after.cpu - before.cpu}`);
-    // Au repos, la fenêtre ne redemande pas à X les zones de travail à chaque image.
     const log = new TextDecoder().decode(GLib.file_get_contents(`${OUT}/chat.log`)[1]);
     const reads = [...log.matchAll(/zones de travail lues (\d+) fois/g)].map(match => Number(match[1])).slice(-3);
     check('au repos, les zones de travail ne sont pas relues à chaque image', reads.length > 0 && Math.max(...reads) <= 2, JSON.stringify(reads));
-    // Les sons passent par des lecteurs lancés à la demande : au repos, il n'en reste aucun.
     let children = '';
     try {
         children = new TextDecoder().decode(GLib.file_get_contents(`/proc/${pid}/task/${pid}/children`)[1]).trim();

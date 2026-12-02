@@ -1,6 +1,3 @@
-//! Le branchement sur Claude Code : scripts d'événement et barre d'état dans ses
-//! réglages. On y touche avec des pincettes : sauvegarde, ordre des clés gardé, rien
-//! d'écrit si quelque chose cloche. Tout se joue dans un dossier personnel d'essai.
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -106,20 +103,17 @@ fn l_installation_ajoute_les_scripts_sans_rien_perdre() {
     for event in EVENTS {
         assert_eq!(ours(&settings, event), 1, "un script pour {event}");
     }
-    // Ce qui était là reste là.
     assert_eq!(settings["hooks"]["Stop"][0]["hooks"][0]["command"], "notify-send fini");
     assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "Bash");
     assert_eq!(ours(&settings, "PreToolUse"), 0, "rien d'ajouté hors de nos événements");
     assert_eq!(settings["model"], "opus");
     assert_eq!(settings["env"]["ÉTÉ"], "été");
 
-    // Le script lancé est le programme lui-même, en tâche de fond.
     let hook = &settings["hooks"]["SessionStart"][0]["hooks"][0];
     assert_eq!(hook["type"], "command");
     assert_eq!(hook["async"], true);
     assert!(hook.to_string().contains("/opt/chat meme/pacha"), "{hook}");
 
-    // L'ordre des clés de Jonas est gardé, et les accents ne sont pas échappés.
     let text = std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap();
     let position = |key: &str| text.find(&format!("\"{key}\"")).unwrap_or_else(|| panic!("clé {key}"));
     assert!(position("model") < position("statusLine") && position("statusLine") < position("hooks") && position("hooks") < position("env"));
@@ -187,7 +181,6 @@ fn les_scripts_de_l_extension_gnome_sont_remplaces_pas_doubles() {
 
 #[test]
 fn les_scripts_sous_l_ancien_nom_sont_remplaces_pas_doubles() {
-    // Avant le 01/12/2026, le programme s'appelait chat-meme.
     let home = Home::new();
     home.write(r#"{"hooks": {"Stop": [{"hooks": [
         {"type": "command", "command": "'/usr/bin/chat-meme' hook", "async": true},
@@ -344,7 +337,6 @@ fn la_desinstallation_remet_tout_comme_avant() {
     assert_eq!(settings, serde_json::from_str::<Value>(EXISTING).unwrap(), "les réglages sont ceux d'avant");
     assert!(!home.0.join(".config/pacha/statusline-original").exists());
     assert_eq!(home.backups("avant-retrait-pacha").len(), 1);
-    // Une seconde fois : plus rien à retirer, rien n'est réécrit.
     let again = uninstall(&home.setup()).unwrap();
     assert!(again.iter().any(|line| line.contains("rien à retirer")), "{again:?}");
     assert_eq!(home.backups("avant-retrait-pacha").len(), 1);
@@ -374,14 +366,12 @@ fn desinstaller_ne_laisse_pas_de_liste_vide() {
 fn la_commande_d_origine_perdue_est_reprise_dans_la_sauvegarde_la_plus_recente() {
     let home = Home::new();
     let claude = home.0.join(".claude");
-    // Deux installations successives ont sauvegardé deux barres d'état différentes ;
-    // la plus récente sauvegarde date d'une réinstallation, barre déjà enveloppée.
     std::fs::write(claude.join("settings.json.avant-pacha-20261101-000000"), r#"{"statusLine": {"type": "command", "command": "barre-A"}}"#).unwrap();
     std::fs::write(claude.join("settings.json.avant-pacha-20261120-000000"), r#"{"statusLine": {"type": "command", "command": "barre-B"}}"#).unwrap();
     std::fs::write(claude.join("settings.json.avant-pacha-20261124-000000"), r#"{"statusLine": {"type": "command", "command": "'/x/pacha' statusline"}}"#).unwrap();
     home.write(r#"{"statusLine": {"type": "command", "command": "'/opt/chat meme/pacha' statusline"}}"#);
     uninstall(&home.setup()).unwrap();
-    assert_eq!(home.read()["statusLine"]["command"], "barre-B", "la dernière barre d'état de Jonas, pas la première");
+    assert_eq!(home.read()["statusLine"]["command"], "barre-B", "la dernière barre d'état de l'utilisateur, pas la première");
 }
 
 #[test]
@@ -408,7 +398,6 @@ fn le_fichier_provisoire_n_est_jamais_plus_lisible_que_les_reglages() {
     home.write(EXISTING);
     let path = home.0.join(".claude/settings.json");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    // Un provisoire resté d'un essai interrompu, lisible par tous : il ne doit ni gêner ni donner ses droits.
     let leftover = home.0.join(".claude/settings.json.pacha-tmp");
     std::fs::write(&leftover, "vieux").unwrap();
     std::fs::set_permissions(&leftover, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -416,8 +405,6 @@ fn le_fichier_provisoire_n_est_jamais_plus_lisible_que_les_reglages() {
     assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     assert!(!leftover.exists(), "aucun fichier provisoire ne reste");
 }
-
-// ── le programme lui-même, rangé à l'endroit où les réglages de Claude Code renvoient ──
 
 #[test]
 fn le_programme_est_copie_a_sa_place_et_remplace_l_ancien() {
@@ -432,7 +419,6 @@ fn le_programme_est_copie_a_sa_place_et_remplace_l_ancien() {
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "version 2");
         assert!(lines[0].contains("pacha.exe"), "{lines:?}");
 
-        // Une mise à jour : l'ancien programme est remplacé, aucun provisoire ne traîne.
         std::fs::write(&fresh, "version 3").unwrap();
         place_program(&fresh, &target, windows).expect("mise à jour");
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "version 3");
@@ -442,15 +428,12 @@ fn le_programme_est_copie_a_sa_place_et_remplace_l_ancien() {
             .filter(|name| name != "pacha.exe")
             .collect();
         if windows {
-            // Sous Windows un programme en marche ne se remplace pas : il est écarté (on peut
-            // le renommer), et retiré à la mise à jour suivante ou à la désinstallation.
             assert_eq!(left, ["pacha.ancien.exe"], "windows : {left:?}");
             assert_eq!(std::fs::read_to_string(target.with_file_name("pacha.ancien.exe")).unwrap(), "version 2");
         } else {
             assert!(left.is_empty(), "{left:?}");
         }
 
-        // Lancé depuis sa place : rien à copier.
         let lines = place_program(&target, &target, windows).expect("déjà en place");
         assert!(lines[0].contains("déjà en place"), "{lines:?}");
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "version 3");
@@ -495,8 +478,6 @@ fn le_programme_se_retire_avec_ce_qu_il_a_ecarte() {
 
 #[test]
 fn un_programme_impossible_a_retirer_est_dit() {
-    // Un dossier à la place du programme : le retrait échoue, et le dit (sous Windows,
-    // c'est ce qui arrive tant que le chat tourne).
     let home = Home::new();
     let target = home.0.join("programmes").join("pacha.exe");
     std::fs::create_dir_all(target.join("dedans")).unwrap();
@@ -504,8 +485,6 @@ fn un_programme_impossible_a_retirer_est_dit() {
     assert!(error.contains("pacha.exe"), "{error}");
     assert!(target.exists());
 }
-
-// ───────────────────────────── la bulle « Brancher » ─────────────────────────────
 
 #[test]
 fn l_etat_du_branchement_se_lit() {
@@ -524,7 +503,6 @@ fn l_etat_du_branchement_se_lit() {
 
 #[test]
 fn le_programme_du_paquet_est_reconnu() {
-    // Le paquet n'existe que sous Linux : ailleurs, aucun chemin ne vient de lui.
     assert_eq!(packaged(std::path::Path::new("/usr/bin/pacha")), cfg!(unix));
     assert!(!packaged(std::path::Path::new("/home/x/.local/share/pacha/pacha")));
     assert!(!packaged(std::path::Path::new("/tmp/pacha")));
@@ -555,7 +533,6 @@ fn brancher_hors_paquet_copie_le_programme() {
     let settings = home.0.join(".claude/settings.json");
     hookup(&current, &installed, &settings, &home.0.join(".config/pacha")).expect("branché");
     assert_eq!(std::fs::read(&installed).unwrap(), b"programme");
-    // Le script nomme la copie, quelle que soit sa forme (entre apostrophes, ou sans shell sous Windows).
     let written: Value = serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
     let command = written["hooks"]["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
     assert!(command.contains(&*installed.to_string_lossy()), "{command}");

@@ -1,11 +1,4 @@
 #!/bin/bash
-# Essaie le paquet .deb sans l'installer : il est décompressé dans un dossier à part, et
-# l'on regarde ce qu'il poserait sur la machine.
-#
-#   tests/paquet/test.sh                   fabrique un paquet avec le programme de mise au
-#                                          point (rien n'est compilé), puis le contrôle
-#   tests/paquet/test.sh pacha_….deb   contrôle un paquet déjà fait (celui à distribuer),
-#                                          programme compris
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -44,7 +37,6 @@ meta="$work/controle"
 dpkg-deb -x "$package" "$files"
 dpkg-deb -e "$package" "$meta"
 
-# ── fichiers et droits ──────────────────────────────────────────────────────
 mode() { stat -c %a "$1" 2>/dev/null; }
 check "le programme est dans /usr/bin, exécutable" '[[ $(mode "$files/usr/bin/pacha") == 755 ]]'
 menu="$files/usr/share/applications/pacha.desktop"
@@ -66,7 +58,6 @@ check "les sources des sons sont jointes" '[[ -s $files/usr/share/doc/pacha/copy
 check "l'ancien nom renvoie au programme (lien chat-meme → pacha)" '[[ -L $files/usr/bin/chat-meme && $(readlink "$files/usr/bin/chat-meme") == pacha ]]'
 check "tous les fichiers appartiennent à root" '[[ -z $(dpkg-deb -c "$package" | awk "\$2 != \"root/root\"") ]]'
 
-# ── démarrage avec le PC ────────────────────────────────────────────────────
 autostart="$files/etc/xdg/autostart/pacha.desktop"
 check "l'entrée de démarrage est posée pour tout le monde" '[[ $(mode "$autostart") == 644 ]]'
 check "elle lance /usr/bin/pacha, et rien s'il a été retiré" \
@@ -77,7 +68,6 @@ check "elle est active, hors du menu" \
     'grep -qx "X-GNOME-Autostart-enabled=true" "$autostart" && grep -qx "NoDisplay=true" "$autostart"'
 check "elle est déclarée comme fichier de configuration" 'grep -qx "/etc/xdg/autostart/pacha.desktop" "$meta/conffiles"'
 
-# ── contrôle ────────────────────────────────────────────────────────────────
 field() { sed -n "s/^$1: //p" "$meta/control"; }
 check "Package : pacha" '[[ $(field Package) == pacha ]]'
 check "Version : celle de natif/Cargo.toml ($version)" '[[ $(field Version) == "$version" ]]'
@@ -91,7 +81,6 @@ check "Installed-Size est donné" '[[ $(field Installed-Size) =~ ^[0-9]+$ ]]'
 check "aucun script d'installation" \
     '[[ ! -e $meta/preinst && ! -e $meta/postinst && ! -e $meta/prerm && ! -e $meta/postrm ]]'
 
-# ── rien de personnel ───────────────────────────────────────────────────────
 personal() { grep -rIl -e "$HOME" -e "/home/" "$@" 2>/dev/null; }
 check "aucun chemin personnel dans les fichiers texte" '[[ -z $(personal "$files" "$meta") ]]'
 if (( whole )); then

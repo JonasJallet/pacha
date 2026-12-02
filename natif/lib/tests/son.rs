@@ -1,5 +1,3 @@
-//! Les sons du chat : quel lecteur du système, avec quels arguments, quel volume ; les
-//! fichiers embarqués et leur copie sur disque.
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -48,7 +46,6 @@ fn pw_play_avant_paplay() {
     assert_eq!(pick(None, |_| true), Some(Reader::PwPlay));
 }
 
-/// Un petit WAV : en-tête de 44 octets, puis des échantillons 16 bits.
 fn wav(samples: &[i16]) -> Vec<u8> {
     let data: Vec<u8> = samples.iter().flat_map(|sample| sample.to_le_bytes()).collect();
     let mut bytes = Vec::new();
@@ -109,7 +106,6 @@ fn un_son_refait_remplace_sa_copie() {
     let folder = std::env::temp_dir().join(format!("pacha-sons-refait-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let file = ensure(&folder, "miaou").expect("écrit");
-    // Une copie d'une autre version du son, de la même taille : elle doit être remplacée.
     let (_, bytes) = builtin::SOUNDS.iter().find(|(name, _)| *name == "miaou").unwrap();
     let mut old = bytes.to_vec();
     let last = old.len() - 1;

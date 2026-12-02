@@ -1,35 +1,25 @@
-# ── Compilation et paquets : refaits par cargo et tools/paquet-deb.sh ──────────
 /natif/target/
 /dist/
 
-# ── Instantanés locaux d'avant git (projet sans git jusqu'au 02/12/2026) ────────
 /.sauvegarde/
 
-# ── Caches et espaces de travail d'outils ───────────────────────────────────────
 __pycache__/
 *.pyc
 node_modules/
 /.superpowers/
 .claude/settings.local.json
 
-# ── Éditeurs et système ─────────────────────────────────────────────────────────
 .idea/
 .vscode/
 *.swp
 *~
 .DS_Store
 
-# ── La photo du mème « Polite Cat » et ce qui en est découpé : elles appartiennent
-#    à leur auteur, elles ne se publient pas. tools/cutout.py refait les images de
-#    l'extension à partir d'une photo à soi.
 /portraits-source/
 /extension/images/
 /apercu.png
 
-# ── Anciens aperçus (le README montre docs/apercus/readme) : 7 Mo inutiles ───────
 /apercu-anime.gif
 /apercu-natif.gif
 
-# ── Carnets de bord (conceptions, plans, avancement) : gardés privés. Les images
-#    de docs/apercus, elles, sont publiées (le README s'en sert).
 /docs/*.md

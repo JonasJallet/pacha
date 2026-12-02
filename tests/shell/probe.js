@@ -1,5 +1,3 @@
-// Scénario minimal : le Shell de test démarre, rend une image et s'arrête.
-// Sert à vérifier le banc d'essai lui-même, sans le chat.
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {capture, check, finish, note, settle} from './lib.js';

@@ -1,14 +1,19 @@
 #!/bin/bash
-# Désinstalle le chat-meme : défait ce qu'install.sh a fait.
-#   - retire l'extension de la liste des extensions actives de GNOME (le chat
-#     disparaît tout de suite) et remet le réglage des extensions d'utilisateur
-#     comme il était ;
-#   - retire les scripts d'événement des réglages de Claude Code et remet la
-#     commande de barre d'état d'origine (sauvegarde des réglages avant) ;
-#   - supprime l'extension, les scripts et la commande.
-# Les préférences (~/.config/chat-meme) sont gardées, sauf avec --purge.
-# Options : --no-claude, --no-gnome, --purge.
 set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Désinstalle le chat-meme : défait ce qu'install.sh a fait.
+  - retire l'extension de la liste des extensions actives de GNOME (le chat
+    disparaît tout de suite) et remet le réglage des extensions d'utilisateur
+    comme il était,
+  - retire les scripts d'événement des réglages de Claude Code et remet la
+    commande de barre d'état d'origine (sauvegarde des réglages avant),
+  - supprime l'extension, les scripts et la commande.
+Les préférences (~/.config/chat-meme) sont gardées, sauf avec --purge.
+Options : --no-claude, --no-gnome, --purge.
+EOF
+}
 
 uuid="chat-meme@jonas.local"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -26,14 +31,13 @@ for arg in "$@"; do
         --no-claude) with_claude=0 ;;
         --no-gnome) with_gnome=0 ;;
         --purge) purge=1 ;;
-        -h|--help) sed -n '2,/^[^#]/{/^#/p}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
         *) echo "Option inconnue : $arg" >&2; exit 2 ;;
     esac
 done
 
 say() { echo "• $*"; }
 
-# Rend une liste gsettings (« ['a', 'b'] » ou « @as [] ») avec ou sans l'extension.
 list_edit() {
     python3 -I -c "
 import ast, sys
@@ -44,7 +48,6 @@ if sys.argv[2] == 'add':
 print(str(items) if items else '@as []')" "$1" "$2" "$uuid"
 }
 
-# GNOME d'abord : quoi qu'il arrive ensuite, le chat n'est plus à l'écran.
 if (( with_gnome )) && command -v gsettings >/dev/null; then
     say "GNOME"
     enabled=$(gsettings get org.gnome.shell enabled-extensions)
@@ -72,8 +75,6 @@ import glob, json, os, shutil, stat, sys, time
 path, config_dir = sys.argv[1], sys.argv[2]
 real = os.path.realpath(path)
 
-# Écriture prudente : on suit un éventuel lien symbolique, on garde les droits du
-# fichier, et on renonce si Claude Code a réécrit ses réglages entre-temps.
 def write_back(settings):
     with open(real, encoding='utf-8-sig') as source:
         if source.read() != raw:
@@ -88,7 +89,6 @@ def write_back(settings):
     os.replace(temporary, real)
 
 def backup_name(label):
-    """Nom d'une nouvelle sauvegarde ; une sauvegarde existante n'est jamais écrasée."""
     base = f"{path}.{label}-{time.strftime('%Y%m%d-%H%M%S')}"
     candidate, number = base, 1
     while os.path.exists(candidate):
@@ -97,7 +97,6 @@ def backup_name(label):
     return candidate
 
 def original_from_backups():
-    """Commande de barre d'état d'avant le chat, lue dans la sauvegarde la plus récente qui en porte une."""
     for backup in sorted(glob.glob(f"{path}.avant-chat-meme-*"), reverse=True):
         try:
             with open(backup, encoding='utf-8-sig') as source:
@@ -126,7 +125,6 @@ if isinstance(hooks, dict):
             continue
         kept = []
         for group in groups:
-            # Ce qui a une forme inattendue est gardé tel quel.
             if not isinstance(group, dict) or not isinstance(group.get('hooks'), list):
                 kept.append(group)
                 continue
@@ -173,8 +171,6 @@ EOF
 fi
 
 say "Fichiers"
-# Tant que les réglages de Claude Code appellent encore les scripts du chat, ils
-# restent en place : les supprimer casserait la barre d'état et chaque session.
 still_used=0
 if [[ -f $settings ]] && grep -q 'chat-meme/hooks/' "$settings"; then
     still_used=1

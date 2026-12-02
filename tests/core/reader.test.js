@@ -69,8 +69,6 @@ test('parseHook ne garde que la fin d\'un très long dernier message', () => {
     assert.ok(event.lastMessage.endsWith('Fin du message ?'));
 });
 
-// Un émoji tient en deux unités : coupé au milieu, il laisse une moitié seule, qu'un
-// JSON strict refuse (le programme natif ne recevrait alors plus rien).
 const HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 test('parseHook ne coupe pas un émoji en deux à la fin d\'une longue commande', () => {
@@ -182,7 +180,6 @@ test('parseProcStat rend null pour un contenu illisible', () => {
     assert.equal(parseProcStat(''), null);
 });
 
-// Événements réels, enregistrés avec Claude Code 2.1.331 (identifiants et chemins remplacés).
 function real(name) {
     return parseHook(readText(import.meta.url, `../fixtures/claude-2.1.331/${name}.json`));
 }

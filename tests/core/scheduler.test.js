@@ -1,8 +1,6 @@
-// Le minuteur unique : une seule alarme, armée sur la prochaine échéance, jamais répétée.
 import {assert, test} from './harness.js';
 import {Scheduler} from '../../core/scheduler.js';
 
-/** Fausse horloge : note les alarmes posées et les déclenche à la demande. */
 function fakeClock(start = 1000) {
     const clock = {
         time: start,
@@ -18,9 +16,7 @@ function fakeClock(start = 1000) {
             alarm.active = false;
             clock.disarmed++;
         },
-        /** Alarmes encore posées. */
         active: () => clock.armed.filter(alarm => alarm.active),
-        /** Avance jusqu'à l'alarme posée et la déclenche. */
         ring() {
             const [alarm] = clock.active();
             alarm.active = false;

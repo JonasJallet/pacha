@@ -1,5 +1,3 @@
-// Accès aux fichiers pour l'extension : asynchrones et bornés, pour ne jamais
-// retenir le programme qui dessine le bureau. Aucune fonction d'ici n'attend le disque.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
@@ -20,22 +18,15 @@ function closeQuietly(stream) {
         try {
             closing.close_finish(closed);
         } catch {
-            // Sans conséquence : la lecture a déjà rendu son résultat.
         }
     });
 }
 
-/**
- * Lit au plus `max` octets d'un fichier, comme texte. Rend null si le fichier n'existe pas.
- * La lecture se fait par petits morceaux : la mémoire réservée suit la taille
- * réelle du fichier, pas le plafond. Un fichier plus long est simplement coupé.
- */
 export async function readBounded(path, max, cancellable = null) {
     const bytes = await readBytes(path, max, cancellable);
     return bytes === null ? null : decoder.decode(bytes);
 }
 
-/** Lit au plus `max` octets d'un fichier (Uint8Array). Rend null si le fichier n'existe pas. */
 export function readBytes(path, max, cancellable = null) {
     return new Promise((resolve, reject) => {
         const file = Gio.File.new_for_path(path);
@@ -65,7 +56,6 @@ export function readBytes(path, max, cancellable = null) {
                     }
                     parts.push(part);
                     total += part.length;
-                    // Une lecture plus courte que demandé marque la fin du fichier.
                     if (part.length === wanted && total < max) {
                         next();
                         return;
@@ -88,7 +78,6 @@ export function readBytes(path, max, cancellable = null) {
     });
 }
 
-/** Lit un petit fichier JSON. Rend null s'il est absent ou illisible. */
 export async function readJson(path, max, cancellable = null) {
     const text = await readBounded(path, max, cancellable);
     if (text === null)
@@ -100,7 +89,6 @@ export async function readJson(path, max, cancellable = null) {
     }
 }
 
-/** Écrit (remplace) un fichier texte. */
 export function writeText(path, text, cancellable = null) {
     return new Promise((resolve, reject) => {
         const file = Gio.File.new_for_path(path);
@@ -116,7 +104,6 @@ export function writeText(path, text, cancellable = null) {
     });
 }
 
-/** Supprime un fichier ; son absence n'est pas une erreur. */
 export function remove(path) {
     return new Promise((resolve, reject) => {
         Gio.File.new_for_path(path).delete_async(PRIORITY, null, (source, result) => {
@@ -133,7 +120,6 @@ export function remove(path) {
     });
 }
 
-/** Liste un dossier : [{name, mtime, size}] (mtime en millisecondes, size en octets). Dossier absent : liste vide. */
 export function list(path, cancellable = null) {
     return new Promise((resolve, reject) => {
         const folder = Gio.File.new_for_path(path);
@@ -154,7 +140,6 @@ export function list(path, cancellable = null) {
                 try {
                     closing.close_finish(closed);
                 } catch {
-                    // Sans conséquence : la liste est déjà complète.
                 }
             });
             const more = () => listing.next_files_async(64, PRIORITY, cancellable, (lister, got) => {
@@ -183,7 +168,6 @@ export function list(path, cancellable = null) {
     });
 }
 
-/** Dit ce qu'est un chemin : 'folder', 'file', ou null s'il n'existe pas. */
 export function kind(path, cancellable = null) {
     return new Promise((resolve, reject) => {
         Gio.File.new_for_path(path).query_info_async('standard::type', Gio.FileQueryInfoFlags.NONE,
@@ -214,7 +198,6 @@ function makeFolder(path) {
     });
 }
 
-/** Crée un dossier et, au besoin, ses parents. Un dossier déjà là n'est pas une erreur. */
 export async function ensureFolder(path, depth = 0) {
     try {
         await makeFolder(path);

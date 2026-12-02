@@ -1,5 +1,3 @@
-//! Essais du pantin : lecture des fichiers, ordre de dessin, lecteur de mouvements
-//! (comparé à la maquette `tools/dessine.py`), rendu.
 use std::sync::Arc;
 
 use pacha_lib::anim::{FADE_OUT, Player};
@@ -32,13 +30,11 @@ fn le_chat_livre_a_ses_pieces_ses_poses_et_ses_animations() {
     for animation in ["blink", "walk", "hop", "snooze", "waving", "talk", "purr", "pounce"] {
         assert!(model.animation(animation).is_some(), "animation {animation}");
     }
-    // Les parents précèdent toujours leurs enfants.
     for (index, part) in model.parts.iter().enumerate() {
         if let Some(parent) = part.parent {
             assert!(parent < index, "{} avant son parent", part.id);
         }
     }
-    // Une pièce cachée au repos l'est dans la pose de repos.
     let lids = model.part("lids").unwrap();
     assert_eq!(model.pose("sit").unwrap()[lids].o, 0.0);
     assert_eq!(model.pose("loaf").unwrap()[lids].o, 1.0);
@@ -151,9 +147,7 @@ fn une_boucle_entre_et_sort_en_douceur() {
     player.play("walk", 1.0);
     player.play("walk", 1.2);
     assert!(player.is_playing("walk"));
-    // Un quart de cycle (130 ms) après le départ, la patte est au bout de sa course.
     assert!((player.values(1.13)[leg].r - still - 22.0).abs() < 0.05);
-    // Le second « play » n'a pas relancé la boucle : même phase 1,04 s après le premier départ.
     assert!((player.values(2.17)[leg].r - still - 22.0).abs() < 0.05);
     player.stop("walk", 2.17);
     assert!(!player.is_playing("walk"));
@@ -229,7 +223,6 @@ fn le_chat_assis_est_dessine_la_ou_on_l_attend() {
     assert_eq!(pixel(&image, 2, 2).3, 0, "le coin est transparent");
     let fur = pixel(&image, 92, 50);
     assert!(fur.3 == 255 && fur.0 > 235 && fur.1 > 230, "front clair : {fur:?}");
-    // La tête réduite à 0,92 autour de (200, 222) le 01/12/2026 : les points de la tête suivent.
     let eye = pixel(&image, 73, 69);
     assert!(eye.3 == 255 && eye.0 < 90, "œil sombre : {eye:?}");
     let patch = pixel(&image, 135, 64);
@@ -284,7 +277,6 @@ fn le_rendu_d_une_image_reste_bon_marche() {
     let mut player = Player::new(model.clone());
     player.set_pose("stand", 0.0, 0.0, Ease::Lin);
     player.play("walk", 0.0);
-    // Taille d'une vraie fenêtre : le chat fait 170 points de haut.
     let (scale, mut pixmap) = (0.425f32, Pixmap::new(190, 200).unwrap());
     let started = std::time::Instant::now();
     let frames = 60;
@@ -303,17 +295,13 @@ fn un_point_de_la_tete_suit_la_tete() {
     let head = model.part("head").unwrap();
     let rest = model.pose("sit").unwrap();
     assert_eq!(locate(&model, rest, head, (268.0, 92.0)), (268.0, 92.0), "au repos, rien ne bouge");
-    // Couché, la tête descend avec son point (d'une centaine d'unités : posée sur l'avant du corps).
     let (x, y) = locate(&model, model.pose("loaf").unwrap(), head, (268.0, 92.0));
     assert!(y > 92.0 + 90.0 && (x - 268.0).abs() < 60.0, "({x}, {y})");
-    // Un saut du chat entier emporte la tête.
     let mut values = rest.to_vec();
     values[model.part("cat").unwrap()].y = -30.0;
     assert_eq!(locate(&model, &values, head, (268.0, 92.0)), (268.0, 62.0));
 }
 
-/// Le chat dans une image plus large que son dessin, comme dans sa fenêtre : une marge
-/// de 40 unités d'un côté, pour la queue.
 fn framed(pose: &str, flip: bool) -> Pixmap {
     let model = model();
     let painter = Painter::new(builtin::ART, &model).expect("dessin");
@@ -327,13 +315,10 @@ fn retourne_dans_sa_fenetre_le_chat_garde_toute_sa_queue() {
     for pose in ["stand", "sit", "loaf", "crouch"] {
         let (normal, flipped) = (framed(pose, false), framed(pose, true));
         let (width, height) = (normal.width(), normal.height());
-        // À l'endroit, la queue dépasse du dessin à droite : la marge est là pour elle.
-        // Retourné, c'est à gauche qu'il la lui faut : rien ne doit toucher le bord.
         for y in 0..height {
             assert_eq!(pixel(&flipped, 0, y).3, 0, "{pose} retourné : coupé au bord gauche (ligne {y})");
             assert_eq!(pixel(&normal, width - 1, y).3, 0, "{pose} : coupé au bord droit (ligne {y})");
         }
-        // Et l'image retournée est le reflet de l'autre, à un liseré de lissage près.
         let mut different = 0;
         for y in 0..height {
             for x in 0..width {
@@ -360,8 +345,6 @@ fn la_vue_dit_ou_tombe_un_point_du_dessin() {
 
 #[test]
 fn couche_en_pain_les_pattes_avant_restent_sous_le_menton() {
-    // Choix de Jonas du 28/11/2026 : couché « en pain », la tête posée sur l'avant du corps,
-    // le bout des deux pattes avant visible sous le menton ; les pattes arrière restent cachées.
     let model = model();
     let loaf = model.pose("loaf").expect("pose couchée");
     let opacity = |id: &str| loaf[model.part(id).unwrap_or_else(|| panic!("pièce {id}"))].o;
@@ -371,8 +354,6 @@ fn couche_en_pain_les_pattes_avant_restent_sous_le_menton() {
 
 #[test]
 fn la_respiration_endormie_se_dessine_a_cadence_reduite() {
-    // Mesuré le 28/11/2026 : endormi, redessiner 30 fois par seconde une respiration de
-    // 1,2 point d'amplitude coûtait de 4 à 7 % d'un cœur. Six images par seconde suffisent.
     use pacha_lib::anim::DEFAULT_FPS;
     let model = model();
     let snooze = model.animation("snooze").expect("respiration");
@@ -387,7 +368,6 @@ fn la_respiration_endormie_se_dessine_a_cadence_reduite() {
     assert_eq!(player.wanted_fps(1.7), Some(DEFAULT_FPS), "une oreille qui bouge : cadence pleine");
 }
 
-/// La boîte des pixels non transparents d'une image : (largeur, hauteur).
 fn ink_box(pixmap: &Pixmap) -> (u32, u32) {
     let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
     for y in 0..pixmap.height() {
@@ -402,7 +382,6 @@ fn ink_box(pixmap: &Pixmap) -> (u32, u32) {
 
 #[test]
 fn un_chat_tourne_d_un_quart_de_tour_est_plus_haut_que_large() {
-    // Contre un bord, le chat debout est tourné d'un quart de tour autour de son point d'appui.
     let model = model();
     let painter = Painter::new(builtin::ART, &model).unwrap();
     let stand = model.pose("stand").unwrap();
@@ -420,9 +399,6 @@ fn un_chat_tourne_d_un_quart_de_tour_est_plus_haut_que_large() {
 
 #[test]
 fn la_pastille_est_a_cote_du_chat() {
-    // Demande de Jonas du 30/11/2026 : la pastille du nombre de notifications à côté du
-    // chat, pas sur lui. Son centre et une couronne autour restent hors du dessin, quelle
-    // que soit la pose, et dans le cadre de la fenêtre (dessin de 400 de large, plus 40).
     use pacha_lib::paint::BADGE_AT;
     let model = model();
     let painter = Painter::new(builtin::ART, &model).unwrap();
@@ -433,22 +409,15 @@ fn la_pastille_est_a_cote_du_chat() {
         painter.paint(&model, values, &View { scale: 1.0, dx: 0.0, dy: 70.0, flip: false, turn: 0.0 }, &mut pixmap);
         let (x, y) = locate(&model, values, head, BADGE_AT);
         assert!((20.0..420.0).contains(&x) && (20.0..460.0).contains(&(y + 70.0)), "{pose} : pastille hors cadre ({x}, {y})");
-        // La pastille dessinée : 11 × 342 / 170 unités de rayon et un liseré blanc, soit 28
-        // unités à la taille par défaut ; plus un petit jour (demande de Jonas du 02/12/2026 :
-        // elle était collée à l'oreille).
-        // Oreilles basses (« sad »), l'oreille droite tombe vers elle : elle ne la touche pas.
         let wanted = if pose == "sad" { BADGE_DISC } else { BADGE_CLEAR };
         let clear = nearest_ink(&pixmap, x, y + 70.0, 60.0);
         assert!(clear >= wanted, "{pose} : la pastille est à {clear:.1} du chat (au moins {wanted} voulu)");
     }
 }
 
-/// Rayon de la pastille et de son liseré, à la taille par défaut ; et ce rayon plus le jour
-/// qui la sépare du chat.
 const BADGE_DISC: f32 = 28.0;
 const BADGE_CLEAR: f32 = 32.0;
 
-/// La distance du point (x, y) au pixel du chat le plus proche, cherchée jusqu'à `reach`.
 fn nearest_ink(pixmap: &Pixmap, x: f32, y: f32, reach: f32) -> f32 {
     let mut nearest = reach;
     let (low_x, high_x) = ((x - reach).max(0.0) as u32, ((x + reach) as u32).min(pixmap.width() - 1));
@@ -465,8 +434,6 @@ fn nearest_ink(pixmap: &Pixmap, x: f32, y: f32, reach: f32) -> f32 {
 
 #[test]
 fn la_pose_suspendu_est_plus_haute_et_plus_etroite_qu_assis() {
-    // Attrapé par la peau du cou (demande de Jonas du 01/12/2026) : il pend, pattes et queue
-    // vers le bas ; et il se balance doucement.
     let model = model();
     assert!(model.pose("held").is_some(), "pose held");
     assert!(model.animation("dangle").is_some_and(|index| model.animations()[index].looping), "animation dangle, en boucle");
@@ -482,14 +449,6 @@ fn la_pose_suspendu_est_plus_haute_et_plus_etroite_qu_assis() {
     assert!(width < sit_width, "suspendu {width} × {height}, assis {sit_width} × {sit_height}");
 }
 
-// ── l'assemblage par la carte graphique (01/12/2026) ─────────────────────────
-// Chaque couche de chaque pièce est peinte une fois (`Sprites`), puis le chat est assemblé
-// à chaque image par des quadrilatères (`assemble`) que la carte graphique dessine. Ici,
-// le même assemblage rejoué par le processeur (`draw_quads`) doit ressembler au dessin
-// vectoriel de toujours.
-
-/// Part des pixels presque identiques (au plus 32/255 d'écart sur chaque canal), et écart
-/// entre les boîtes des pixels opaques.
 fn likeness(a: &Pixmap, b: &Pixmap) -> (f32, u32) {
     let close = a.pixels().iter().zip(b.pixels()).filter(|(p, q)| {
         let (p, q) = (p.demultiply(), q.demultiply());
@@ -551,12 +510,6 @@ fn les_images_des_couches_suivent_l_echelle() {
     }
 }
 
-// ── la patte avant droite (demande de Jonas du 01/12/2026 : « fait bizarre ») ──────────
-// Assis et suspendu, la patte avant lointaine (la droite du chat) sort du poitrail, cachée
-// derrière lui : elle ne doit pas élargir la silhouette à hauteur du poitrail, comme un
-// poteau collé sur le côté. Seul son pied peut dépasser.
-
-/// Le bord gauche de la silhouette, ligne par ligne, entre `from` et `to` (pixels).
 fn left_edges(pixmap: &Pixmap, from: u32, to: u32) -> Vec<Option<u32>> {
     (from..to).map(|y| (0..pixmap.width()).find(|&x| pixmap.pixel(x, y).is_some_and(|pixel| pixel.alpha() > 64))).collect()
 }
@@ -576,16 +529,12 @@ fn la_patte_avant_lointaine_sort_du_poitrail() {
             painter.paint(&model, values, &view, &mut pixmap);
             pixmap
         };
-        // Du haut de la patte au-dessus de son pied : de 20 unités au-dessus de son point
-        // d'attache à 45 en dessous.
         let top = (model.parts[far].pivot.1 + shown[far].y - 20.0 + 60.0) as u32;
         let (with, without) = (left_edges(&draw(&shown), top, top + 65), left_edges(&draw(&hidden), top, top + 65));
         let worst = with.iter().zip(&without).filter_map(|(a, b)| Some(b.unwrap_or(400).saturating_sub((*a)?))).max().unwrap_or(0);
         assert!(worst <= 2, "{pose} : la patte avant droite dépasse du poitrail de {worst} px");
     }
 }
-
-// ── les yeux suivent le point rouge (demande de Jonas du 01/12/2026) ──────────────────
 
 #[test]
 fn les_yeux_regardent_le_point() {
@@ -598,16 +547,12 @@ fn les_yeux_regardent_le_point() {
     assert!((x - 7.0).abs() < 0.2 && y.abs() < 0.3, "à droite : ({x}, {y})");
     let (x, y) = gaze(&model, &plain, eye, (93.0, -400.0), reach);
     assert!(y < -4.5 && x.abs() < 0.5, "en haut : ({x}, {y})");
-    // Retourné (il regarde à droite) : le dessin est en miroir, le décalage aussi.
     let flipped = View { flip: true, ..plain };
     let (x, _) = gaze(&model, &flipped, eye, (-900.0, 67.5), reach);
     assert!((x - 7.0).abs() < 0.2, "retourné, un point à gauche de l'image : ({x})");
-    // Contre un mur (quart de tour) : à droite dans l'image, c'est vers le haut du dessin.
     let turned = View { turn: 90.0, ..plain };
     let (x, y) = gaze(&model, &turned, eye, (2000.0, 0.0), reach);
     assert!(y < -3.0 && x.abs() < 3.0, "tourné : ({x}, {y})");
-    // Tout près : un petit coup d'œil seulement.
     let (x, _) = gaze(&model, &plain, eye, (98.0, 67.5), reach);
     assert!(x > 0.0 && x < 3.5, "tout près : ({x})");
 }
-

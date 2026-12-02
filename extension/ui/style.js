@@ -1,9 +1,3 @@
-// Styles du chat, posés directement sur ses acteurs.
-//
-// Le chat n'a pas de feuille de style : quand une extension en a une, le Shell
-// recharge son thème entier et redessine tout le bureau à chaque activation,
-// donc à chaque déverrouillage de l'écran.
-
 const BUTTON_BASE = 'border-radius: 10px; padding: 3px 12px; font-size: 9pt; font-weight: bold;';
 const BADGE_BASE = 'font-size: 8.5pt; font-weight: bold; color: #ffffff; border-radius: 9px; ' +
     'padding: 1px 6px; text-align: center; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);';

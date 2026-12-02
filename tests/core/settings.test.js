@@ -2,7 +2,7 @@ import {assert, test} from './harness.js';
 import {PHRASES, SETTINGS} from './fixtures.js';
 import {mergePhrases, mergeSettings} from '../../core/settings.js';
 
-test('les réglages de Jonas passent par-dessus ceux livrés', () => {
+test('les réglages de l\'utilisateur passent par-dessus ceux livrés', () => {
     assert.equal(mergeSettings(SETTINGS, {size: 144}).size, 144);
     assert.equal(mergeSettings(SETTINGS, {size: 144}).tone, SETTINGS.tone);
 });
@@ -39,7 +39,7 @@ test('une taille hors bornes est ramenée dans les bornes', () => {
     assert.equal(mergeSettings(SETTINGS, {size: 2}).size, 48);
 });
 
-test('les phrases de Jonas passent par-dessus celles livrées, situation par situation', () => {
+test('les phrases de l\'utilisateur passent par-dessus celles livrées, situation par situation', () => {
     const merged = mergePhrases(PHRASES, {poli: {test: ['Coucou.']}});
     assert.deepEqual(merged.poli.test, ['Coucou.']);
     assert.deepEqual(merged.poli.hello, PHRASES.poli.hello);

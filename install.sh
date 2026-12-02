@@ -1,19 +1,24 @@
 #!/bin/bash
-# Installe le chat-meme pour l'utilisateur courant. Tout se passe dans son dossier
-# personnel ; aucun droit d'administrateur, aucune compilation, aucun paquet.
-#
-# Ce que fait ce script :
-#   1. assemble l'extension dans ~/.local/share/gnome-shell/extensions/ ;
-#   2. copie les deux scripts et la commande « chat-meme » dans ~/.local/share/chat-meme/ ;
-#   3. ajoute les scripts d'événement aux réglages de Claude Code et enveloppe la
-#      barre d'état (sauvegarde des réglages avant toute modification) ;
-#   4. demande à GNOME d'activer l'extension, et autorise les extensions
-#      d'utilisateur si elles étaient coupées.
-# Le chat apparaît à la prochaine ouverture de session.
-#
-# Options : --dry-run (montre sans rien changer), --no-claude (étape 3 sautée),
-#           --no-gnome (étape 4 sautée). uninstall.sh défait tout.
 set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Installe le chat-meme pour l'utilisateur courant. Tout se passe dans son dossier
+personnel : aucun droit d'administrateur, aucune compilation, aucun paquet.
+
+Ce que fait ce script :
+  1. assemble l'extension dans ~/.local/share/gnome-shell/extensions/,
+  2. copie les deux scripts et la commande « chat-meme » dans ~/.local/share/chat-meme/,
+  3. ajoute les scripts d'événement aux réglages de Claude Code et enveloppe la
+     barre d'état (sauvegarde des réglages avant toute modification),
+  4. demande à GNOME d'activer l'extension, et autorise les extensions
+     d'utilisateur si elles étaient coupées.
+Le chat apparaît à la prochaine ouverture de session.
+
+Options : --dry-run (montre sans rien changer), --no-claude (étape 3 sautée),
+          --no-gnome (étape 4 sautée). uninstall.sh défait tout.
+EOF
+}
 
 here=$(cd "$(dirname "$0")" && pwd)
 uuid="chat-meme@jonas.local"
@@ -33,7 +38,7 @@ for arg in "$@"; do
         --dry-run) dry=1 ;;
         --no-claude) with_claude=0 ;;
         --no-gnome) with_gnome=0 ;;
-        -h|--help) sed -n '2,/^[^#]/{/^#/p}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
         *) echo "Option inconnue : $arg" >&2; exit 2 ;;
     esac
 done
@@ -41,7 +46,6 @@ done
 say() { echo "• $*"; }
 run() { if (( dry )); then echo "  (simulation) $*"; else "$@"; fi; }
 
-# Rend une liste gsettings (« ['a', 'b'] » ou « @as [] ») avec ou sans l'extension.
 list_edit() {
     python3 -I -c "
 import ast, sys
@@ -62,8 +66,6 @@ if command -v gnome-shell >/dev/null; then
 fi
 
 say "Extension → $extension"
-# L'extension est assemblée : ce qui est propre à GNOME (extension/) et ce qui est
-# partagé (core/, data/). Le banc d'essai passe par le même script.
 if (( dry )); then
     echo "  (simulation) $here/scripts/assemble-extension.sh $extension"
 else
@@ -87,8 +89,6 @@ import glob, json, os, shutil, stat, sys, time
 path, hooks_dir, config_dir, dry = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == '1'
 real = os.path.realpath(path)
 
-# Écriture prudente : on suit un éventuel lien symbolique, on garde les droits du
-# fichier, et on renonce si Claude Code a réécrit ses réglages entre-temps.
 def write_back(settings):
     with open(real, encoding='utf-8-sig') as source:
         if source.read() != raw:
@@ -108,7 +108,6 @@ bar_command = f"'{hooks_dir}/statusline.sh'"
 
 
 def backup_name(label):
-    """Nom d'une nouvelle sauvegarde ; une sauvegarde existante n'est jamais écrasée."""
     base = f"{path}.{label}-{time.strftime('%Y%m%d-%H%M%S')}"
     candidate, number = base, 1
     while os.path.exists(candidate):
@@ -117,7 +116,6 @@ def backup_name(label):
     return candidate
 
 def original_from_backups():
-    """Commande de barre d'état d'avant le chat, lue dans la sauvegarde la plus récente qui en porte une."""
     for backup in sorted(glob.glob(f"{path}.avant-chat-meme-*"), reverse=True):
         try:
             with open(backup, encoding='utf-8-sig') as source:
@@ -130,14 +128,11 @@ def original_from_backups():
 
 with open(real, encoding='utf-8-sig') as source:
     raw = source.read()
-# Un fichier vide vaut des réglages vides ; tout ce qui n'est pas un objet est refusé.
 settings = json.loads(raw) if raw.strip() else {}
 if not isinstance(settings, dict):
     raise SystemExit("  réglages inattendus (pas un objet JSON) : rien n'est modifié.")
 
 hooks = settings.get('hooks')
-# Des scripts d'événement d'une forme inconnue ne sont pas à nous : plutôt renoncer
-# que les écraser.
 if hooks is None:
     hooks = {}
 if not isinstance(hooks, dict) or any(hooks.get(event) is not None and not isinstance(hooks.get(event), list) for event in EVENTS):
@@ -148,7 +143,6 @@ def is_ours(hook):
 for event in EVENTS:
     groups = hooks.get(event)
     kept = []
-    # Ce qui a une forme inattendue est gardé tel quel : ce n'est pas au chat d'y toucher.
     for group in groups if isinstance(groups, list) else []:
         if not isinstance(group, dict) or not isinstance(group.get('hooks'), list):
             kept.append(group)
@@ -168,8 +162,6 @@ if isinstance(bar, dict) and bar.get('type') == 'command' and isinstance(bar.get
         if os.path.exists(os.path.join(config_dir, 'statusline-original')):
             print("  barre d'état : déjà enveloppée")
         else:
-            # L'enveloppe est en place mais la commande d'origine a disparu : sans elle,
-            # la barre d'état reste vide. On la reprend dans une sauvegarde des réglages.
             original = original_from_backups()
             if original is None:
                 print("  barre d'état : enveloppée, mais la commande d'origine est introuvable ; la barre restera vide.")
@@ -211,7 +203,6 @@ if (( with_gnome )) && command -v gsettings >/dev/null; then
     if [[ $enabled != *"'$uuid'"* ]]; then
         run gsettings set org.gnome.shell enabled-extensions "$(list_edit "$enabled" add)"
     fi
-    # Une désactivation passée (gnome-extensions disable) l'emporterait sur l'activation.
     disabled=$(gsettings get org.gnome.shell disabled-extensions)
     if [[ $disabled == *"'$uuid'"* ]]; then
         run gsettings set org.gnome.shell disabled-extensions "$(list_edit "$disabled" remove)"

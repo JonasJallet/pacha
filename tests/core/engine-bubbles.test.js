@@ -188,7 +188,7 @@ test('en mode discret la bulle ne porte aucun mot de la session', () => {
     assert.ok(!/Migration|npm/.test(bubble.lines.join(' ')));
 });
 
-test('quand plus personne n\'attend après une file de plusieurs sessions, le chat ne dit rien (demande de Jonas du 01/12/2026)', () => {
+test('quand plus personne n\'attend après une file de plusieurs sessions, le chat ne dit rien', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', PERMISSION), T0);
     engine.hookEvent(hook(B, 'PermissionRequest', PERMISSION), T0);
@@ -208,7 +208,6 @@ test('une seule session qui attendait ne déclenche pas de fête', () => {
 });
 
 test('au retour d\'une absence, pas de résumé : chaque alerte a sa bulle, une fois, et les fins de tour se taisent', () => {
-    // « Bon retour, pendant ton absence… » : pas de ça (demande de Jonas du 01/12/2026).
     const engine = newEngine();
     engine.beginReplay();
     engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Fini.'}), T0 - 600000);
@@ -239,14 +238,14 @@ test('la commande de bienvenue produit une bulle', () => {
     assert.deepEqual(bubbles(advance(engine, T0 + 2000)).map(b => b.kind), ['hello']);
 });
 
-test('une caresse ne fait apparaître aucune bulle (demande de Jonas du 28/11)', () => {
+test('une caresse ne fait apparaître aucune bulle', () => {
     const engine = newEngine();
     for (const at of [T0, T0 + 500, T0 + 4000, T0 + 9000, T0 + 20000])
         engine.action({type: 'pet'}, at);
     assert.equal(bubbles(advance(engine, T0 + 30000)).length, 0);
 });
 
-test('une fin de partie de laser ne fait apparaître aucune bulle (demande de Jonas du 28/11)', () => {
+test('une fin de partie de laser ne fait apparaître aucune bulle', () => {
     const engine = newEngine();
     engine.command('playEnd', T0, {n: 3});
     assert.equal(bubbles(advance(engine, T0 + 5000)).length, 0);
@@ -291,8 +290,6 @@ test('sans rien à faire, le moteur n\'a aucune échéance', () => {
     engine.drainEffects();
     assert.equal(engine.nextDeadline(), null);
 });
-
-// ── défauts trouvés à la relecture du 24/11 ────────────────────────────────
 
 test('activer le mode discret retire la bulle en cours, qui cite la session', () => {
     const engine = newEngine();
@@ -384,8 +381,6 @@ test('une liste de phrases vide retombe sur le ton sobre', () => {
     assert.equal(bubbles(engine.drainEffects())[0].lines[0], 'Essai réussi.');
 });
 
-// ── régressions trouvées à la seconde relecture du 24/11 ───────────────────
-
 test('une permission refusée ne donne plus aucune relance', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', PERMISSION), T0);
@@ -408,7 +403,7 @@ test('une permission demandée pendant un verrouillage et confirmée par le regi
     assert.deepEqual(engine.view(T0 + 30000).badge, {count: 1, tone: 'urgent'});
 });
 
-test('après un long arrêt, une vieille question à laquelle Jonas a répondu depuis n\'est plus annoncée', () => {
+test('après un long arrêt, une vieille question à laquelle l\'utilisateur a répondu depuis n\'est plus annoncée', () => {
     const engine = newEngine();
     engine.beginReplay();
     engine.hookEvent(hook(A, 'Stop', {lastMessage: 'On continue ?'}), T0 - 3 * 3600000);
@@ -429,7 +424,6 @@ test('des relances plus nombreuses que les phrases prévues reprennent la derni�
         assert.ok(!/permission\.\d/.test(bubble.lines[0]), bubble.lines[0]);
 });
 
-// ───────────────────────── fermeture automatique (28/11) ─────────────────────────
 function shownDone(engine) {
     engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Fini.'}), T0);
     const [bubble] = bubbles(advance(engine, T0 + SETTINGS.settleMs));
@@ -493,7 +487,6 @@ test('« Jamais » : la bulle suivante la remplace, sauf sous la souris', () => 
     engine.setEnvironment({closeMs: null}, T0);
     const {bubble, at} = shownDone(engine);
     engine.action({type: 'bubbleHover', on: true}, at + 1000);
-    // Une fin de tour de plus, qui ne passe pas devant (une alerte, elle, passerait devant).
     engine.hookEvent(hook(B, 'Stop', {lastMessage: 'Fini aussi.'}), at + 1000);
     let effects = advance(engine, at + 30000);
     assert.deepEqual(hidden(effects), [], 'pas pendant qu\'on la lit');
@@ -503,7 +496,7 @@ test('« Jamais » : la bulle suivante la remplace, sauf sous la souris', () => 
     assert.deepEqual(bubbles(effects).map(next => next.kind), ['done']);
 });
 
-test('par défaut, une alerte n\'est dite qu\'une fois : pas de relance (demande de Jonas du 01/12/2026)', () => {
+test('par défaut, une alerte n\'est dite qu\'une fois : pas de relance', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', PERMISSION), T0);
     engine.registryRecord(record(A, 111, {...WAITING, statusUpdatedAt: T0 + 10}), T0 + 10);

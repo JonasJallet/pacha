@@ -1,11 +1,6 @@
-// Le noyau (core/) doit rester de l'ECMAScript pur : il est chargé tel quel par
-// gjs, par node et par un interpréteur embarqué (QuickJS) qui n'offre aucune
-// fonction d'hôte. Cet essai relit le code du noyau et refuse toute fonction
-// d'hôte et tout import qui en sortirait.
 import {assert, test} from './harness.js';
 import {folderOf, list, readText} from './env.js';
 
-// Ce qu'un hôte ajoute au langage, et que QuickJS nu n'a pas (ou pas pareil).
 const HOST_GLOBALS = [
     'console', 'print', 'printerr', 'imports', 'ARGV', 'process', 'require', 'Buffer',
     'setTimeout', 'setInterval', 'setImmediate', 'clearTimeout', 'clearInterval', 'queueMicrotask',
@@ -13,20 +8,15 @@ const HOST_GLOBALS = [
     'performance', 'fetch', 'navigator', 'window', 'document', 'globalThis',
     'AbortController', 'AbortSignal', 'crypto', 'atob', 'btoa',
 ];
-// Méthodes dont le résultat dépend des données de langue de l'hôte.
 const HOST_METHODS = [/\.toLocale\w*String\s*\(/, /\.localeCompare\s*\(/];
 const RELATIVE_MODULE = /^\.\/[A-Za-z0-9_-]+\.js$/;
 
-/** Remplace par des espaces, en gardant les numéros de ligne. */
 function blank(text) {
     return text.replace(/[^\n]/g, ' ');
 }
 
-/** Rend la liste des écarts trouvés dans un fichier du noyau : ['ligne 12 : console', …]. */
 function findImpurities(source) {
     const found = [];
-    // Les imports se lisent avant de retirer les commentaires de fin de ligne : un nom
-    // de module comme « gi://GLib » contient lui-même deux barres obliques.
     const blockless = source.replace(/\/\*[\s\S]*?\*\//g, blank);
     const lineAt = index => blockless.slice(0, index).split('\n').length;
     const imports = [

@@ -1,5 +1,3 @@
-//! Les libellés de la fenêtre, tirés des fichiers de langue (data/langues/<code>.json,
-//! partie « ui ») : par clé, la langue d'abord, puis le français, puis la clé elle-même.
 use pacha_lib::texts::{Texts, languages};
 
 #[test]
@@ -36,7 +34,6 @@ fn les_variables_sont_remplies() {
     assert_eq!(Texts::new("fr").fill("table.more", &[("n", "3")]), "… et 3 autres");
     assert_eq!(Texts::new("ja").fill("table.more", &[("n", "3")]), "…ほか3件");
     assert_eq!(Texts::new("ja").fill("settings.seconds", &[("n", "5")]), "5秒");
-    // Une variable non donnée reste visible plutôt que de disparaître.
     assert_eq!(Texts::new("fr").fill("table.more", &[]), "… et {n} autres");
 }
 
@@ -45,8 +42,6 @@ fn les_langues_dans_leur_ordre_et_leur_propre_nom() {
     assert_eq!(languages(), vec![("fr", "Français".to_string()), ("en", "English".to_string()), ("ja", "日本語".to_string())]);
 }
 
-/// Toute clé que la fenêtre demande (`texts.get("…")`, `texts.fill("…"`) existe en français,
-/// et donc, par l'essai de complétude du noyau, dans chaque langue.
 #[test]
 fn chaque_cle_demandee_par_la_fenetre_existe() {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src");
@@ -70,12 +65,9 @@ fn chaque_cle_demandee_par_la_fenetre_existe() {
     assert!(missing.is_empty(), "clés absentes de fr.json : {missing:?}");
 }
 
-// ── les drapeaux de la page des réglages (demande de Jonas du 02/12/2026) ─────────────
-
 use pacha_lib::flags::flag;
 use pacha_lib::tiny_skia::Pixmap;
 
-/// La couleur d'un point du drapeau, sans le prémultiplié : (r, g, b, a).
 fn at(pixmap: &Pixmap, x: u32, y: u32) -> (u8, u8, u8, u8) {
     let pixel = pixmap.pixel(x, y).unwrap().demultiply();
     (pixel.red(), pixel.green(), pixel.blue(), pixel.alpha())
@@ -94,7 +86,6 @@ fn chaque_langue_a_son_drapeau_rond() {
 
 #[test]
 fn les_drapeaux_ont_leurs_couleurs() {
-    // Bleu de France (#0055A4) ou bleu marine de l'Union Jack (#012169).
     let blue = |(r, g, b, _): (u8, u8, u8, u8)| b > 90 && b > r.saturating_add(60) && b > g.saturating_add(40);
     let red = |(r, g, b, _): (u8, u8, u8, u8)| r > 150 && g < 90 && b < 90;
     let white = |(r, g, b, _): (u8, u8, u8, u8)| r > 230 && g > 230 && b > 230;

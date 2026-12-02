@@ -1,5 +1,3 @@
-//! Rend quelques poses côte à côte dans un PNG, pour comparer avec tools/dessine.py.
-//! Usage : cargo run --example planche -- SORTIE.png [pose …]
 use std::time::Instant;
 
 use pacha_lib::anim::Player;

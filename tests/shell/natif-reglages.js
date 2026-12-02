@@ -1,9 +1,3 @@
-// Le programme natif et ses réglages : hauteur et marges lues au démarrage, puis
-// changées à chaud. À chaque fois la fenêtre prend sa taille, se replace, et le chat
-// est redessiné à la taille de la fenêtre (jamais une image étirée ou rognée).
-// Puis la page « Réglages » : lancement à l'ouverture de session (dans le faux dossier
-// personnel du banc), pelage et motif, sons (par le lecteur factice du banc).
-//   tests/shell/run.sh tests/shell/natif-reglages.js --no-extension --x11=pacha
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -20,7 +14,6 @@ const rectOf = actor => {
     const rect = actor.meta_window.get_frame_rect();
     return {x: rect.x, y: rect.y, width: rect.width, height: rect.height};
 };
-// Fenêtre attendue pour une hauteur de chat : (largeur du dessin + marge) × (sol + marges), à l'échelle.
 const expected = height => ({width: Math.round(440 * height / 342), height: Math.round(456 * height / 342)});
 const lastRender = () => {
     const [, bytes] = GLib.file_get_contents(`${OUT}/chat.log`);
@@ -71,8 +64,6 @@ export async function run() {
     } catch (error) {
         check(`le scénario va au bout (${error.message})`, false);
     }
-    // Un chat arrêté dans ses dix premières secondes repart en mode sans échec (muet,
-    // sans mouvement) : on le laisse finir de démarrer avant la page des réglages.
     await sleep(Math.max(0, 11000 - (GLib.get_monotonic_time() - started) / 1000));
     cat.send_signal(15);
     await sleep(400);
@@ -91,9 +82,6 @@ export async function run() {
     finish();
 }
 
-// ───────────────────────────── la langue ─────────────────────────────
-
-/** Les Réglages en anglais, puis en japonais (tableau compris), puis de nouveau en automatique. */
 async function languages() {
     const log = 'chat-langue.log';
     const prefs = () => {
@@ -139,9 +127,7 @@ async function languages() {
         await sleep(400);
     }
 
-    // À l'installation : rien de choisi, et pas de PACHA_LANGUE (le banc en met une) : l'anglais.
     const fresh = 'chat-installation.log';
-    // L'ancien chat écrit encore ses préférences en partant : on attend qu'il soit parti.
     await waitFor(() => catWindow() === null, 5000, 'chat parti').catch(() => {});
     await sleep(800);
     GLib.file_set_contents(`${GLib.get_user_config_dir()}/pacha/prefs.json`, '{}');
@@ -166,7 +152,6 @@ async function languages() {
     }
 }
 
-// ───────────────────────────── la page « Réglages » ─────────────────────────────
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const B = 'bbbbbbbb-0000-4000-8000-000000000002';
 const SOUNDS = () => `${OUT}/sons.log`;
@@ -242,7 +227,6 @@ async function moveTo(x, y) {
     await sleep(120);
 }
 
-/** Les commandes du panneau, telles que le chat les note : « commande « libellé » x y l h ». */
 function controls(log) {
     const found = {};
     for (const match of readText(`${OUT}/${log}`).matchAll(/commande « (.+?) » (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)/g))
@@ -257,11 +241,6 @@ async function clickControl(log, label, {fraction = 0.5, quick = false} = {}) {
 }
 const lastStartup = log => [...readText(`${OUT}/${log}`).matchAll(/réglages : lancement automatique (oui|non)/g)].pop()?.[1] ?? null;
 
-/**
- * Vrai si le panneau montre le tableau : ses commandes (« Quitter », puis sa croix) sont les
- * dernières notées, et le
- * panneau est assez haut pour « Quitter » (une bulle arrivée entre-temps est plus petite).
- */
 function tableShown(log) {
     const panel = panelWindow();
     const quit = controls(log)['Quitter'];
@@ -270,7 +249,6 @@ function tableShown(log) {
         last.join(' ') === 'Quitter Fermer';
 }
 
-/** Ouvre le tableau, quoi que montre le panneau (bulle, page, rien). */
 async function openTable(log) {
     for (let attempt = 0; attempt < 4 && !tableShown(log); attempt++) {
         const place = rectOf(catWindow());
@@ -287,8 +265,6 @@ async function openSettings(log) {
 
 async function page() {
     const log = 'chat-page.log';
-    // L'entrée de démarrage va là où GNOME la lit : dans le dossier de configuration de
-    // la session, que le banc fait pointer vers un dossier temporaire. Jamais ailleurs.
     const home = GLib.get_home_dir();
     const config = GLib.get_user_config_dir();
     const work = OUT.replace(/\/out$/, '');
@@ -308,14 +284,12 @@ async function page() {
         await waitFor(() => catWindow() !== null, 15000, 'fenêtre du chat');
         await sleep(1500);
 
-        // ── une permission miaule
         await permission(A);
         await waitFor(() => soundLines().includes('miaou.wav 0.50'), 6000, 'miaou').catch(() => {});
         check('une permission miaule', soundLines().includes('miaou.wav 0.50'), JSON.stringify(soundLines()));
         await waitFor(() => panelWindow() !== null, 4000, 'bulle').catch(() => {});
         await sleep(600);
 
-        // ── la page, pendant qu'une session attend
         await openSettings(log);
         const settingsButton = controls(log)['Réglages'];
         const quitButton = controls(log)['Quitter'];
@@ -324,7 +298,6 @@ async function page() {
             quitButton.x - (settingsButton.x + settingsButton.width) < 20, JSON.stringify({settingsButton, quitButton}));
         await waitFor(() => controls(log)['Retour'] !== undefined, 4000, 'page').catch(() => {});
         check('« Réglages » ouvre la page', controls(log)['Retour'] !== undefined, Object.keys(controls(log)).join(', '));
-        // La version, discrète, en bas à gauche, sur la rangée de « Retour ».
         const cargo = readText(`${ROOT}/natif/Cargo.toml`).match(/^version = "(.+)"/m)?.[1];
         const version = controls(log)[`version ${cargo}`];
         const back = controls(log)['Retour'];
@@ -339,7 +312,6 @@ async function page() {
             !/pelage .* : /.test(readText(`${OUT}/${log}`)), readText(`${OUT}/${log}`).split('\n').filter(line => line.includes('pelage')).join(' | '));
         await capture('pelage-noir');
 
-        // ── pelage et motif, gardés
         await clickControl(log, 'Roux');
         await clickControl(log, 'Tigré');
         await waitFor(() => readText(`${OUT}/${log}`).includes('pelage roux · motif tigre'), 4000, 'roux tigré').catch(() => {});
@@ -349,7 +321,6 @@ async function page() {
             readText(`${OUT}/${log}`).includes('pelage roux · motif tigre') && prefs.coat === 'roux' && prefs.pattern === 'tigre', JSON.stringify(prefs));
         await capture('roux-tigre');
 
-        // ── le lancement à l'ouverture de session
         await clickControl(log, 'Lancer à l\'ouverture de session');
         await waitFor(() => exists(autostart), 3000, 'entrée de bureau').catch(() => {});
         check('cocher « Lancer à l\'ouverture de session » pose le fichier', exists(autostart) && lastStartup(log) === 'oui', autostart);
@@ -366,13 +337,11 @@ async function page() {
             await waitFor(() => !exists(autostart), 3000, 'entrée retirée').catch(() => {});
         }
 
-        // ── le volume : au lâcher, un « mrrp » au nouveau volume
         await clickControl(log, 'Volume', {fraction: 0.3});
         await waitFor(() => soundLines().some(line => /^mrrp\.wav 0\.(2[5-9]|3[0-5])$/.test(line)), 3000, 'mrrp').catch(() => {});
         check('lâcher le volume joue mrrp au nouveau volume', soundLines().some(line => /^mrrp\.wav 0\.(2[5-9]|3[0-5])$/.test(line)),
             JSON.stringify(soundLines()));
 
-        // ── sons coupés : rien
         await clickControl(log, 'Sons');
         await waitFor(() => JSON.parse(readText(prefsFile) || '{}').sound === false, 3000, 'sons coupés').catch(() => {});
         let before = soundLines().length;
@@ -384,7 +353,6 @@ async function page() {
         await clickControl(log, 'Sons');
         await waitFor(() => JSON.parse(readText(prefsFile) || '{}').sound === true, 3000, 'sons remis').catch(() => {});
 
-        // ── fermeture automatique : 5 s, la souris met en pause
         await openSettings(log);
         await clickControl(log, 'Fermeture auto', {fraction: 0.03});
         await waitFor(() => JSON.parse(readText(prefsFile) || '{}').closeMs === 5000, 3000, 'fermeture à 5 s').catch(() => {});
@@ -410,8 +378,6 @@ async function page() {
         await waitFor(() => panelWindow() !== null, 4000, 'bulle d\'essai').catch(() => {});
         closed = await closesWithin(3.5, 8);
         check('une bulle se ferme seule', closed.ok, `${closed.seconds} s`);
-        // Fermé par un clic sur le chat, puis rouvert bien plus tard d'un seul clic : le
-        // tableau reste ouvert (l'échéance d'avant ne compte plus).
         const catAt = rectOf(catWindow());
         const onCat = [catAt.x + catAt.width * 0.42, catAt.y + catAt.height * 0.55];
         await click(...onCat);
@@ -425,7 +391,6 @@ async function page() {
         await moveTo(40, 40);
         await closesWithin(3.5, 8);
 
-        // ── « Silence » : pas de miaou
         await command('silence', 'on');
         await sleep(5500);
         before = soundLines().length;
@@ -434,13 +399,10 @@ async function page() {
         check('« Silence » : pas de miaou', !soundLines().slice(before).some(line => line.startsWith('miaou')), JSON.stringify(soundLines().slice(before)));
         await command('silence', 'off');
 
-        // ── une caresse ronronne ; quitter pendant le ronron ne laisse aucun lecteur
         before = soundLines().length;
         await command('caresse');
         await waitFor(() => soundLines().slice(before).some(line => line.startsWith('ronron.wav')), 3000, 'ronron').catch(() => {});
         check('une caresse ronronne', soundLines().slice(before).some(line => line.startsWith('ronron.wav')), JSON.stringify(soundLines().slice(before)));
-        // Le tableau (sa venue peut faire paraître une bulle en attente, d'où les essais
-        // répétés), une caresse, et « Quitter » pendant que le ronron joue.
         await openTable(log);
         before = soundLines().length;
         await command('caresse');
@@ -458,7 +420,6 @@ async function page() {
         await sleep(400);
     }
 
-    // ── un lecteur absent : le chat se tait, mais répond
     const silent = launchAs('chat-absent.log', '/nonexistent/lecteur');
     try {
         await waitFor(() => catWindow() !== null, 15000, 'fenêtre du chat');

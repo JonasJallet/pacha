@@ -1,13 +1,4 @@
 #!/bin/bash
-# Assemble l'extension GNOME dans un dossier : ce qui est propre à GNOME
-# (extension/) et ce qui est partagé avec les autres frontaux (core/, data/).
-#
-# L'extension assemblée a toujours la même forme : metadata.json, extension.js,
-# ui/, images/, core/, data/. install.sh et le banc d'essai (tests/shell/run.sh)
-# passent tous deux par ce script : ce qui est installé est ce qui a été essayé.
-#
-# Usage : scripts/assemble-extension.sh DOSSIER_CIBLE
-# Le dossier cible est remplacé. Aucune compilation : de simples copies.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,8 +10,6 @@ if [[ $# -ne 1 || -z $1 || $1 == -* ]]; then
 fi
 target=$(realpath -m -- "$1")
 
-# Le dossier cible va être effacé : on refuse tout ce qui n'est pas, à l'évidence,
-# un dossier d'extension ou un dossier vide.
 case "$root/" in
     "$target/"*) echo "Refusé : $target contient le projet lui-même." >&2; exit 1 ;;
 esac
@@ -37,8 +26,6 @@ if [[ -d $target && -n $(ls -A "$target") && ! -f $target/metadata.json ]]; then
     exit 1
 fi
 
-# Assemblage à côté, puis échange : une interruption ne laisse jamais une
-# extension à moitié copiée à la place de la bonne.
 staging="$target.assemblage.$$"
 trap 'rm -rf "$staging"' EXIT
 rm -rf "$staging"

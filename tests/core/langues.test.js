@@ -1,5 +1,3 @@
-// Les fichiers de langue (data/langues/<code>.json) : mêmes clés que le français, la
-// langue source, et dans chaque texte les mêmes {variables} que son homologue français.
 import {assert, test} from './harness.js';
 import {readText} from './env.js';
 
@@ -9,12 +7,10 @@ function load(code) {
     return JSON.parse(readText(import.meta.url, `../../data/langues/${code}.json`));
 }
 
-/** Les {variables} d'un texte, triées. */
 function variables(text) {
     return [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort().join(',');
 }
 
-/** Les écarts entre `source` (français) et `other`, chemin par chemin. */
 function differences(source, other, path = '') {
     const found = [];
     if (typeof source === 'string') {
@@ -27,7 +23,6 @@ function differences(source, other, path = '') {
     if (Array.isArray(source)) {
         if (!Array.isArray(other) || other.length === 0)
             return [`${path} : liste non vide attendue`];
-        // Les variantes d'une phrase n'ont pas à être aussi nombreuses : chacune garde les variables de la première.
         const reference = source.find(item => typeof item === 'string') ?? '';
         other.forEach((item, index) => found.push(...differences(reference, item, `${path}[${index}]`)));
         return found;
@@ -66,7 +61,6 @@ test('le français a les trois parties : phrases, format, ui', () => {
 for (const code of CODES.filter(code => code !== 'fr')) {
     test(`${code} : mêmes clés et mêmes {variables} que le français`, () => {
         const found = differences(load('fr'), load(code));
-        // Le nom de la langue diffère forcément.
         assert.deepEqual(found.filter(line => !line.startsWith('.language')), []);
     });
 }

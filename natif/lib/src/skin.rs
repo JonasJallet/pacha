@@ -1,24 +1,14 @@
-//! Le pantin tel qu'il est décrit sur disque : ses pièces (`rig.json`, écrit par
-//! `tools/dessine.py`), ses poses et ses animations (`moves.json`, écrit à la main).
-//!
-//! Ce module lit ces deux fichiers et en fait un modèle prêt à jouer : pièces rangées
-//! parents d'abord, ordre de dessin, poses complètes, pistes d'animation indexées.
 use std::collections::HashMap;
 
 use serde::Deserialize;
 
-/// Ce qu'on peut faire à une pièce autour de son point d'attache.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Values {
-    /// Rotation, en degrés (sens des aiguilles d'une montre).
     pub r: f32,
-    /// Déplacement, en unités du dessin.
     pub x: f32,
     pub y: f32,
-    /// Étirement.
     pub sx: f32,
     pub sy: f32,
-    /// Opacité, de 0 à 1.
     pub o: f32,
 }
 
@@ -62,7 +52,6 @@ impl Key {
     pub const ALL: [Key; 6] = [Key::R, Key::X, Key::Y, Key::Sx, Key::Sy, Key::O];
 }
 
-/// Courbe d'un mouvement entre deux valeurs-clés.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ease {
     Lin,
@@ -90,7 +79,6 @@ impl Ease {
         })
     }
 
-    /// Part du chemin faite à l'instant `t` (de 0 à 1). `Back` dépasse un peu avant de revenir.
     pub fn at(self, t: f32) -> f32 {
         match self {
             Ease::Lin => t,
@@ -117,16 +105,13 @@ impl Ease {
     }
 }
 
-/// Une pièce du pantin.
 #[derive(Debug, Clone)]
 pub struct Part {
     pub id: String,
     pub parent: Option<usize>,
     pub pivot: (f32, f32),
     pub z: f32,
-    /// Valeurs de la pièce quand aucune pose n'en dit rien (une paupière est cachée).
     pub rest: Values,
-    /// Noms des groupes du dessin : la pièce, son trait de dessous, son liseré blanc.
     pub art: Option<String>,
     pub ink: Option<String>,
     pub contour: Option<String>,
@@ -139,12 +124,9 @@ pub enum Layer {
     Art,
 }
 
-/// Valeurs d'une piste au fil de l'animation.
 #[derive(Debug, Clone)]
 pub enum Curve {
-    /// Valeurs-clés, chacune à son moment (de 0 à 1).
     Keys { values: Vec<f32>, times: Vec<f32>, ease: Ease },
-    /// Onde : `bias + amplitude × sin(2π × (cycles × t − phase))`.
     Wave { amplitude: f32, phase: f32, cycles: f32, bias: f32 },
 }
 
@@ -185,34 +167,24 @@ pub struct Track {
 #[derive(Debug, Clone)]
 pub struct Animation {
     pub name: String,
-    /// Durée d'un passage, en secondes.
     pub duration: f64,
     pub looping: bool,
-    /// Images par seconde suffisantes pour cette animation (une respiration lente) ; rien :
-    /// la cadence pleine.
     pub fps: Option<f32>,
-    /// Pose pour laquelle l'animation est pensée (indication, non imposée).
     pub pose: Option<String>,
     pub tracks: Vec<Track>,
 }
 
-/// Le pantin prêt à jouer.
 #[derive(Debug, Clone)]
 pub struct Model {
     pub canvas: (f32, f32),
-    /// Ordonnée du sol dans le dessin.
     pub ground: f32,
-    /// Les pièces, parents d'abord.
     pub parts: Vec<Part>,
-    /// L'ordre de dessin : tous les liserés blancs, puis les pièces.
     pub draw: Vec<(Layer, usize)>,
     pub rest_pose: String,
     poses: HashMap<String, Vec<Values>>,
     animations: Vec<Animation>,
     animation_index: HashMap<String, usize>,
 }
-
-// ───────────────────────────── fichiers ─────────────────────────────
 
 #[derive(Deserialize)]
 struct RigFile {
@@ -291,13 +263,11 @@ enum CurveFile {
 }
 
 impl Model {
-    /// Lit le pantin depuis le contenu de `rig.json` et de `moves.json`.
     pub fn parse(rig: &str, moves: &str) -> Result<Model, String> {
         let rig: RigFile = serde_json::from_str(rig).map_err(|error| format!("rig.json illisible : {error}"))?;
         let moves: MovesFile =
             serde_json::from_str(moves).map_err(|error| format!("moves.json illisible : {error}"))?;
 
-        // Les pièces, parents d'abord.
         let by_name: HashMap<&str, &PartFile> = rig.parts.iter().map(|part| (part.id.as_str(), part)).collect();
         if by_name.len() != rig.parts.len() {
             return Err("rig.json : deux pièces portent le même nom".into());
@@ -345,7 +315,6 @@ impl Model {
             .collect();
         let index: HashMap<&str, usize> = parts.iter().enumerate().map(|(i, part)| (part.id.as_str(), i)).collect();
 
-        // Les poses : ce qu'une pose ne dit pas reste au repos.
         let mut poses = HashMap::new();
         for (name, pose) in &moves.poses {
             let mut values: Vec<Values> = parts.iter().map(|part| part.rest).collect();
@@ -366,7 +335,6 @@ impl Model {
             return Err(format!("moves.json : la pose de repos « {rest_pose} » n'existe pas"));
         }
 
-        // Les animations.
         let mut names: Vec<&String> = moves.animations.keys().collect();
         names.sort();
         let mut animations = Vec::with_capacity(names.len());
@@ -481,9 +449,6 @@ impl Model {
     }
 }
 
-/// Ordre de dessin. Dans chaque pièce : ses enfants au z négatif, elle-même, puis ses
-/// autres enfants. Une chaîne de pièces à trait de dessous (les tronçons de la queue)
-/// pose tous ses traits avant ses couleurs : aucun trait ne barre une jointure.
 fn draw_order(parts: &[Part]) -> Vec<(Layer, usize)> {
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
     let mut roots = Vec::new();

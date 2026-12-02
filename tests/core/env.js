@@ -1,16 +1,3 @@
-// Ce qui diffère entre les deux moteurs JavaScript des essais : gjs (celui de GNOME,
-// où tourne l'extension) et node (un second moteur, pour prouver que le noyau ne
-// doit rien à celui de GNOME). Le noyau partagé doit passer les mêmes essais sur
-// les deux ; seuls la lecture d'un fichier, la liste
-// d'un dossier, l'affichage d'une ligne, le code de sortie et le rappel différé
-// changent. Tout ce qui dépend de l'hôte dans les essais du noyau est ici : c'est
-// le seul fichier à compléter pour les jouer sur un troisième moteur.
-//
-// Le troisième moteur existe : l'interpréteur embarqué dans le programme natif
-// (QuickJS). Il a son propre fichier, env.embedded.js, que son lanceur
-// (natif/lib/tests/noyau.rs) charge à la place de celui-ci : QuickJS ne sait pas
-// réimporter un module qui dépend d'un module à « await » de premier niveau, ce
-// que ce fichier-ci est forcément (imports conditionnels de node ou de gjs).
 export const isNode = typeof process !== 'undefined' && Boolean(process.versions?.node);
 
 let host;
@@ -50,26 +37,21 @@ if (isNode) {
     };
 }
 
-/** Nom et version du moteur JavaScript en cours. */
 export const engineName = host.engine;
-/** Arguments passés au lanceur (le filtre de noms d'essais). */
 export const args = host.args;
 export const out = host.out;
 export const exit = host.exit;
 export const toUrl = host.toUrl;
 export const list = host.list;
 
-/** Rappelle `callback` au prochain tour de la boucle, une fois toutes les promesses en attente vidées. */
 export function defer(callback) {
     setTimeout(callback, 0);
 }
 
-/** Dossier du module dont on passe `import.meta.url`. */
 export function folderOf(metaUrl) {
     return host.folderOf(metaUrl);
 }
 
-/** Lit un fichier texte désigné par rapport au module appelant. */
 export function readText(metaUrl, relative) {
     return host.readText(`${host.folderOf(metaUrl)}/${relative}`);
 }

@@ -1,6 +1,3 @@
-// La langue de Pacha : choisie dans les Réglages (préférence « language »), ou celle du
-// système (« auto »). Le cerveau en tire ses phrases et ses formats, et dit à la vue
-// la langue retenue.
 import {assert, test} from './harness.js';
 import {readText} from './env.js';
 import {A} from './fixtures.js';
@@ -32,8 +29,6 @@ async function boot(prepare = () => {}, {firstRun = false, locale = 'fr_FR.UTF-8
 
 const lastPrefs = view => view.calls.filter(call => call[0] === 'applyPrefs').at(-1)?.[1] ?? view.options.prefs;
 
-// ───────────────────────────── formats ─────────────────────────────
-
 test('langue : les durées en anglais', () => {
     const en = file('en').format;
     assert.equal(formatDuration(30 * 1000, en), 'just now');
@@ -58,8 +53,6 @@ test('langue : sans format, les durées restent en français', () => {
     assert.equal(formatDuration(26 * HOUR), '1 j 2 h');
     assert.deepEqual(formatDuration(30 * 1000, file('fr').format), formatDuration(30 * 1000));
 });
-
-// ───────────────────────────── langue du système ─────────────────────────────
 
 test('langue : celle du système, si Pacha la parle ; sinon l\'anglais', () => {
     const cases = {
@@ -143,8 +136,6 @@ test('langue : une valeur inconnue est refusée', async () => {
     assert.equal(lastPrefs(view).languageShown, 'fr');
     conductor.stop();
 });
-
-// ───────────────────────────── fichiers personnels ─────────────────────────────
 
 test('langue : un fichier personnel partiel passe par-dessus, le reste est livré', async () => {
     const {platform, conductor, view} = await boot(p => {

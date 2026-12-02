@@ -1,5 +1,3 @@
-// Outil de diagnostic : mesure ce que coûte en mémoire la création puis la
-// destruction répétée de chaque pièce du chat, pour localiser une fuite.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
@@ -23,7 +21,6 @@ async function settled() {
     return memory().anon;
 }
 
-/** Rend le coût moyen d'un tour, en Ko. */
 async function measure(label, once, rounds = ROUNDS) {
     for (let warm = 0; warm < 5; warm++)
         await once();
@@ -48,14 +45,10 @@ export async function run() {
     const {Controller} = await import(`${base}/ui/controller.js`);
     const settings = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(`${extension.path}/data/settings.json`)[1]));
 
-    // Le chat de l'extension est arrêté pendant les mesures.
     Main.extensionManager.disableExtension(UUID);
     await waitFor(() => extension.state === ExtensionState.INACTIVE, 5000, 'extension arrêtée');
     await sleep(500);
 
-    // Témoin : le Shell active et désactive l'extension, mais le chat ne fait rien
-    // (fichier stop). Seul reste le travail du Shell : charger puis décharger la
-    // feuille de style. Avec une pause entre les deux, le Shell redessine tout.
     const config = `${GLib.get_user_config_dir()}/chat-meme`;
     const shellRound = delay => async () => {
         Main.extensionManager.enableExtension(UUID);

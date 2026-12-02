@@ -1,5 +1,3 @@
-// Le jeu du laser, vu du metteur en scène : le chat court après le point rouge,
-// s'aplatit, bondit, compte ses prises.
 import {assert, test} from './harness.js';
 import {readText} from './env.js';
 import {Director} from '../../core/director.js';
@@ -9,8 +7,6 @@ const T0 = 1_800_000_000_000;
 const WORKING = {sessions: [{state: 'busy'}], badge: null, mood: 'calme', sick: false};
 const CALM = {sessions: [], badge: null, mood: 'calme', sick: false};
 const FINISHED = {sessions: [{state: 'done'}], badge: {count: 1, tone: 'info'}, mood: 'content', sick: false};
-// Le terrain : où se tient le chat (son milieu, en points d'écran), jusqu'où il peut
-// aller, et combien de points d'écran vaut une unité du dessin.
 const FIELD = {x: 1000, min: 100, max: 1200, scale: 0.5};
 
 function newDirector(settings = {}) {
@@ -105,7 +101,6 @@ test('le point bouge pendant la course : il change de cap sans repartir de son p
     const commands = director.drain();
     assert.deepEqual(of(commands, 'face').map(command => command.right), [true]);
     const [move] = of(commands, 'move');
-    // En 0,5 s de course vers la gauche il a quitté 1000 : le nouveau trajet part de plus près.
     assert.ok(move.x > 1000 && move.seconds < 1, `${JSON.stringify(move)}`);
 });
 
@@ -197,7 +192,6 @@ test('le point file pendant qu\'il se prépare : il renonce au bond et repart à
     const director = started();
     director.drain();
     director.pointer(700, 0, T0 + 2000);
-    // Il arrive vers T0 + 2850 et s'aplatit ; le point s'enfuit avant le bond.
     advance(director, T0 + 3100);
     director.pointer(200, 0, T0 + 3150);
     const commands = advance(director, T0 + 3700);
@@ -329,10 +323,6 @@ test('pendant le jeu, chaque commande cite une pose ou une animation du chat', (
     }
 });
 
-// ───────────────────────── tout l'écran : sauts et escalade (28/11) ─────────────────────────
-// Un terrain avec de la hauteur : 600 points au-dessus du sol, les bords de l'écran à 0 et 1300.
-// À l'échelle 0,5 : portée verticale d'un bond 60, grand saut jusqu'à 340, zone d'escalade 150
-// du bord, escalade jusqu'à 400 (600 moins 200).
 const FIELD2 = {x: 1000, min: 100, max: 1200, top: 600, left: 0, right: 1300, scale: 0.5};
 
 function startedHigh(field = FIELD2, settings = {}) {
@@ -345,7 +335,6 @@ function startedHigh(field = FIELD2, settings = {}) {
 }
 
 test('parfois, le bond est plus haut', () => {
-    // Une longue partie : 30 bonds prennent plus que les 2 min d'une partie ordinaire.
     const director = startedHigh(FIELD2, {playMaxMs: 3600000});
     const peaks = [];
     let at = T0 + 2000;
@@ -384,8 +373,6 @@ test('un point trop haut au milieu : il le regarde et tente sa chance', () => {
     assert.deepEqual(of(commands, 'climb'), [], 'loin des bords, il ne grimpe pas');
 });
 
-// Un chat ne grimpe pas un mur : il monte un peu, s'y tient un instant, puis glisse
-// (demande de Jonas du 01/12/2026). Au plus 260 unités : 130 points à l'échelle 0,5.
 const CLIMB_LIMIT = 130;
 
 test('un point très haut près d\'un bord : il grimpe un peu, puis glisse jusqu\'au sol', () => {
@@ -414,6 +401,39 @@ test('il glisse sans faire de pas, puis réessaie un peu plus tard', () => {
     const walls = of(commands, 'wall').map(wall => wall.side);
     assert.ok(walls.filter(side => side === 'right').length >= 2, `il retente sa chance : ${JSON.stringify(walls)}`);
     assert.ok(of(commands, 'climb').every(climb => climb.y <= CLIMB_LIMIT), 'jamais plus haut que sa limite');
+});
+
+function timed(director, until) {
+    const out = [];
+    const take = at => out.push(...director.drain().map(command => ({at, command})));
+    take(null);
+    for (let guard = 0; guard < 20000; guard++) {
+        const next = director.nextDeadline();
+        if (next === null || next > until)
+            break;
+        director.tick(next);
+        take(next);
+    }
+    director.tick(until);
+    take(until);
+    return out;
+}
+
+test('en bas de la glissade, il se remet sur ses pattes avant de repartir', () => {
+    const scout = startedHigh();
+    scout.pointer(1270, 500, T0 + 2000);
+    const end = timed(scout, T0 + 6000).find(({command}) => command.type === 'wall' && command.side === null)?.at;
+    assert.ok(end, 'une glissade jusqu\'en bas');
+    const director = startedHigh();
+    director.pointer(1270, 500, T0 + 2000);
+    advance(director, end - 1);
+    director.pointer(500, 0, end - 1);
+    const after = timed(director, end + 1500);
+    assert.deepEqual(after.filter(({command}) => command.type === 'wall').map(({at, command}) => [at, command.side]), [[end, null]],
+        'il lâche le mur au même instant');
+    const run = after.find(({command}) => ['move', 'leap', 'climb'].includes(command.type));
+    assert.ok(run, 'puis il repart');
+    assert.ok(run.at >= end + 250, `pas avant d'être retombé sur ses pattes : ${run.at - end} ms`);
 });
 
 test('le point s\'éloigne du bord : il redescend', () => {
@@ -492,7 +512,6 @@ test('sur tout l\'écran, le chat ne sort jamais de son terrain et finit au sol'
 });
 
 test('au mur, un point trop haut ne s\'attrape plus, même sur un écran bas', () => {
-    // L'écran du Shell de test : 470 points au-dessus du sol pour le chat (à l'échelle 0,5).
     const director = startedHigh({...FIELD2, top: 470});
     director.pointer(1270, 450, T0 + 2000);
     const commands = advance(director, T0 + 12000);
@@ -501,8 +520,6 @@ test('au mur, un point trop haut ne s\'attrape plus, même sur un écran bas', (
     assert.equal(director.catches, 0, 'il ne monte pas assez haut pour l\'attraper');
 });
 
-// ───────────────────────────── plusieurs écrans : un sol en marches (01/12/2026) ─────────────────────────────
-// Deux écrans côte à côte : à gauche, un sol 120 points plus haut que celui de droite.
 const STEPS = {
     x: 300, min: 50, max: 1500, scale: 0.5, left: 0, right: 1600, top: 700,
     floors: [{left: 0, right: 800, ground: 120, top: 700}, {left: 800, right: 1600, ground: 0, top: 700}],

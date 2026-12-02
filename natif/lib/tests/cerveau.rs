@@ -1,5 +1,3 @@
-//! Le cerveau embarqué, de bout en bout : un faux programme lui tient lieu de disque,
-//! d'horloge et de vue ; on vérifie ce qu'il décide de montrer.
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -18,9 +16,7 @@ struct Fake {
     cat: Vec<Value>,
     logs: Vec<String>,
     stopped: usize,
-    /// Vrai : aucune surveillance de dossier n'est possible (limite du système atteinte).
     deaf: bool,
-    /// Le branchement sur Claude Code : son état (vide : « hooked »), et les demandes reçues.
     wiring: &'static str,
     hookups: Vec<Vec<Value>>,
 }
@@ -158,7 +154,6 @@ fn fresh() -> (Rc<RefCell<Fake>>, Brain) {
     (fake, brain)
 }
 
-/// Fait passer le temps : chaque alarme due sonne à son heure.
 fn advance(fake: &Rc<RefCell<Fake>>, brain: &Brain, by: f64) {
     let target = fake.borrow().now + by;
     loop {
@@ -212,7 +207,6 @@ fn au_premier_demarrage_le_chat_se_presente() {
 #[test]
 fn une_fin_de_tour_devient_une_bulle_puis_une_session_a_voir() {
     let (fake, brain) = fresh();
-    // Second démarrage : le dossier d'exécution existe déjà, pas de présentation.
     fake.borrow_mut().folders.insert("/run/chat".into());
     brain.send("start", json!([paths(), "essai"])).expect("démarrage");
     advance(&fake, &brain, 12_000.0);
@@ -246,7 +240,7 @@ fn une_fin_de_tour_devient_une_bulle_puis_une_session_a_voir() {
 }
 
 #[test]
-fn un_geste_de_jonas_remonte_jusqu_au_moteur() {
+fn un_geste_de_l_utilisateur_remonte_jusqu_au_moteur() {
     let (fake, brain) = fresh();
     fake.borrow_mut().folders.insert("/run/chat".into());
     brain.send("start", json!([paths(), "essai"])).expect("démarrage");
@@ -329,7 +323,7 @@ fn une_caresse_le_fait_ronronner() {
 }
 
 #[test]
-fn une_bulle_fermee_par_jonas_fait_baisser_la_patte() {
+fn une_bulle_fermee_par_l_utilisateur_fait_baisser_la_patte() {
     let (fake, brain) = fresh();
     fake.borrow_mut().folders.insert("/run/chat".into());
     brain.send("start", json!([paths(), "essai"])).expect("démarrage");
@@ -372,7 +366,6 @@ fn un_chat_qui_ne_peut_rien_surveiller_ne_fait_pas_semblant_de_marcher() {
     assert!(fake.borrow().logs.iter().any(|line| line.contains("surveill")), "et il dit pourquoi : {:?}", fake.borrow().logs);
 }
 
-/// Dépose un événement dans le dossier surveillé et le signale, comme le fait `pacha hook`.
 fn drop_event(fake: &Rc<RefCell<Fake>>, brain: &Brain, name: &str, content: &str) {
     let watch = {
         let mut fake = fake.borrow_mut();
@@ -391,12 +384,9 @@ fn started() -> (Rc<RefCell<Fake>>, Brain) {
     (fake, brain)
 }
 
-// ── défauts trouvés à la relecture du 25/11 ────────────────────────────────
-
 #[test]
 fn une_commande_coupee_au_milieu_d_un_emoji_est_quand_meme_montree() {
     let (fake, brain) = started();
-    // 400 unités au plus sont gardées : la coupe tombe au milieu de l'émoji.
     let command = format!("echo {}😀 et la suite", "a".repeat(394));
     let event = json!({"session_id": SESSION, "cwd": "/home/demo/Dev/boutique", "hook_event_name": "PermissionRequest",
                        "tool_name": "Bash", "tool_input": {"command": command}});
@@ -410,8 +400,6 @@ fn une_commande_coupee_au_milieu_d_un_emoji_est_quand_meme_montree() {
 #[test]
 fn un_texte_mal_forme_venu_d_ailleurs_ne_coupe_pas_la_parole_au_chat() {
     let (fake, brain) = started();
-    // Une moitié d'émoji isolée, telle qu'un JSON peut l'écrire : JavaScript l'accepte,
-    // le programme non. Elle doit être remplacée avant de lui être passée.
     let event = format!(
         r#"{{"session_id":"{SESSION}","cwd":"/home/demo/Dev/boutique","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{{"command":"echo \ud83d fin"}}}}"#
     );
@@ -441,7 +429,6 @@ fn en_mode_sans_echec_le_chat_prend_ses_poses_sans_un_mouvement() {
         let mut fake = fake.borrow_mut();
         fake.folders.insert("/run/chat".into());
         fake.folders.insert("/etat".into());
-        // Le témoin du démarrage précédent est resté : ce démarrage-là a mal fini.
         fake.files.insert("/etat/starting".into(), ("1".into(), 0.0));
     }
     brain.send("start", json!([paths(), "essai"])).expect("démarrage");
@@ -451,8 +438,6 @@ fn en_mode_sans_echec_le_chat_prend_ses_poses_sans_un_mouvement() {
     assert!(cat(&fake, "play").is_empty(), "aucun mouvement : {:?}", cat(&fake, "play"));
 }
 
-// ── le jeu du laser ─────────────────────────────────────────────────────────
-
 fn moves(fake: &Rc<RefCell<Fake>>) -> Vec<Value> {
     fake.borrow().cat.iter().filter(|command| command["type"] == "move").cloned().collect()
 }
@@ -461,7 +446,6 @@ fn moves(fake: &Rc<RefCell<Fake>>) -> Vec<Value> {
 fn une_partie_de_laser_se_joue_et_finit_sans_un_mot() {
     let (fake, brain) = started();
     advance(&fake, &brain, 12_000.0);
-    // La vue donne le terrain : où se tient le chat, ses limites, l'échelle du dessin.
     brain.send("play", json!([true, {"x": 1000, "min": 100, "max": 1200, "scale": 0.5}])).expect("début du jeu");
     assert_eq!(cat(&fake, "pose").last().map(String::as_str), Some("stand"), "il se met debout");
 
@@ -490,11 +474,9 @@ fn une_partie_sans_prise_finit_sans_un_mot() {
     let (fake, brain) = started();
     advance(&fake, &brain, 12_000.0);
     brain.send("play", json!([true, {"x": 1000, "min": 100, "max": 1200, "scale": 0.5}])).unwrap();
-    // Personne ne bouge le point : la partie s'arrête d'elle-même.
     advance(&fake, &brain, 40_000.0);
     assert_eq!(fake.borrow().cat.iter().filter(|command| command["type"] == "played").count(), 1);
     assert!(bubbles(&fake).is_empty(), "{:?}", bubbles(&fake));
-    // Hors partie, le point rouge n'a aucun effet.
     fake.borrow_mut().cat.clear();
     brain.send("pointer", json!([300])).unwrap();
     assert!(moves(&fake).is_empty());
@@ -507,8 +489,6 @@ fn la_commande_jouer_demande_a_la_vue_de_commencer() {
     drop_event(&fake, &brain, "1.json", r#"{"chat_meme":"play"}"#);
     assert!(fake.borrow().views.iter().any(|(method, _)| method == "startPlay"), "{:?}", fake.borrow().views.iter().map(|(method, _)| method.clone()).collect::<Vec<_>>());
 }
-
-// ── réglages, pelages et sons (27/11) ──────────────────────────────────────
 
 #[test]
 fn les_choix_arrivent_a_la_vue_native() {
@@ -537,8 +517,6 @@ fn une_caresse_fait_ronronner_a_voix_haute() {
     assert!(fake.cat.iter().any(|command| command["type"] == "sound" && command["name"] == "ronron"), "{:?}", fake.cat);
 }
 
-// ── laser sur tout l'écran (28/11) ─────────────────────────────────────────
-
 const HIGH_FIELD: &str = r#"{"x": 1000, "min": 100, "max": 1200, "top": 600, "left": 0, "right": 1300, "scale": 0.5}"#;
 
 #[test]
@@ -565,8 +543,6 @@ fn un_point_haut_pres_du_bord_fait_grimper() {
     assert!(cat.iter().any(|command| command["type"] == "wall" && command["side"] == "right"), "{cat:?}");
     assert!(cat.iter().any(|command| command["type"] == "climb"), "{cat:?}");
 }
-
-// ── noms de session (30/11) ──────────────────────────────────────────────
 
 #[test]
 fn le_titre_vient_de_la_fin_du_journal() {

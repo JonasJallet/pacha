@@ -178,8 +178,6 @@ test('deux bulles de sessions inactives sont espacées du délai prévu', () => 
     assert.equal(later.length, 1);
 });
 
-// ── défauts trouvés à la relecture du 24/11 ────────────────────────────────
-
 test('le retour du quota n\'est annoncé qu\'une fois, même si d\'anciens relevés reviennent', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(80)), T0);
@@ -207,8 +205,6 @@ test('après un arrêt pour quota, le retour est annoncé à l\'heure donnée pa
     const kinds = bubbles(advance(engine, R2 + 5000)).map(b => b.kind);
     assert.equal(kinds.filter(kind => kind === 'quotaBack').length, 1, kinds.join(','));
 });
-
-// ── régressions trouvées à la seconde relecture du 24/11 ───────────────────
 
 test('le retour du quota tombé pendant un verrouillage est annoncé au retour', () => {
     const first = newEngine();

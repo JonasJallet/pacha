@@ -1,10 +1,4 @@
 #!/bin/bash
-# Lance cargo dans le dossier natif/ avec un plafond de mémoire, et dit ce que ça a coûté.
-#   tools/cargo-borne.sh build -p pacha-lib
-#   tools/cargo-borne.sh test
-# Le plafond (3 Gio par défaut, CHAT_MEME_MEMOIRE pour le changer) s'applique à cargo et
-# à tout ce qu'il lance : au-delà, la compilation est arrêtée, le reste de la machine
-# n'en souffre pas. Une seule compilation à la fois : un verrou refuse la seconde.
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 cargo="${CARGO:-$HOME/.cargo/bin/cargo}"

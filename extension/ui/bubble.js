@@ -1,11 +1,9 @@
-// Bulle de parole du chat : une ou deux lignes, et deux boutons quand elle parle d'une session.
 import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import * as Style from './style.js';
 
-// Mesures en points ; elles sont multipliées par l'échelle de l'écran.
 const TAIL = 14;
 const EDGE = 8;
 
@@ -18,7 +16,6 @@ function wrapping(label) {
     return label;
 }
 
-/** Bouton de la bulle ; son style suit le survol (le chat n'a pas de feuille de style, voir style.js). */
 function button(label, styles, onClick) {
     const actor = new St.Button({label, style: styles.normal, can_focus: false, track_hover: true});
     actor.connect('notify::hover', () => {
@@ -29,14 +26,10 @@ function button(label, styles, onClick) {
 }
 
 export class Bubble {
-    /**
-     * @param {object} callbacks - onGo(sessionId), onSeen(sessionId), onClose()
-     */
     constructor({onGo, onSeen, onClose}) {
         this._id = null;
         this._sessionId = null;
 
-        // Conteneur : la pointe, puis la boîte par-dessus.
         this.actor = new St.Widget({reactive: false, visible: false, opacity: 0});
         this._tail = new St.Widget({style: Style.BUBBLE_TAIL});
         this._tail.set_pivot_point(0.5, 0.5);
@@ -66,10 +59,6 @@ export class Bubble {
         return this._id;
     }
 
-    /**
-     * Montre la bulle au-dessus du point (anchorX, anchorY), dans un espace large de `width`.
-     * `duration` vaut 0 quand les animations sont coupées.
-     */
     show(effect, anchorX, anchorY, width, duration) {
         this._id = effect.id;
         this._sessionId = effect.sessionId;
@@ -89,7 +78,6 @@ export class Bubble {
         });
     }
 
-    /** Pose la bulle au-dessus du point donné (à l'affichage, ou quand les écrans changent). */
     place(anchorX, anchorY, width) {
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         const tail = TAIL * scale;

@@ -1,5 +1,3 @@
-// Suites d'événements tirées au hasard (graines fixes, donc rejouables) : à chaque
-// pas, les règles du moteur doivent tenir, quel que soit l'ordre des événements.
 import {assert, test} from './harness.js';
 import {SETTINGS, T0, hook, newEngine, record} from './fixtures.js';
 
@@ -100,7 +98,6 @@ function play(seed, steps) {
         }), when);
     };
     const randomRecord = (session, when) => {
-        // Un nom donné par Jonas peut être sensible ; un nom automatique vient du dossier.
         const given = random() < 0.2;
         engine.registryRecord(record(session.id, session.pid, {
             status: pick(STATUSES), waitingFor: pick(WAITS),
@@ -149,7 +146,6 @@ function play(seed, steps) {
         } else if (roll < 0.96) {
             engine.requestRefresh(at);
         } else {
-            // Verrouillage d'écran : sauvegarde, nouveau moteur, relecture du disque, résumé.
             const saved = JSON.parse(JSON.stringify(engine.snapshot()));
             at += Math.floor(random() * 4 * 3600000);
             engine = newEngine();
@@ -168,7 +164,6 @@ function play(seed, steps) {
         absorb(engine.drainEffects());
         invariants();
     }
-    // Longue attente finale : rien ne doit tourner en boucle.
     advance(at + 2 * SETTINGS.forgottenMs);
     invariants();
 }

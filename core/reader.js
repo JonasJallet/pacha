@@ -1,8 +1,3 @@
-// Seul fichier qui connaît les formats de Claude Code : événements de session,
-// registre des sessions, données de la barre d'état, et /proc.
-//
-// Lecture tolérante : un champ absent ou inattendu ne fait jamais échouer la
-// lecture ; un contenu illisible rend null. Aucune dépendance.
 import {clip, clipEnd, folderOf, oneLine} from './text.js';
 
 const MAX_FIELD = 400;
@@ -27,7 +22,6 @@ function parse(source) {
     }
 }
 
-/** Ce qu'une demande de permission porte de plus parlant : la commande, ou le nom du fichier. */
 function describeTool(input) {
     if (input === null || typeof input !== 'object')
         return '';
@@ -63,7 +57,6 @@ function field(source, name, max) {
     }
 }
 
-/** Un JSON coupé (événement trop long) garde ses premiers champs : on les récupère. */
 function salvage(source) {
     const sessionId = field(source, 'session_id', 80);
     if (!sessionId)
@@ -80,10 +73,6 @@ function salvage(source) {
     };
 }
 
-/**
- * Lit un événement de session déposé par hooks/event.sh.
- * Rend aussi les commandes internes du chat ({"chat_meme": "test"}).
- */
 export function parseHook(source) {
     const data = parse(source);
     if (data === null)
@@ -115,10 +104,6 @@ export function parseHook(source) {
     };
 }
 
-/**
- * Lit une fiche du registre ~/.claude/sessions/<pid>.json (format non documenté).
- * Seuls les champs utiles sont repris ; le chemin du socket de messagerie n'est jamais lu.
- */
 export function parseRegistry(source) {
     const data = parse(source);
     if (!data)
@@ -148,7 +133,6 @@ function limit(value) {
     return {pct, resetsAt: resets === null ? null : resets * 1000};
 }
 
-/** Lit les données que Claude Code passe à la barre d'état (déposées par hooks/statusline.sh). */
 export function parseStatus(source) {
     const data = parse(source);
     if (!data)
@@ -166,7 +150,6 @@ export function parseStatus(source) {
     };
 }
 
-/** Lit /proc/<pid>/stat : processus qui tourne, suspendu, ou mort. */
 export function parseProcStat(source) {
     if (typeof source !== 'string')
         return null;
@@ -184,11 +167,6 @@ export function parseProcStat(source) {
     return {state, startTime: fields[19], ppid: Number(fields[1])};
 }
 
-/**
- * Le dernier titre que Claude Code a écrit dans le journal d'une session (lignes
- * `{"type":"ai-title","aiTitle":"…"}`), ou null. `text` peut n'être que la fin du journal :
- * un titre coupé par la lecture ne compte pas.
- */
 export function lastAiTitle(text) {
     if (typeof text !== 'string')
         return null;

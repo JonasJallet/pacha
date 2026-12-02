@@ -1,14 +1,4 @@
 #!/bin/bash
-# Vérifie, depuis Linux, que le programme natif passe la vérification de types pour
-# Windows et pour macOS (cargo check : rien n'est lié, rien n'est exécuté).
-#   tools/verifie-cibles.sh            les deux cibles
-#   tools/verifie-cibles.sh windows    une seule (windows ou macos)
-#
-# Il faut les bibliothèques standard de ces cibles :
-#   rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin
-# Ce que cela prouve : le code propre à chaque système est écrit correctement.
-# Ce que cela ne prouve pas : qu'il se lie, ni qu'il se comporte bien une fois lancé ;
-# seule une compilation sur place (.github/workflows/build.yml) puis un essai le diront.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 rustup="${RUSTUP:-$HOME/.cargo/bin/rustup}"

@@ -1,4 +1,3 @@
-// Banc de test minimal : aucune dépendance, tourne avec gjs comme avec node.
 import {args, engineName, exit, folderOf, list, out, toUrl} from './env.js';
 
 const tests = [];
@@ -44,11 +43,6 @@ export async function runAll() {
     return failed;
 }
 
-/**
- * Charge tous les fichiers *.test.js du dossier du lanceur (dont on passe
- * `import.meta.url`), les joue, et sort avec le code 1 au moindre échec. Le
- * premier argument de la ligne de commande filtre les fichiers par leur nom.
- */
 export async function runFolder(metaUrl) {
     const here = folderOf(metaUrl);
     const filter = args[0] ?? '';

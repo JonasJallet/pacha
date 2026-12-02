@@ -1,5 +1,3 @@
-// Rend un SVG en PNG : gjs -m render.js entree.svg sortie.png LARGEUR [couleur_de_fond]
-// Avec une couleur de fond (ex. 35,60,110), le dessin est posé sur un fond uni : pratique pour juger le contour.
 import GdkPixbuf from 'gi://GdkPixbuf';
 const [source, target, width, background] = ARGV;
 const drawing = GdkPixbuf.Pixbuf.new_from_file_at_scale(source, Number(width), -1, true);

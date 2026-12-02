@@ -1,10 +1,3 @@
-// Ce que coûte le chat, situation par situation, dans le Shell de test : au repos éveillé,
-// une bulle, une caresse, une partie de laser, un transport, endormi. Pour chacune, le temps
-// de processeur du chat fil par fil (le rendu logiciel de Mesa, « llvmpipe », à part : sur
-// une vraie carte graphique, ce travail-là n'est pas fait par le processeur), celui du Shell
-// (le compositeur) et de XWayland, et la mémoire propre du chat.
-//   tests/shell/run.sh tests/shell/cout.js --no-extension --x11=pacha [--screens=1280x720,1024x768]
-//   CHAT_MEME_BINARY=natif/target/release/pacha pour mesurer la version à distribuer.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -53,7 +46,6 @@ async function button(state) {
     await sleep(80);
 }
 
-/** Temps de processeur (centièmes de seconde) d'un processus, par famille de fils. */
 function threads(pid) {
     const found = {};
     let children;
@@ -85,13 +77,11 @@ function pidOf(name) {
     return null;
 }
 
-/** Mémoire propre du chat, en Mo. */
 function memory(pid) {
     const kb = Number(/RssAnon:\s+(\d+)/.exec(readText(`/proc/${pid}/status`))?.[1] ?? 0);
     return Math.round(kb / 102.4) / 10;
 }
 
-/** Mesure le coût d'une situation : `run` la joue ; rend la part d'un cœur, et la note. */
 async function measure(label, pids, run) {
     const before = Object.fromEntries(Object.entries(pids).map(([key, pid]) => [key, threads(pid)]));
     const started = GLib.get_monotonic_time();
@@ -108,7 +98,6 @@ async function measure(label, pids, run) {
         }
         result[key] = {total: Math.round((sum(after) - sum(before[key])) / seconds * 10) / 10, fils: parts};
     }
-    // La dernière note de dessin du chat (PACHA_TRACE) : images, temps de peinture.
     result.dessin = readText(`${OUT}/chat-cout.log`).split('\n').filter(line => line.includes('dessin à')).pop()?.replace(/^\[pacha\] /, '') ?? null;
     note(`coût — ${label} (pourcentage d'un cœur)`, result);
     METRICS[label] = result.chat.total;
@@ -122,7 +111,6 @@ export async function run() {
     const left = Math.min(...monitors.map(monitor => monitor.x));
     const right = Math.max(...monitors.map(monitor => monitor.x + monitor.width));
     GLib.mkdir_with_parents(config(), 0o700);
-    // Éveillé tant qu'on ne le dit pas : il ne se recouche qu'au bout de 10 min de calme.
     GLib.file_set_contents(`${config()}/settings.json`, JSON.stringify({dozeMs: 600000}));
     const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
     launcher.setenv('PACHA_TRACE', '1', true);
@@ -134,7 +122,6 @@ export async function run() {
         const pid = Number(cat.get_identifier());
         const pids = {chat: pid, shell: Number(GLib.file_read_link('/proc/self')), xwayland: pidOf('Xwayland')};
         note('binaire mesuré', BINARY);
-        // Le rendu graphique du chat : la carte (un /dev/dri ouvert, son pilote chargé) ou le logiciel.
         const fds = [];
         const fdDir = Gio.File.new_for_path(`/proc/${pid}/fd`).enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
         let fd;
@@ -164,7 +151,6 @@ export async function run() {
         });
         await sleep(4000);
 
-        // Une partie : le point va et vient au ras du sol, d'un bord à l'autre, à 1300 points/s.
         const place = rectOf(catWindow());
         const floorY = place.y + place.height - 20;
         await moveTo(left + 200, floorY, 100);
@@ -186,7 +172,6 @@ export async function run() {
         await button(Clutter.ButtonState.RELEASED);
         await sleep(3000);
 
-        // Un transport : attrapé, promené 6 s, lâché.
         const now = rectOf(catWindow());
         const grip = {x: now.x + now.width * 0.42, y: now.y + now.height * 0.55};
         await moveTo(grip.x, grip.y, 200);
@@ -204,7 +189,6 @@ export async function run() {
         });
         note('mémoire propre après le transport (Mo)', memory(pid));
 
-        // Endormi.
         GLib.file_set_contents(`${config()}/settings.json`, JSON.stringify({dozeMs: 1000}));
         await sleep(6000);
         await measure('endormi, 30 s', pids, () => sleep(30000));

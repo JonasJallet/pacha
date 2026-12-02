@@ -1,6 +1,3 @@
-// Fausse plateforme, tout en mémoire, pour essayer le chef d'orchestre sans GNOME
-// ni Node : disque, horloge, surveillances, processus et vue sont simulés, et le
-// temps n'avance que quand l'essai le demande.
 import {Scheduler} from '../../core/scheduler.js';
 import {defer, readText} from './env.js';
 import {T0} from './fixtures.js';
@@ -29,7 +26,6 @@ const DATA = {
     languages: Object.fromEntries(['fr', 'en', 'ja'].map(code => [code, readText(import.meta.url, `../../data/langues/${code}.json`)])),
 };
 
-/** Laisse se vider toutes les promesses en attente (un tour complet de la boucle). */
 export function settle() {
     return new Promise(resolve => defer(resolve));
 }
@@ -40,13 +36,6 @@ function parentOf(path) {
 
 class Cancelled extends Error {}
 
-/**
- * @param {object} [options]
- * @param {boolean} [options.registry] - le dossier du registre des sessions existe
- * @param {boolean} [options.minimal] - hôte réduit à l'essentiel, comme un programme qui
- *     parle par messages : ni jeton d'annulation, ni rappel d'arrêt, et un « Ne pas
- *     déranger » qui répond par une promesse
- */
 export function memoryPlatform({registry = true, minimal = false} = {}) {
     const files = new Map();
     const folders = new Set(['/']);
@@ -56,11 +45,8 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
         version: 'essai',
         paths: PATHS,
         time: T0,
-        // La langue du système : le français, sauf essai qui en donne une autre.
         localeName: 'fr_FR.UTF-8',
         locale: () => platform.localeName,
-        // La langue de départ que donne l'hôte (PACHA_LANGUE) : le français, pour que les essais
-        // lisent leurs bulles en français ; sans elle, le défaut du produit (l'anglais).
         defaultLanguageName: 'fr',
         defaultLanguage: () => platform.defaultLanguageName,
         logs: [],
@@ -73,7 +59,6 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
         stops: 0,
         dnd: false,
         dndWatchers: [],
-        /** Fonctions (opération, chemin) → vrai pour faire échouer cet accès au disque. */
         failing: [],
         reads: 0,
 
@@ -82,7 +67,6 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
         warn: text => platform.warnings.push(text),
         error: text => platform.failures.push(text),
 
-        // ── disque ──
         put(path, text, mtime = platform.time) {
             platform.mkdir(parentOf(path));
             files.set(path, {text: typeof text === 'string' ? text : JSON.stringify(text), mtime});
@@ -154,7 +138,6 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
                 throw new Error(`panne simulée : ${operation} ${path}`);
         },
 
-        // ── horloge et minuteur ──
         createScheduler: onError => new Scheduler(onError, {
             now: () => platform.time,
             arm(delay, fire) {
@@ -167,7 +150,6 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
             },
         }),
         alarms: () => alarms.filter(alarm => alarm.active),
-        /** Fait passer `duration` ms : chaque alarme sonne à son heure, promesses vidées entre deux. */
         async advance(duration) {
             const target = platform.time + duration;
             await settle();
@@ -192,7 +174,6 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
         }),
         isCancelled: error => error instanceof Cancelled,
 
-        // ── surveillances ──
         watch(folder, onChange) {
             const watcher = {
                 folder, onChange, active: true,
@@ -204,7 +185,6 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
             return watcher;
         },
         watched: () => watchers.filter(watcher => watcher.active).map(watcher => watcher.folder),
-        /** Signale un changement aux surveillances du dossier. */
         emit(folder, name, type) {
             for (const watcher of watchers.filter(other => other.active && other.folder === folder)) {
                 if (type === 'gone')
@@ -212,13 +192,11 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
                 watcher.onChange({name, type});
             }
         },
-        /** Écrit un fichier et le signale comme écrit puis fermé. */
         drop(folder, name, content) {
             platform.put(`${folder}/${name}`, content);
             platform.emit(folder, name, 'written');
         },
 
-        // ── système ──
         async processInfo(pid, cancel) {
             platform._access('processInfo', String(pid), cancel);
             return platform.processes.has(pid) ? platform.processes.get(pid) : {state: 'running', startTime: null, ppid: 1};

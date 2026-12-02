@@ -10,14 +10,9 @@ name = "pacha_lib"
 [dependencies]
 resvg = { version = "0.50", default-features = false }
 serde = { version = "1", features = ["derive"] }
-# « preserve_order » : les réglages de Claude Code sont réécrits dans l'ordre où Jonas les a laissés.
 serde_json = { version = "1", features = ["preserve_order"] }
-# Le cerveau du chat est en JavaScript (dossier core/ du projet) : il tourne ici dans
-# QuickJS, un petit interpréteur embarqué dans l'exécutable.
 rquickjs = { version = "0.14", features = ["loader"] }
-# Surveillance des dossiers (événements de session, registre, réglages) sans jamais interroger en boucle.
 notify = "9"
 
-# Sous Windows : savoir si le processus d'une session de Claude Code vit encore.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }

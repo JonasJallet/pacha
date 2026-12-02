@@ -1,9 +1,3 @@
-//! Le passage de l'ancien nom (`chat-meme`) à Pacha : réglages repris une fois, ancien chat
-//! arrêté, Claude Code rebranché sur le programme actuel, choix du démarrage gardé. Tout se
-//! joue dans un dossier personnel d'essai.
-//!
-//! Sous Linux seulement : l'ancien nom n'a existé qu'en paquet .deb, et ces essais lisent
-//! les entrées de démarrage de l'ouverture de session (`.desktop`), comme ceux de demarrage.rs.
 #![cfg(all(unix, not(target_os = "macos")))]
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -33,7 +27,6 @@ impl Home {
         Paths::locate(&self.0, |_| None, true)
     }
 
-    /// `package` : l'entrée de démarrage que pose le paquet de Pacha est là.
     fn startup(&self, package: bool) -> Startup {
         let system = self.0.join("xdg-systeme");
         if package {
@@ -113,7 +106,6 @@ fn un_demarrage_coupe_sous_l_ancien_nom_reste_coupe() {
     carry(&home.old().config, &home.new_paths().config, &startup, Path::new(TARGET)).unwrap();
     assert!(!startup.enabled(), "le paquet de Pacha ne le relance pas");
     assert!(home.0.join(".config/autostart/chat-meme.desktop").is_file(), "l'ancienne entrée masque encore celle de l'ancien paquet");
-    // Réactivé ensuite par Jonas : un nouveau lancement ne le recoupe pas.
     startup.set(Path::new(TARGET), true).unwrap();
     carry(&home.old().config, &home.new_paths().config, &startup, Path::new(TARGET)).unwrap();
     assert!(startup.enabled());
@@ -170,7 +162,7 @@ fn claude_code_est_rebranche_sur_le_programme_actuel() {
         let commands: Vec<&str> = settings["hooks"][event].as_array().unwrap().iter().flat_map(|group| group["hooks"].as_array().unwrap()).filter_map(|hook| hook["command"].as_str()).collect();
         assert_eq!(commands, ["'/usr/bin/pacha' hook"], "{event}");
     }
-    assert_eq!(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "mon-script.sh", "les scripts de Jonas restent");
+    assert_eq!(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "mon-script.sh", "les scripts de l'utilisateur restent");
     assert_eq!(settings["statusLine"]["command"], "'/usr/bin/pacha' statusline");
     assert_eq!(settings["model"], "opus");
     assert!(!installed.exists(), "le programme du paquet sert tel quel, sans copie");

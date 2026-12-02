@@ -1,5 +1,3 @@
-// Témoin du banc d'essai : une fenêtre X11 ordinaire (GTK) est-elle affichée par le Shell de test ?
-//   tests/shell/run.sh tests/shell/temoin-x11.js --no-extension --x11=Gjs
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {OUT, capture, finish, note, settle, sleep} from './lib.js';

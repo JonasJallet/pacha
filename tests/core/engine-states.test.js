@@ -184,7 +184,7 @@ test('la disparition de la fiche du registre retire la session', () => {
     assert.equal(session(engine, A), undefined);
 });
 
-test('le nom donné par Jonas l\'emporte sur le titre, qui l\'emporte sur le dossier', () => {
+test('le nom donné par l\'utilisateur l\'emporte sur le titre, qui l\'emporte sur le dossier', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     assert.equal(session(engine, A).name, 'test');
@@ -306,8 +306,6 @@ test('une demande de rafraîchissement vérifie chaque processus et relit chaque
     assert.deepEqual(effects.filter(e => e.type === 'readStatus').map(e => e.sessionId).sort(), [A, B]);
 });
 
-// ── défauts trouvés à la relecture du 24/11 ────────────────────────────────
-
 test('le registre au repos ne rétrograde pas une fin de tour qui pose une question', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'Stop', {lastMessage: 'On continue ?'}), T0);
@@ -347,8 +345,6 @@ test('l\'inventaire du registre retire une session sans processus connu et muett
     engine.registrySync([], T0 + SETTINGS.doneRestMs + 60000);
     assert.deepEqual(engine.view(T0 + SETTINGS.doneRestMs + 60000).sessions.map(s => s.id), [B]);
 });
-
-// ── régressions trouvées à la seconde relecture du 24/11 ───────────────────
 
 test('une permission refusée (registre au repos, pas de fin de tour) n\'est plus en attente', () => {
     const engine = newEngine();

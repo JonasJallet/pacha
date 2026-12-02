@@ -1,107 +1,3 @@
-// Chef d'orchestre : il relie les sources (événements de session, registre, barre
-// d'état, réglages) au moteur de décision, et le moteur à l'affichage.
-//
-// Ce module ne connaît aucune plateforme : ni GNOME, ni Node, ni fenêtre. C'est de
-// l'ECMAScript pur, sans aucune fonction d'hôte (pas de console, de minuteur, de
-// fichier) : il tourne tel quel dans gjs, node ou un interpréteur embarqué comme
-// QuickJS. Tout ce qui touche au système passe par l'objet `platform` qu'on lui
-// donne ; l'extension GNOME en fournit un (extension/ui/controller.js), le
-// programme natif un autre.
-//
-// Règles tenues ici :
-//   - aucun accès au disque n'est attendu : lectures, écritures, contrôles
-//     d'existence et créations de dossiers sont des promesses ;
-//   - aucun minuteur régulier : un seul minuteur, armé sur la prochaine échéance ;
-//   - tout rappel est protégé : une erreur est comptée, jamais propagée à l'hôte ;
-//   - la vérité est sur disque : l'état est reconstruit à chaque démarrage, et
-//     aucune bulle ne sort avant que le disque ait été relu ;
-//   - ce qui passe la frontière (vers la plateforme, vers la vue) est fait de
-//     valeurs simples — textes, nombres, booléens, listes, objets — que l'on peut
-//     envoyer telles quelles dans un message. Seuls les rappels sont des fonctions.
-//
-// ── Ce que la plateforme doit fournir ──────────────────────────────────────────
-//   version                  texte, pour le diagnostic
-//   now()                    heure courante en millisecondes
-//   log(texte), warn(texte), error(texte)
-//   paths                    chemins absolus : runtime, config, state, events, status,
-//                            snapshot, health, overflow, marker, stop, prefs,
-//                            userSettings, portraits, registry, data
-//                            (les sous-chemins sont formés ici avec « / » : les langues
-//                            livrées dans data/langues/<code>.json, les personnelles
-//                            dans config/langue-<code>.json)
-//   locale()                 (facultatif) la langue du système, « fr_FR.UTF-8 » ; ou une
-//                            promesse. Sans elle : l'anglais en « auto »
-//   defaultLanguage()        (facultatif) la langue de départ, tant que rien n'est choisi
-//                            (« fr », « en », « ja » ou « auto ») ; sans elle : l'anglais
-//   files                    accès aux fichiers, tous en promesses :
-//       kind(path)                       → 'folder' | 'file' | null (absent)
-//       ensureFolder(path)               crée le dossier et ses parents
-//       readBounded(path, max)           → texte (au plus `max` octets) ou null (absent)
-//       readTail(path, max)              (facultatif) les `max` derniers octets, ou null
-//       writeText(path, text)            remplace le fichier
-//       remove(path)                     supprime ; l'absence n'est pas une erreur
-//       list(path)                       → [{name, mtime}] (mtime en ms) ; dossier absent : []
-//   createScheduler(onError) minuteur unique : set(key, time, callback), clear(key),
-//                            has(key), destroy(), wakeups. core/scheduler.js en donne
-//                            un à partir d'une horloge {now, arm, disarm}
-//   watch(folder, onChange)  surveille un dossier ; rend {cancel()}. onChange reçoit
-//                            {name, type} avec type :
-//                              'written'  fichier écrit puis fermé (ou stabilisé)
-//                              'changed'  autre changement (création, écriture en cours…)
-//                              'deleted'  fichier supprimé
-//                              'gone'     le dossier surveillé a disparu ; la
-//                                         surveillance est déjà retirée
-//   processInfo(pid)         → promesse de {state: 'running' | 'stopped' | 'missing',
-//                            startTime, ppid} (startTime et ppid peuvent être null),
-//                            ou null si on ne sait pas
-//   quiet                    « Ne pas déranger » du système :
-//       get()                → booléen, ou promesse de booléen
-//       watch(callback)      callback(booléen) à chaque changement ; rend une
-//                            fonction d'arrêt (ou rien s'il n'y a rien à surveiller)
-//   history                  liste de notifications du système :
-//       add(effect)          range une bulle ({kind, lines, …})
-//       clear()              retire tout ce que le chat y a rangé
-//   goTo(line, settings)     met devant la fenêtre du terminal de la session
-//                            (`line` : sa ligne dans l'état du moteur, ou null) ; promesse
-//   findPortraits()          → promesse d'une valeur passée telle quelle à la vue
-//   createView(options)      construit la vue (voir ci-dessous)
-//
-// Facultatif :
-//   setup                    le branchement sur Claude Code (le programme natif) :
-//       status()             → promesse de 'hooked' | 'unhooked' | 'absent' (pas de
-//                            dossier de Claude Code)
-//       hookup()             → promesse de {ok, message} : branche le chat, et dit
-//                            pourquoi s'il n'a pas pu
-//                            Absent (extension GNOME) : ni question, ni bouton.
-//   createCancel()           jeton d'annulation, avec une méthode cancel(). S'il existe,
-//                            il est passé en dernier argument aux fonctions de fichiers,
-//                            à processInfo, goTo et findPortraits, et annulé à l'arrêt.
-//                            Un hôte peut s'en passer : chaque résultat tardif est
-//                            de toute façon ignoré après l'arrêt.
-//   isCancelled(error)       vrai si l'erreur vient d'une opération annulée par ce jeton
-//   stopped()                appelé une fois quand le chef d'orchestre s'est arrêté,
-//                            sur demande ou de lui-même : la plateforme y libère ce
-//                            qui lui est propre
-//
-// ── Ce que la vue doit fournir ─────────────────────────────────────────────────
-//   createView({settings, portraits, safe, home, prefs, onAction, onError, describeHealth})
-//   update(state)            l'état rendu par Engine.view(), plus `health` : la ligne
-//                            de diagnostic (celle que rend aussi describeHealth())
-//   showBubble(effect), hideBubble(id)
-//   pet(), startPlay(), resetHome()
-//   applySettings(settings), setPortraits(portraits)
-//   applyPrefs(prefs)        (facultatif) les choix de la page des réglages ont changé :
-//                            {coat, pattern, sound, volume, closeMs, hooked}, aussi donnés
-//                            à createView ; hooked : true, false ou null (on ne sait pas,
-//                            ou pas de Claude Code)
-//   destroy()
-//   animationSpent           (facultatif) millisecondes d'animation dépensées
-// La vue rend les gestes par onAction({type, …}) : seen, seenAll, bubbleClosed, pet,
-// go, quiet, discreet, coat, pattern, sound, volume, closeMs, bubbleHover, play, home, resetHome,
-// menuOpened, hookup, hookupLater ; et ses erreurs
-// par onError(erreur ou texte).
-//
-// Un chef d'orchestre ne sert qu'une fois : pour redémarrer, on en construit un autre.
 import {Engine} from './engine.js';
 import {lastAiTitle, parseHook, parseRegistry, parseStatus} from './reader.js';
 import {mergePhrases, mergeSettings} from './settings.js';
@@ -109,7 +5,6 @@ import {FORMAT_FR, cleanFormat, fill, formatDuration} from './text.js';
 
 const EVENT_MAX = 1048576;
 const SMALL_MAX = 65536;
-// La fin d'un journal de session lue pour son titre : Claude Code le réécrit souvent.
 const TITLE_TAIL = 65536;
 const SNAPSHOT_MAX = 1048576;
 const BACKLOG_MAX = 400;
@@ -117,31 +12,22 @@ const COMMAND_MAX_AGE_MS = 15000;
 const ERRORS_SICK = 5;
 const ERRORS_STOP = 25;
 const MARKER_MS = 10000;
-// Le script d'événement coupe lui-même les messages à cette longueur (hooks/event.sh).
 const HOOK_CAP = 250000;
 const RETRY_MS = 150;
 const SESSION_ID = /^[0-9a-fA-F-]{8,64}$/;
-// Les choix de la page des réglages : pelage et motif (des noms que la vue connaît),
-// sons, volume. Une valeur abîmée sur disque vaut sa valeur par défaut.
 const PREF_NAME = /^[a-z][a-z-]{0,31}$/;
-// Fermeture automatique des fenêtres : les crans de la page (null : jamais).
 const CLOSE_CHOICES = [5000, 10000, 20000, 30000, 60000, 120000, 180000];
-// La langue au départ, à l'installation : l'anglais (demande de Jonas du 02/12/2026).
 const VIEW_PREFS = {coat: null, pattern: null, sound: true, volume: 50, closeMs: 10000, language: 'en'};
 
-/** Les langues de Pacha (data/langues/<code>.json) ; le français est la langue source. */
 export const LANGUAGES = Object.freeze(['fr', 'en', 'ja']);
 const SOURCE_LANGUAGE = 'fr';
-// La ligne d'état si le fichier de langue n'en dit rien (données abîmées).
 const HEALTH_FR = {
     safe: 'mode sans échec', none: 'aucun événement reçu', last: 'dernier événement : {duree}',
     noRegistry: 'registre des sessions introuvable', lost: 'des événements ont été perdus pendant l\'arrêt',
     noErrors: 'aucune erreur', errors: '{n} erreur(s)',
 };
-// Langue du système qu'il ne parle pas, ou système muet (C, POSIX) : l'anglais.
 const FALLBACK_LANGUAGE = 'en';
 
-/** La langue que donne le système (« ja_JP.UTF-8 ») : l'une des siennes, sinon l'anglais. */
 export function systemLanguage(locale) {
     const code = typeof locale === 'string' ? locale.slice(0, 2).toLowerCase() : '';
     return LANGUAGES.includes(code) ? code : FALLBACK_LANGUAGE;
@@ -164,11 +50,6 @@ function validPref(key, value) {
         return false;
     }
 }
-/**
- * La place du chat : un écran (son nom ; null, l'écran principal) et une fraction de la
- * largeur où il peut se poser. L'ancien nombre seul vaut une fraction sur l'écran principal.
- * Une valeur abîmée : null (son coin).
- */
 function validHome(value) {
     const fraction = number => typeof number === 'number' && Number.isFinite(number) && number >= 0 && number <= 1;
     if (fraction(value))
@@ -182,7 +63,6 @@ function validHome(value) {
 }
 const REGISTRY_FILE = /^(\d+)\.json$/;
 const CONFIG_FILES = ['settings.json', 'stop', 'portraits'];
-// Un fichier de langue personnel (langue-<code>.json), relu à chaud comme les réglages.
 const USER_LANGUAGE = /^langue-[a-z]{2}\.json$/;
 const HISTORY_KINDS = new Set([
     'permission', 'question', 'failed', 'done', 'doneMany', 'welcomeBack', 'suspended',
@@ -194,14 +74,10 @@ function isObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** Copie faite de valeurs simples : ce qui sort d'ici ne partage rien avec le moteur. */
 function plain(value) {
     return value === undefined ? null : JSON.parse(JSON.stringify(value));
 }
 
-// Le témoin de démarrage est lu, écrit et retiré par des démarrages successifs.
-// Ces opérations passent par une seule file, propre au processus, pour qu'un
-// retrait tardif ne croise jamais la lecture du démarrage suivant.
 let markerQueue = Promise.resolve();
 
 function queued(operation) {
@@ -234,7 +110,6 @@ export class Conductor {
         this._hooking = false;
     }
 
-    // Ce que l'hôte et les essais peuvent regarder.
     get alive() {
         return this._alive;
     }
@@ -278,8 +153,6 @@ export class Conductor {
     get portraitsWatch() {
         return this._portraitsWatch;
     }
-
-    // ───────────────────────────── cycle de vie ─────────────────────────────
 
     start() {
         if (this._started)
@@ -327,7 +200,6 @@ export class Conductor {
         this._stopQuietWatch = null;
         this._scheduler?.destroy();
         if (wasBooted) {
-            // Arrêt propre : le témoin de démarrage n'a plus lieu d'être.
             const marker = this._paths.marker;
             const files = this._files;
             queued(() => files.remove(marker)).catch(() => {});
@@ -353,7 +225,6 @@ export class Conductor {
         const files = this._files;
         const cancel = this._cancel;
 
-        // Coupe-circuit : tant que ce fichier existe, le chat ne démarre pas.
         const stopKind = await files.kind(paths.stop, cancel);
         if (!this._alive)
             return;
@@ -401,8 +272,6 @@ export class Conductor {
         if (overflow !== null)
             files.remove(paths.overflow).catch(() => {});
 
-        // Si le témoin du démarrage précédent est resté, ce démarrage-là a mal fini :
-        // le chat repart sans animation et le montre.
         this._safe = marker !== null;
         this._booted = true;
         queued(() => files.writeText(paths.marker, String(platform.now()))).catch(() => {});
@@ -415,8 +284,6 @@ export class Conductor {
         this._words = language;
         this._engine = new Engine({settings: this._settings, ...language});
         this._engine.restore(saved, this._now());
-        // Jusqu'à la fin de la relecture du disque, le moteur ne montre rien : ce qui
-        // s'est passé pendant l'arrêt sera dit en un seul résumé.
         this._engine.beginReplay();
         this._replaying = true;
         this._manualQuiet = this._prefs.quiet === true;
@@ -441,8 +308,6 @@ export class Conductor {
         this._watchEvents();
         this._watchRegistry();
         this._watchConfig();
-        // D'abord les événements en attente, du plus ancien au plus récent ; ensuite le
-        // registre, plus frais, qui corrige ce que des événements anciens auraient dit.
         await this._readBacklog();
         if (!this._alive)
             return;
@@ -459,8 +324,6 @@ export class Conductor {
         this.pump();
         await this._askHookup();
     }
-
-    // ───────────────────────────── protections ─────────────────────────────
 
     _now() {
         return this._platform.now();
@@ -479,12 +342,10 @@ export class Conductor {
         };
     }
 
-    /** Nettoyage qui ne doit jamais interrompre un arrêt. */
     _quietly(operation) {
         this._call(operation, error => this._platform.warn(`[chat-meme] ${error?.message ?? error}`));
     }
 
-    /** Lit un petit fichier JSON. Rend null s'il est absent ou illisible. */
     async _readJson(path, max) {
         const text = await this._files.readBounded(path, max, this._cancel);
         if (text === null)
@@ -500,7 +361,6 @@ export class Conductor {
         return this._platform.isCancelled ? this._platform.isCancelled(error) === true : false;
     }
 
-    /** Appelle la plateforme ; un échec, immédiat ou différé, va à `onFailure`. */
     _call(operation, onFailure) {
         try {
             const result = operation();
@@ -521,7 +381,6 @@ export class Conductor {
         if (!this._alive)
             return;
         if (this._errors === ERRORS_SICK && this._engine) {
-            // Un chat qui ne voit plus bien le dit, au lieu de se taire.
             try {
                 this._engine.setEnvironment({sick: true}, this._now());
                 this._engine.command('sick', this._now());
@@ -546,7 +405,6 @@ export class Conductor {
     _watch(folder, callback) {
         let watch = null;
         watch = this._platform.watch(folder, this._guard(change => {
-            // Un dossier surveillé qui disparaît : la plateforme a retiré sa surveillance.
             if (change.type === 'gone') {
                 this._unwatch(watch);
                 return;
@@ -566,16 +424,12 @@ export class Conductor {
             this._portraitsWatch = null;
     }
 
-    /** Attend `delay` ms sur le minuteur unique (jamais résolue si le chat s'arrête entre-temps). */
     _pause(delay) {
         return new Promise(resolve => {
             this._scheduler.set(`pause:${++this._pauses}`, this._now() + delay, resolve);
         });
     }
 
-    // ───────────────────────────── moteur ─────────────────────────────
-
-    /** Applique ce que le moteur demande, réarme le minuteur, rafraîchit l'affichage. */
     pump() {
         if (!this._alive || !this._engine || this._replaying)
             return;
@@ -587,7 +441,6 @@ export class Conductor {
             this._scheduler.clear('engine');
             this._spin = 0;
         } else {
-            // Garde-fou : un moteur qui redemanderait la main sans arrêt est ralenti.
             this._spin = next - time < 20 ? this._spin + 1 : 0;
             if (this._spin === 21)
                 this._onError(new Error('échéances trop rapprochées : moteur ralenti'));
@@ -622,14 +475,12 @@ export class Conductor {
             this._checkProcess(effect.pid);
             break;
         case 'readStatus':
-            // Petit délai : la barre d'état est écrite juste après l'événement.
             if (SESSION_ID.test(effect.sessionId)) {
                 this._scheduler.set(`status:${effect.sessionId}`, this._now() + 1200,
                     () => this._readStatus(effect.sessionId));
             }
             break;
         case 'forget':
-            // La session n'existe plus : sa copie de barre d'état non plus.
             if (SESSION_ID.test(effect.sessionId)) {
                 this._scheduler.clear(`status:${effect.sessionId}`);
                 this._files.remove(`${this._paths.status}/${effect.sessionId}.json`).catch(error => this._onError(error));
@@ -658,17 +509,13 @@ export class Conductor {
         }).catch(error => this._onError(error));
     }
 
-    // ───────────────────────────── événements de session ─────────────────────────────
-
     _watchEvents() {
         this._watch(this._paths.events, change => {
-            // Le script d'événement écrit puis ferme le fichier : on lit à la fermeture.
             if (change.type === 'written')
                 this._enqueue(change.path, null);
         });
     }
 
-    /** Les événements sont traités un par un, dans l'ordre d'arrivée. */
     _enqueue(path, mtime) {
         if (!path.endsWith('.json'))
             return;
@@ -682,9 +529,6 @@ export class Conductor {
         if (!this._alive || !this._engine || text === null)
             return;
         let event = parseHook(text);
-        // Un événement tout juste arrivé et incomplet : là où la plateforme ne sait pas
-        // dire qu'un fichier est fermé, le script n'a peut-être pas fini d'écrire. On
-        // relit une fois, un peu plus tard, avant de se contenter de ce qui est lisible.
         if ((event === null || event.partial) && mtime === null && text.length < HOOK_CAP) {
             await this._pause(RETRY_MS);
             if (!this._alive || !this._engine)
@@ -714,7 +558,6 @@ export class Conductor {
         this.pump();
     }
 
-    /** Met en file les événements arrivés pendant que le chat était coupé, du plus ancien au plus récent. */
     async _readBacklog() {
         const entries = (await this._files.list(this._paths.events, this._cancel))
             .filter(entry => entry.name.endsWith('.json'))
@@ -749,7 +592,6 @@ export class Conductor {
             this._view.startPlay();
             break;
         case 'home':
-            // Le chat retourne dans son coin, d'où un jeu l'avait sorti.
             this._act({type: 'resetHome'});
             break;
         case 'quiet':
@@ -764,17 +606,13 @@ export class Conductor {
         this.pump();
     }
 
-    // ───────────────────────────── registre des sessions ─────────────────────────────
-
     _watchRegistry() {
-        // Surveiller un dossier absent ferait tourner une vérification régulière.
         if (!this._health.registryFound)
             return;
         this._watch(this._paths.registry, change => {
             if (!REGISTRY_FILE.test(change.name))
                 return;
             this._registryPending.add(change.name);
-            // Une écriture produit plusieurs signaux : on les regroupe.
             this._scheduler.set('registry', this._now() + 120, () => {
                 this._flushRegistry().catch(error => this._onError(error));
             });
@@ -803,11 +641,6 @@ export class Conductor {
         this.pump();
     }
 
-    /**
-     * Le titre d'une session, lu à la fin de son journal (`<Claude>/projects/<dossier>/<id>.jsonl`,
-     * le dossier écrit comme Claude Code le fait : tout sauf lettres et chiffres devient « - »).
-     * Rien si la plateforme ne sait pas lire la fin d'un fichier.
-     */
     async _readTitle(record) {
         if (typeof this._files.readTail !== 'function' || !record.cwd || !this._engine)
             return;
@@ -848,8 +681,6 @@ export class Conductor {
         this._health.lastRegistryAt = this._now();
     }
 
-    // ───────────────────────────── silence et réglages ─────────────────────────────
-
     _watchQuiet() {
         this._stopQuietWatch = this._platform.quiet.watch(this._guard(value => {
             if (!this._engine)
@@ -860,7 +691,6 @@ export class Conductor {
         })) ?? null;
     }
 
-    /** Silence : le « Ne pas déranger » du système, ou le silence demandé au chat. */
     _syncQuiet() {
         this._engine.setEnvironment({quiet: this._systemQuiet || this._manualQuiet}, this._now());
     }
@@ -877,7 +707,6 @@ export class Conductor {
         this._watchPortraits().catch(error => this._onError(error));
     }
 
-    /** Le dossier des portraits a sa propre surveillance, posée dès qu'il existe. */
     async _watchPortraits() {
         const present = await this._files.kind(this._paths.portraits, this._cancel) === 'folder';
         if (!this._alive)
@@ -886,8 +715,6 @@ export class Conductor {
             if (this._portraitsWatch)
                 this._unwatch(this._portraitsWatch);
         } else if (!this._portraitsWatch) {
-            // Sans cette surveillance, un portrait changé n'est vu qu'à la prochaine relecture
-            // des réglages : ce n'est pas une raison de ne plus relire les réglages.
             try {
                 this._portraitsWatch = this._watch(this._paths.portraits, () => this._reload());
                 this._portraitsBlind = false;
@@ -899,7 +726,6 @@ export class Conductor {
         }
     }
 
-    /** Relit à chaud les réglages, les phrases et les portraits. */
     async _reloadConfig() {
         if (await this._files.kind(this._paths.stop, this._cancel) !== null) {
             if (this._alive) {
@@ -925,9 +751,6 @@ export class Conductor {
         this.pump();
     }
 
-    /** Les choix de la page des réglages, valeurs abîmées remplacées par leur défaut ;
-     *  le branchement sur Claude Code, pour son bouton ; la langue retenue
-     *  (`languageShown`) et celle que donnerait « auto » (`languageSystem`). */
     _viewPrefs() {
         const prefs = {};
         for (const [key, fallback] of Object.entries(VIEW_PREFS))
@@ -940,16 +763,11 @@ export class Conductor {
         return prefs;
     }
 
-    /** La langue du chat : celle des Réglages ; rien de choisi, celle de départ ; « auto »,
-     *  celle du système. */
     _language() {
         const chosen = validPref('language', this._prefs.language) ? this._prefs.language : this._defaultLanguage;
         return chosen === 'auto' ? this._systemLanguage : chosen;
     }
 
-    /** Phrases et formats de la langue du chat : le français dessous (une clé absente
-     *  reste dite), la langue par-dessus, puis le fichier personnel (langue-<code>.json).
-     *  Rend {phrases, format}, ou null si les fichiers livrés sont illisibles. */
     async _loadLanguage() {
         const code = this._language();
         const read = name => this._readJson(name, SMALL_MAX);
@@ -970,9 +788,6 @@ export class Conductor {
         return {phrases, format};
     }
 
-    // ───────────────────────────── branchement sur Claude Code ─────────────────────────────
-
-    /** Pas encore branché : la question, tant qu'elle n'a pas eu de réponse. */
     async _askHookup() {
         const setup = this._platform.setup;
         if (!setup)
@@ -981,7 +796,6 @@ export class Conductor {
         try {
             status = await setup.status(this._cancel);
         } catch (error) {
-            // Un état illisible ne doit pas empêcher le chat de vivre : on le compte, sans question.
             this._onError(error);
             return;
         }
@@ -995,7 +809,6 @@ export class Conductor {
         }
     }
 
-    /** « Brancher » : la bulle ou la page des réglages. Le résultat est dit dans une bulle. */
     async _hookup() {
         const setup = this._platform.setup;
         if (!setup || this._hooking)
@@ -1021,8 +834,6 @@ export class Conductor {
         this.pump();
     }
 
-    /** Une autre langue : gardée dans les préférences, les bulles suivantes et l'état des
-     *  sessions la parlent aussitôt ; la bulle déjà montrée reste telle qu'elle a été dite. */
     async _switchLanguage(value) {
         this._setPreference('language', value);
         const language = await this._loadLanguage();
@@ -1044,16 +855,12 @@ export class Conductor {
             this._syncQuiet();
         } else if (key === 'discreet') {
             this._engine.setEnvironment({discreet: value === true}, this._now());
-            // Les bulles déjà rangées dans la liste du système citent les sessions : on les retire.
             if (value === true)
                 this._forgetHistory();
         }
         this._files.writeText(this._paths.prefs, JSON.stringify(this._prefs)).catch(error => this._onError(error));
     }
 
-    // ───────────────────────────── gestes ─────────────────────────────
-
-    /** Reçoit un geste venu de la vue (clic, caresse, choix du menu). Ne lève jamais d'erreur. */
     action(action) {
         if (!this._alive || !this._engine)
             return;
@@ -1129,9 +936,6 @@ export class Conductor {
         }
     }
 
-    // ───────────────────────────── historique et diagnostic ─────────────────────────────
-
-    /** Range la bulle dans la liste de notifications du système, sans bannière. */
     _remember(effect) {
         if (this._historyBroken || !HISTORY_KINDS.has(effect.kind))
             return;
@@ -1145,7 +949,6 @@ export class Conductor {
         this._quietly(() => this._platform.history.clear());
     }
 
-    /** La ligne d'état du tableau, dans la langue du chat (phrases.health). */
     _describeHealth() {
         const words = {...HEALTH_FR, ...(this._words?.phrases?.health ?? {})};
         const format = this._words?.format ?? FORMAT_FR;

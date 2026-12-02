@@ -1,8 +1,3 @@
-// Le chat à l'écran : une tête qui dépasse du bord bas, trois poses (caché, au
-// guet, sorti), une pastille, un accessoire selon l'humeur, la bulle et le menu.
-//
-// Ce fichier ne décide de rien : il montre ce que le moteur lui donne et lui
-// rapporte les gestes de Jonas. Aucune animation ne tourne en boucle.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import St from 'gi://St';
@@ -17,7 +12,6 @@ import * as Style from './style.js';
 
 const Mode = Clutter.AnimationMode;
 
-// Part de la tête cachée sous le bord de l'écran, pour chaque pose.
 const POSE = {up: 0, peek: 0.44, hidden: 0.74};
 
 const KIND_PROPS = {
@@ -69,25 +63,11 @@ function clamp(value, low, high) {
 }
 
 export class CatView {
-    /**
-     * @param {object} options
-     * @param {object} options.settings - réglages (size, marginRight, animationBudgetMs…)
-     * @param {string} options.imagesDir - dossier des portraits livrés avec l'extension
-     * @param {object} options.portraits - portraits de Jonas, par humeur : {malade: {key, icon}}
-     * @param {boolean} options.safe - mode sans échec : ni animation ni jeu
-     * @param {number|null} options.home - place du chat, de 0 (gauche) à 1 (droite)
-     * @param {object} options.scheduler - minuteur unique de l'extension
-     * @param {Function} options.onAction - reçoit les gestes de Jonas
-     * @param {Function} options.onError - reçoit toute erreur d'un rappel
-     * @param {Function} options.describeHealth - texte d'état pour le bas du menu
-     */
     constructor({settings, imagesDir, portraits, safe, home, scheduler, onAction, onError, describeHealth}) {
         this._settings = settings;
         this._imagesDir = imagesDir;
         this._portraits = portraits ?? {};
         this._safe = safe === true;
-        // La place : un nombre, ou {screen, fraction} (programme natif, plusieurs écrans) dont
-        // l'extension ne prend que la fraction, sur son écran.
         const fraction = typeof home === 'number' ? home : home?.fraction;
         this._home = typeof fraction === 'number' ? clamp(fraction, 0, 1) : null;
         this._scheduler = scheduler;
@@ -120,13 +100,9 @@ export class CatView {
             }
         };
 
-        // Racine aux dimensions de l'écran, non réactive : les clics la traversent.
-        // Le Shell la cache seul quand une fenêtre passe en plein écran.
         this._root = new St.Widget({name: 'chatMemeRoot', reactive: false, clip_to_allocation: true});
         this._layer = new St.Widget({reactive: false});
         this._root.add_child(this._layer);
-        // La racine est placée sur l'écran principal avant d'être confiée au Shell :
-        // c'est d'après sa place qu'il décide de la cacher en plein écran.
         const monitor = Main.layoutManager.primaryMonitor;
         if (monitor) {
             this._root.set_position(monitor.x, monitor.y);
@@ -157,13 +133,9 @@ export class CatView {
         for (const child of [this._head, this._prop, this._badge, this._button])
             this._box.add_child(child);
         this._layer.add_child(this._box);
-        // Point d'accroche du menu : fixe, au sommet de la tête sortie, pour que le
-        // menu ne recouvre pas le chat quand celui-ci se lève.
         this._anchor = new St.Widget({reactive: false});
         this._layer.add_child(this._anchor);
 
-        // La bulle et le menu ne sont fabriqués qu'à leur première utilisation : un
-        // chat qui n'a rien dit ne coûte que sa tête.
         this._bubble = null;
         this._menu = null;
         this._describeHealth = describeHealth;
@@ -234,16 +206,12 @@ export class CatView {
         return this._menu;
     }
 
-    // ─────────────────────────── mise en place ───────────────────────────
-
-    /** Replace le chat sur l'écran principal (au démarrage, ou quand les écrans changent). */
     relayout() {
         const monitor = Main.layoutManager.primaryMonitor;
         if (!monitor) {
             this._root.hide();
             return;
         }
-        // Un jeu en cours s'arrête : sa bande est aux dimensions de l'ancien écran.
         if (this._play?.running)
             this._play.stop();
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
@@ -261,15 +229,12 @@ export class CatView {
         this._box.set_position(Math.round(this._home === null ? corner : this._home * span), monitor.height - size);
         this._box.translation_x = 0;
         this._box.translation_y = POSE[this._pose] * size;
-        // Zone sensible : un rectangle inscrit dans la tête, pas tout le carré de l'image.
         this._button.set_position(Math.round(size * 0.14), Math.round(size * 0.04));
         this._button.set_size(Math.round(size * 0.72), Math.round(size * 0.96));
-        // Accessoire sur l'oreille gauche, pastille sur l'oreille droite : ils ne se gênent pas.
         this._prop.set_position(-Math.round(size * 0.1), -Math.round(size * 0.1));
         this._badge.set_position(Math.round(size * 0.74), Math.round(size * 0.03));
         this._anchor.set_position(this._box.x, monitor.height - size - 4);
         this._anchor.set_size(size, 1);
-        // Le Shell a pu décider du masquage en plein écran d'après l'ancienne place.
         this._root.visible = !(global.window_group.visible && monitor.inFullscreen);
         if (this._bubbleId !== null && this._bubble) {
             const [anchorX, anchorY] = this._bubbleAnchor();
@@ -288,7 +253,6 @@ export class CatView {
         this._refresh();
     }
 
-    /** Cache le chat pendant la vue d'ensemble. */
     setObscured(obscured) {
         this._layer.visible = !obscured;
     }
@@ -302,9 +266,6 @@ export class CatView {
         return this._home !== null;
     }
 
-    // ─────────────────────────── ce que dit le moteur ───────────────────────────
-
-    /** Met à jour pose de repos, pastille, humeur et menu. */
     update(view) {
         this._view = view;
         this._restPose = view.pose;
@@ -325,7 +286,6 @@ export class CatView {
         this._ensureBubble().show(effect, anchorX, anchorY, this._layer.width, this._time(220));
     }
 
-    /** Point que la bulle désigne : le sommet de la tête sortie. */
     _bubbleAnchor() {
         return [
             this._box.x + this._box.translation_x + this._size / 2,
@@ -341,7 +301,6 @@ export class CatView {
         this._refresh();
     }
 
-    /** Caresse demandée par le menu ou par la commande `chat-meme caresse`. */
     pet() {
         this._purr();
         this._emit({type: 'pet'});
@@ -366,8 +325,6 @@ export class CatView {
                 this._settle();
             }),
         });
-        // Pendant le jeu, la tête laisse passer la souris : le point rouge qui la survole
-        // n'est pas une caresse, et un clic n'importe où arrête le jeu.
         this._button.reactive = false;
         this._play.start();
         this._setProp('🔴');
@@ -393,13 +350,10 @@ export class CatView {
         this._root.destroy();
     }
 
-    // ─────────────────────────── apparence ───────────────────────────
-
     _menuExtras() {
         return {safe: this._safe, moved: this.moved};
     }
 
-    /** Hors bulle : portrait et accessoire de repos, puis pose. */
     _refresh() {
         if (this._bubbleId === null && !this.playing) {
             const sick = this._safe || this._view?.sick === true;
@@ -428,7 +382,6 @@ export class CatView {
     }
 
     _setImage(mood) {
-        // Portrait de Jonas pour cette humeur s'il existe, sinon ceux livrés avec le chat.
         const own = this._portraits[mood] ?? (mood === 'malade' ? null : this._portraits.calme);
         const path = `${this._imagesDir}/${mood === 'malade' ? 'malade.png' : 'poli.png'}`;
         const key = own?.key ?? path;
@@ -469,12 +422,6 @@ export class CatView {
         this._badge.ease({scale_x: 1, scale_y: 1, duration: this._time(240), mode: Mode.EASE_OUT_BACK});
     }
 
-    // ─────────────────────────── mouvement ───────────────────────────
-
-    /**
-     * Durée accordée à une animation. Zéro en mode sans échec, ou quand le
-     * budget de l'heure est dépensé : l'état final s'applique alors d'un coup.
-     */
     _time(milliseconds) {
         if (this._safe)
             return 0;
@@ -507,11 +454,8 @@ export class CatView {
             this._heart(delay);
     }
 
-    /** Enchaîne des étapes sur le portrait. Chaque suite se termine au repos. */
     _sequence(steps, allowed) {
         const head = this._head;
-        // Une suite interrompue à mi-chemin laisserait le portrait déformé ou décalé :
-        // chaque suite repart du repos.
         head.remove_all_transitions();
         head.set(NEUTRAL);
         if (!allowed)
@@ -551,9 +495,6 @@ export class CatView {
         });
     }
 
-    // ─────────────────────────── caresse ───────────────────────────
-
-    /** Une caresse : la souris frotte la tête, c'est-à-dire change trois fois de sens en peu de temps. */
     _onStroke(event) {
         const [x] = event.get_coords();
         const time = event.get_time();

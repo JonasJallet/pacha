@@ -1,6 +1,4 @@
 #!/bin/bash
-# chat-meme — commandes du chat. Chaque geste fait à la souris a ici son équivalent,
-# ce qui permet aussi de l'attacher à un raccourci clavier de GNOME.
 set -u
 
 uuid="chat-meme@jonas.local"
@@ -30,9 +28,6 @@ Arrêt d'urgence depuis une console texte (Ctrl+Alt+F3), si le bureau ne répond
 EOF
 }
 
-# Dépose une commande dans le dossier que le chat surveille, puis attend qu'il la
-# prenne (2 s au plus). Une commande que personne n'a prise est un échec, dit comme tel.
-# Codes de retour : 0 prise ; 1 chat arrêté ou absent ; 3 pas de réponse à temps.
 send() {
     local file
     if [[ -e $config/stop ]]; then
@@ -54,7 +49,6 @@ send() {
     return 3
 }
 
-# Demande au chat d'écrire son état, puis attend le fichier (2 s au plus).
 dump() {
     local before after
     before=$(stat -c %y "$runtime/health.json" 2>/dev/null || echo absent)
@@ -67,14 +61,11 @@ dump() {
     return 1
 }
 
-# Note un réglage dans les préférences, pour un chat qui ne tourne pas.
 remember() {
     mkdir -p "$config"
     python3 -I - "$config/prefs.json" "$1" "$2" <<'EOF'
 import fcntl, json, os, sys
 path, key, value = sys.argv[1], sys.argv[2], sys.argv[3] == 'on'
-# Verrou et remplacement d'un seul coup : deux commandes lancées ensemble ne se
-# marchent pas dessus, et les autres réglages (place du chat) sont gardés.
 with open(path + '.lock', 'w') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     try:
@@ -91,8 +82,6 @@ with open(path + '.lock', 'w') as lock:
 EOF
 }
 
-# Silence et mode discret : s'appliquent tout de suite si le chat tourne, sinon à
-# son prochain démarrage. Un « discret on » ne doit jamais se perdre.
 on_off() {
     case "${1:-}" in
         on|off) ;;
@@ -103,7 +92,6 @@ on_off() {
     (( code == 0 )) && return 0
     remember "$2" "$1" || return 1
     if (( code == 3 )); then
-        # Le chat tourne peut-être encore, sans ce réglage : ne pas laisser croire le contraire.
         echo "Le chat n'a pas répondu : réglage noté, mais pas encore appliqué." >&2
         echo "« chat-meme start » le relance avec ce réglage." >&2
         return 1

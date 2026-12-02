@@ -4,8 +4,6 @@ import {
     truncate, wellFormed,
 } from '../../core/text.js';
 
-// Un caractère hors du plan de base (un émoji) tient en deux unités : coupé au milieu,
-// il laisse une moitié seule, qu'un JSON strict refuse.
 const HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 test('oneLine ramène les retours à la ligne et les blancs répétés à une espace', () => {
@@ -115,8 +113,6 @@ test('folderOf garde entier un nom de dossier Unix qui contient une barre obliqu
     assert.equal(folderOf('/home/x/Dev/a\\b'), 'a\\b');
 });
 
-// ── défauts trouvés à la relecture du 24/11 ────────────────────────────────
-
 test('lastSentence garde les tirets bas et les astérisques à l\'intérieur des mots', () => {
     assert.equal(lastSentence('J\'ai renommé app_config en main_config.'), 'J\'ai renommé app_config en main_config.');
     assert.equal(lastSentence('Le motif est **important** : src/*.js reste tel quel.'), 'Le motif est important : src/*.js reste tel quel.');
@@ -136,8 +132,6 @@ test('finalQuestion trouve la question suivie d\'une parenthèse ou d\'un bloc d
 test('finalQuestion ne prend pas une question suivie d\'une vraie réponse', () => {
     assert.equal(finalQuestion('Pourquoi ça échouait ?\nParce que le cache était périmé. C\'est corrigé.'), '');
 });
-
-// ── régressions trouvées à la seconde relecture du 24/11 ───────────────────
 
 test('lastSentence garde tels quels les noms écrits entre accents graves', () => {
     assert.equal(lastSentence('J\'ai corrigé `_boot` et `_pump` dans controller.js.'), 'J\'ai corrigé _boot et _pump dans controller.js.');

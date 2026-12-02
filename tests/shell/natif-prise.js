@@ -1,8 +1,3 @@
-// Le chat attrapé puis lâché sur deux écrans, filmé image par image : aucune image ne doit
-// montrer un second chat, ailleurs (Jonas, 01/12/2026 : « je le vois en doublon une fraction
-// de seconde sur un autre écran »). Les images vont dans le dossier de sortie ; tools/doublon.py
-// y cherche les chats en trop.
-//   CHAT_MEME_TEST_KEEP=1 tests/shell/run.sh tests/shell/natif-prise.js --no-extension --x11=pacha --screens=1280x720,1024x768
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -56,7 +51,6 @@ function shoot(name) {
     });
 }
 
-/** Filme l'écran pendant `ms` millisecondes ; rend la liste des images avec leur instant. */
 async function film(prefix, ms, during = async () => {}) {
     const frames = [];
     const end = now() + ms;
@@ -92,11 +86,9 @@ export async function run() {
     note('écrans du banc', monitors);
     GLib.mkdir_with_parents(config(), 0o700);
     GLib.file_set_contents(`${config()}/settings.json`, JSON.stringify({life: 'fige'}));
-    // Le fond, sans le chat : ce qui en diffère, sur une image, c'est lui.
     await moveTo(5, 5, 200);
     await shoot('fond');
 
-    // Les places et tailles de la fenêtre, à chaque changement, avec l'instant.
     const moves = [];
     GLib.unlink(`${GLib.get_home_dir()}/.local/state/pacha/starting`);
     const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
@@ -113,10 +105,8 @@ export async function run() {
     const films = [];
     let place = start;
     for (let round = 0; round < 4; round++) {
-        // Le chat a pu changer de place au tour précédent : on le prend où il est.
         const middle = {x: Math.round(place.x + place.width * 0.42), y: Math.round(place.y + place.height * 0.55)};
         await moveTo(middle.x, middle.y, 300);
-        // La prise : appui maintenu, filmé du premier instant jusqu'au chat porté et promené.
         films.push({round, phase: 'prise', pressed: Math.round(now()), frames: await film(`prise-${round}`, 1400, async () => {
             button(Clutter.ButtonState.PRESSED);
             await sleep(700);
@@ -124,15 +114,12 @@ export async function run() {
             for (let step = 1; step <= 10; step++)
                 await moveTo(middle.x + way * step * 12, middle.y - step * 8, 30);
         })});
-        // Le lâcher : la chute, puis la fenêtre qui reprend sa taille.
         films.push({round, phase: 'pose', released: Math.round(now()), frames: await film(`pose-${round}`, 1800, async () => {
             button(Clutter.ButtonState.RELEASED);
         })});
         place = await placed();
         await sleep(800);
     }
-    // Le laser : la fenêtre devient la bande de jeu (clic du milieu), puis reprend sa taille
-    // (un clic). Ni doublon, ni partie figée.
     for (let round = 0; round < 2; round++) {
         const middle = {x: Math.round(place.x + place.width * 0.42), y: Math.round(place.y + place.height * 0.55)};
         await moveTo(middle.x, middle.y, 300);

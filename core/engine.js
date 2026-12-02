@@ -1,10 +1,3 @@
-// Moteur de décision du chat : il reçoit des faits (événements de session, fiches
-// du registre, état des processus, données de la barre d'état, gestes de Jonas)
-// et rend ce qu'il faut montrer (bulles, pose, pastille, tableau).
-//
-// Aucune dépendance au Shell ni à GLib : ce fichier se teste dans un terminal
-// (gjs -m tests/core/run.js). Le temps est toujours passé en paramètre, en
-// millisecondes ; le moteur ne lit jamais l'horloge lui-même.
 import {FORMAT_FR, cleanFormat, finalQuestion, folderOf, formatClock, formatDuration, lastSentence, oneLine, truncate} from './text.js';
 
 const SNAPSHOT_VERSION = 1;
@@ -30,8 +23,6 @@ const MOODS = {
     sick: 'malade', hookupDone: 'content', hookupFailed: 'erreur',
 };
 
-// Les bulles qui posent une question : ses réponses, en boutons (clé du libellé dans
-// `phrases.buttons`, libellé à défaut, action rendue par la vue au chef d'orchestre).
 const CHOICES = {
     hookup: [
         {key: 'hookup', label: 'Brancher', action: {type: 'hookup'}},
@@ -55,7 +46,6 @@ function attentionMood(shown) {
 }
 
 export class Engine {
-    /** `format` : durées, guillemets et listes de la langue (data/langues/<code>.json) ; le français à défaut. */
     constructor({settings, phrases, format = FORMAT_FR}) {
         this._settings = settings;
         this._phrases = phrases;
@@ -83,7 +73,6 @@ export class Engine {
         this._now = 0;
     }
 
-    /** Remplace réglages et phrases (relecture à chaud des fichiers de données). */
     configure({settings, phrases, format}) {
         if (settings)
             this._settings = settings;
@@ -93,9 +82,6 @@ export class Engine {
             this._format = {...FORMAT_FR, ...cleanFormat(format)};
     }
 
-    // ───────────────────────────── entrées ─────────────────────────────
-
-    /** Événement de session lu par reader.parseHook. */
     hookEvent(event, at) {
         if (!event || typeof event.sessionId !== 'string')
             return;
@@ -108,8 +94,6 @@ export class Engine {
             this._evaluate(at);
             return;
         }
-        // Les scripts d'événement ne se suivent pas toujours dans l'ordre : un événement
-        // lu juste après la fin de sa session ne doit pas la faire revivre.
         const endedAt = this._ended.get(event.sessionId);
         if (endedAt !== undefined) {
             if (event.event !== 'SessionStart' && at - endedAt < ENDED_KEPT_MS) {
@@ -134,8 +118,6 @@ export class Engine {
             break;
         case 'PermissionRequest': {
             const detail = [event.tool, event.toolDetail].filter(part => part).join(this._format.detail);
-            // Chaque demande a son événement. Une demande qui arrive alors qu'une autre est
-            // déjà affichée est une nouvelle attente : nouvelle bulle, « vu » remis à zéro.
             const again = session.state === 'permission' &&
                 (at - session.since > REQUEST_GAP_MS || (detail !== '' && session.detail !== '' && detail !== session.detail));
             const confirmed = again && session.waitConfirmed;
@@ -148,7 +130,6 @@ export class Engine {
             this._notification(session, event, at);
             break;
         case 'Stop': {
-            // Un événement coupé ne dit rien des tâches de fond : on garde ce qu'on savait.
             if (!event.partial)
                 session.background = event.backgroundTasks ?? 0;
             const question = finalQuestion(event.lastMessage);
@@ -174,7 +155,6 @@ export class Engine {
         this._evaluate(at);
     }
 
-    /** Fiche du registre lue par reader.parseRegistry. */
     registryRecord(record, at) {
         if (!record || typeof record.sessionId !== 'string')
             return;
@@ -213,12 +193,9 @@ export class Engine {
             if (session.state === 'permission' || (session.state === 'question' && waitingAs === 'question')) {
                 if (stamp >= session.since - 5000) {
                     session.waitConfirmed = true;
-                    // Une attente tenue pour incertaine redevient sûre : elle compte de
-                    // nouveau, et sa relance repart.
                     if (session.uncertain) {
                         session.uncertain = false;
                         if (this._replaying) {
-                            // Le résumé de retour la comptera et reprogrammera sa relance.
                             this._replayChanged.add(session.id);
                         } else if (!session.seen) {
                             this._addNotice(`attn:${session.id}`, session.state, at + this._settings.settleMs, at,
@@ -238,7 +215,6 @@ export class Engine {
         this._evaluate(at);
     }
 
-    /** La fiche d'un processus a disparu du registre. */
     registryGone(pid, at) {
         for (const session of [...this._sessions.values()]) {
             if (session.pid === pid)
@@ -247,11 +223,6 @@ export class Engine {
         this._evaluate(at);
     }
 
-    /**
-     * Inventaire du registre. Une session dont le processus n'y est plus est retirée ;
-     * les autres sont revérifiées. Une session sans processus connu, muette depuis
-     * longtemps, est retirée aussi : rien ne prouve plus qu'elle existe.
-     */
     registrySync(pids, at) {
         const alive = new Set(pids);
         for (const session of [...this._sessions.values()]) {
@@ -267,7 +238,6 @@ export class Engine {
         this._evaluate(at);
     }
 
-    /** État d'un processus lu dans /proc par reader.parseProcStat (ou {state: 'missing'}). */
     processInfo(pid, info, at) {
         const session = [...this._sessions.values()].find(s => s.pid === pid);
         if (!session || !info)
@@ -288,7 +258,6 @@ export class Engine {
         this._evaluate(at);
     }
 
-    /** Données de la barre d'état lues par reader.parseStatus. */
     statusInfo(info, at) {
         if (!info)
             return;
@@ -306,7 +275,6 @@ export class Engine {
         this._evaluate(at);
     }
 
-    /** Geste de Jonas : seen, seenAll, bubbleClosed, pet. */
     action(action, at) {
         switch (action?.type) {
         case 'seen': {
@@ -328,7 +296,6 @@ export class Engine {
         case 'pet':
             this._pet(at);
             break;
-        // La souris sur la bulle : le décompte s'arrête ; il repart, complet, à sa sortie.
         case 'bubbleHover':
             if (this._shown) {
                 this._shown.hovered = action.on === true;
@@ -341,10 +308,6 @@ export class Engine {
         this._evaluate(at);
     }
 
-    /** Bulle demandée de l'extérieur : test, hello, sick ; et le branchement sur Claude
-     *  Code : la question (hookup), puis sa réponse (hookupLater, hookupDone, hookupFailed),
-     *  qui retire la question. Une fin de partie de laser ne dit plus rien (demande de
-     *  Jonas du 28/11/2026) : « playEnd » est sans effet. */
     command(name, at, vars = {}) {
         if (name === 'hookupLater' || name === 'hookupDone' || name === 'hookupFailed') {
             this._dropNotice('hookup');
@@ -364,7 +327,6 @@ export class Engine {
         this._evaluate(at);
     }
 
-    /** Contexte d'affichage : silence (quiet), mode discret (discreet), chat malade (sick). */
     setEnvironment(environment, at) {
         const wasQuiet = this._env.quiet;
         const wasDiscreet = this._env.discreet;
@@ -373,14 +335,11 @@ export class Engine {
             for (const notice of this._notices.values())
                 notice.muted = false;
         }
-        // La bulle affichée a été écrite avant le changement : en silence elle n'a plus
-        // lieu d'être, et en mode discret elle peut porter des mots de la session.
         if (this._shown && ((!wasQuiet && this._env.quiet) || (!wasDiscreet && this._env.discreet)))
             this._hide(at);
         this._evaluate(at);
     }
 
-    /** Entre deux appels, les événements ne produisent pas de bulles : ils seront résumés. */
     beginReplay() {
         this._replaying = true;
         this._replayChanged = new Set();
@@ -388,11 +347,6 @@ export class Engine {
 
     endReplay(at) {
         this._replaying = false;
-        // Ce qui est arrivé pendant l'arrêt ne se raconte pas : pas de résumé « Bon retour »
-        // (demande de Jonas du 01/12/2026). Les sessions qui attendent encore, ou se sont
-        // arrêtées sur une erreur, ont leur bulle ordinaire, une fois ; les fins de tour se
-        // taisent (la pastille les compte). Restent aussi les avis qui ne tiennent pas à une
-        // session : essai, retour du quota, mot du chat.
         for (const id of this._replayChanged) {
             const session = this._sessions.get(id);
             if (session && !session.seen && !session.uncertain && ATTENTION.includes(session.state) && session.shown === 0) {
@@ -408,12 +362,10 @@ export class Engine {
         this._evaluate(at);
     }
 
-    /** Réveil à l'échéance rendue par nextDeadline(). */
     tick(at) {
         this._evaluate(at);
     }
 
-    /** Demande de tout revérifier (ouverture du tableau) : processus et barres d'état. */
     requestRefresh(at) {
         for (const session of this._sessions.values()) {
             if (session.pid !== null)
@@ -423,16 +375,12 @@ export class Engine {
         this._evaluate(at);
     }
 
-    // ───────────────────────────── sorties ─────────────────────────────
-
-    /** Rend et vide la liste des effets à appliquer : bubble, hideBubble, checkProcess, readStatus. */
     drainEffects() {
         const effects = this._effects;
         this._effects = [];
         return effects;
     }
 
-    /** Prochaine date à laquelle tick() doit être appelé, ou null s'il n'y a rien à attendre. */
     nextDeadline() {
         const settings = this._settings;
         let next = Infinity;
@@ -459,7 +407,6 @@ export class Engine {
                 consider(session.since + settings.doneRestMs);
             if (session.state === 'permission' && !session.uncertain && !session.waitConfirmed)
                 consider(session.since + settings.staleMs);
-            // Seuil encore à venir seulement : une fois franchi, c'est _evaluate qui agit.
             if (session.state === 'idle' && !session.forgottenAnnounced && session.since + settings.forgottenMs > this._now)
                 consider(session.since + settings.forgottenMs);
         }
@@ -469,7 +416,6 @@ export class Engine {
         return Math.max(next, this._now + 1);
     }
 
-    /** Ce que l'affichage doit montrer à l'instant `at`. Ne modifie rien. */
     view(at) {
         const labels = this._phrases.labels ?? {};
         const lines = [];
@@ -559,12 +505,10 @@ export class Engine {
         return {...this._stats, sessions: this._sessions.size, notices: this._notices.size};
     }
 
-    /** Dernières décisions (bornées), sans aucun mot venu d'une session. */
     journal() {
         return [...this._journal];
     }
 
-    /** État à écrire sur disque pour survivre à un arrêt de l'extension. */
     snapshot() {
         return {
             version: SNAPSHOT_VERSION,
@@ -582,7 +526,6 @@ export class Engine {
         };
     }
 
-    /** Reprend un état sauvegardé ; tout ce qui est illisible est ignoré. */
     restore(saved, at) {
         if (!saved || typeof saved !== 'object' || saved.version !== SNAPSHOT_VERSION || !Array.isArray(saved.sessions))
             return;
@@ -639,8 +582,6 @@ export class Engine {
         this._now = at;
     }
 
-    // ───────────────────────────── sessions ─────────────────────────────
-
     _create(id, at) {
         const session = {
             id, pid: null, procStart: null, cwd: null,
@@ -674,13 +615,6 @@ export class Engine {
         }
     }
 
-    /**
-     * Le registre dit « au repos » : le tour est-il clos ? Oui pour un tour en cours,
-     * et pour une permission (refusée, le tour s'arrête sans événement de fin). Une
-     * question n'est close que si c'est le registre qui l'avait annoncée : celle qu'une
-     * fin de tour a posée attend justement, session au repos, la réponse de Jonas.
-     * Exception à la relecture du disque : une fiche nettement plus récente l'emporte.
-     */
     _idleEndsTurn(session, stamp) {
         if (session.state === 'busy' || session.state === 'permission')
             return true;
@@ -689,11 +623,6 @@ export class Engine {
         return session.waitConfirmed || !session.tracked || (this._replaying && stamp > session.since + 5000);
     }
 
-    /**
-     * Le nom d'une session : celui que Jonas lui a donné, sinon son titre (barre d'état ou
-     * journal de Claude Code), sinon son dossier — avec le numéro du registre seulement si
-     * une autre session partage ce dossier. En mode discret, le dossier seul.
-     */
     _name(session) {
         const folder = folderOf(session.cwd) || 'session';
         const twin = [...this._sessions.values()].some(other => other !== session && folderOf(other.cwd) === folder);
@@ -704,7 +633,6 @@ export class Engine {
         return truncate(session.givenName ?? session.title ?? session.aiTitle ?? plain, NAME_MAX);
     }
 
-    /** Le titre que Claude Code a donné à la session dans son journal. */
     sessionTitle(sessionId, title, at) {
         const session = this._sessions.get(sessionId);
         if (!session || typeof title !== 'string')
@@ -727,10 +655,6 @@ export class Engine {
         }
     }
 
-    /**
-     * Change l'état d'une session. Un même état répété ne redate rien : il complète
-     * seulement un détail manquant.
-     */
     _setState(session, state, at, {detail = '', why = '', confirmed = false, announceAt = at} = {}) {
         if (session.state === state) {
             if (!session.detail && detail)
@@ -782,8 +706,6 @@ export class Engine {
             if (ATTENTION.includes(session.state))
                 count++;
         }
-        // Plus de bulle « Plus personne ne t'attend » quand la file se vide : pas besoin de le
-        // dire (demande de Jonas du 01/12/2026).
         if (count > this._attentionPeak)
             this._attentionPeak = count;
         if (count === 0)
@@ -798,10 +720,7 @@ export class Engine {
                 this._markSeen(session, at);
             return;
         }
-        // Pas de mot doux : le ronron suffit (demande de Jonas du 28/11/2026).
     }
-
-    // ─────────────────────────── quota et contexte ───────────────────────────
 
     _context(session, pct, at) {
         const settings = this._settings;
@@ -855,11 +774,6 @@ export class Engine {
             this._scheduleQuotaBack(at);
     }
 
-    /**
-     * Programme l'annonce « le quota est revenu » pour la fin de la fenêtre en cours.
-     * Seulement si cette fin est à venir, et une seule fois par fenêtre : un relevé
-     * ancien, relu plus tard, ne doit pas la répéter.
-     */
     _scheduleQuotaBack(at) {
         const reading = this._quota.fiveHour;
         if (!reading || reading.resetsAt === null || reading.resetsAt <= at || reading.resetsAt === this._quotaBackDoneFor)
@@ -867,8 +781,6 @@ export class Engine {
         this._quotaBackAt = reading.resetsAt;
         this._quotaBackWanted = false;
     }
-
-    // ───────────────────────────── bulles ─────────────────────────────
 
     _addNotice(key, kind, dueAt, createdAt, data = {}) {
         this._notices.set(key, {
@@ -898,7 +810,6 @@ export class Engine {
     }
 
     _phrase(key, vars = {}) {
-        // Une phrase peut être donnée seule ou en liste ; vide, on retombe sur le ton sobre.
         const pick = source => {
             const value = source?.[key];
             const texts = (Array.isArray(value) ? value : [value]).filter(text => typeof text === 'string' && text !== '');
@@ -906,7 +817,6 @@ export class Engine {
         };
         let variants = pick(this._phrases[this._settings.tone]) ?? pick(this._phrases.sobre);
         if (!variants) {
-            // Plus de relances que de phrases prévues : la dernière phrase resservira.
             const staged = /^(.+)\.(\d+)$/.exec(key);
             if (staged && Number(staged[2]) > 0)
                 return this._phrase(`${staged[1]}.${Number(staged[2]) - 1}`, vars);
@@ -923,7 +833,6 @@ export class Engine {
         return clean && !this._env.discreet ? [`${open}${truncate(clean, DETAIL_MAX)}${close}`] : [];
     }
 
-    /** Les réponses d'une bulle qui pose une question, leurs libellés dans la langue du chat. */
     _choices(phrase) {
         const choices = CHOICES[phrase];
         if (!choices)
@@ -954,7 +863,6 @@ export class Engine {
             if (session.state === 'idle' && !session.forgottenAnnounced && at >= session.since + settings.forgottenMs)
                 forgotten = true;
         }
-        // En silence, rien n'est créé : la question sera reposée à la fin du silence.
         if (forgotten && !this._env.quiet && !this._notices.has('forgotten') && !this._replaying) {
             const due = Math.max(at + settings.settleMs, this._lastForgottenAt + settings.forgottenGapMs);
             this._addNotice('forgotten', 'forgotten', due, at);
@@ -962,7 +870,6 @@ export class Engine {
         if (this._quotaBackAt !== null && at >= this._quotaBackAt) {
             this._quotaBackDoneFor = this._quotaBackAt;
             this._quotaBackAt = null;
-            // Si le quota de 7 jours est épuisé, le retour de celui de 5 h ne débloque rien.
             const week = this._quota.sevenDay;
             if (!(week && week.pct >= 100 && week.resetsAt !== null && week.resetsAt > at))
                 this._addNotice('quotaBack', 'quotaBack', at, at, {phrase: 'quotaBack'});
@@ -993,8 +900,6 @@ export class Engine {
         due.sort((a, b) => b.priority - a.priority || a.createdAt - b.createdAt || a.sequence - b.sequence);
         if (this._shown) {
             const best = due[0];
-            // Une bulle qui ne se ferme jamais d'elle-même laisse la place à la suivante,
-            // sauf pendant qu'on la lit ; une alerte plus pressante passe toujours devant.
             const yields = this._shown.hideAt === Infinity && !this._shown.hovered;
             if (!yields && (!ATTENTION.includes(best.kind) || best.priority <= this._shown.priority))
                 return;
@@ -1013,7 +918,6 @@ export class Engine {
         }
     }
 
-    /** Rend le contenu de la bulle d'un avis, ou null s'il n'a plus lieu d'être. */
     _compose(notice, at) {
         const session = notice.sessionId ? this._sessions.get(notice.sessionId) : null;
         if (notice.sessionId && !session)
@@ -1102,7 +1006,6 @@ export class Engine {
     _show(notice, content, at) {
         const settings = this._settings;
         const length = content.lines.join(' ').length;
-        // La durée réglée par Jonas (null : jamais) ; sans réglage, selon la longueur du texte.
         const close = this._env.closeMs;
         const duration = close === null ? Infinity
             : typeof close === 'number' ? close
@@ -1127,8 +1030,6 @@ export class Engine {
             session.shown = notice.stage + 1;
             const delays = settings.remind?.[notice.kind] ?? [];
             if (notice.stage < delays.length) {
-                // Une bulle montrée en retard (silence, reprise) décale la relance d'autant :
-                // l'écart prévu entre deux paliers est toujours respecté.
                 const spacing = delays[notice.stage] - (notice.stage > 0 ? delays[notice.stage - 1] : 0);
                 notice.dueAt = Math.max(session.since + delays[notice.stage], at + spacing);
                 notice.stage++;

@@ -1,7 +1,3 @@
-// Le programme natif, pas encore branché sur Claude Code : au démarrage, une bulle le
-// propose ; « Brancher » écrit les scripts d'événement dans les réglages de Claude Code
-// du faux dossier personnel du banc (jamais dans les vrais), et la question ne revient pas.
-//   tests/shell/run.sh tests/shell/natif-branchement.js --no-extension --x11=pacha
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -61,7 +57,6 @@ async function click(x, y) {
     await sleep(250);
 }
 
-/** Les commandes du panneau, telles que le chat les note : « commande « libellé » x y l h ». */
 function controls(log) {
     const found = {};
     for (const match of readText(`${OUT}/${log}`).matchAll(/commande « (.+?) » (-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)/g))
@@ -69,7 +64,6 @@ function controls(log) {
     return found;
 }
 
-/** Ouvre le tableau d'un clic sur le chat, puis la page des réglages. */
 async function openSettings(log) {
     for (let attempt = 0; attempt < 4 && controls(log)['Réglages'] === undefined; attempt++) {
         const place = rectOf(catWindow());
@@ -85,7 +79,6 @@ async function openSettings(log) {
     await waitFor(() => controls(log)['Retour'] !== undefined, 4000, 'page des réglages');
 }
 
-/** Le chat éteint proprement, puis plus de fenêtre. */
 async function stop(cat) {
     cat.send_signal(15);
     await waitFor(() => ours().length === 0, 5000, 'chat arrêté').catch(() => {});
@@ -93,7 +86,6 @@ async function stop(cat) {
 
 export async function run() {
     await settle();
-    // Tout se joue dans le faux dossier personnel du banc : on le vérifie avant d'écrire.
     const home = GLib.get_home_dir();
     const work = OUT.replace(/\/out$/, '');
     if (!home.startsWith(`${work}/`)) {
@@ -107,8 +99,6 @@ export async function run() {
     const config = `${GLib.get_user_config_dir()}/pacha`;
     GLib.mkdir_with_parents(config, 0o700);
     GLib.file_set_contents(`${config}/settings.json`, JSON.stringify({life: 'fige'}));
-    // Là où le chat range son programme : le dossier de données de la session (l'outil de
-    // test de GNOME en donne un temporaire).
     const installed = `${GLib.get_user_data_dir()}/pacha/pacha`;
     note('programme rangé dans', installed);
 
@@ -145,11 +135,9 @@ export async function run() {
     } catch (error) {
         check(`le scénario va au bout (${error.message})`, false);
     }
-    // Un chat arrêté dans ses dix premières secondes repart en mode sans échec.
     await sleep(Math.max(0, 11000 - (GLib.get_monotonic_time() - started) / 1000));
     await stop(cat);
 
-    // ── redémarré : branché, plus de question
     const again = 'chat-branchement-2.log';
     cat = launch(again);
     try {

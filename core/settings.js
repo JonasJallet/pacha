@@ -1,8 +1,3 @@
-// Fusion des réglages et des phrases de Jonas avec ceux livrés. Tolérante : une
-// valeur absente, du mauvais type ou hors bornes laisse la valeur livrée en place,
-// pour qu'une faute de frappe dans un fichier ne rende jamais le chat bavard ou muet.
-// Aucune dépendance : ce fichier se teste dans un terminal.
-
 const DAY = 86400000;
 const BOUNDS = {
     size: [48, 512], height: [80, 600], marginRight: [0, 4000], marginBottom: [0, 4000], dozeMs: [0, 3600000],
@@ -24,7 +19,6 @@ function numbers(value, [low, high]) {
         value.every(item => typeof item === 'number' && Number.isFinite(item) && item >= low && item <= high);
 }
 
-/** Réglages de Jonas par-dessus ceux livrés. */
 export function mergeSettings(defaults, user) {
     const merged = {...defaults};
     for (const key of Object.keys(LISTS)) {
@@ -38,7 +32,6 @@ export function mergeSettings(defaults, user) {
             continue;
         const expected = defaults[key];
         if (key in LISTS) {
-            // Groupes de listes de nombres : délais de relance, seuils de quota.
             if (!isObject(value) || !isObject(expected))
                 continue;
             for (const name of Object.keys(expected)) {
@@ -61,10 +54,6 @@ export function mergeSettings(defaults, user) {
     return merged;
 }
 
-/**
- * Phrases de Jonas par-dessus celles livrées, situation par situation. Une phrase
- * peut être donnée seule ou en liste de variantes ; les textes vides sont ignorés.
- */
 export function mergePhrases(base, user) {
     const merged = {...base};
     if (!isObject(user))

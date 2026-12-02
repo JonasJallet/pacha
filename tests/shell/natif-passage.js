@@ -1,9 +1,3 @@
-// Le passage de chat-meme à Pacha, comme chez Jonas le 01/12/2026 : l'ancien chat tourne,
-// Claude Code l'appelle sous l'ancien nom, puis Pacha est lancé. L'ancien s'arrête, un seul
-// chat reste, les réglages sont repris et Claude Code est rebranché sur Pacha.
-// Il faut un programme de l'ancien nom (0.3.x) :
-//   CHAT_MEME_ANCIEN=/chemin/chat-meme-0.3.1 tests/shell/run.sh tests/shell/natif-passage.js \
-//       --no-extension --x11=pacha --x11=chat-meme
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
@@ -40,7 +34,6 @@ export async function run() {
         finish();
         return;
     }
-    // Branché sous l'ancien nom, comme le paquet 0.3 le laissait.
     const hooks = Object.fromEntries(EVENTS.map(event => [event, [{hooks: [{type: 'command', command: '\'/usr/bin/chat-meme\' hook', async: true}]}]]));
     hooks.PreToolUse = [{matcher: 'Bash', hooks: [{type: 'command', command: 'mon-script.sh'}]}];
     GLib.file_set_contents(`${home}/.claude/settings.json`, JSON.stringify({model: 'opus', hooks,
@@ -59,7 +52,6 @@ export async function run() {
     await waitFor(() => windows(/^pacha$/i).length > 0, 15000, 'Pacha').catch(() => {});
     const stopped = await waitFor(() => windows(/^chat-meme$/i).length === 0, 10000, 'ancien arrêté').then(() => true, () => false);
     await sleep(1000);
-    // Un seul programme, mais il peut avoir deux fenêtres : le chat et sa bulle.
     const pids = new Set(windows(/^pacha$/i).map(actor => actor.meta_window.get_pid()));
     check('Pacha lancé, l\'ancien chat s\'arrête : un seul chat reste', stopped && pids.size === 1 && old.get_if_exited(),
         `anciennes fenêtres : ${windows(/^chat-meme$/i).length}, programmes Pacha : ${pids.size}, ancien sorti : ${old.get_if_exited()}`);
@@ -73,7 +65,7 @@ export async function run() {
     } catch {}
     const ours = parsed ? EVENTS.every(event => parsed.hooks?.[event]?.some(group => group.hooks.some(hook => /pacha' hook$/.test(hook.command)))) : false;
     check('chaque événement appelle Pacha', ours);
-    check('les scripts de Jonas restent', parsed?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command === 'mon-script.sh');
+    check('les scripts de l\'utilisateur restent', parsed?.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command === 'mon-script.sh');
     check('la barre d\'état passe par Pacha', /pacha' statusline$/.test(parsed?.statusLine?.command ?? ''), parsed?.statusLine?.command);
     check('les réglages du chat sont repris', readText(`${configs}/pacha/prefs.json`).includes('"roux"') &&
         readText(`${configs}/pacha/statusline-original`) === 'echo ma-barre', readText(`${configs}/pacha/prefs.json`));
