@@ -42,7 +42,7 @@ Limites attendues : la fenêtre entière du chat reçoit la souris, cliquer sur 
 Une tête de chat qui dépasse du bord de l'écran, dans le programme qui dessine le bureau. Elle partage le même cerveau (`core/`), mais garde ses dossiers sous l'ancien nom (`chat-meme`).
 
 ```bash
-~/Dev/chat-meme/install.sh      # puis fermer et rouvrir la session ; --dry-run pour voir, uninstall.sh pour défaire
+./install.sh      # puis fermer et rouvrir la session ; --dry-run pour voir, uninstall.sh pour défaire
 ```
 
 Elle a en plus ce que le programme n'a pas encore : « Y aller » (mettre devant la fenêtre du terminal de la session), la liste de notifications de GNOME, le « Ne pas déranger », des portraits à toi, et `chat-meme journal`. Elle n'a qu'un écran, ni pelages, ni sons, ni page des réglages.
