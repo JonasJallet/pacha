@@ -106,7 +106,9 @@ fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
 
 #[test]
 fn le_noyau_passe_tous_ses_essais_dans_l_interpreteur_embarque() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("racine du projet");
+    // Pas `canonicalize` : sous Windows il rend un chemin « \\?\ » où les « / » des noms de
+    // modules (« tests/core/run.js ») ne sont plus des séparateurs, et rien ne se lit.
+    let root = std::path::absolute(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).expect("racine du projet");
     let mut files: Vec<String> = std::fs::read_dir(root.join("tests/core"))
         .expect("dossier des essais")
         .filter_map(|entry| entry.ok().map(|entry| entry.file_name().to_string_lossy().into_owned()))

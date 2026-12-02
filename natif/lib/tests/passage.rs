@@ -1,6 +1,10 @@
 //! Le passage de l'ancien nom (`chat-meme`) à Pacha : réglages repris une fois, ancien chat
 //! arrêté, Claude Code rebranché sur le programme actuel, choix du démarrage gardé. Tout se
 //! joue dans un dossier personnel d'essai.
+//!
+//! Sous Linux seulement : l'ancien nom n'a existé qu'en paquet .deb, et ces essais lisent
+//! les entrées de démarrage de l'ouverture de session (`.desktop`), comme ceux de demarrage.rs.
+#![cfg(all(unix, not(target_os = "macos")))]
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 

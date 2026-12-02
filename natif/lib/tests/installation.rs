@@ -524,12 +524,14 @@ fn l_etat_du_branchement_se_lit() {
 
 #[test]
 fn le_programme_du_paquet_est_reconnu() {
-    assert!(packaged(std::path::Path::new("/usr/bin/pacha")));
+    // Le paquet n'existe que sous Linux : ailleurs, aucun chemin ne vient de lui.
+    assert_eq!(packaged(std::path::Path::new("/usr/bin/pacha")), cfg!(unix));
     assert!(!packaged(std::path::Path::new("/home/x/.local/share/pacha/pacha")));
     assert!(!packaged(std::path::Path::new("/tmp/pacha")));
 }
 
 #[test]
+#[cfg(unix)]
 fn brancher_depuis_le_paquet_ne_copie_rien() {
     let home = Home::new();
     home.write("{}");
@@ -553,7 +555,11 @@ fn brancher_hors_paquet_copie_le_programme() {
     let settings = home.0.join(".claude/settings.json");
     hookup(&current, &installed, &settings, &home.0.join(".config/pacha")).expect("branché");
     assert_eq!(std::fs::read(&installed).unwrap(), b"programme");
-    assert!(std::fs::read_to_string(&settings).unwrap().contains(&format!("'{}' hook", installed.display())));
+    // Le script nomme la copie, quelle que soit sa forme (entre apostrophes, ou sans shell sous Windows).
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+    let command = written["hooks"]["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
+    assert!(command.contains(&*installed.to_string_lossy()), "{command}");
+    assert_eq!(wiring(&settings), Wiring::Hooked);
 }
 
 #[test]
