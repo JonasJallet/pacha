@@ -1,0 +1,4 @@
+# Sous Windows (compilateur de Microsoft), la bibliothèque C est mise dans l'exécutable :
+# le chat se lance sur une machine où le « Visual C++ Redistributable » n'est pas installé.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

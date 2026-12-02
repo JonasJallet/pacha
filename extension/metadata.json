@@ -1,0 +1,9 @@
+{
+  "uuid": "chat-meme@jonas.local",
+  "name": "Chat-meme",
+  "description": "Un chat-meme au bord de l'écran, porte-parole des sessions Claude Code : il dit quelle session attend, laquelle a fini, où en sont le quota et le contexte. On peut le caresser et jouer avec lui.",
+  "shell-version": ["50"],
+  "session-modes": ["user"],
+  "url": "",
+  "version-name": "0.1.0"
+}

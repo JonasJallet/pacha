@@ -1,0 +1,6 @@
+{
+  "name": "chat-meme",
+  "private": true,
+  "description": "Un chat-meme au bord de l'écran, porte-parole des sessions Claude Code.",
+  "type": "module"
+}

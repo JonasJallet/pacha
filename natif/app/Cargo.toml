@@ -1,0 +1,32 @@
+[package]
+name = "pacha"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pacha-lib = { path = "../lib" }
+# Fenêtre et dessin à l'écran : OpenGL (seul rendu d'egui à gérer la transparence de
+# fenêtre sur les trois systèmes), sans les options dont un chat n'a pas besoin.
+eframe = { version = "0.37", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
+winit = { version = "0.30", default-features = false }
+serde_json = "1"
+
+# Sous Linux et macOS : se détacher du terminal qui l'a lancé (nouvelle session).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Sous X11 : la forme d'entrée de la fenêtre, pour que les clics traversent le vide autour du chat.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = { version = "0.13", features = ["shape", "randr"] }
+
+# Sous Windows : répondre dans le terminal qui a lancé une commande, poser le chat
+# au-dessus de la barre des tâches plutôt que derrière, et jouer ses sons (PlaySound).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
+
+# Sous macOS : poser le chat au-dessus du Dock, et le montrer sur tous les bureaux.
+# Mêmes versions que celles de la fenêtre (winit) : rien de plus à compiler.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.2", features = ["NSScreen", "NSView", "NSWindow", "NSResponder"] }
+objc2-foundation = { version = "0.2", features = ["NSArray", "NSGeometry", "NSThread"] }

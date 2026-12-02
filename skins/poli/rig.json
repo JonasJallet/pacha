@@ -1,0 +1,216 @@
+{
+ "canvas": [
+  400,
+  400
+ ],
+ "ground": 372,
+ "parts": [
+  {
+   "id": "cat",
+   "parent": null,
+   "pivot": [
+    200,
+    372
+   ],
+   "z": 0
+  },
+  {
+   "id": "tail1",
+   "parent": "cat",
+   "pivot": [
+    290,
+    352
+   ],
+   "z": -30,
+   "art": "tail1",
+   "ink": "i-tail1",
+   "contour": "c-tail1"
+  },
+  {
+   "id": "tail2",
+   "parent": "tail1",
+   "pivot": [
+    338,
+    357
+   ],
+   "z": 1,
+   "art": "tail2",
+   "ink": "i-tail2",
+   "contour": "c-tail2"
+  },
+  {
+   "id": "tail3",
+   "parent": "tail2",
+   "pivot": [
+    362,
+    318
+   ],
+   "z": 1,
+   "art": "tail3",
+   "ink": "i-tail3",
+   "contour": "c-tail3"
+  },
+  {
+   "id": "legHF",
+   "parent": "cat",
+   "pivot": [
+    252,
+    342
+   ],
+   "z": -20,
+   "art": "legHF",
+   "contour": "c-legHF"
+  },
+  {
+   "id": "legFF",
+   "parent": "cat",
+   "pivot": [
+    172,
+    285
+   ],
+   "z": -10,
+   "art": "legFF",
+   "contour": "c-legFF"
+  },
+  {
+   "id": "body",
+   "parent": "cat",
+   "pivot": [
+    228,
+    300
+   ],
+   "z": 0,
+   "art": "body",
+   "contour": "c-body"
+  },
+  {
+   "id": "thigh",
+   "parent": "cat",
+   "pivot": [
+    262,
+    330
+   ],
+   "z": 5,
+   "art": "thigh"
+  },
+  {
+   "id": "legHN",
+   "parent": "cat",
+   "pivot": [
+    262,
+    342
+   ],
+   "z": 10,
+   "art": "legHN",
+   "contour": "c-legHN"
+  },
+  {
+   "id": "legFN",
+   "parent": "cat",
+   "pivot": [
+    190,
+    285
+   ],
+   "z": 20,
+   "art": "legFN",
+   "contour": "c-legFN"
+  },
+  {
+   "id": "head",
+   "parent": "cat",
+   "pivot": [
+    200.0,
+    222.0
+   ],
+   "z": 30,
+   "art": "head",
+   "contour": "c-head"
+  },
+  {
+   "id": "earL",
+   "parent": "head",
+   "pivot": [
+    131.0,
+    109.76
+   ],
+   "z": -2,
+   "art": "earL",
+   "contour": "c-earL"
+  },
+  {
+   "id": "earR",
+   "parent": "head",
+   "pivot": [
+    241.4,
+    109.76
+   ],
+   "z": -1,
+   "art": "earR",
+   "contour": "c-earR"
+  },
+  {
+   "id": "eyes",
+   "parent": "head",
+   "pivot": [
+    186.2,
+    135.52
+   ],
+   "z": 1,
+   "art": "eyes"
+  },
+  {
+   "id": "lids",
+   "parent": "head",
+   "pivot": [
+    186.2,
+    135.52
+   ],
+   "z": 2,
+   "o": 0,
+   "art": "lids"
+  },
+  {
+   "id": "joy",
+   "parent": "head",
+   "pivot": [
+    186.2,
+    135.52
+   ],
+   "z": 2,
+   "o": 0,
+   "art": "joy"
+  },
+  {
+   "id": "mouth",
+   "parent": "head",
+   "pivot": [
+    186.2,
+    177.84
+   ],
+   "z": 3,
+   "art": "mouth"
+  },
+  {
+   "id": "mouthOpen",
+   "parent": "head",
+   "pivot": [
+    186.2,
+    177.84
+   ],
+   "z": 3,
+   "o": 0,
+   "art": "mouthOpen"
+  },
+  {
+   "id": "mouthSad",
+   "parent": "head",
+   "pivot": [
+    186.2,
+    177.84
+   ],
+   "z": 3,
+   "o": 0,
+   "art": "mouthSad"
+  }
+ ]
+}

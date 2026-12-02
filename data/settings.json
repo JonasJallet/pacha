@@ -1,0 +1,37 @@
+{
+  "tone": "poli",
+  "life": "vif",
+  "dozeMs": 20000,
+  "height": 130,
+  "size": 128,
+  "marginRight": 48,
+  "marginBottom": 0,
+  "terminalApp": "dev.warp.Warp.desktop",
+
+  "settleMs": 700,
+  "gapMs": 1200,
+  "bubbleMs": 7000,
+  "bubbleMsPerChar": 45,
+  "bubbleMaxMs": 15000,
+  "stickyMaxMs": 60000,
+
+  "remind": {
+    "permission": [],
+    "question": [],
+    "failed": []
+  },
+  "staleMs": 600000,
+  "doneFreshMs": 600000,
+  "doneRestMs": 1800000,
+  "forgottenMs": 21600000,
+  "forgottenGapMs": 7200000,
+
+  "quotaSteps": {"fiveHour": [50, 75, 90], "sevenDay": [75, 90]},
+  "quotaHigh": 90,
+  "contextSteps": [70, 85, 95],
+  "contextHigh": 95,
+
+  "playIdleStopMs": 30000,
+  "playMaxMs": 120000,
+  "animationBudgetMs": 60000
+}
