@@ -234,6 +234,34 @@ fn the_sitting_cat_is_drawn_where_expected() {
 }
 
 #[test]
+fn the_head_outline_has_no_light_seam_under_the_dark_patch() {
+    let model = model();
+    let painter = Painter::new(builtin::ART, &model).expect("drawing");
+    let lum = |p: (u8, u8, u8, u8)| 0.3 * p.0 as f32 + 0.59 * p.1 as f32 + 0.11 * p.2 as f32;
+    for scale in [0.42f32, 0.5, 0.84, 1.0, 1.6] {
+        let side = (400.0 * scale).ceil() as u32;
+        let mut pixmap = Pixmap::new(side, side).unwrap();
+        painter.paint(&model, model.pose("sit").unwrap(), &View { scale, dx: 0.0, dy: 0.0, flip: false, turn: 0.0 }, &mut pixmap);
+        let at = |x: f32, y: f32| ((16.0 + 0.92 * x) * scale, (17.76 + 0.92 * y) * scale);
+        let (px, py) = at(262.0, 120.0);
+        let patch = lum(pixel(&pixmap, px as u32, py as u32));
+        assert!(patch > 80.0 && patch < 110.0, "dark patch at scale {scale}: {patch}");
+        let reach = (5.0 * scale).ceil() as u32 + 4;
+        for head_y in (90..=180).step_by(3) {
+            let y = at(0.0, head_y as f32).1.round() as u32;
+            let mut x = side - 1;
+            while x > 0 && { let p = pixel(&pixmap, x, y); p.3 < 255 || lum(p) > 110.0 } {
+                x -= 1;
+            }
+            for step in 1..=reach {
+                let p = pixel(&pixmap, x - step, y);
+                assert!(lum(p) <= patch + 10.0, "scale {scale}, row {y}: pixel {} is lighter than the patch: {p:?} (patch {patch})", x - step);
+            }
+        }
+    }
+}
+
+#[test]
 fn flipped_the_cat_is_its_mirror_image() {
     let (plain, flipped) = (render("sit", false), render("sit", true));
     for (x, y) in [(73, 69), (92, 55), (135, 64), (30, 120), (160, 170)] {

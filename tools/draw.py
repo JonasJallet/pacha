@@ -83,6 +83,12 @@ def stroke(d, width=4.5, color=INK, extra=''):
     return f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{width}" {ROUND}{extra}/>'
 
 
+def clipped(name, d, base, marks):
+    return (f'<mask id="mask-{name}" maskUnits="userSpaceOnUse" x="-50" y="-50" width="500" height="500">'
+            f'<path d="{d}" fill="{WHITE}"/></mask><g mask="url(#mask-{name})">'
+            f'<path d="{d}" fill="{base}" stroke="{base}" stroke-width="{2 * IW}"/>{marks}</g>')
+
+
 def stack(shapes, over=''):
     contour = ''.join(shape[0] for shape in shapes)
     art = ''.join(shape[1] for shape in shapes) + ''.join(shape[2] for shape in shapes) + over
@@ -185,7 +191,7 @@ def build(pattern='spots'):
 
     body = ('M 215 195 C 255 195, 300 250, 306 315 C 310 355, 285 368, 228 368 '
             'C 170 368, 146 355, 150 318 C 154 255, 180 195, 215 195 Z')
-    contour, ink, fill = blob(body, zones['shade'])
+    contour, ink, _ = blob(body, zones['shade'])
     marks = f'<ellipse cx="244" cy="266" rx="88" ry="96" fill="{zones["base"]}"/>'
     if zones['bib']:
         marks += f'<ellipse cx="186" cy="262" rx="40" ry="64" fill="{zones["bib"]}"/>'
@@ -197,8 +203,7 @@ def build(pattern='spots'):
         marks += (stroke('M 236 202 C 246 222, 250 238, 248 256', 9, STRIPE)
                   + stroke('M 262 214 C 274 236, 280 254, 278 274', 9, STRIPE)
                   + stroke('M 286 238 C 298 258, 302 278, 298 298', 9, STRIPE))
-    art = (ink + fill + f'<clipPath id="clip-body"><path d="{body}"/></clipPath><g clip-path="url(#clip-body)">'
-           f'{marks}</g>')
+    art = ink + clipped('body', body, zones['shade'], marks)
     part('body', 'cat', (228, 300), 0, art, contour)
 
     part('thigh', 'cat', (262, 330), 5, stroke('M 236 336 C 234 302, 262 284, 290 302'))
@@ -220,7 +225,7 @@ def build(pattern='spots'):
     fy = FACE
     nose = (f'M 174 {157 + fy} Q 185 {152 + fy} 196 {157 + fy} Q 197 {166 + fy} 185 {172 + fy} '
             f'Q 173 {166 + fy} 174 {157 + fy} Z')
-    contour, ink, fill = blob(head, zones['base'])
+    contour, ink, _ = blob(head, zones['base'])
     marks = f'<ellipse cx="185" cy="{185 + fy}" rx="52" ry="27" fill="{zones["muzzle"]}"/>'
     if zones['mask']:
         marks += f'<ellipse cx="185" cy="188" rx="64" ry="44" fill="{zones["mask"]}"/>'
@@ -232,8 +237,7 @@ def build(pattern='spots'):
         marks += ''.join(stroke(d, 6, STRIPE) for d in (
             'M 163 78 L 168 104', 'M 185 74 L 185 102', 'M 207 78 L 202 104',
             'M 84 150 L 112 156', 'M 86 166 L 110 168', 'M 286 150 L 258 156', 'M 284 166 L 260 168'))
-    art = (ink + fill + f'<clipPath id="clip-head"><path d="{head}"/></clipPath><g clip-path="url(#clip-head)">'
-           f'{marks}</g>'
+    art = (ink + clipped('head', head, zones['base'], marks) +
            f'<path d="{nose}" fill="{NOSE}" stroke="{NOSE_INK}" stroke-width="2.5" stroke-linejoin="round"/>')
     part('head', 'cat', (200, 222), 30, art, contour)
 
@@ -468,7 +472,7 @@ def render(values, offset=(0, 0), flip=False):
         content = PARTS[name][key]
         if not content or opacity[name] <= 0.004:
             return ''
-        content = content.replace('id="clip-', f'id="clip{tag}-').replace('url(#clip-', f'url(#clip{tag}-')
+        content = content.replace('id="mask-', f'id="mask{tag}-').replace('url(#mask-', f'url(#mask{tag}-')
         numbers = ' '.join(f'{number:.4f}' for number in world[name])
         fade = '' if opacity[name] >= 0.996 else f' opacity="{opacity[name]:.3f}"'
         return f'<g transform="matrix({numbers})"{fade}>{content}</g>'
