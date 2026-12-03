@@ -1,0 +1,142 @@
+# Pacha: development
+
+What the [README](README.md) does not say: building, how it is made, the sounds, what the cat costs, its limits and its tests.
+
+## Building it yourself
+
+You need Rust (`rustup`). Here it lives in `~/.cargo`, without touching the shell profile files.
+
+```bash
+tools/cargo-capped.sh build --release -p pacha    # cargo under a memory cap (3 GiB), one build at a time
+native/target/release/pacha                       # started from a terminal, it detaches and gives the prompt back
+native/target/release/pacha run                   # or in the foreground, to see its messages (PACHA_TRACE=1: its trace)
+tools/package-deb.sh                              # the package: dist/pacha_<version>_amd64.deb
+```
+
+`PACHA_MEMORY` (3G by default) and `PACHA_JOBS` (4) change the cap and the number of parallel jobs. The package's build is compiled separately (`native/target/package`), with the paths of your home folder removed from the program. `PACHA_BINARY` packages an already built program instead, `PACHA_PACKAGE_OUT` changes the output folder.
+
+Without the package, `pacha install` does the hookup by hand: it copies the program to `~/.local/share/pacha/` and adds it to Claude Code's settings (`--dry-run` shows what would be done, `--autostart` starts it with the session). `pacha uninstall` undoes everything. If your Claude Code settings live elsewhere (`CLAUDE_CONFIG_DIR`), run `install` from a terminal that knows this variable: the folder is remembered for the cat started with the session.
+
+<details>
+<summary><b>On Windows and macOS</b></summary>
+
+<br>
+
+The code is written for all three systems. Outside Linux, **it has never been run**. `tools/check-targets.sh` puts it through the compiler's type check for Windows and for macOS: this proves that each system's own code is well written, not that it behaves well.
+
+- The window: transparent, borderless, above the others, out of the taskbar, against the taskbar (Windows) or the Dock (macOS). On macOS, no Dock icon, no menu bar, on every desktop.
+- A single screen, the main one: carrying happens there, and the laser too.
+- `install`: on Windows, the event script is written without a shell, and the status line is not wrapped (no quota, no context).
+- Autostart: the registry "Run" key (Windows), `~/Library/LaunchAgents` (macOS).
+- Sounds: `PlaySound` from memory on Windows, `afplay -v` on macOS.
+
+Expected limits: the cat's whole window receives the mouse, clicking it can give it the keyboard, an unsigned executable triggers a warning (SmartScreen, Gatekeeper). `.github/workflows/build.yml` will build and test the program on all three systems once the project is on GitHub.
+
+</details>
+
+## How it is made
+
+- **`core/`** decides and orchestrates, in plain ECMAScript, without any host function. `engine.js` holds the sessions and the bubbles, `conductor.js` the startup, rereading the disk, the settings and failures, `director.js` the cat's pose and movements, the laser game on a stepped floor, and carrying. The same files run under gjs and node for the tests, and in the program, which embeds QuickJS.
+- **`native/lib/`** holds:
+  - the puppet (`skin.rs`, `anim.rs`), its painting (`paint.rs`) and its coats (`coat.rs`),
+  - the embedded brain (`brain.rs`, `js/host.js`), tied to the system by `cat.rs`,
+  - access to the system (`desk.rs`), the hookup to Claude Code (`setup.rs`), the startup (`startup.rs`) and the choice of a sound player (`sound.rs`),
+  - the window's labels in the cat's language (`texts.rs`) and the language flags (`flags.rs`).
+- **`native/app/`** holds:
+  - the window (`stage.rs`), the screens and their floor (`floor.rs`, `monitors.rs`),
+  - the X11 input shape (`shape.rs`, `PACHA_SHAPE=off` disables it), the Japanese font (`fonts.rs`), the voice (`voice.rs`) and the commands (`cli.rs`, `hook.rs`).
+
+  The window decides nothing, and sleeps when nothing moves.
+- The truth is on disk: the state is rebuilt at each start, what happened during an absence is not retold, only the sessions still waiting get their bubble.
+
+### The cat's drawing
+
+A puppet of 19 parts (head, ears, eyes, mouths, body, legs, three tail segments), each with its pivot. `tools/draw.py` is the source of the drawing (parts, patterns, coats), `skins/polite/moves.json`, written by hand, describes poses and animations. The program replays them as they are, and its tests compare its computations with the mock-up's. On screen, the parts' layers are painted once then assembled by the graphics card (`native/lib/src/paint.rs`, `Sprites` and `assemble`), and a test checks that the assembly looks like the vector drawing, pose by pose.
+
+```bash
+python3 tools/draw.py write                       # after touching up the drawing
+python3 tools/draw.py sheet /tmp/poses.png        # all the poses side by side
+python3 tools/draw.py film walk /tmp/walk.png     # an animation frame by frame
+python3 tools/draw.py gifs docs/readme            # the animations of the README
+python3 tools/draw.py coats /tmp/coats.png        # the 36 combinations
+python3 tools/draw.py icon /tmp/icon              # the application icon
+python3 tools/draw.py reference native/lib/tests/data/story.json   # after a change to moves.json
+```
+
+Then rebuild: the drawing is embedded in the program.
+
+### Languages
+
+One file per language, `data/languages/<code>.json`, with the same keys: `phrases` (what the brain says, by tone, `polite` and `sober`), `format` (durations, quotes, lists), `ui` (the window's labels). French is the source language: a key missing from another language is said in French. One test (`tests/core/languages.test.js`) checks that each language has all the keys of French, with the same `{variables}`, another that each key the window asks for exists. Adding a language: a file, and its code in `LANGUAGES` (`core/conductor.js`) and in `builtin::LANGUAGES` (`native/lib/src/lib.rs`).
+
+## Sounds
+
+Real cats, free of rights (CC0 or public domain), taken from Freesound and Wikimedia Commons: steffcaffrey, tuberatanka, Mafon2, freemaster2, Adam Cuerden. Links and licences: [`data/sounds/SOURCES.md`](data/sounds/SOURCES.md). Mono WAV at 22,050 Hz, 253 KB in all, embedded in the program and played by the system's player (`pw-play`, else `paplay`, `afplay` on macOS, `PlaySound` on Windows, or the one named by `PACHA_SOUND_PLAYER`). Without a player, it stays silent, and `pacha status` says so.
+
+```bash
+python3 -I tools/sounds.py from FOLDER             # cut from the original files (see SOURCES.md)
+python3 -I tools/sounds.py check                   # format, lengths, peaks, fades, size
+python3 -I tools/sounds.py listen /tmp/sounds.wav  # all of them in a row: pw-play /tmp/sounds.wav
+```
+
+## Measured cost
+
+Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing on the real graphics card (integrated AMD Radeon), `tests/shell/cost.js` repeats the measurements. As a percentage of **one** core (the machine has 8):
+
+| Situation | Pacha | GNOME (compositor) |
+| :-- | --: | --: |
+| Asleep | 0.6 % | 0.4 % |
+| Idle, awake (blinks, tail) | 0.6 to 0.8 % | 0.8 % |
+| One bubble | 2 to 2.5 % | 2 % |
+| Being petted | 4 % | 3 % |
+| Laser game, one screen | 5.7 % | 6 % |
+| Laser game, two screens | 5.4 % | 9 % |
+| Carrying | 4.5 % | 5 to 7 % |
+
+- **How**: each layer of each part of the cat is painted once, at twice the screen size, then at each frame the graphics card assembles them (one quad per layer). The processor only computes where the 19 parts go: 0.1 to 0.4 ms per frame, against 3 to 4.4 ms when it repainted the whole vector drawing (before 2026-12-01: laser 17 %, petting 13 %, idle 2 to 3 %). The cat's silhouette (what receives clicks) is only repainted at the end of a movement, or twice a second during a movement outside the game.
+- **Several screens**: nothing more for Pacha, GNOME composes a bigger window during the laser and carrying.
+- **Memory**: 27 MB of its own (1 MB of it for the layers), stable after a game and a carry.
+- **Size**: a 3.2 MB package, 8.4 MB installed (253 KB of it sounds). **Building** the release build: 1 min 30 s and 2.2 GiB the first time, 40 s to 1 min afterwards.
+- `{"life": "calm"}` spaces out idle movements, `{"life": "frozen"}` removes them.
+
+## Known limits
+
+- Several screens: Linux only, side by side, only a screen scale of 1 has been tried.
+- On Linux, the program goes through X11 (XWayland in a Wayland session): that is where a window chooses its place and stays in front of the others.
+- The end of a permission wait is read from Claude Code's registry, which is not documented.
+- The permission request and the notification have not been observed on a real session, reading them follows the documentation. Sessions from VS Code and from the desktop app have not been checked on a real session yet.
+- No answering from the bubble, discreet mode is switched by hand.
+
+## Tests
+
+```bash
+tests/run-all.sh                  # everything, lightest first (--no-shell to stop before the test Shell)
+
+gjs -m tests/core/run.js          # shared core (421 tests, on gjs then on node), languages included
+node tests/core/run.js
+
+tools/cargo-capped.sh test        # the program: window, screens, floor, font, veil, voice (57), desk (21), puppet (28), startup (10),
+                                  #   installer and hookup (30), brain (24), languages and flags (9),
+                                  #   coats (6), sounds (11), and the core's 421 tests replayed in QuickJS
+tests/native/test.sh              # its commands, without a screen, in a fake home folder (59)
+tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed (28)
+tools/check-targets.sh            # type check for Windows and macOS
+
+tests/shell/run.sh tests/shell/native.js --x11=pacha              # the program, its idle cost, the Japanese font (26)
+tests/shell/run.sh tests/shell/native-settings.js --x11=pacha     # settings, page, auto close, languages (39)
+tests/shell/run.sh tests/shell/native-game.js --x11=pacha         # the laser, climbing, its cost (26)
+tests/shell/run.sh tests/shell/native-clicks.js --x11=pacha --screens=1920x1200
+                                  # the board shown whole, the laser started at once (12)
+tests/shell/run.sh tests/shell/native-hookup.js --x11=pacha       # the "Connect" bubble (9)
+tests/shell/run.sh tests/shell/bench-screens.js --screens=1280x720,1024x768
+                                  # the two-screen bench itself (2)
+tests/shell/run.sh tests/shell/native-screens.js --x11=pacha --screens=1280x720,1024x768
+                                  # two screens: placement, the laser from one screen to the other, carrying (19)
+tests/shell/run.sh tests/shell/native-screen-removed.js --x11=pacha --screens=1280x720,1024x768
+                                  # a screen disabled then restored: the cat follows it (5)
+tests/shell/carry-filmed.sh       # picking up, putting down and the laser, filmed frame by frame: never a doubled cat
+PACHA_BINARY=native/target/release/pacha tests/shell/run.sh tests/shell/cost.js --x11=pacha
+                                  # the cost, situation by situation, thread by thread (a measurement, not a test)
+```
+
+`tests/shell/run.sh` starts a second GNOME Shell, apart from your session (separate bus, settings and folders), capped at 900 MB and in time (`PACHA_TEST_TIMEOUT`, 90 s by default), one at a time. `--screens=…` gives it several virtual screens, `PACHA_TEST_KEEP=1` keeps its working folder. There the cat has a fake sound player that writes the sounds down instead of playing them, and its startup files are only written into the bench's temporary folders: your real settings are never touched.

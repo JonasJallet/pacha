@@ -13,19 +13,19 @@ function show(value) {
 export const assert = {
     ok(value, message = '') {
         if (!value)
-            throw new Error(`attendu vrai${message ? ` : ${message}` : ''}`);
+            throw new Error(`expected true${message ? `: ${message}` : ''}`);
     },
     equal(actual, expected, message = '') {
         if (actual !== expected)
-            throw new Error(`${message ? `${message} : ` : ''}obtenu ${show(actual)}, attendu ${show(expected)}`);
+            throw new Error(`${message ? `${message}: ` : ''}got ${show(actual)}, expected ${show(expected)}`);
     },
     deepEqual(actual, expected, message = '') {
         if (JSON.stringify(actual) !== JSON.stringify(expected))
-            throw new Error(`${message ? `${message} : ` : ''}obtenu ${show(actual)}, attendu ${show(expected)}`);
+            throw new Error(`${message ? `${message}: ` : ''}got ${show(actual)}, expected ${show(expected)}`);
     },
     match(text, pattern, message = '') {
         if (!pattern.test(String(text)))
-            throw new Error(`${message ? `${message} : ` : ''}${show(text)} ne correspond pas à ${pattern}`);
+            throw new Error(`${message ? `${message}: ` : ''}${show(text)} does not match ${pattern}`);
     },
 };
 
@@ -36,10 +36,10 @@ export async function runAll() {
             await fn();
         } catch (error) {
             failed++;
-            out(`ÉCHEC  ${name}\n       ${error.message}`);
+            out(`FAIL  ${name}\n      ${error.message}`);
         }
     }
-    out(`${tests.length - failed}/${tests.length} tests réussis (${engineName})`);
+    out(`${tests.length - failed}/${tests.length} tests passed (${engineName})`);
     return failed;
 }
 
@@ -52,7 +52,7 @@ export async function runFolder(metaUrl) {
             await import(toUrl(`${here}/${name}`));
         } catch (error) {
             broken++;
-            out(`ÉCHEC  chargement de ${name}\n       ${error.message}`);
+            out(`FAIL  loading ${name}\n      ${error.message}`);
         }
     }
     const failed = await runAll();

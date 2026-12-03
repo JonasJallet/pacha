@@ -1,0 +1,8 @@
+{
+ "taupe": {"label": "Taupe", "ink": "#4a3a3f", "light": "#fdf6f2", "lightShade": "#ecd9d6", "main": "#6c5a58", "mainShade": "#5a4a48", "mainSoft": "#b3a19f", "stripe": "#4a3c3b", "second": "#e0a36a", "muzzle": "#faeae7", "eye": "#2b1f23"},
+ "black": {"label": "Black", "ink": "#241c20", "light": "#fbf5f1", "lightShade": "#e7d8d4", "main": "#3a3236", "mainShade": "#2e272b", "mainSoft": "#5f5459", "stripe": "#221c1f", "second": "#d9945a", "muzzle": "#faeae7", "eye": "#8cc152"},
+ "blue-grey": {"label": "Blue grey", "ink": "#3c4048", "light": "#f6f7fa", "lightShade": "#dfe3ea", "main": "#7f8ba0", "mainShade": "#6c778b", "mainSoft": "#b4bccb", "stripe": "#5d677a", "second": "#e2b07a", "muzzle": "#f3eef0", "eye": "#2b2a33"},
+ "ginger": {"label": "Ginger", "ink": "#5a3a2c", "light": "#fdf4ea", "lightShade": "#f0dcc6", "main": "#e08a43", "mainShade": "#c7743a", "mainSoft": "#f0b57c", "stripe": "#b8612a", "second": "#6c5a58", "muzzle": "#fbeae0", "eye": "#3a2418"},
+ "cream": {"label": "Cream", "ink": "#5c4636", "light": "#fffaf2", "lightShade": "#f2e6d6", "main": "#f0c995", "mainShade": "#dcb47f", "mainSoft": "#f6dcb8", "stripe": "#d6a66a", "second": "#8a7266", "muzzle": "#fdf0e6", "eye": "#3a2a20"},
+ "chocolate": {"label": "Chocolate", "ink": "#3e2a24", "light": "#f9f1e8", "lightShade": "#eadccd", "main": "#6e4a3a", "mainShade": "#5b3c2f", "mainSoft": "#a07c66", "stripe": "#4c3128", "second": "#d8925a", "muzzle": "#f8ebe3", "eye": "#7fb24a"}
+}

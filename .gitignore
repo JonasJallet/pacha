@@ -1,25 +1,14 @@
-/natif/target/
+/native/target/
 /dist/
-
-/.sauvegarde/
 
 __pycache__/
 *.pyc
 node_modules/
-/.superpowers/
-.claude/settings.local.json
 
 .idea/
 .vscode/
 *.swp
 *~
 .DS_Store
-
-/portraits-source/
-/extension/images/
-/apercu.png
-
-/apercu-anime.gif
-/apercu-natif.gif
 
 /docs/*.md

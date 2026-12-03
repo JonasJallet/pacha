@@ -1,4 +1,4 @@
-const DEFAULTS = {life: 'vif', dozeMs: 20000, playIdleStopMs: 30000, playMaxMs: 120000};
+const DEFAULTS = {life: 'lively', dozeMs: 20000, playIdleStopMs: 30000, playMaxMs: 120000};
 
 const LIFE = {
     awake: {blink: [2500, 6500], tailSwish: [9000, 22000], ear: [12000, 30000], look: [25000, 60000], headTilt: [40000, 90000]},
@@ -6,7 +6,7 @@ const LIFE = {
     slow: {blink: [4000, 8000], droop: [14000, 24000]},
     sick: {sway: [9000, 16000]},
 };
-const PACE = {vif: 1, calme: 2.5};
+const PACE = {lively: 1, calm: 2.5};
 
 const PET_MS = 1500;
 const HOVER_GAP_MS = 5000;
@@ -41,18 +41,18 @@ const ATTITUDES = {
 };
 const LANDING_MS = 250;
 const BUBBLE_ATTITUDES = {
-    attend: 'call', insiste: 'insist', crie: 'scream', erreur: 'lament', content: 'joy', fete: 'party', malade: 'sick',
+    waiting: 'call', insisting: 'insist', shouting: 'scream', error: 'lament', happy: 'joy', party: 'party', sick: 'sick',
 };
 const MEOW_GAP_MS = 5000;
-const CALL_SOUNDS = {attend: 'miaou', insiste: 'miaouLong', crie: 'miaouDouble'};
+const CALL_SOUNDS = {waiting: 'meow', insisting: 'meowLong', shouting: 'meowDouble'};
 
 export function soundFor(effect) {
     switch (effect?.kind) {
     case 'permission':
     case 'question':
-        return CALL_SOUNDS[effect.mood] ?? 'miaou';
+        return CALL_SOUNDS[effect.mood] ?? 'meow';
     case 'failed':
-        return 'miaouTriste';
+        return 'meowSad';
     case 'done':
     case 'doneMany':
     case 'test':
@@ -117,7 +117,7 @@ export class Director {
         this._carried = false;
         this._landingUntil = null;
         this._lastCatches = 0;
-        this._soundAt = {miaou: -Infinity, mrrp: -Infinity};
+        this._soundAt = {meow: -Infinity, mrrp: -Infinity};
     }
 
     get attitude() {
@@ -148,7 +148,7 @@ export class Director {
         this._bubble = effect;
         this._bubbleAttitude = BUBBLE_ATTITUDES[effect?.mood] ?? 'speak';
         const sound = soundFor(effect);
-        const family = sound === 'mrrp' ? 'mrrp' : 'miaou';
+        const family = sound === 'mrrp' ? 'mrrp' : 'meow';
         if (sound !== null && at - this._soundAt[family] >= MEOW_GAP_MS) {
             this._soundAt[family] = at;
             this._emit({type: 'sound', name: sound});
@@ -306,7 +306,7 @@ export class Director {
 
     _apply(settings) {
         const life = settings?.life;
-        this._settings.life = life === 'calme' || life === 'fige' ? life : 'vif';
+        this._settings.life = life === 'calm' || life === 'frozen' ? life : 'lively';
         const doze = settings?.dozeMs;
         this._settings.dozeMs = typeof doze === 'number' && doze >= 0 ? doze : DEFAULTS.dozeMs;
         for (const key of ['playIdleStopMs', 'playMaxMs'])
@@ -320,9 +320,9 @@ export class Director {
         if (state.sick)
             return 'sick';
         if (state.badge) {
-            if (state.mood === 'erreur')
+            if (state.mood === 'error')
                 return 'error';
-            return state.mood === 'content' ? 'pleased' : 'waiting';
+            return state.mood === 'happy' ? 'pleased' : 'waiting';
         }
         const active = (state.sessions ?? []).some(session => ACTIVE_STATES.includes(session.state));
         return active ? 'watch' : 'sleep';
@@ -376,7 +376,7 @@ export class Director {
         const purring = attitude.loop === 'purr';
         const wasPurring = ATTITUDES[previous]?.loop === 'purr';
         if (purring && !wasPurring)
-            this._emit({type: 'sound', name: 'ronron'});
+            this._emit({type: 'sound', name: 'purr'});
         else if (wasPurring && !purring)
             this._emit({type: 'hush'});
 
@@ -890,7 +890,7 @@ export class Director {
     _schedule(at) {
         this._timers.clear();
         const life = ATTITUDES[this._attitude]?.life;
-        if (!life || this._safe || this._settings.life === 'fige')
+        if (!life || this._safe || this._settings.life === 'frozen')
             return;
         for (const name of Object.keys(LIFE[life]))
             this._timers.set(name, at + this._interval(name));

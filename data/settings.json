@@ -1,12 +1,11 @@
 {
-  "tone": "poli",
-  "life": "vif",
+  "tone": "polite",
+  "life": "lively",
   "dozeMs": 20000,
   "height": 130,
   "size": 128,
   "marginRight": 48,
   "marginBottom": 0,
-  "terminalApp": "dev.warp.Warp.desktop",
 
   "settleMs": 700,
   "gapMs": 1200,

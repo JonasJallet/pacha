@@ -1,0 +1,274 @@
+{
+  "language": "Français",
+  "phrases": {
+    "labels": {
+      "busy": "travaille",
+      "permission": "attend ta permission",
+      "question": "attend ta réponse",
+      "done": "a fini",
+      "idle": "au repos",
+      "failed": "arrêtée sur une erreur",
+      "suspended": "suspendue",
+      "uncertain": "attendait une permission ?",
+      "untracked": "non suivie"
+    },
+    "reasons": {
+      "rate_limit": "quota atteint",
+      "authentication_failed": "connexion expirée",
+      "billing_error": "problème de facturation",
+      "server_error": "erreur du serveur",
+      "unknown": "erreur inconnue"
+    },
+    "polite": {
+      "permission.0": [
+        "Pardon de déranger : {name} aimerait ta permission.",
+        "Excuse-moi, {name} attend ton feu vert."
+      ],
+      "permission.1": [
+        "Sans vouloir insister… {name} attend toujours ta permission ({duration}).",
+        "Si tu as un instant : {name} attend ta permission depuis {duration}."
+      ],
+      "permission.2": [
+        "Je me permets d'insister : {name} est bloquée depuis {duration}."
+      ],
+      "question.0": [
+        "{name} a une petite question pour toi.",
+        "S'il te plaît : {name} te demande quelque chose."
+      ],
+      "question.1": [
+        "{name} attend ta réponse depuis {duration}, si tu as un instant."
+      ],
+      "question.2": [
+        "Vraiment désolé d'insister : {name} t'attend depuis {duration}."
+      ],
+      "failed.0": [
+        "Je suis navré : {name} s'est arrêtée ({reason})."
+      ],
+      "failed.1": [
+        "Petit rappel, avec mes excuses : {name} est toujours à l'arrêt ({reason})."
+      ],
+      "done.0": [
+        "{name} a fini. Merci de ta patience.",
+        "Bonne nouvelle : {name} a terminé son tour."
+      ],
+      "doneBackground": [
+        "{name} a fini son tour. {n} tâche(s) de fond tournent encore."
+      ],
+      "doneMany": [
+        "{n} sessions ont fini : {names}."
+      ],
+      "suspended": [
+        "{name} est suspendue. Tape « fg » dans son terminal pour la réveiller."
+      ],
+      "forgotten": [
+        "{name} n'a rien fait depuis {duration}. Elle garde de la mémoire."
+      ],
+      "forgottenMany": [
+        "{n} sessions n'ont rien fait depuis plus de {duration}. Elles gardent de la mémoire."
+      ],
+      "quota5h": [
+        "Le quota de 5 h est à {pct} %. Il revient à {time}."
+      ],
+      "quota5hHigh": [
+        "Attention, s'il te plaît : quota de 5 h à {pct} %. Retour à {time}."
+      ],
+      "quota7d": [
+        "Le quota de 7 jours est à {pct} %."
+      ],
+      "quota7dHigh": [
+        "Attention, s'il te plaît : quota de 7 jours à {pct} %."
+      ],
+      "quotaBack": [
+        "Le quota de 5 h est revenu. Tu peux relancer."
+      ],
+      "context": [
+        "Le contexte de {name} est plein à {pct} %."
+      ],
+      "contextHigh": [
+        "{name} : contexte à {pct} %. Un résumé (/compact) serait sage."
+      ],
+      "cleared": [
+        "Plus personne ne t'attend. Merci beaucoup !"
+      ],
+      "welcomeBack": [
+        "Bon retour ! Pendant ton absence : {summary}."
+      ],
+      "hello": [
+        "Bonjour ! Je garde un œil sur tes sessions."
+      ],
+      "hookup": [
+        "Me brancher sur Claude Code ?"
+      ],
+      "hookupDone": [
+        "Branché ! Tes sessions de Claude Code me diront tout."
+      ],
+      "hookupFailed": [
+        "Je n’ai pas pu me brancher : {reason}"
+      ],
+      "test": [
+        "Essai réussi : je t'entends bien."
+      ],
+      "sick": [
+        "Je ne me sens pas très bien : je ne vois plus tes sessions."
+      ]
+    },
+    "sober": {
+      "permission.0": [
+        "{name} attend ta permission."
+      ],
+      "permission.1": [
+        "{name} attend ta permission depuis {duration}."
+      ],
+      "permission.2": [
+        "{name} est bloquée depuis {duration}."
+      ],
+      "question.0": [
+        "{name} te pose une question."
+      ],
+      "question.1": [
+        "{name} attend ta réponse depuis {duration}."
+      ],
+      "question.2": [
+        "{name} attend ta réponse depuis {duration}."
+      ],
+      "failed.0": [
+        "{name} s'est arrêtée : {reason}."
+      ],
+      "failed.1": [
+        "{name} est toujours à l'arrêt : {reason}."
+      ],
+      "done.0": [
+        "{name} a fini."
+      ],
+      "doneBackground": [
+        "{name} a fini son tour ; {n} tâche(s) de fond en cours."
+      ],
+      "doneMany": [
+        "{n} sessions ont fini : {names}."
+      ],
+      "suspended": [
+        "{name} est suspendue (« fg » pour la reprendre)."
+      ],
+      "forgotten": [
+        "{name} est inactive depuis {duration}."
+      ],
+      "forgottenMany": [
+        "{n} sessions sont inactives depuis plus de {duration}."
+      ],
+      "quota5h": [
+        "Quota de 5 h : {pct} %. Retour à {time}."
+      ],
+      "quota5hHigh": [
+        "Quota de 5 h : {pct} %. Retour à {time}."
+      ],
+      "quota7d": [
+        "Quota de 7 jours : {pct} %."
+      ],
+      "quota7dHigh": [
+        "Quota de 7 jours : {pct} %."
+      ],
+      "quotaBack": [
+        "Le quota de 5 h est revenu."
+      ],
+      "context": [
+        "Contexte de {name} : {pct} %."
+      ],
+      "contextHigh": [
+        "Contexte de {name} : {pct} %. Pense à /compact."
+      ],
+      "cleared": [
+        "Plus aucune session ne t'attend."
+      ],
+      "welcomeBack": [
+        "Pendant ton absence : {summary}."
+      ],
+      "hello": [
+        "Pacha est en place."
+      ],
+      "hookup": [
+        "Me brancher sur Claude Code ?"
+      ],
+      "hookupDone": [
+        "Branché sur Claude Code."
+      ],
+      "hookupFailed": [
+        "Branchement impossible : {reason}"
+      ],
+      "test": [
+        "Essai réussi."
+      ],
+      "sick": [
+        "Je ne vois plus tes sessions."
+      ]
+    },
+    "buttons": {
+      "hookup": "Brancher",
+      "later": "Plus tard"
+    },
+    "health": {
+      "safe": "mode sans échec",
+      "none": "aucun événement reçu",
+      "last": "dernier événement : {duration}",
+      "noRegistry": "registre des sessions introuvable",
+      "lost": "des événements ont été perdus pendant l'arrêt",
+      "noErrors": "aucune erreur",
+      "errors": "{n} erreur(s)"
+    }
+  },
+  "format": {
+    "now": "à l'instant",
+    "minutes": "{m} min",
+    "hours": "{h} h {mm}",
+    "dayHours": "{d} j {h} h",
+    "days": "{d} j",
+    "quote": [
+      "« ",
+      " »"
+    ],
+    "list": ", ",
+    "detail": " : "
+  },
+  "ui": {
+    "bubble.seen": "Vu",
+    "common.close": "Fermer",
+    "table.title": "Sessions",
+    "table.empty": "Aucune session en vue.",
+    "table.more": "… et {n} autres",
+    "table.play": "Jouer au laser",
+    "table.allSeen": "Tout vu",
+    "table.home": "Dans son coin",
+    "table.settings": "Réglages",
+    "table.quit": "Quitter",
+    "settings.refused": "Le système n'a pas pris la demande en compte.",
+    "table.quota": "Quota - {parts}",
+    "table.quotaPart": "{label} : {pct} %",
+    "quota.5h": "5 h",
+    "quota.7d": "7 j",
+    "settings.title": "Réglages",
+    "settings.startup": "Lancer à l'ouverture de session",
+    "settings.hookup": "Brancher sur Claude Code",
+    "settings.hooked": "Branché sur Claude Code",
+    "settings.coat": "Pelage",
+    "settings.pattern": "Motif",
+    "settings.sound": "Sons",
+    "settings.volume": "Volume",
+    "settings.close": "Fermeture auto",
+    "settings.never": "Jamais",
+    "settings.seconds": "{n} s",
+    "settings.minutes": "{n} min",
+    "settings.back": "Retour",
+    "settings.language": "Langue",
+    "coat.taupe": "Taupe",
+    "coat.black": "Noir",
+    "coat.blue-grey": "Gris bleu",
+    "coat.ginger": "Roux",
+    "coat.cream": "Crème",
+    "coat.chocolate": "Chocolat",
+    "pattern.spots": "Taches",
+    "pattern.plain": "Uni",
+    "pattern.tabby": "Tigré",
+    "pattern.siamese": "Siamois",
+    "pattern.tuxedo": "Smoking",
+    "pattern.calico": "Tricolore"
+  }
+}

@@ -3,27 +3,25 @@ import {defer, readText} from './env.js';
 import {T0} from './fixtures.js';
 
 export const PATHS = {
-    runtime: '/run/chat-meme',
-    config: '/config/chat-meme',
-    state: '/state/chat-meme',
-    events: '/run/chat-meme/events',
-    status: '/run/chat-meme/status',
-    snapshot: '/run/chat-meme/state.json',
-    health: '/run/chat-meme/health.json',
-    overflow: '/run/chat-meme/overflow',
-    marker: '/state/chat-meme/starting',
-    stop: '/config/chat-meme/stop',
-    prefs: '/config/chat-meme/prefs.json',
-    userSettings: '/config/chat-meme/settings.json',
-    portraits: '/config/chat-meme/portraits',
+    runtime: '/run/pacha',
+    config: '/config/pacha',
+    state: '/state/pacha',
+    events: '/run/pacha/events',
+    status: '/run/pacha/status',
+    snapshot: '/run/pacha/state.json',
+    health: '/run/pacha/health.json',
+    overflow: '/run/pacha/overflow',
+    marker: '/state/pacha/starting',
+    stop: '/config/pacha/stop',
+    prefs: '/config/pacha/prefs.json',
+    userSettings: '/config/pacha/settings.json',
     registry: '/home/.claude/sessions',
     data: '/app/data',
-    images: '/app/images',
 };
 
 const DATA = {
     settings: readText(import.meta.url, '../../data/settings.json'),
-    languages: Object.fromEntries(['fr', 'en', 'ja'].map(code => [code, readText(import.meta.url, `../../data/langues/${code}.json`)])),
+    languages: Object.fromEntries(['fr', 'en', 'ja'].map(code => [code, readText(import.meta.url, `../../data/languages/${code}.json`)])),
 };
 
 export function settle() {
@@ -42,7 +40,7 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
     const watchers = [];
     const alarms = [];
     const platform = {
-        version: 'essai',
+        version: 'test',
         paths: PATHS,
         time: T0,
         localeName: 'fr_FR.UTF-8',
@@ -53,12 +51,8 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
         warnings: [],
         failures: [],
         processes: new Map(),
-        portraits: {},
-        went: [],
         views: [],
         stops: 0,
-        dnd: false,
-        dndWatchers: [],
         failing: [],
         reads: 0,
 
@@ -110,7 +104,7 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
             async writeText(path, text, cancel) {
                 platform._access('writeText', path, cancel);
                 if (!folders.has(parentOf(path)))
-                    throw new Error(`dossier absent pour ${path}`);
+                    throw new Error(`missing folder for ${path}`);
                 files.set(path, {text, mtime: platform.time});
             },
             async remove(path) {
@@ -133,9 +127,9 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
         },
         _access(operation, path, cancel) {
             if (cancel?.cancelled)
-                throw new Cancelled('annulé');
+                throw new Cancelled('cancelled');
             if (platform.failing.some(rule => rule(operation, path)))
-                throw new Error(`panne simulée : ${operation} ${path}`);
+                throw new Error(`simulated failure: ${operation} ${path}`);
         },
 
         createScheduler: onError => new Scheduler(onError, {
@@ -201,27 +195,6 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
             platform._access('processInfo', String(pid), cancel);
             return platform.processes.has(pid) ? platform.processes.get(pid) : {state: 'running', startTime: null, ppid: 1};
         },
-        quiet: {
-            get: () => platform.dnd,
-            watch(callback) {
-                platform.dndWatchers.push(callback);
-                return () => {
-                    platform.dndWatchers = platform.dndWatchers.filter(other => other !== callback);
-                };
-            },
-        },
-        setDnd(value) {
-            platform.dnd = value;
-            for (const callback of [...platform.dndWatchers])
-                callback(value);
-        },
-        async goTo(line, settings) {
-            platform.went.push({line, settings});
-        },
-        async findPortraits(cancel) {
-            platform._access('findPortraits', PATHS.portraits, cancel);
-            return platform.portraits;
-        },
         createView(options) {
             const view = {
                 options,
@@ -239,7 +212,6 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
                 resetHome: () => view.calls.push('resetHome'),
                 applySettings: settings => view.calls.push(['applySettings', settings]),
                 applyPrefs: prefs => view.calls.push(['applyPrefs', prefs]),
-                setPortraits: portraits => view.calls.push(['setPortraits', portraits]),
                 destroy() {
                     view.destroyed = true;
                 },
@@ -252,29 +224,14 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
             platform.stops++;
         },
     };
-    platform.history = {
-        entries: [],
-        clears: 0,
-        add: effect => platform.history.entries.push(effect),
-        clear() {
-            platform.history.clears++;
-            platform.history.entries = [];
-        },
-    };
     if (minimal) {
         delete platform.createCancel;
         delete platform.isCancelled;
         delete platform.stopped;
-        platform.quiet = {
-            get: async () => platform.dnd,
-            watch(callback) {
-                platform.dndWatchers.push(callback);
-            },
-        };
     }
     platform.put(`${PATHS.data}/settings.json`, DATA.settings);
     for (const [code, content] of Object.entries(DATA.languages))
-        platform.put(`${PATHS.data}/langues/${code}.json`, content);
+        platform.put(`${PATHS.data}/languages/${code}.json`, content);
     if (registry)
         platform.mkdir(PATHS.registry);
     return platform;

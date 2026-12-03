@@ -1,6 +1,6 @@
 {
-  "name": "chat-meme",
+  "name": "pacha",
   "private": true,
-  "description": "Un chat-meme au bord de l'écran, porte-parole des sessions Claude Code.",
+  "description": "A desktop cat that watches over your Claude Code sessions.",
   "type": "module"
 }

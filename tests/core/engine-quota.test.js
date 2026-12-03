@@ -13,14 +13,14 @@ function fiveHour(pct, resetsAt = R1) {
     return {fiveHour: {pct, resetsAt}};
 }
 
-test('le premier relevé de quota sert de point de départ, sans bulle', () => {
+test('the first quota reading is the starting point, without a bubble', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(80)), T0);
     assert.equal(bubbles(advance(engine, T0 + 10000)).length, 0);
     assert.equal(engine.view(T0 + 10000).quota.fiveHour.pct, 80);
 });
 
-test('franchir un seuil de quota produit une bulle, une seule fois', () => {
+test('crossing a quota step produces a bubble, only once', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(40)), T0);
     engine.statusInfo(status(A, fiveHour(51)), T0 + 1000);
@@ -33,14 +33,14 @@ test('franchir un seuil de quota produit une bulle, une seule fois', () => {
     assert.equal(bubbles(advance(engine, T0 + 90000)).length, 1);
 });
 
-test('le seuil haut du quota donne une bulle d\'alerte', () => {
+test('the high quota threshold gives an alert bubble', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(80)), T0);
     engine.statusInfo(status(A, fiveHour(91)), T0 + 1000);
     assert.deepEqual(bubbles(advance(engine, T0 + 20000)).map(b => b.kind), ['quota5hHigh']);
 });
 
-test('une nouvelle fenêtre de quota réarme les seuils sans bulle', () => {
+test('a new quota window rearms the steps without a bubble', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(80)), T0);
     engine.statusInfo(status(A, fiveHour(10, R2)), R1 + 60000);
@@ -49,7 +49,7 @@ test('une nouvelle fenêtre de quota réarme les seuils sans bulle', () => {
     assert.deepEqual(bubbles(advance(engine, R1 + 240000)).map(b => b.kind), ['quota5h']);
 });
 
-test('pour une même fenêtre, le quota retenu est le plus élevé des sessions', () => {
+test('for the same window, the quota kept is the highest among the sessions', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(20)), T0);
     engine.statusInfo(status(B, fiveHour(35)), T0 + 100);
@@ -57,21 +57,21 @@ test('pour une même fenêtre, le quota retenu est le plus élevé des sessions'
     assert.equal(engine.view(T0 + 300).quota.fiveHour.pct, 35);
 });
 
-test('le relevé périmé d\'une session au repos ne fait pas reculer la fenêtre', () => {
+test('the stale reading of an idle session does not move the window back', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(10, R2)), R1 + 60000);
     engine.statusInfo(status(B, fiveHour(95, R1)), R1 + 61000);
     assert.equal(engine.view(R1 + 62000).quota.fiveHour.pct, 10);
 });
 
-test('après l\'heure de retour, le quota affiché est marqué ancien', () => {
+test('after the reset time, the quota shown is marked stale', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(40)), T0);
     assert.equal(engine.view(T0 + 1000).quota.fiveHour.stale, false);
     assert.equal(engine.view(R1 + 1000).quota.fiveHour.stale, true);
 });
 
-test('quand un quota élevé revient, le chat le dit à l\'heure du retour', () => {
+test('when a high quota resets, the cat says so at the reset time', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(80)), T0);
     engine.statusInfo(status(A, fiveHour(92)), T0 + 1000);
@@ -80,7 +80,7 @@ test('quand un quota élevé revient, le chat le dit à l\'heure du retour', () 
     assert.deepEqual(shown.map(b => b.kind), ['quotaBack']);
 });
 
-test('un arrêt pour quota atteint annonce aussi le retour du quota', () => {
+test('a stop on a reached quota also announces the quota reset', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(60)), T0);
     engine.hookEvent(hook(A, 'StopFailure', {error: 'rate_limit'}), T0 + 1000);
@@ -88,14 +88,14 @@ test('un arrêt pour quota atteint annonce aussi le retour du quota', () => {
     assert.ok(shown.includes('quotaBack'), shown.join(','));
 });
 
-test('le quota de 7 jours a ses propres seuils', () => {
+test('the 7-day quota has its own steps', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, {sevenDay: {pct: 70, resetsAt: WEEK}}), T0);
     engine.statusInfo(status(A, {sevenDay: {pct: 76, resetsAt: WEEK}}), T0 + 1000);
     assert.deepEqual(bubbles(advance(engine, T0 + 20000)).map(b => b.kind), ['quota7d']);
 });
 
-test('le contexte qui franchit un seuil produit une bulle pour la session', () => {
+test('context crossing a step produces a bubble for the session', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
     engine.statusInfo(status(A, {contextPct: 60}), T0);
@@ -106,7 +106,7 @@ test('le contexte qui franchit un seuil produit une bulle pour la session', () =
     assert.match(shown[0].lines[0], /72 %/);
 });
 
-test('le seuil haut du contexte conseille un résumé', () => {
+test('the high context threshold advises a summary', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
     engine.statusInfo(status(A, {contextPct: 80}), T0);
@@ -114,7 +114,7 @@ test('le seuil haut du contexte conseille un résumé', () => {
     assert.deepEqual(bubbles(advance(engine, T0 + 20000)).map(b => b.kind), ['contextHigh']);
 });
 
-test('après un compactage, les seuils de contexte sont réarmés', () => {
+test('after a compaction, the context steps are rearmed', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
     engine.statusInfo(status(A, {contextPct: 60}), T0);
@@ -125,14 +125,14 @@ test('après un compactage, les seuils de contexte sont réarmés', () => {
     assert.equal(bubbles(advance(engine, T0 + 60000)).length, 1);
 });
 
-test('le contexte d\'une session inconnue du chat est ignoré', () => {
+test('the context of a session unknown to the cat is ignored', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, {contextPct: 60}), T0);
     engine.statusInfo(status(A, {contextPct: 99}), T0 + 1000);
     assert.equal(bubbles(advance(engine, T0 + 20000)).length, 0);
 });
 
-test('une session suspendue est annoncée une fois', () => {
+test('a suspended session is announced once', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     engine.processInfo(111, {state: 'stopped', startTime: '1000', ppid: 1}, T0 + 100);
@@ -141,7 +141,7 @@ test('une session suspendue est annoncée une fois', () => {
     assert.equal(bubbles(advance(engine, T0 + 60000)).length, 0);
 });
 
-test('une session inactive est signalée quand elle franchit le seuil', () => {
+test('an idle session is reported when it crosses the threshold', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111, {status: 'idle', statusUpdatedAt: T0}), T0);
     assert.equal(bubbles(advance(engine, T0 + SETTINGS.forgottenMs - 1000)).length, 0);
@@ -150,7 +150,7 @@ test('une session inactive est signalée quand elle franchit le seuil', () => {
     assert.match(shown[0].lines[0], /6 h/);
 });
 
-test('plusieurs sessions inactives donnent une seule bulle', () => {
+test('several idle sessions give a single bubble', () => {
     const engine = newEngine();
     for (const [id, pid] of [[A, 111], [B, 222], [C, 333]])
         engine.registryRecord(record(id, pid, {status: 'idle', statusUpdatedAt: T0}), T0);
@@ -159,14 +159,14 @@ test('plusieurs sessions inactives donnent une seule bulle', () => {
     assert.match(shown[0].lines[0], /^3 sessions/);
 });
 
-test('une session déjà inactive depuis longtemps au premier relevé est signalée une seule fois', () => {
+test('a session already idle for a long time at the first reading is reported only once', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111, {status: 'idle', statusUpdatedAt: T0 - 8 * 3600000}), T0);
     assert.deepEqual(bubbles(advance(engine, T0 + 10000)).map(b => b.kind), ['forgotten']);
     assert.equal(bubbles(advance(engine, T0 + 5 * 3600000)).length, 0);
 });
 
-test('deux bulles de sessions inactives sont espacées du délai prévu', () => {
+test('two idle session bubbles are spaced by the set delay', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111, {status: 'idle', statusUpdatedAt: T0}), T0);
     engine.registryRecord(record(B, 222, {status: 'idle', statusUpdatedAt: T0 + 600000}), T0 + 600000);
@@ -178,7 +178,7 @@ test('deux bulles de sessions inactives sont espacées du délai prévu', () => 
     assert.equal(later.length, 1);
 });
 
-test('le retour du quota n\'est annoncé qu\'une fois, même si d\'anciens relevés reviennent', () => {
+test('the quota reset is announced only once, even if old readings come back', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(80)), T0);
     engine.statusInfo(status(A, fiveHour(92)), T0 + 1000);
@@ -189,7 +189,7 @@ test('le retour du quota n\'est annoncé qu\'une fois, même si d\'anciens relev
     assert.equal(bubbles(advance(engine, R1 + 600000)).length, 0);
 });
 
-test('un arrêt pour quota atteint n\'annonce pas le retour d\'une fenêtre déjà passée', () => {
+test('a stop on a reached quota does not announce the reset of a window already past', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(60)), T0);
     engine.hookEvent(hook(A, 'StopFailure', {error: 'rate_limit'}), R1 + 60000);
@@ -197,7 +197,7 @@ test('un arrêt pour quota atteint n\'annonce pas le retour d\'une fenêtre déj
     assert.ok(!kinds.includes('quotaBack'), kinds.join(','));
 });
 
-test('après un arrêt pour quota, le retour est annoncé à l\'heure donnée par le relevé suivant', () => {
+test('after a quota stop, the reset is announced at the time given by the next reading', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, fiveHour(60)), T0);
     engine.hookEvent(hook(A, 'StopFailure', {error: 'rate_limit'}), R1 + 60000);
@@ -206,7 +206,7 @@ test('après un arrêt pour quota, le retour est annoncé à l\'heure donnée pa
     assert.equal(kinds.filter(kind => kind === 'quotaBack').length, 1, kinds.join(','));
 });
 
-test('le retour du quota tombé pendant un verrouillage est annoncé au retour', () => {
+test('a quota reset that happened while the screen was locked is announced on return', () => {
     const first = newEngine();
     first.statusInfo(status(A, fiveHour(80)), T0);
     first.statusInfo(status(A, fiveHour(96)), T0 + 1000);
@@ -220,7 +220,7 @@ test('le retour du quota tombé pendant un verrouillage est annoncé au retour',
     assert.deepEqual(bubbles(advance(second, R1 + 960000)).map(b => b.kind), ['quotaBack']);
 });
 
-test('quand c\'est le quota de 7 jours qui bloque, le chat n\'annonce pas le retour du quota de 5 h', () => {
+test('when the 7-day quota is the one blocking, the cat does not announce the 5-hour quota reset', () => {
     const engine = newEngine();
     engine.statusInfo(status(A, {fiveHour: {pct: 30, resetsAt: R1}, sevenDay: {pct: 100, resetsAt: WEEK}}), T0);
     engine.hookEvent(hook(A, 'StopFailure', {error: 'rate_limit'}), T0 + 1000);

@@ -1,4 +1,4 @@
-const host = globalThis.__chatMemeTestHost;
+const host = globalThis.__pachaTestHost;
 
 export const isNode = false;
 export const engineName = host.engine;

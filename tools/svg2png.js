@@ -10,4 +10,4 @@ if (background) {
 } else {
     drawing.savev(target, 'png', [], []);
 }
-print(`${target} : ${drawing.get_width()}x${drawing.get_height()}`);
+print(`${target}: ${drawing.get_width()}x${drawing.get_height()}`);

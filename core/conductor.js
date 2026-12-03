@@ -1,7 +1,7 @@
 import {Engine} from './engine.js';
 import {lastAiTitle, parseHook, parseRegistry, parseStatus} from './reader.js';
 import {mergePhrases, mergeSettings} from './settings.js';
-import {FORMAT_FR, cleanFormat, fill, formatDuration} from './text.js';
+import {FALLBACK_FORMAT, cleanFormat, fill, formatDuration} from './text.js';
 
 const EVENT_MAX = 1048576;
 const SMALL_MAX = 65536;
@@ -21,10 +21,10 @@ const VIEW_PREFS = {coat: null, pattern: null, sound: true, volume: 50, closeMs:
 
 export const LANGUAGES = Object.freeze(['fr', 'en', 'ja']);
 const SOURCE_LANGUAGE = 'fr';
-const HEALTH_FR = {
-    safe: 'mode sans échec', none: 'aucun événement reçu', last: 'dernier événement : {duree}',
-    noRegistry: 'registre des sessions introuvable', lost: 'des événements ont été perdus pendant l\'arrêt',
-    noErrors: 'aucune erreur', errors: '{n} erreur(s)',
+const FALLBACK_HEALTH = {
+    safe: 'safe mode', none: 'no event received', last: 'last event: {duration}',
+    noRegistry: 'session registry not found', lost: 'events were lost while stopped',
+    noErrors: 'no errors', errors: '{n} error(s)',
 };
 const FALLBACK_LANGUAGE = 'en';
 
@@ -62,13 +62,8 @@ function validHome(value) {
     return {screen, fraction: value.fraction};
 }
 const REGISTRY_FILE = /^(\d+)\.json$/;
-const CONFIG_FILES = ['settings.json', 'stop', 'portraits'];
-const USER_LANGUAGE = /^langue-[a-z]{2}\.json$/;
-const HISTORY_KINDS = new Set([
-    'permission', 'question', 'failed', 'done', 'doneMany', 'welcomeBack', 'suspended',
-    'forgotten', 'forgottenMany', 'quota5h', 'quota5hHigh', 'quota7d', 'quota7dHigh',
-    'quotaBack', 'context', 'contextHigh',
-]);
+const CONFIG_FILES = ['settings.json', 'stop'];
+const USER_LANGUAGE = /^language-[a-z]{2}\.json$/;
 
 function isObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -100,8 +95,6 @@ export class Conductor {
         this._scheduler = null;
         this._settings = null;
         this._watches = [];
-        this._portraitsWatch = null;
-        this._portraitsBlind = false;
         this._errors = 0;
         this._lastError = null;
         this._safe = false;
@@ -150,10 +143,6 @@ export class Conductor {
         return this._watches;
     }
 
-    get portraitsWatch() {
-        return this._portraitsWatch;
-    }
-
     start() {
         if (this._started)
             return;
@@ -165,9 +154,6 @@ export class Conductor {
         this._cancel = platform.createCancel ? platform.createCancel() : null;
         this._scheduler = platform.createScheduler(error => this._onError(error));
         this._watches = [];
-        this._portraitsWatch = null;
-        this._portraitsBlind = false;
-        this._stopQuietWatch = null;
         this._chain = Promise.resolve();
         this._registryPending = new Set();
         this._replaying = false;
@@ -175,9 +161,7 @@ export class Conductor {
         this._lastError = null;
         this._spin = 0;
         this._pauses = 0;
-        this._historyBroken = false;
         this._safe = false;
-        this._systemQuiet = false;
         this._manualQuiet = false;
         this._health = {
             startedAt: this._now(), lastEventAt: null, lastRegistryAt: null,
@@ -193,11 +177,6 @@ export class Conductor {
         for (const watch of this._watches)
             this._quietly(() => watch.cancel());
         this._watches = [];
-        this._portraitsWatch = null;
-        this._portraitsBlind = false;
-        if (this._stopQuietWatch)
-            this._quietly(this._stopQuietWatch);
-        this._stopQuietWatch = null;
         this._scheduler?.destroy();
         if (wasBooted) {
             const marker = this._paths.marker;
@@ -208,7 +187,6 @@ export class Conductor {
                 this._files.writeText(this._paths.health, JSON.stringify(this._healthReport(false))).catch(() => {});
             }
         }
-        this._forgetHistory();
         if (this._view)
             this._quietly(() => this._view.destroy());
         this._view = null;
@@ -229,7 +207,7 @@ export class Conductor {
         if (!this._alive)
             return;
         if (stopKind !== null) {
-            this._platform.log(`[chat-meme] à l'arrêt : le fichier ${paths.stop} existe`);
+            this._platform.log(`[pacha] stopped: the file ${paths.stop} exists`);
             this.stop();
             return;
         }
@@ -241,17 +219,15 @@ export class Conductor {
             return;
 
         const platform = this._platform;
-        const [defaults, userSettings, prefs, saved, marker, portraits, registryKind, overflow, systemQuiet, locale, startLanguage] =
+        const [defaults, userSettings, prefs, saved, marker, registryKind, overflow, locale, startLanguage] =
             await Promise.all([
                 this._readJson(`${paths.data}/settings.json`, SMALL_MAX),
                 this._readJson(paths.userSettings, SMALL_MAX),
                 this._readJson(paths.prefs, SMALL_MAX),
                 this._readJson(paths.snapshot, SNAPSHOT_MAX),
                 queued(() => files.readBounded(paths.marker, 64, null)),
-                platform.findPortraits(cancel),
                 files.kind(paths.registry, cancel),
                 files.kind(paths.overflow, cancel),
-                platform.quiet.get(),
                 platform.locale?.(),
                 platform.defaultLanguage?.(),
             ]);
@@ -264,7 +240,7 @@ export class Conductor {
         if (!this._alive)
             return;
         if (!isObject(defaults) || language === null)
-            throw new Error('fichiers de données du chat illisibles');
+            throw new Error('unreadable cat data files');
         this._defaults = defaults;
         this._settings = mergeSettings(defaults, userSettings);
         this._health.registryFound = registryKind === 'folder';
@@ -279,7 +255,7 @@ export class Conductor {
             queued(() => files.remove(paths.marker)).catch(() => {});
         });
         if (this._safe)
-            this._platform.warn('[chat-meme] mode sans échec : le démarrage précédent a été interrompu');
+            this._platform.warn('[pacha] safe mode: the previous start was interrupted');
 
         this._words = language;
         this._engine = new Engine({settings: this._settings, ...language});
@@ -287,16 +263,14 @@ export class Conductor {
         this._engine.beginReplay();
         this._replaying = true;
         this._manualQuiet = this._prefs.quiet === true;
-        this._systemQuiet = systemQuiet === true;
         this._engine.setEnvironment({
             discreet: this._prefs.discreet === true,
-            quiet: this._manualQuiet || this._systemQuiet,
+            quiet: this._manualQuiet,
             closeMs: this._viewPrefs().closeMs,
         }, this._now());
 
         this._view = platform.createView({
             settings: plain(this._settings),
-            portraits,
             safe: this._safe,
             home: validHome(this._prefs.home),
             prefs: this._viewPrefs(),
@@ -304,7 +278,6 @@ export class Conductor {
             onError: error => this._onError(error),
             describeHealth: () => this._describeHealth(),
         });
-        this._watchQuiet();
         this._watchEvents();
         this._watchRegistry();
         this._watchConfig();
@@ -343,7 +316,7 @@ export class Conductor {
     }
 
     _quietly(operation) {
-        this._call(operation, error => this._platform.warn(`[chat-meme] ${error?.message ?? error}`));
+        this._call(operation, error => this._platform.warn(`[pacha] ${error?.message ?? error}`));
     }
 
     async _readJson(path, max) {
@@ -377,7 +350,7 @@ export class Conductor {
         this._errors++;
         this._lastError = String(error?.message ?? error).slice(0, 300);
         if (this._errors <= 10)
-            this._platform.warn(`[chat-meme] erreur ${this._errors} : ${this._lastError}\n${error?.stack ?? ''}`);
+            this._platform.warn(`[pacha] error ${this._errors}: ${this._lastError}\n${error?.stack ?? ''}`);
         if (!this._alive)
             return;
         if (this._errors === ERRORS_SICK && this._engine) {
@@ -386,10 +359,10 @@ export class Conductor {
                 this._engine.command('sick', this._now());
                 this.pump();
             } catch (failure) {
-                this._platform.warn(`[chat-meme] ${failure.message}`);
+                this._platform.warn(`[pacha] ${failure.message}`);
             }
         } else if (this._errors >= ERRORS_STOP) {
-            this._platform.warn('[chat-meme] trop d\'erreurs : le chat s\'arrête jusqu\'au prochain démarrage');
+            this._platform.warn('[pacha] too many errors: the cat stops until the next start');
             this.stop();
         }
     }
@@ -397,7 +370,7 @@ export class Conductor {
     _fatal(error) {
         if (this._isCancelled(error))
             return;
-        this._platform.error(`[chat-meme] démarrage impossible : ${error?.message ?? error}\n${error?.stack ?? ''}`);
+        this._platform.error(`[pacha] cannot start: ${error?.message ?? error}\n${error?.stack ?? ''}`);
         this._lastError = String(error?.message ?? error).slice(0, 300);
         this.stop();
     }
@@ -420,8 +393,6 @@ export class Conductor {
             return;
         watch.cancel();
         this._watches = this._watches.filter(other => other !== watch);
-        if (this._portraitsWatch === watch)
-            this._portraitsWatch = null;
     }
 
     _pause(delay) {
@@ -443,7 +414,7 @@ export class Conductor {
         } else {
             this._spin = next - time < 20 ? this._spin + 1 : 0;
             if (this._spin === 21)
-                this._onError(new Error('échéances trop rapprochées : moteur ralenti'));
+                this._onError(new Error('deadlines too close together: engine slowed down'));
             this._scheduler.set('engine', this._spin > 20 ? time + 5000 : next, () => {
                 if (!this._alive || !this._engine)
                     return;
@@ -466,7 +437,6 @@ export class Conductor {
         switch (effect.type) {
         case 'bubble':
             this._view.showBubble(effect);
-            this._remember(effect);
             break;
         case 'hideBubble':
             this._view.hideBubble(effect.id);
@@ -653,7 +623,7 @@ export class Conductor {
                 this._engine.sessionTitle(record.sessionId, title, this._now());
         } catch (error) {
             if (!this._platform.isCancelled?.(error))
-                this._platform.warn(`[chat-meme] titre de session illisible : ${error?.message ?? error}`);
+                this._platform.warn(`[pacha] unreadable session title: ${error?.message ?? error}`);
         }
     }
 
@@ -681,18 +651,8 @@ export class Conductor {
         this._health.lastRegistryAt = this._now();
     }
 
-    _watchQuiet() {
-        this._stopQuietWatch = this._platform.quiet.watch(this._guard(value => {
-            if (!this._engine)
-                return;
-            this._systemQuiet = value === true;
-            this._syncQuiet();
-            this.pump();
-        })) ?? null;
-    }
-
     _syncQuiet() {
-        this._engine.setEnvironment({quiet: this._systemQuiet || this._manualQuiet}, this._now());
+        this._engine.setEnvironment({quiet: this._manualQuiet}, this._now());
     }
 
     _watchConfig() {
@@ -703,42 +663,19 @@ export class Conductor {
             if (CONFIG_FILES.includes(change.name) || USER_LANGUAGE.test(change.name))
                 reload();
         });
-        this._reload = reload;
-        this._watchPortraits().catch(error => this._onError(error));
-    }
-
-    async _watchPortraits() {
-        const present = await this._files.kind(this._paths.portraits, this._cancel) === 'folder';
-        if (!this._alive)
-            return;
-        if (!present) {
-            if (this._portraitsWatch)
-                this._unwatch(this._portraitsWatch);
-        } else if (!this._portraitsWatch) {
-            try {
-                this._portraitsWatch = this._watch(this._paths.portraits, () => this._reload());
-                this._portraitsBlind = false;
-            } catch (error) {
-                if (!this._portraitsBlind)
-                    this._platform.warn(`[chat-meme] dossier des portraits non surveillé : ${error?.message ?? error}`);
-                this._portraitsBlind = true;
-            }
-        }
     }
 
     async _reloadConfig() {
         if (await this._files.kind(this._paths.stop, this._cancel) !== null) {
             if (this._alive) {
-                this._platform.log('[chat-meme] arrêt demandé par le fichier stop');
+                this._platform.log('[pacha] stop requested by the stop file');
                 this.stop();
             }
             return;
         }
-        const [userSettings, language, portraits] = await Promise.all([
+        const [userSettings, language] = await Promise.all([
             this._readJson(this._paths.userSettings, SMALL_MAX),
             this._loadLanguage(),
-            this._platform.findPortraits(this._cancel),
-            this._watchPortraits(),
         ]);
         if (!this._alive || !this._engine)
             return;
@@ -747,7 +684,6 @@ export class Conductor {
             this._words = language;
         this._engine.configure({settings: this._settings, ...(language ?? {})});
         this._view.applySettings(plain(this._settings));
-        this._view.setPortraits(portraits);
         this.pump();
     }
 
@@ -772,9 +708,9 @@ export class Conductor {
         const code = this._language();
         const read = name => this._readJson(name, SMALL_MAX);
         const [source, shipped, personal] = await Promise.all([
-            read(`${this._paths.data}/langues/${SOURCE_LANGUAGE}.json`),
-            code === SOURCE_LANGUAGE ? null : read(`${this._paths.data}/langues/${code}.json`),
-            read(`${this._paths.config}/langue-${code}.json`),
+            read(`${this._paths.data}/languages/${SOURCE_LANGUAGE}.json`),
+            code === SOURCE_LANGUAGE ? null : read(`${this._paths.data}/languages/${code}.json`),
+            read(`${this._paths.config}/language-${code}.json`),
         ]);
         if (!isObject(source) || !isObject(source.phrases))
             return null;
@@ -826,7 +762,7 @@ export class Conductor {
             return;
         const ok = result?.ok === true;
         const reason = String(result?.message ?? '').slice(0, 200);
-        this._engine.command(ok ? 'hookupDone' : 'hookupFailed', this._now(), {raison: reason});
+        this._engine.command(ok ? 'hookupDone' : 'hookupFailed', this._now(), {reason: reason});
         if (ok) {
             this._hooked = true;
             this._view.applyPrefs?.(this._viewPrefs());
@@ -855,8 +791,6 @@ export class Conductor {
             this._syncQuiet();
         } else if (key === 'discreet') {
             this._engine.setEnvironment({discreet: value === true}, this._now());
-            if (value === true)
-                this._forgetHistory();
         }
         this._files.writeText(this._paths.prefs, JSON.stringify(this._prefs)).catch(error => this._onError(error));
     }
@@ -882,12 +816,6 @@ export class Conductor {
         case 'pet':
             this._engine.action(action, time);
             break;
-        case 'go': {
-            this._engine.action({type: 'seen', sessionId: action.sessionId}, time);
-            const line = this._engine.view(time).sessions.find(session => session.id === action.sessionId) ?? null;
-            this._call(() => this._platform.goTo(line, plain(this._settings), this._cancel), error => this._onError(error));
-            break;
-        }
         case 'quiet':
         case 'discreet':
             this._setPreference(action.type, action.value);
@@ -936,27 +864,14 @@ export class Conductor {
         }
     }
 
-    _remember(effect) {
-        if (this._historyBroken || !HISTORY_KINDS.has(effect.kind))
-            return;
-        this._call(() => this._platform.history.add(effect), error => {
-            this._historyBroken = true;
-            this._onError(error);
-        });
-    }
-
-    _forgetHistory() {
-        this._quietly(() => this._platform.history.clear());
-    }
-
     _describeHealth() {
-        const words = {...HEALTH_FR, ...(this._words?.phrases?.health ?? {})};
-        const format = this._words?.format ?? FORMAT_FR;
+        const words = {...FALLBACK_HEALTH, ...(this._words?.phrases?.health ?? {})};
+        const format = this._words?.format ?? FALLBACK_FORMAT;
         const parts = [];
         if (this._safe)
             parts.push(words.safe);
         const last = this._health.lastEventAt;
-        parts.push(last === null ? words.none : fill(words.last, {duree: formatDuration(this._now() - last, format)}));
+        parts.push(last === null ? words.none : fill(words.last, {duration: formatDuration(this._now() - last, format)}));
         if (!this._health.registryFound)
             parts.push(words.noRegistry);
         if (this._health.overflow)

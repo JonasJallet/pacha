@@ -5,8 +5,8 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 
-export const OUT = GLib.getenv('CHAT_MEME_TEST_OUT');
-export const ROOT = GLib.getenv('CHAT_MEME_TEST_ROOT');
+export const OUT = GLib.getenv('PACHA_TEST_OUT');
+export const ROOT = GLib.getenv('PACHA_TEST_ROOT');
 
 export const sleep = Scripting.sleep;
 
@@ -19,16 +19,16 @@ export async function waitFor(condition, timeout = 5000, label = '') {
             return true;
         await sleep(50);
     }
-    throw new Error(`Attente dépassée : ${label || condition}`);
+    throw new Error(`Timed out: ${label || condition}`);
 }
 
 export async function settle() {
     await Scripting.disableHelperAutoExit();
     Shell.PerfLog.get_default().set_enabled(false);
-    await waitFor(() => !Main.layoutManager._startingUp, 20000, 'démarrage du Shell');
+    await waitFor(() => !Main.layoutManager._startingUp, 20000, 'Shell startup');
     if (Main.overview.visible)
         Main.overview.hide();
-    await waitFor(() => !Main.overview.visible, 5000, 'sortie de la vue d\'ensemble');
+    await waitFor(() => !Main.overview.visible, 5000, 'leaving the overview');
     await sleep(300);
 }
 
@@ -66,8 +66,8 @@ export function memory() {
 export function finish() {
     report.notes.memory = memory();
     const failed = report.checks.filter(c => !c.ok);
-    report.summary = `${report.checks.length - failed.length}/${report.checks.length} contrôles réussis`;
+    report.summary = `${report.checks.length - failed.length}/${report.checks.length} checks passed`;
     GLib.file_set_contents(`${OUT}/report.json`, JSON.stringify(report, null, 1));
     if (failed.length > 0)
-        throw new Error(`Contrôles en échec : ${failed.map(c => c.label).join(' ; ')}`);
+        throw new Error(`Failed checks: ${failed.map(c => c.label).join('; ')}`);
 }

@@ -8,7 +8,7 @@ export async function run() {
     await settle();
     const monitor = Main.layoutManager.primaryMonitor;
     note('monitor', `${monitor.width}x${monitor.height}`);
-    check('un écran de test existe', monitor.width > 0);
+    check('a test screen exists', monitor.width > 0);
     await capture('probe');
     finish();
 }

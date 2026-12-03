@@ -1,0 +1,229 @@
+use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
+use resvg::usvg;
+
+use crate::skin::{Layer, Model, Values};
+
+pub const BADGE_AT: (f32, f32) = (320.0, 98.0);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct View {
+    pub scale: f32,
+    pub dx: f32,
+    pub dy: f32,
+    pub flip: bool,
+    pub turn: f32,
+}
+
+impl View {
+    pub fn framed(scale: f32, top: f32, spare: f32, flip: bool) -> View {
+        View { scale, dx: if flip { spare * scale } else { 0.0 }, dy: top * scale, flip, turn: 0.0 }
+    }
+
+    pub fn x(&self, model: &Model, x: f32) -> f32 {
+        self.dx + (if self.flip { model.canvas.0 - x } else { x }) * self.scale
+    }
+}
+
+pub struct Painter {
+    tree: usvg::Tree,
+}
+
+pub const SPRITE_PAD: u32 = 2;
+
+pub struct Sprite {
+    pub layer: Layer,
+    pub part: usize,
+    pub bounds: (f32, f32, f32, f32),
+    pub pixmap: Pixmap,
+}
+
+pub struct Sprites {
+    pub scale: f32,
+    pub items: Vec<Sprite>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Quad {
+    pub sprite: usize,
+    pub transform: Transform,
+    pub alpha: f32,
+}
+
+impl Quad {
+    pub fn corners(&self, sprites: &Sprites) -> [(f32, f32); 4] {
+        let pixmap = &sprites.items[self.sprite].pixmap;
+        let (width, height) = (pixmap.width() as f32, pixmap.height() as f32);
+        [(0.0, 0.0), (width, 0.0), (width, height), (0.0, height)].map(|(x, y)| {
+            let mut point = resvg::tiny_skia::Point::from_xy(x, y);
+            self.transform.map_point(&mut point);
+            (point.x, point.y)
+        })
+    }
+}
+
+impl Painter {
+    pub fn new(svg: &str, model: &Model) -> Result<Painter, String> {
+        let tree = usvg::Tree::from_str(svg, &usvg::Options::default())
+            .map_err(|error| format!("unreadable drawing: {error}"))?;
+        for part in &model.parts {
+            for name in [&part.art, &part.ink, &part.contour].into_iter().flatten() {
+                if tree.node_by_id(name).is_none() {
+                    return Err(format!("the drawing has no group \"{name}\""));
+                }
+            }
+        }
+        Ok(Painter { tree })
+    }
+
+    fn node(&self, model: &Model, layer: Layer, index: usize) -> Option<&usvg::Node> {
+        let part = &model.parts[index];
+        let name = match layer {
+            Layer::Contour => &part.contour,
+            Layer::Ink => &part.ink,
+            Layer::Art => &part.art,
+        };
+        name.as_deref().and_then(|name| self.tree.node_by_id(name))
+    }
+
+    pub fn sprites(&self, model: &Model, scale: f32) -> Sprites {
+        let pad = SPRITE_PAD as f32;
+        let mut items = Vec::new();
+        for &(layer, index) in &model.draw {
+            let Some(node) = self.node(model, layer, index) else { continue };
+            let Some(bounds) = node.abs_layer_bounding_box() else { continue };
+            let width = (bounds.width() * scale).ceil() as u32 + 2 * SPRITE_PAD;
+            let height = (bounds.height() * scale).ceil() as u32 + 2 * SPRITE_PAD;
+            let Some(mut pixmap) = Pixmap::new(width.max(1), height.max(1)) else { continue };
+            resvg::render_node(node, Transform::from_translate(pad, pad).pre_scale(scale, scale), &mut pixmap.as_mut());
+            items.push(Sprite { layer, part: index, bounds: (bounds.x(), bounds.y(), bounds.width(), bounds.height()), pixmap });
+        }
+        Sprites { scale, items }
+    }
+
+    pub fn paint(&self, model: &Model, values: &[Values], view: &View, pixmap: &mut Pixmap) {
+        let (world, opacity) = world(model, values);
+        let root = root(model, view);
+        let mut layer_pixmap: Option<Pixmap> = None;
+        for &(layer, index) in &model.draw {
+            let alpha = opacity[index];
+            if alpha <= 0.004 {
+                continue;
+            }
+            let Some(node) = self.node(model, layer, index) else { continue };
+            let Some(bounds) = node.abs_layer_bounding_box() else { continue };
+            let transform = root.pre_concat(world[index]).pre_translate(bounds.x(), bounds.y());
+            if alpha >= 0.996 {
+                resvg::render_node(node, transform, &mut pixmap.as_mut());
+            } else {
+                let scratch = layer_pixmap.get_or_insert_with(|| {
+                    Pixmap::new(pixmap.width(), pixmap.height()).expect("image of non-zero size")
+                });
+                scratch.fill(resvg::tiny_skia::Color::TRANSPARENT);
+                resvg::render_node(node, transform, &mut scratch.as_mut());
+                let paint = PixmapPaint { opacity: alpha.min(1.0), ..PixmapPaint::default() };
+                pixmap.draw_pixmap(0, 0, scratch.as_ref(), &paint, Transform::identity(), None);
+            }
+        }
+    }
+}
+
+pub fn assemble(model: &Model, values: &[Values], view: &View, sprites: &Sprites) -> Vec<Quad> {
+    let (world, opacity) = world(model, values);
+    let root = root(model, view);
+    let (inverse, pad) = (1.0 / sprites.scale, SPRITE_PAD as f32);
+    sprites
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, sprite)| opacity[sprite.part] > 0.004)
+        .map(|(index, sprite)| Quad {
+            sprite: index,
+            transform: root
+                .pre_concat(world[sprite.part])
+                .pre_translate(sprite.bounds.0, sprite.bounds.1)
+                .pre_scale(inverse, inverse)
+                .pre_translate(-pad, -pad),
+            alpha: opacity[sprite.part].min(1.0),
+        })
+        .collect()
+}
+
+pub fn draw_quads(quads: &[Quad], sprites: &Sprites, pixmap: &mut Pixmap) {
+    for quad in quads {
+        let paint = PixmapPaint { opacity: quad.alpha, quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
+        pixmap.draw_pixmap(0, 0, sprites.items[quad.sprite].pixmap.as_ref(), &paint, quad.transform, None);
+    }
+}
+
+fn world(model: &Model, values: &[Values]) -> (Vec<Transform>, Vec<f32>) {
+    let count = model.parts.len();
+    let mut world: Vec<Transform> = Vec::with_capacity(count);
+    let mut opacity: Vec<f32> = Vec::with_capacity(count);
+    for (index, part) in model.parts.iter().enumerate() {
+        let local = local_transform(part.pivot, &values[index]);
+        match part.parent {
+            Some(parent) => {
+                world.push(world[parent].pre_concat(local));
+                opacity.push(opacity[parent] * values[index].o);
+            }
+            None => {
+                world.push(local);
+                opacity.push(values[index].o);
+            }
+        }
+    }
+    (world, opacity)
+}
+
+fn root(model: &Model, view: &View) -> Transform {
+    let mut root = Transform::from_translate(view.dx, view.dy).pre_scale(view.scale, view.scale);
+    if view.turn != 0.0 {
+        root = root.pre_concat(Transform::from_rotate_at(view.turn, model.canvas.0 / 2.0, model.ground));
+    }
+    if view.flip {
+        root = root.pre_translate(model.canvas.0, 0.0).pre_scale(-1.0, 1.0);
+    }
+    root
+}
+
+pub const GAZE_FULL: f32 = 60.0;
+
+pub fn gaze(model: &Model, view: &View, eye: (f32, f32), target: (f32, f32), reach: (f32, f32)) -> (f32, f32) {
+    let root = root(model, view);
+    let mut at = resvg::tiny_skia::Point::from_xy(eye.0, eye.1);
+    root.map_point(&mut at);
+    let (dx, dy) = (target.0 - at.x, target.1 - at.y);
+    let distance = (dx * dx + dy * dy).sqrt();
+    let Some(inverse) = root.invert().filter(|_| distance >= 0.5) else { return (0.0, 0.0) };
+    let mut from = at;
+    let mut to = resvg::tiny_skia::Point::from_xy(at.x + dx / distance, at.y + dy / distance);
+    inverse.map_point(&mut from);
+    inverse.map_point(&mut to);
+    let (ux, uy) = (to.x - from.x, to.y - from.y);
+    let length = (ux * ux + uy * uy).sqrt().max(1e-6);
+    let strength = (distance / GAZE_FULL).min(1.0);
+    (ux / length * reach.0 * strength, uy / length * reach.1 * strength)
+}
+
+pub fn locate(model: &Model, values: &[Values], part: usize, point: (f32, f32)) -> (f32, f32) {
+    let mut chain = vec![part];
+    while let Some(parent) = model.parts[*chain.last().expect("at least the part")].parent {
+        chain.push(parent);
+    }
+    let mut transform = Transform::identity();
+    for &index in chain.iter().rev() {
+        transform = transform.pre_concat(local_transform(model.parts[index].pivot, &values[index]));
+    }
+    let mut mapped = resvg::tiny_skia::Point::from_xy(point.0, point.1);
+    transform.map_point(&mut mapped);
+    (mapped.x, mapped.y)
+}
+
+fn local_transform(pivot: (f32, f32), value: &Values) -> Transform {
+    let (px, py) = pivot;
+    let (sin, cos) = value.r.to_radians().sin_cos();
+    let (a, b, c, d) = (cos * value.sx, sin * value.sx, -sin * value.sy, cos * value.sy);
+    let e = px + value.x - (a * px + c * py);
+    let f = py + value.y - (b * px + d * py);
+    Transform::from_row(a, b, c, d, e, f)
+}

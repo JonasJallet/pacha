@@ -1,0 +1,274 @@
+{
+  "language": "日本語",
+  "phrases": {
+    "labels": {
+      "busy": "作業中",
+      "permission": "許可待ち",
+      "question": "返事待ち",
+      "done": "完了",
+      "idle": "待機中",
+      "failed": "エラーで停止",
+      "suspended": "一時停止中",
+      "uncertain": "許可待ち？",
+      "untracked": "追跡なし"
+    },
+    "reasons": {
+      "rate_limit": "利用上限",
+      "authentication_failed": "ログインの期限切れ",
+      "billing_error": "請求の問題",
+      "server_error": "サーバーエラー",
+      "unknown": "不明なエラー"
+    },
+    "polite": {
+      "permission.0": [
+        "お邪魔してすみません。{name}が許可をお待ちです。",
+        "失礼します、{name}がゴーサインを待っています。"
+      ],
+      "permission.1": [
+        "しつこくてすみません…{name}がまだ許可を待っています（{duration}）。",
+        "お手すきでしたら：{name}が{duration}前から許可を待っています。"
+      ],
+      "permission.2": [
+        "重ねてすみません：{name}が{duration}止まったままです。"
+      ],
+      "question.0": [
+        "{name}からちょっとした質問があります。",
+        "お願いします：{name}がお尋ねしたいことがあるそうです。"
+      ],
+      "question.1": [
+        "お手すきでしたら、{name}が{duration}前からお返事を待っています。"
+      ],
+      "question.2": [
+        "何度もすみません：{name}が{duration}前から待っています。"
+      ],
+      "failed.0": [
+        "残念です：{name}が止まってしまいました（{reason}）。"
+      ],
+      "failed.1": [
+        "失礼ながらお知らせです：{name}はまだ止まったままです（{reason}）。"
+      ],
+      "done.0": [
+        "{name}が終わりました。お待たせしました。",
+        "よい知らせです：{name}が作業を終えました。"
+      ],
+      "doneBackground": [
+        "{name}が作業を終えました。バックグラウンドのタスクが{n}件まだ動いています。"
+      ],
+      "doneMany": [
+        "{n}件のセッションが終わりました：{names}。"
+      ],
+      "suspended": [
+        "{name}は一時停止中です。ターミナルで「fg」と入力すると再開します。"
+      ],
+      "forgotten": [
+        "{name}は{duration}何もしていません。メモリを使ったままです。"
+      ],
+      "forgottenMany": [
+        "{n}件のセッションが{duration}以上何もしていません。メモリを使ったままです。"
+      ],
+      "quota5h": [
+        "5時間の利用枠が{pct}%です。{time}に戻ります。"
+      ],
+      "quota5hHigh": [
+        "ご注意ください：5時間の利用枠が{pct}%です。{time}に戻ります。"
+      ],
+      "quota7d": [
+        "7日間の利用枠が{pct}%です。"
+      ],
+      "quota7dHigh": [
+        "ご注意ください：7日間の利用枠が{pct}%です。"
+      ],
+      "quotaBack": [
+        "5時間の利用枠が戻りました。続けられます。"
+      ],
+      "context": [
+        "{name}のコンテキストが{pct}%埋まっています。"
+      ],
+      "contextHigh": [
+        "{name}：コンテキストが{pct}%です。要約（/compact）をおすすめします。"
+      ],
+      "cleared": [
+        "もう誰も待っていません。ありがとうございます！"
+      ],
+      "welcomeBack": [
+        "おかえりなさい！留守中に：{summary}。"
+      ],
+      "hello": [
+        "こんにちは！セッションを見守っています。"
+      ],
+      "hookup": [
+        "Claude Code につなぎましょうか？"
+      ],
+      "hookupDone": [
+        "つながりました！Claude Code のセッションがすべて知らせてくれます。"
+      ],
+      "hookupFailed": [
+        "つなげませんでした：{reason}"
+      ],
+      "test": [
+        "テスト成功：ちゃんと聞こえています。"
+      ],
+      "sick": [
+        "少し調子が悪いです：セッションが見えなくなりました。"
+      ]
+    },
+    "sober": {
+      "permission.0": [
+        "{name}が許可を待っています。"
+      ],
+      "permission.1": [
+        "{name}が{duration}前から許可を待っています。"
+      ],
+      "permission.2": [
+        "{name}が{duration}止まっています。"
+      ],
+      "question.0": [
+        "{name}から質問があります。"
+      ],
+      "question.1": [
+        "{name}が{duration}前から返事を待っています。"
+      ],
+      "question.2": [
+        "{name}が{duration}前から返事を待っています。"
+      ],
+      "failed.0": [
+        "{name}が停止しました：{reason}。"
+      ],
+      "failed.1": [
+        "{name}は停止したままです：{reason}。"
+      ],
+      "done.0": [
+        "{name}が終わりました。"
+      ],
+      "doneBackground": [
+        "{name}が終わりました。バックグラウンドのタスク{n}件が実行中です。"
+      ],
+      "doneMany": [
+        "{n}件のセッションが終わりました：{names}。"
+      ],
+      "suspended": [
+        "{name}は一時停止中です（「fg」で再開）。"
+      ],
+      "forgotten": [
+        "{name}は{duration}前から動いていません。"
+      ],
+      "forgottenMany": [
+        "{n}件のセッションが{duration}以上動いていません。"
+      ],
+      "quota5h": [
+        "5時間の利用枠：{pct}%。{time}に戻ります。"
+      ],
+      "quota5hHigh": [
+        "5時間の利用枠：{pct}%。{time}に戻ります。"
+      ],
+      "quota7d": [
+        "7日間の利用枠：{pct}%。"
+      ],
+      "quota7dHigh": [
+        "7日間の利用枠：{pct}%。"
+      ],
+      "quotaBack": [
+        "5時間の利用枠が戻りました。"
+      ],
+      "context": [
+        "{name}のコンテキスト：{pct}%。"
+      ],
+      "contextHigh": [
+        "{name}のコンテキスト：{pct}%。/compact を検討してください。"
+      ],
+      "cleared": [
+        "待っているセッションはありません。"
+      ],
+      "welcomeBack": [
+        "留守中に：{summary}。"
+      ],
+      "hello": [
+        "Pacha が起動しました。"
+      ],
+      "hookup": [
+        "Claude Code につなぎますか？"
+      ],
+      "hookupDone": [
+        "Claude Code につながりました。"
+      ],
+      "hookupFailed": [
+        "接続できません：{reason}"
+      ],
+      "test": [
+        "テスト成功。"
+      ],
+      "sick": [
+        "セッションが見えません。"
+      ]
+    },
+    "buttons": {
+      "hookup": "つなぐ",
+      "later": "あとで"
+    },
+    "health": {
+      "safe": "セーフモード",
+      "none": "イベント未受信",
+      "last": "最後のイベント：{duration}",
+      "noRegistry": "セッション一覧が見つかりません",
+      "lost": "停止中にイベントが失われました",
+      "noErrors": "エラーなし",
+      "errors": "エラー{n}件"
+    }
+  },
+  "format": {
+    "now": "たった今",
+    "minutes": "{m}分",
+    "hours": "{h}時間{mm}分",
+    "dayHours": "{d}日{h}時間",
+    "days": "{d}日",
+    "quote": [
+      "「",
+      "」"
+    ],
+    "list": "、",
+    "detail": "："
+  },
+  "ui": {
+    "bubble.seen": "確認",
+    "common.close": "閉じる",
+    "table.title": "セッション",
+    "table.empty": "セッションはありません。",
+    "table.more": "…ほか{n}件",
+    "table.play": "レーザーで遊ぶ",
+    "table.allSeen": "すべて確認",
+    "table.home": "定位置に戻す",
+    "table.settings": "設定",
+    "table.quit": "終了",
+    "settings.refused": "システムが要求を受け付けませんでした。",
+    "table.quota": "利用枠 - {parts}",
+    "table.quotaPart": "{label}：{pct}%",
+    "quota.5h": "5時間",
+    "quota.7d": "7日",
+    "settings.title": "設定",
+    "settings.startup": "ログイン時に起動",
+    "settings.hookup": "Claude Code につなぐ",
+    "settings.hooked": "Claude Code に接続済み",
+    "settings.coat": "毛色",
+    "settings.pattern": "柄",
+    "settings.sound": "サウンド",
+    "settings.volume": "音量",
+    "settings.close": "自動で閉じる",
+    "settings.never": "しない",
+    "settings.seconds": "{n}秒",
+    "settings.minutes": "{n}分",
+    "settings.back": "戻る",
+    "settings.language": "言語",
+    "coat.taupe": "トープ",
+    "coat.black": "黒",
+    "coat.blue-grey": "ブルーグレー",
+    "coat.ginger": "茶",
+    "coat.cream": "クリーム",
+    "coat.chocolate": "チョコレート",
+    "pattern.spots": "ぶち",
+    "pattern.plain": "単色",
+    "pattern.tabby": "トラ",
+    "pattern.siamese": "シャム",
+    "pattern.tuxedo": "ハチワレ",
+    "pattern.calico": "三毛"
+  }
+}

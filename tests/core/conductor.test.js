@@ -4,12 +4,12 @@ import {PATHS, memoryPlatform, settle} from './memory-platform.js';
 import {Conductor} from '../../core/conductor.js';
 
 function hook(sessionId, event, fields = {}) {
-    return JSON.stringify({session_id: sessionId, cwd: '/home/x/Dev/boutique', hook_event_name: event, ...fields});
+    return JSON.stringify({session_id: sessionId, cwd: '/home/x/Dev/shop', hook_event_name: event, ...fields});
 }
 
 function record(sessionId, pid, fields = {}) {
     return JSON.stringify({
-        pid, sessionId, cwd: '/home/x/Dev/boutique', name: `boutique-${pid}`, nameSource: 'derived',
+        pid, sessionId, cwd: '/home/x/Dev/shop', name: `shop-${pid}`, nameSource: 'derived',
         status: 'idle', waitingFor: null, statusUpdatedAt: T0 - 1000, procStart: '1000', kind: 'interactive',
         ...fields,
     });
@@ -29,24 +29,24 @@ async function boot(prepare = () => {}, {firstRun = false} = {}) {
 const kinds = view => view.bubbles.map(bubble => bubble.kind);
 const sessionOf = (conductor, platform, id) => conductor.engine.view(platform.time).sessions.find(line => line.id === id);
 
-test('chef d\'orchestre : au premier démarrage, il crée ses dossiers, la vue, et dit bonjour', async () => {
+test('conductor: on the first start, it creates its folders and the view, and says hello', async () => {
     const {platform, conductor, view} = await boot(() => {}, {firstRun: true});
     for (const folder of [PATHS.events, PATHS.status, PATHS.config, PATHS.state])
-        assert.ok(platform.has(folder), `dossier ${folder}`);
-    assert.ok(view, 'vue construite');
+        assert.ok(platform.has(folder), `folder ${folder}`);
+    assert.ok(view, 'view built');
     assert.equal(view.options.settings.size, 128);
     assert.equal(view.options.safe, false);
     assert.equal(view.options.home, null);
     assert.equal(typeof view.options.onAction, 'function');
     assert.deepEqual(platform.watched().sort(), [PATHS.config, PATHS.events, PATHS.registry].sort());
-    assert.deepEqual(kinds(view), [], 'aucune bulle avant le délai de pose');
+    assert.deepEqual(kinds(view), [], 'no bubble before the settle delay');
     await platform.advance(1000);
     assert.deepEqual(kinds(view), ['hello']);
     assert.equal(conductor.errors, 0, conductor.lastError ?? '');
     conductor.stop();
 });
 
-test('chef d\'orchestre : pas de bonjour quand le chat a déjà tourné', async () => {
+test('conductor: no hello when the cat has already run', async () => {
     const {platform, conductor, view} = await boot();
     await platform.advance(5000);
     assert.deepEqual(kinds(view), []);
@@ -54,7 +54,7 @@ test('chef d\'orchestre : pas de bonjour quand le chat a déjà tourné', async 
     conductor.stop();
 });
 
-test('chef d\'orchestre : sans dossier de registre, il ne le surveille pas et le dit', async () => {
+test('conductor: without a registry folder, it does not watch it and says so', async () => {
     const platform = memoryPlatform({registry: false});
     platform.mkdir(PATHS.runtime);
     const conductor = new Conductor(platform);
@@ -66,40 +66,40 @@ test('chef d\'orchestre : sans dossier de registre, il ne le surveille pas et le
     conductor.stop();
 });
 
-test('chef d\'orchestre : des données illisibles empêchent le démarrage, sans exception', async () => {
-    const {platform, conductor, view} = await boot(p => p.put(`${PATHS.data}/langues/fr.json`, '{cassé'));
+test('conductor: unreadable data prevents the start, without an exception', async () => {
+    const {platform, conductor, view} = await boot(p => p.put(`${PATHS.data}/languages/fr.json`, '{broken'));
     assert.equal(view, null);
     assert.equal(conductor.alive, false);
     assert.equal(platform.failures.length, 1);
-    assert.match(platform.failures[0], /démarrage impossible/);
+    assert.match(platform.failures[0], /cannot start/);
     assert.equal(platform.stops, 1);
 });
 
-test('chef d\'orchestre : les réglages et préférences de l\'utilisateur sont pris au démarrage', async () => {
+test('conductor: the user settings and preferences are read at start', async () => {
     const {platform, conductor, view} = await boot(p => {
         p.put(PATHS.userSettings, {size: 144});
         p.put(PATHS.prefs, {discreet: true, quiet: true, home: 0.25});
     });
     assert.equal(view.options.settings.size, 144);
-    assert.deepEqual(view.options.home, {screen: null, fraction: 0.25}, 'l\'ancien nombre : une fraction sur l\'écran principal');
+    assert.deepEqual(view.options.home, {screen: null, fraction: 0.25}, 'the old number: a fraction on the primary screen');
     const state = conductor.engine.view(platform.time);
     assert.equal(state.discreet, true);
     assert.equal(state.quiet, true);
     conductor.stop();
 });
 
-test('chef d\'orchestre : le titre de la session vient de la fin de son journal', async () => {
+test('conductor: the session title comes from the end of its transcript', async () => {
     const journal = `/home/.claude/projects/-home-x-Dev-private/${A}.jsonl`;
     const {conductor, view} = await boot(p => {
         p.put(`${PATHS.registry}/101.json`, record(A, 101, {cwd: '/home/x/Dev/private', name: 'private-79'}));
-        p.put(journal, `{"type":"user"}\n{"type":"ai-title","aiTitle":"Refonte des factures","sessionId":"${A}"}\n`);
+        p.put(journal, `{"type":"user"}\n{"type":"ai-title","aiTitle":"Invoice redesign","sessionId":"${A}"}\n`);
     });
     const line = view.last().sessions.find(session => session.id === A);
-    assert.equal(line?.name, 'Refonte des factures', JSON.stringify(line));
+    assert.equal(line?.name, 'Invoice redesign', JSON.stringify(line));
     conductor.stop();
 });
 
-test('chef d\'orchestre : sans journal, la session garde le nom de son dossier', async () => {
+test('conductor: without a transcript, the session keeps its folder name', async () => {
     const {conductor, view} = await boot(p => {
         p.put(`${PATHS.registry}/101.json`, record(A, 101, {cwd: '/home/x/Dev/private', name: 'private-79'}));
     });
@@ -108,17 +108,17 @@ test('chef d\'orchestre : sans journal, la session garde le nom de son dossier',
     conductor.stop();
 });
 
-test('chef d\'orchestre : après l\'arrêt, pas de résumé ; la session qui attend a sa bulle', async () => {
+test('conductor: after a stop, no summary, the waiting session gets its bubble', async () => {
     const {platform, conductor, view} = await boot(p => {
         p.put(`${PATHS.events}/1.json`, hook(A, 'UserPromptSubmit', {prompt: 'x'}), T0 - 60000);
-        p.put(`${PATHS.events}/2.json`, hook(A, 'Stop', {last_assistant_message: 'C\'est fait.'}), T0 - 30000);
+        p.put(`${PATHS.events}/2.json`, hook(A, 'Stop', {last_assistant_message: 'Done.'}), T0 - 30000);
         p.put(`${PATHS.events}/3.json`, hook(B, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}), T0 - 20000);
         p.put(`${PATHS.registry}/101.json`, record(A, 101, {statusUpdatedAt: T0 - 30000}));
         p.put(`${PATHS.registry}/102.json`, record(B, 102, {status: 'waiting', waitingFor: 'permission prompt', statusUpdatedAt: T0 - 20000}));
     });
-    assert.deepEqual(kinds(view), [], 'rien ne sort pendant la relecture');
+    assert.deepEqual(kinds(view), [], 'nothing comes out during the replay');
     assert.equal(conductor.health.events, 3);
-    assert.deepEqual([1, 2, 3].map(n => platform.has(`${PATHS.events}/${n}.json`)), [false, false, false], 'événements lus puis supprimés');
+    assert.deepEqual([1, 2, 3].map(n => platform.has(`${PATHS.events}/${n}.json`)), [false, false, false], 'events read then removed');
     assert.equal(sessionOf(conductor, platform, A).state, 'done');
     assert.equal(sessionOf(conductor, platform, B).state, 'permission');
     await platform.advance(1000);
@@ -128,25 +128,25 @@ test('chef d\'orchestre : après l\'arrêt, pas de résumé ; la session qui att
     conductor.stop();
 });
 
-test('chef d\'orchestre : le registre, plus frais, corrige ce que disent de vieux événements', async () => {
+test('conductor: the fresher registry corrects what old events say', async () => {
     const {platform, conductor} = await boot(p => {
         p.put(`${PATHS.events}/1.json`, hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}), T0 - 600000);
         p.put(`${PATHS.registry}/101.json`, record(A, 101, {status: 'idle', statusUpdatedAt: T0 - 5000}));
     });
-    assert.equal(sessionOf(conductor, platform, A).state, 'done', 'la permission d\'il y a dix minutes n\'est plus en attente');
+    assert.equal(sessionOf(conductor, platform, A).state, 'done', 'the permission from ten minutes ago is no longer pending');
     conductor.stop();
 });
 
-test('chef d\'orchestre : les événements en attente sont joués du plus ancien au plus récent', async () => {
+test('conductor: pending events are played from oldest to newest', async () => {
     const {platform, conductor} = await boot(p => {
         p.put(`${PATHS.events}/9.json`, hook(A, 'UserPromptSubmit', {prompt: 'x'}), T0 - 50000);
-        p.put(`${PATHS.events}/1.json`, hook(A, 'Stop', {last_assistant_message: 'Fini.'}), T0 - 10000);
+        p.put(`${PATHS.events}/1.json`, hook(A, 'Stop', {last_assistant_message: 'Finished.'}), T0 - 10000);
     });
     assert.equal(sessionOf(conductor, platform, A).state, 'done');
     conductor.stop();
 });
 
-test('chef d\'orchestre : une session du registre dont le processus a disparu est oubliée', async () => {
+test('conductor: a registry session whose process is gone is forgotten', async () => {
     const {platform, conductor} = await boot(p => {
         p.put(`${PATHS.registry}/101.json`, record(A, 101, {status: 'busy'}));
         p.processes.set(101, {state: 'missing'});
@@ -155,7 +155,7 @@ test('chef d\'orchestre : une session du registre dont le processus a disparu es
     conductor.stop();
 });
 
-test('chef d\'orchestre : une heure de départ inconnue ne fait pas oublier la session', async () => {
+test('conductor: an unknown start time does not make the session forgotten', async () => {
     const {platform, conductor} = await boot(p => {
         p.put(`${PATHS.registry}/101.json`, record(A, 101, {status: 'busy'}));
         p.processes.set(101, {state: 'running', startTime: null, ppid: null});
@@ -164,14 +164,14 @@ test('chef d\'orchestre : une heure de départ inconnue ne fait pas oublier la s
     conductor.stop();
 });
 
-test('chef d\'orchestre : l\'état est repris d\'un démarrage à l\'autre', async () => {
+test('conductor: the state carries over from one start to the next', async () => {
     const {platform, conductor} = await boot();
     platform.drop(PATHS.events, '1.json', hook(A, 'UserPromptSubmit', {prompt: 'x'}));
     await platform.advance(100);
     assert.equal(sessionOf(conductor, platform, A).state, 'busy');
     conductor.stop();
     await settle();
-    assert.ok(platform.json(PATHS.snapshot), 'état sauvegardé à l\'arrêt');
+    assert.ok(platform.json(PATHS.snapshot), 'state saved on stop');
     const next = new Conductor(platform);
     next.start();
     await settle();
@@ -179,7 +179,7 @@ test('chef d\'orchestre : l\'état est repris d\'un démarrage à l\'autre', asy
     next.stop();
 });
 
-test('chef d\'orchestre : un événement déposé en marche fait parler le chat', async () => {
+test('conductor: an event dropped while running makes the cat speak', async () => {
     const {platform, conductor, view} = await boot();
     platform.drop(PATHS.events, '1.json', hook(A, 'UserPromptSubmit', {prompt: 'x'}));
     platform.drop(PATHS.events, '2.json', hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'npm test'}}));
@@ -188,11 +188,10 @@ test('chef d\'orchestre : un événement déposé en marche fait parler le chat'
     assert.equal(view.last().badge.tone, 'urgent');
     assert.equal(platform.has(`${PATHS.events}/1.json`), false);
     assert.equal(conductor.health.events, 2);
-    assert.equal(platform.history.entries.length, 1, 'la bulle est rangée dans la liste du système');
     conductor.stop();
 });
 
-test('chef d\'orchestre : seul un fichier écrit et fermé est lu', async () => {
+test('conductor: only a file written and closed is read', async () => {
     const {platform, conductor} = await boot();
     platform.put(`${PATHS.events}/1.json`, hook(A, 'UserPromptSubmit', {prompt: 'x'}));
     platform.emit(PATHS.events, '1.json', 'changed');
@@ -204,44 +203,44 @@ test('chef d\'orchestre : seul un fichier écrit et fermé est lu', async () => 
     conductor.stop();
 });
 
-test('chef d\'orchestre : un événement tout frais et tronqué est relu une fois, un peu plus tard', async () => {
+test('conductor: a fresh truncated event is read again once, a little later', async () => {
     const {platform, conductor} = await boot();
-    const whole = hook(A, 'Stop', {last_assistant_message: 'Tout est en place. Tu valides ?'});
+    const whole = hook(A, 'Stop', {last_assistant_message: 'Everything is in place. Shall I go ahead?'});
     platform.drop(PATHS.events, '1.json', whole.slice(0, 60));
     await settle();
-    assert.equal(conductor.health.events, 0, 'pas encore compté : une relecture est prévue');
-    assert.ok(platform.has(`${PATHS.events}/1.json`), 'le fichier reste en place jusqu\'à la relecture');
+    assert.equal(conductor.health.events, 0, 'not counted yet: a second read is planned');
+    assert.ok(platform.has(`${PATHS.events}/1.json`), 'the file stays in place until the second read');
     platform.put(`${PATHS.events}/1.json`, whole);
     await platform.advance(200);
     assert.equal(conductor.health.events, 1);
     assert.equal(conductor.health.unreadable, 0);
-    assert.equal(sessionOf(conductor, platform, A).state, 'question', 'la fin du message, arrivée après coup, est lue');
+    assert.equal(sessionOf(conductor, platform, A).state, 'question', 'the end of the message, written afterwards, is read');
     assert.equal(platform.has(`${PATHS.events}/1.json`), false);
     conductor.stop();
 });
 
-test('chef d\'orchestre : resté tronqué, l\'événement est repris pour ce qu\'il contient', async () => {
+test('conductor: still truncated, the event is used for what it contains', async () => {
     const {platform, conductor} = await boot();
-    const whole = hook(A, 'Stop', {last_assistant_message: 'Tout est en place. Tu valides ?'});
+    const whole = hook(A, 'Stop', {last_assistant_message: 'Everything is in place. Shall I go ahead?'});
     platform.drop(PATHS.events, '1.json', whole.slice(0, whole.length - 12));
     await platform.advance(200);
     assert.equal(conductor.health.events, 1);
     assert.equal(conductor.health.unreadable, 0);
-    assert.ok(sessionOf(conductor, platform, A), 'la session est connue malgré la coupure');
+    assert.ok(sessionOf(conductor, platform, A), 'the session is known despite the cut');
     conductor.stop();
 });
 
-test('chef d\'orchestre : un événement en attente au démarrage n\'est jamais relu deux fois', async () => {
-    const whole = hook(A, 'Stop', {last_assistant_message: 'Fini.'});
+test('conductor: an event pending at start is never read twice', async () => {
+    const whole = hook(A, 'Stop', {last_assistant_message: 'Finished.'});
     const {platform, conductor} = await boot(p => p.put(`${PATHS.events}/1.json`, whole.slice(0, whole.length - 5), T0 - 5000));
-    assert.equal(conductor.health.events, 1, 'lu d\'un coup pendant la relecture du disque');
+    assert.equal(conductor.health.events, 1, 'read at once during the disk replay');
     assert.equal(platform.alarms().some(alarm => alarm.at - platform.time === 150), false);
     conductor.stop();
 });
 
-test('chef d\'orchestre : un fichier illisible est compté et supprimé', async () => {
+test('conductor: an unreadable file is counted and removed', async () => {
     const {platform, conductor} = await boot();
-    platform.drop(PATHS.events, '1.json', 'pas du json');
+    platform.drop(PATHS.events, '1.json', 'not json');
     await platform.advance(300);
     assert.equal(conductor.health.unreadable, 1);
     assert.equal(platform.has(`${PATHS.events}/1.json`), false);
@@ -249,21 +248,21 @@ test('chef d\'orchestre : un fichier illisible est compté et supprimé', async 
     conductor.stop();
 });
 
-test('chef d\'orchestre : les signaux du registre sont regroupés avant lecture', async () => {
+test('conductor: registry signals are batched before reading', async () => {
     const {platform, conductor} = await boot();
     platform.put(`${PATHS.registry}/101.json`, record(A, 101, {status: 'busy', statusUpdatedAt: T0}));
     for (const type of ['changed', 'changed', 'written'])
         platform.emit(PATHS.registry, '101.json', type);
-    platform.emit(PATHS.registry, 'autre.txt', 'written');
+    platform.emit(PATHS.registry, 'other.txt', 'written');
     await platform.advance(100);
-    assert.equal(conductor.health.registry, 0, 'rien avant 120 ms');
+    assert.equal(conductor.health.registry, 0, 'nothing before 120 ms');
     await platform.advance(50);
-    assert.equal(conductor.health.registry, 1, 'une seule lecture pour trois signaux');
+    assert.equal(conductor.health.registry, 1, 'a single read for three signals');
     assert.equal(sessionOf(conductor, platform, A).state, 'busy');
     conductor.stop();
 });
 
-test('chef d\'orchestre : une fiche du registre supprimée retire la session', async () => {
+test('conductor: a removed registry record removes the session', async () => {
     const {platform, conductor} = await boot(p => p.put(`${PATHS.registry}/101.json`, record(A, 101, {status: 'busy'})));
     assert.ok(sessionOf(conductor, platform, A));
     platform.files.remove(`${PATHS.registry}/101.json`);
@@ -273,19 +272,19 @@ test('chef d\'orchestre : une fiche du registre supprimée retire la session', a
     conductor.stop();
 });
 
-test('chef d\'orchestre : la copie de la barre d\'état est lue un peu après l\'événement', async () => {
+test('conductor: the status line copy is read a little after the event', async () => {
     const {platform, conductor} = await boot();
     platform.put(`${PATHS.status}/${A}.json`, {session_id: A, session_name: 'Migration', context_window: {used_percentage: 60}});
     platform.drop(PATHS.events, '1.json', hook(A, 'UserPromptSubmit', {prompt: 'x'}));
     await platform.advance(1000);
-    assert.equal(sessionOf(conductor, platform, A).contextPct, null, 'pas avant 1,2 s');
+    assert.equal(sessionOf(conductor, platform, A).contextPct, null, 'not before 1.2 s');
     await platform.advance(400);
     assert.equal(sessionOf(conductor, platform, A).contextPct, 60);
     assert.equal(sessionOf(conductor, platform, A).name, 'Migration');
     conductor.stop();
 });
 
-test('chef d\'orchestre : la fin d\'une session supprime sa copie de barre d\'état', async () => {
+test('conductor: the end of a session removes its status line copy', async () => {
     const {platform, conductor} = await boot();
     platform.put(`${PATHS.status}/${A}.json`, {session_id: A});
     platform.drop(PATHS.events, '1.json', hook(A, 'UserPromptSubmit', {prompt: 'x'}));
@@ -296,32 +295,32 @@ test('chef d\'orchestre : la fin d\'une session supprime sa copie de barre d\'é
     conductor.stop();
 });
 
-test('chef d\'orchestre : le fichier stop empêche tout démarrage', async () => {
+test('conductor: the stop file prevents any start', async () => {
     const {platform, conductor, view} = await boot(p => p.put(PATHS.stop, ''));
-    assert.equal(view, null, 'aucune vue');
+    assert.equal(view, null, 'no view');
     assert.equal(conductor.alive, false);
-    assert.equal(platform.has(PATHS.events), false, 'rien n\'est créé');
+    assert.equal(platform.has(PATHS.events), false, 'nothing is created');
     assert.deepEqual(platform.watched(), []);
     assert.equal(platform.stops, 1);
-    assert.match(platform.logs.join('\n'), /à l'arrêt/);
+    assert.match(platform.logs.join('\n'), /stopped: the file/);
 });
 
-test('chef d\'orchestre : le fichier stop déposé en marche arrête le chat', async () => {
+test('conductor: the stop file dropped while running stops the cat', async () => {
     const {platform, conductor, view} = await boot();
     platform.drop(PATHS.config, 'stop', '');
     await platform.advance(300);
-    assert.equal(conductor.alive, true, 'pas avant le délai de regroupement');
+    assert.equal(conductor.alive, true, 'not before the batching delay');
     await platform.advance(200);
     assert.equal(conductor.alive, false);
     assert.equal(view.destroyed, true);
     assert.deepEqual(platform.watched(), []);
-    assert.equal(platform.alarms().length, 0, 'plus aucun minuteur');
+    assert.equal(platform.alarms().length, 0, 'no timer left');
     assert.equal(platform.stops, 1);
-    assert.ok(platform.json(PATHS.health), 'dernier état écrit');
-    assert.equal(platform.has(PATHS.marker), false, 'arrêt propre : témoin retiré');
+    assert.ok(platform.json(PATHS.health), 'last state written');
+    assert.equal(platform.has(PATHS.marker), false, 'clean stop: marker removed');
 });
 
-test('chef d\'orchestre : le témoin de démarrage est posé, puis retiré après dix secondes', async () => {
+test('conductor: the start marker is set, then removed after ten seconds', async () => {
     const {platform, conductor} = await boot();
     assert.ok(platform.has(PATHS.marker));
     await platform.advance(9000);
@@ -331,7 +330,7 @@ test('chef d\'orchestre : le témoin de démarrage est posé, puis retiré aprè
     conductor.stop();
 });
 
-test('chef d\'orchestre : après un démarrage interrompu, le suivant est en mode sans échec', async () => {
+test('conductor: after an interrupted start, the next one is in safe mode', async () => {
     const first = await boot(() => {}, {firstRun: true});
     const conductor = new Conductor(first.platform);
     first.platform.views.length = 0;
@@ -340,19 +339,19 @@ test('chef d\'orchestre : après un démarrage interrompu, le suivant est en mod
     const [view] = first.platform.views;
     assert.equal(conductor.safe, true);
     assert.equal(view.options.safe, true);
-    assert.match(first.platform.warnings.join('\n'), /mode sans échec/);
+    assert.match(first.platform.warnings.join('\n'), /safe mode/);
     assert.match(view.options.describeHealth(), /mode sans échec/);
     conductor.stop();
     await settle();
     const next = new Conductor(first.platform);
     next.start();
     await settle();
-    assert.equal(next.safe, false, 'après un arrêt propre, le démarrage suivant est normal');
+    assert.equal(next.safe, false, 'after a clean stop, the next start is normal');
     next.stop();
     first.conductor.stop();
 });
 
-test('chef d\'orchestre : en mode sans échec, pas de bonjour même au premier démarrage', async () => {
+test('conductor: in safe mode, no hello even on the first start', async () => {
     const {platform, conductor, view} = await boot(p => p.put(PATHS.marker, '1'), {firstRun: true});
     assert.equal(conductor.safe, true);
     await platform.advance(2000);
@@ -360,7 +359,7 @@ test('chef d\'orchestre : en mode sans échec, pas de bonjour même au premier d
     conductor.stop();
 });
 
-test('chef d\'orchestre : cinq erreurs rendent le chat malade, vingt-cinq l\'arrêtent', async () => {
+test('conductor: five errors make the cat sick, twenty-five stop it', async () => {
     const {platform, conductor, view} = await boot();
     platform.failing.push((operation, path) => operation === 'remove' && path.startsWith(PATHS.events));
     for (let n = 1; n <= 4; n++)
@@ -372,8 +371,8 @@ test('chef d\'orchestre : cinq erreurs rendent le chat malade, vingt-cinq l\'arr
     await platform.advance(100);
     assert.equal(conductor.errors, 5);
     assert.equal(conductor.engine.view(platform.time).sick, true);
-    assert.equal(view.last().mood, 'malade');
-    assert.deepEqual(kinds(view), ['sick'], 'le chat dit qu\'il ne voit plus bien');
+    assert.equal(view.last().mood, 'sick');
+    assert.deepEqual(kinds(view), ['sick'], 'the cat says it cannot see well anymore');
     for (let n = 6; n <= 24; n++)
         platform.drop(PATHS.events, `${n}.json`, hook(A, 'UserPromptSubmit', {prompt: 'x'}));
     await platform.advance(100);
@@ -384,24 +383,24 @@ test('chef d\'orchestre : cinq erreurs rendent le chat malade, vingt-cinq l\'arr
     assert.equal(conductor.errors, 25);
     assert.equal(conductor.alive, false);
     assert.equal(view.destroyed, true);
-    assert.match(platform.warnings.join('\n'), /trop d'erreurs/);
+    assert.match(platform.warnings.join('\n'), /too many errors/);
     assert.equal(platform.stops, 1);
 });
 
-test('chef d\'orchestre : une erreur dans la vue est comptée, pas propagée', async () => {
+test('conductor: an error in the view is counted, not propagated', async () => {
     const {platform, conductor, view} = await boot();
     view.showBubble = () => {
-        throw new Error('vue cassée');
+        throw new Error('broken view');
     };
-    platform.drop(PATHS.events, '1.json', JSON.stringify({chat_meme: 'test'}));
+    platform.drop(PATHS.events, '1.json', JSON.stringify({pacha: 'test'}));
     await platform.advance(100);
     assert.equal(conductor.errors, 1);
-    assert.equal(conductor.lastError, 'vue cassée');
+    assert.equal(conductor.lastError, 'broken view');
     assert.equal(conductor.alive, true);
     conductor.stop();
 });
 
-test('chef d\'orchestre : une lecture annulée par l\'arrêt n\'est pas une erreur', async () => {
+test('conductor: a read cancelled by the stop is not an error', async () => {
     const platform = memoryPlatform();
     platform.mkdir(PATHS.runtime);
     const conductor = new Conductor(platform);
@@ -414,7 +413,7 @@ test('chef d\'orchestre : une lecture annulée par l\'arrêt n\'est pas une erre
     assert.equal(platform.stops, 1);
 });
 
-test('chef d\'orchestre : un moteur qui redemande la main sans arrêt est ralenti', async () => {
+test('conductor: an engine that keeps asking to run again is slowed down', async () => {
     const {platform, conductor} = await boot();
     const engine = conductor.engine;
     const tick = engine.tick.bind(engine);
@@ -427,123 +426,48 @@ test('chef d\'orchestre : un moteur qui redemande la main sans arrêt est ralent
     conductor.pump();
     await platform.advance(200);
     assert.equal(conductor.errors, 1);
-    assert.match(conductor.lastError, /échéances trop rapprochées/);
-    assert.equal(ticks, 20, 'vingt réveils rapprochés sont tolérés');
+    assert.match(conductor.lastError, /deadlines too close together/);
+    assert.equal(ticks, 20, 'twenty close wakeups are tolerated');
     await platform.advance(4000);
-    assert.equal(ticks, 20, 'puis le moteur n\'est plus réveillé avant cinq secondes');
+    assert.equal(ticks, 20, 'then the engine is not woken again before five seconds');
     await platform.advance(1200);
     assert.equal(ticks, 21);
     conductor.stop();
 });
 
-test('chef d\'orchestre : l\'historique en panne ne casse rien et n\'est plus sollicité', async () => {
-    const {platform, conductor, view} = await boot();
-    let calls = 0;
-    platform.history.add = () => {
-        calls++;
-        throw new Error('liste indisponible');
-    };
-    platform.drop(PATHS.events, '1.json', hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}));
-    platform.drop(PATHS.events, '2.json', hook(B, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}));
-    await platform.advance(1000);
-    view.options.onAction({type: 'bubbleClosed'});
-    await platform.advance(5000);
-    assert.equal(kinds(view).filter(kind => kind === 'permission').length, 2);
-    assert.equal(calls, 1);
-    assert.equal(conductor.errors, 1);
-    conductor.stop();
-});
-
-test('chef d\'orchestre : un dossier surveillé qui disparaît n\'est plus surveillé', async () => {
-    const {platform, conductor} = await boot(p => p.mkdir(PATHS.portraits));
-    assert.ok(platform.watched().includes(PATHS.portraits));
-    assert.ok(conductor.portraitsWatch);
-    platform.rmdir(PATHS.portraits);
-    platform.emit(PATHS.portraits, 'portraits', 'gone');
-    await settle();
-    assert.equal(platform.watched().includes(PATHS.portraits), false);
-    assert.equal(conductor.portraitsWatch, null);
+test('conductor: a watched folder that disappears is no longer watched', async () => {
+    const {platform, conductor} = await boot();
+    assert.ok(platform.watched().includes(PATHS.registry));
     assert.equal(conductor.watches.length, 3);
+    platform.rmdir(PATHS.registry);
+    platform.emit(PATHS.registry, 'sessions', 'gone');
+    await settle();
+    assert.equal(platform.watched().includes(PATHS.registry), false);
+    assert.equal(conductor.watches.length, 2);
     assert.equal(conductor.errors, 0);
     conductor.stop();
 });
 
-test('chef d\'orchestre : le dossier des portraits est surveillé dès qu\'il apparaît', async () => {
-    const {platform, conductor, view} = await boot();
-    assert.equal(conductor.portraitsWatch, null);
-    platform.mkdir(PATHS.portraits);
-    platform.portraits = {calme: 'image'};
-    platform.emit(PATHS.config, 'portraits', 'changed');
-    await platform.advance(500);
-    assert.ok(conductor.portraitsWatch);
-    assert.deepEqual(view.calls.filter(call => call[0] === 'setPortraits').pop(), ['setPortraits', {calme: 'image'}]);
-    conductor.stop();
-});
-
-test('chef d\'orchestre : des portraits impossibles à surveiller n\'empêchent pas de relire les réglages', async () => {
-    const {platform, conductor, view} = await boot();
-    const watch = platform.watch;
-    platform.watch = (folder, onChange) => {
-        if (folder === PATHS.portraits)
-            throw new Error('surveillance impossible');
-        return watch(folder, onChange);
-    };
-    platform.mkdir(PATHS.portraits);
-    platform.drop(PATHS.config, 'settings.json', JSON.stringify({settleMs: 150}));
-    await platform.advance(500);
-    assert.equal(conductor.settings.settleMs, 150, 'les réglages sont pris malgré tout');
-    assert.equal(view.calls.filter(call => call[0] === 'applySettings').length, 1);
-    assert.equal(conductor.portraitsWatch, null);
-    assert.equal(conductor.errors, 0, conductor.lastError ?? '');
-    assert.equal(platform.warnings.filter(line => /portraits/.test(line)).length, 1, platform.warnings.join(' | '));
-    platform.drop(PATHS.config, 'settings.json', JSON.stringify({settleMs: 200}));
-    await platform.advance(500);
-    assert.equal(conductor.settings.settleMs, 200);
-    assert.equal(platform.warnings.filter(line => /portraits/.test(line)).length, 1);
-    conductor.stop();
-});
-
-test('chef d\'orchestre : des portraits impossibles à surveiller au démarrage ne comptent pas comme une panne', async () => {
-    const platform = memoryPlatform();
-    platform.mkdir(PATHS.runtime);
-    platform.mkdir(PATHS.portraits);
-    const watch = platform.watch;
-    platform.watch = (folder, onChange) => {
-        if (folder === PATHS.portraits)
-            throw new Error('surveillance impossible');
-        return watch(folder, onChange);
-    };
-    const conductor = new Conductor(platform);
-    conductor.start();
-    await settle();
-    assert.equal(conductor.alive, true);
-    assert.equal(conductor.errors, 0, conductor.lastError ?? '');
-    assert.equal(platform.warnings.filter(line => /portraits/.test(line)).length, 1);
-    conductor.stop();
-});
-
-test('chef d\'orchestre : les réglages sont relus à chaud', async () => {
+test('conductor: settings are reloaded live', async () => {
     const {platform, conductor, view} = await boot();
     platform.drop(PATHS.config, 'settings.json', JSON.stringify({settleMs: 150}));
-    platform.emit(PATHS.config, 'sans-rapport.txt', 'written');
+    platform.emit(PATHS.config, 'unrelated.txt', 'written');
     await platform.advance(500);
     assert.equal(conductor.settings.settleMs, 150);
     assert.equal(view.calls.filter(call => call[0] === 'applySettings').length, 1);
     conductor.stop();
 });
 
-test('chef d\'orchestre : silence et mode discret sont gardés dans les préférences', async () => {
+test('conductor: quiet and discreet modes are kept in the preferences', async () => {
     const {platform, conductor, view} = await boot();
     platform.drop(PATHS.events, '1.json', hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}));
     await platform.advance(1000);
-    assert.equal(platform.history.entries.length, 1);
     view.options.onAction({type: 'quiet', value: true});
     view.options.onAction({type: 'discreet', value: true});
     await settle();
     assert.deepEqual(platform.json(PATHS.prefs), {quiet: true, discreet: true});
     assert.equal(view.last().quiet, true);
     assert.equal(view.last().discreet, true);
-    assert.equal(platform.history.entries.length, 0, 'le mode discret vide la liste du système');
     view.options.onAction({type: 'quiet', value: false});
     await settle();
     assert.equal(view.last().quiet, false);
@@ -551,39 +475,39 @@ test('chef d\'orchestre : silence et mode discret sont gardés dans les préfér
     conductor.stop();
 });
 
-test('chef d\'orchestre : pelage, motif, sons et volume sont gardés et renvoyés à la vue', async () => {
+test('conductor: coat, pattern, sound and volume are kept and sent back to the view', async () => {
     const {platform, conductor, view} = await boot();
     assert.deepEqual(view.options.prefs, {coat: null, pattern: null, sound: true, volume: 50, closeMs: 10000, language: 'fr', hooked: null, languageShown: 'fr', languageSystem: 'fr'});
-    view.options.onAction({type: 'coat', value: 'roux'});
-    view.options.onAction({type: 'pattern', value: 'tigre'});
+    view.options.onAction({type: 'coat', value: 'ginger'});
+    view.options.onAction({type: 'pattern', value: 'tabby'});
     view.options.onAction({type: 'sound', value: false});
     view.options.onAction({type: 'volume', value: 30});
     await settle();
     const prefs = platform.json(PATHS.prefs);
     assert.deepEqual({coat: prefs.coat, pattern: prefs.pattern, sound: prefs.sound, volume: prefs.volume},
-        {coat: 'roux', pattern: 'tigre', sound: false, volume: 30});
+        {coat: 'ginger', pattern: 'tabby', sound: false, volume: 30});
     const sent = view.calls.filter(call => call[0] === 'applyPrefs');
-    assert.equal(sent.length, 4, 'un envoi par choix');
-    assert.deepEqual(sent[sent.length - 1][1], {coat: 'roux', pattern: 'tigre', sound: false, volume: 30, closeMs: 10000, language: 'fr', hooked: null, languageShown: 'fr', languageSystem: 'fr'});
+    assert.equal(sent.length, 4, 'one update per choice');
+    assert.deepEqual(sent[sent.length - 1][1], {coat: 'ginger', pattern: 'tabby', sound: false, volume: 30, closeMs: 10000, language: 'fr', hooked: null, languageShown: 'fr', languageSystem: 'fr'});
     conductor.stop();
 });
 
-test('chef d\'orchestre : la durée de fermeture est gardée et suivie', async () => {
+test('conductor: the close delay is kept and followed', async () => {
     const {platform, conductor, view} = await boot();
-    assert.equal(view.options.prefs.closeMs, 10000, '10 s au départ');
+    assert.equal(view.options.prefs.closeMs, 10000, '10 s at start');
     view.options.onAction({type: 'closeMs', value: 5000});
     await settle();
     assert.equal(platform.json(PATHS.prefs).closeMs, 5000);
     const sent = view.calls.filter(call => call[0] === 'applyPrefs');
     assert.equal(sent[sent.length - 1][1].closeMs, 5000);
-    platform.drop(PATHS.events, '1.json', hook(A, 'Stop', {last_assistant_message: 'Fini.'}));
+    platform.drop(PATHS.events, '1.json', hook(A, 'Stop', {last_assistant_message: 'Finished.'}));
     await platform.advance(2000);
     const shown = view.bubbles[view.bubbles.length - 1];
     assert.ok(shown && shown.hideAt - platform.time <= 5000 && shown.hideAt - platform.time > 3000, JSON.stringify(shown));
     conductor.stop();
 });
 
-test('chef d\'orchestre : « Jamais » se garde', async () => {
+test('conductor: "Never" is kept', async () => {
     const first = await boot();
     first.view.options.onAction({type: 'closeMs', value: null});
     await settle();
@@ -594,7 +518,7 @@ test('chef d\'orchestre : « Jamais » se garde', async () => {
     again.conductor.stop();
 });
 
-test('chef d\'orchestre : une durée abîmée vaut 10 s', async () => {
+test('conductor: a damaged delay means 10 s', async () => {
     for (const bad of [7, '5 s', 12345, -1]) {
         const {conductor, view} = await boot(p => p.put(PATHS.prefs, {closeMs: bad}));
         assert.equal(view.options.prefs.closeMs, 10000, JSON.stringify(bad));
@@ -602,25 +526,25 @@ test('chef d\'orchestre : une durée abîmée vaut 10 s', async () => {
     }
 });
 
-test('chef d\'orchestre : un choix invalide est ignoré', async () => {
-    const {platform, conductor, view} = await boot(p => p.put(PATHS.prefs, {coat: 'noir'}));
-    for (const action of [{type: 'volume', value: 150}, {type: 'volume', value: 12.5}, {type: 'sound', value: 'oui'},
+test('conductor: an invalid choice is ignored', async () => {
+    const {platform, conductor, view} = await boot(p => p.put(PATHS.prefs, {coat: 'black'}));
+    for (const action of [{type: 'volume', value: 150}, {type: 'volume', value: 12.5}, {type: 'sound', value: 'yes'},
         {type: 'coat', value: 42}, {type: 'pattern', value: '../x'}, {type: 'coat', value: 'A'},
         {type: 'closeMs', value: 12345}, {type: 'closeMs', value: '10 s'}])
         view.options.onAction(action);
     await settle();
     assert.equal(view.calls.filter(call => call[0] === 'applyPrefs').length, 0);
-    assert.deepEqual(platform.json(PATHS.prefs), {coat: 'noir'});
+    assert.deepEqual(platform.json(PATHS.prefs), {coat: 'black'});
     conductor.stop();
 });
 
-test('chef d\'orchestre : des préférences abîmées donnent les défauts', async () => {
-    const {conductor, view} = await boot(p => p.put(PATHS.prefs, {coat: 42, pattern: '../x', volume: 'fort', sound: null}));
+test('conductor: damaged preferences give the defaults', async () => {
+    const {conductor, view} = await boot(p => p.put(PATHS.prefs, {coat: 42, pattern: '../x', volume: 'loud', sound: null}));
     assert.deepEqual(view.options.prefs, {coat: null, pattern: null, sound: true, volume: 50, closeMs: 10000, language: 'fr', hooked: null, languageShown: 'fr', languageSystem: 'fr'});
     conductor.stop();
 });
 
-test('chef d\'orchestre : une vue sans applyPrefs (l\'extension GNOME) ne casse rien', async () => {
+test('conductor: a view without applyPrefs (the GNOME extension) breaks nothing', async () => {
     const {platform, conductor, view} = await boot();
     delete view.applyPrefs;
     view.options.onAction({type: 'volume', value: 20});
@@ -630,21 +554,7 @@ test('chef d\'orchestre : une vue sans applyPrefs (l\'extension GNOME) ne casse 
     conductor.stop();
 });
 
-test('chef d\'orchestre : le « Ne pas déranger » du système vaut silence, sans effacer celui du chat', async () => {
-    const {platform, conductor, view} = await boot();
-    platform.setDnd(true);
-    assert.equal(view.last().quiet, true);
-    platform.setDnd(false);
-    assert.equal(view.last().quiet, false);
-    view.options.onAction({type: 'quiet', value: true});
-    platform.setDnd(true);
-    platform.setDnd(false);
-    assert.equal(view.last().quiet, true, 'le silence demandé au chat reste');
-    conductor.stop();
-    assert.equal(platform.dndWatchers.length, 0, 'surveillance retirée à l\'arrêt');
-});
-
-test('chef d\'orchestre : la place du chat est gardée, puis oubliée sur demande', async () => {
+test('conductor: the cat position is kept, then forgotten on request', async () => {
     const {platform, conductor, view} = await boot();
     view.options.onAction({type: 'home', fraction: 0.4});
     await settle();
@@ -656,7 +566,7 @@ test('chef d\'orchestre : la place du chat est gardée, puis oubliée sur demand
     conductor.stop();
 });
 
-test('chef d\'orchestre : la place retient son écran', async () => {
+test('conductor: the position remembers its screen', async () => {
     const first = await boot();
     first.view.options.onAction({type: 'home', screen: 'DP-1', fraction: 0.4});
     await settle();
@@ -667,7 +577,7 @@ test('chef d\'orchestre : la place retient son écran', async () => {
     second.conductor.stop();
 });
 
-test('chef d\'orchestre : une place abîmée vaut null, et ne s\'enregistre pas', async () => {
+test('conductor: a damaged position means null, and is not saved', async () => {
     for (const broken of [{screen: 3, fraction: 0.5}, {screen: 'DP-1', fraction: 2}, {screen: 'x'.repeat(65), fraction: 0.5}, 'x', -0.5]) {
         const {conductor, view} = await boot(p => p.put(PATHS.prefs, {home: broken}));
         assert.equal(view.options.home, null, JSON.stringify(broken));
@@ -675,16 +585,16 @@ test('chef d\'orchestre : une place abîmée vaut null, et ne s\'enregistre pas'
     }
     const {platform, conductor, view} = await boot();
     view.options.onAction({type: 'home', screen: 7, fraction: 0.5});
-    view.options.onAction({type: 'home', screen: 'DP-1', fraction: 'loin'});
+    view.options.onAction({type: 'home', screen: 'DP-1', fraction: 'far'});
     await settle();
     assert.equal(platform.json(PATHS.prefs)?.home ?? null, null);
     conductor.stop();
 });
 
-test('chef d\'orchestre : la commande « home » renvoie le chat dans son coin', async () => {
+test('conductor: the "home" command sends the cat back to its spot', async () => {
     const {platform, conductor, view} = await boot(p => p.put(PATHS.prefs, {home: 0.3}));
     assert.deepEqual(view.options.home, {screen: null, fraction: 0.3});
-    platform.drop(PATHS.events, 'commande-1.json', JSON.stringify({chat_meme: 'home'}));
+    platform.drop(PATHS.events, 'command-1.json', JSON.stringify({pacha: 'home'}));
     await settle();
     assert.ok(view.calls.includes('resetHome'), JSON.stringify(view.calls));
     assert.equal(platform.json(PATHS.prefs).home, null);
@@ -692,36 +602,22 @@ test('chef d\'orchestre : la commande « home » renvoie le chat dans son coin',
     conductor.stop();
 });
 
-test('chef d\'orchestre : « Y aller » marque la session vue et demande sa fenêtre à la plateforme', async () => {
-    const {platform, conductor, view} = await boot(p => p.put(`${PATHS.registry}/101.json`, record(A, 101, {status: 'busy'})));
-    platform.drop(PATHS.events, '1.json', hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}));
-    await platform.advance(1000);
-    assert.equal(view.last().badge.count, 1);
-    view.options.onAction({type: 'go', sessionId: A});
-    await settle();
-    assert.equal(view.last().badge, null);
-    assert.equal(platform.went.length, 1);
-    assert.equal(platform.went[0].line.pid, 101);
-    assert.equal(platform.went[0].settings.terminalApp, 'dev.warp.Warp.desktop');
-    conductor.stop();
-});
-
-test('chef d\'orchestre : les gestes de jeu et de caresse sont transmis', async () => {
+test('conductor: play and pet gestures are passed on', async () => {
     const {platform, conductor, view} = await boot();
     view.options.onAction({type: 'play'});
     assert.ok(view.calls.includes('startPlay'));
     view.options.onAction({type: 'playEnd', n: 3});
     view.options.onAction({type: 'pet'});
     await platform.advance(100);
-    assert.deepEqual(kinds(view), [], 'ni score ni mot doux');
+    assert.deepEqual(kinds(view), [], 'neither a score nor a kind word');
     assert.equal(conductor.errors, 0, conductor.lastError ?? '');
     conductor.stop();
 });
 
-test('chef d\'orchestre : les commandes déposées par la ligne de commande sont exécutées', async () => {
+test('conductor: commands dropped by the command line are run', async () => {
     const {platform, conductor, view} = await boot();
     const send = (name, command, argument) =>
-        platform.drop(PATHS.events, `commande-${name}.json`, JSON.stringify({chat_meme: command, argument}));
+        platform.drop(PATHS.events, `command-${name}.json`, JSON.stringify({pacha: command, argument}));
     send(1, 'test');
     await platform.advance(100);
     assert.deepEqual(kinds(view), ['test']);
@@ -735,36 +631,36 @@ test('chef d\'orchestre : les commandes déposées par la ligne de commande sont
     assert.equal(view.last().quiet, true);
     assert.equal(view.last().discreet, true);
     const health = platform.json(PATHS.health);
-    assert.equal(health.version, 'essai');
+    assert.equal(health.version, 'test');
     assert.equal(health.alive, true);
-    assert.ok(Array.isArray(health.journal) && health.view.sessions, 'diagnostic complet');
+    assert.ok(Array.isArray(health.journal) && health.view.sessions, 'full diagnostics');
     send(7, 'quiet', 'off');
-    send(8, 'inconnue');
+    send(8, 'unknown');
     await platform.advance(100);
     assert.equal(view.last().quiet, false);
     assert.equal(conductor.errors, 0, conductor.lastError ?? '');
     conductor.stop();
 });
 
-test('chef d\'orchestre : la commande « vu » vide la pastille', async () => {
+test('conductor: the "seen" command clears the badge', async () => {
     const {platform, conductor, view} = await boot();
     platform.drop(PATHS.events, '1.json', hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}));
     await platform.advance(1000);
     assert.equal(view.last().badge.count, 1);
-    platform.drop(PATHS.events, 'commande-1.json', JSON.stringify({chat_meme: 'seen'}));
+    platform.drop(PATHS.events, 'command-1.json', JSON.stringify({pacha: 'seen'}));
     await platform.advance(100);
     assert.equal(view.last().badge, null);
     conductor.stop();
 });
 
-test('chef d\'orchestre : une commande restée en attente trop longtemps n\'est pas exécutée', async () => {
+test('conductor: a command left pending for too long is not run', async () => {
     const {platform, conductor, view} = await boot(p => {
-        p.put(`${PATHS.events}/commande-1.json`, JSON.stringify({chat_meme: 'test'}), T0 - 60000);
-        p.put(`${PATHS.events}/commande-2.json`, JSON.stringify({chat_meme: 'pet'}), T0 - 5000);
+        p.put(`${PATHS.events}/command-1.json`, JSON.stringify({pacha: 'test'}), T0 - 60000);
+        p.put(`${PATHS.events}/command-2.json`, JSON.stringify({pacha: 'pet'}), T0 - 5000);
     });
     await platform.advance(1000);
-    assert.deepEqual(kinds(view), [], 'l\'essai d\'il y a une minute est ignoré');
-    assert.ok(view.calls.includes('pet'), 'la commande récente est exécutée');
+    assert.deepEqual(kinds(view), [], 'the test from a minute ago is ignored');
+    assert.ok(view.calls.includes('pet'), 'the recent command is run');
     conductor.stop();
 });
 
@@ -772,34 +668,27 @@ function assertPlain(value, where) {
     if (value === null || typeof value === 'string' || typeof value === 'boolean')
         return;
     if (typeof value === 'number') {
-        assert.ok(Number.isFinite(value), `${where} : nombre non fini`);
+        assert.ok(Number.isFinite(value), `${where}: non-finite number`);
         return;
     }
-    assert.ok(typeof value === 'object', `${where} : ${typeof value}`);
+    assert.ok(typeof value === 'object', `${where}: ${typeof value}`);
     if (Array.isArray(value)) {
         value.forEach((item, index) => assertPlain(item, `${where}[${index}]`));
         return;
     }
-    assert.ok([Object.prototype, null].includes(Object.getPrototypeOf(value)), `${where} : objet d'une classe`);
+    assert.ok([Object.prototype, null].includes(Object.getPrototypeOf(value)), `${where}: class instance`);
     for (const [key, item] of Object.entries(value))
         assertPlain(item, `${where}.${key}`);
 }
 
-test('chef d\'orchestre : un hôte réduit à l\'essentiel suffit', async () => {
+test('conductor: a host reduced to the essentials is enough', async () => {
     const platform = memoryPlatform({minimal: true});
     platform.mkdir(PATHS.runtime);
-    platform.dnd = true;
     const conductor = new Conductor(platform);
     conductor.start();
     await settle();
     const [view] = platform.views;
-    assert.ok(view, 'vue construite sans jeton d\'annulation');
-    assert.equal(view.last().quiet, true, 'le « Ne pas déranger » lu par une promesse');
-    platform.setDnd(false);
-    assert.equal(view.last().quiet, false);
-    platform.setDnd(true);
-    assert.equal(view.last().quiet, true, 'la valeur portée par le signal suffit');
-    platform.setDnd(false);
+    assert.ok(view, 'view built without a cancellation token');
     platform.drop(PATHS.events, '1.json', hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}));
     await platform.advance(1000);
     assert.deepEqual(kinds(view), ['permission']);
@@ -810,14 +699,14 @@ test('chef d\'orchestre : un hôte réduit à l\'essentiel suffit', async () => 
     assert.equal(platform.failures.length, 0);
 });
 
-test('chef d\'orchestre : sans jeton d\'annulation, ce qui arrive après l\'arrêt est ignoré', async () => {
+test('conductor: without a cancellation token, whatever arrives after the stop is ignored', async () => {
     const early = memoryPlatform({minimal: true});
     const first = new Conductor(early);
     first.start();
     first.stop();
     await settle();
     assert.equal(early.views.length, 0);
-    assert.equal(early.has(PATHS.events), false, 'rien n\'est créé après l\'arrêt');
+    assert.equal(early.has(PATHS.events), false, 'nothing is created after the stop');
     assert.equal(first.errors, 0);
 
     const halted = memoryPlatform({minimal: true});
@@ -840,33 +729,10 @@ test('chef d\'orchestre : sans jeton d\'annulation, ce qui arrive après l\'arr�
     await late.advance(5000);
     assert.equal(second.errors, 0, second.lastError ?? '');
     assert.equal(late.failures.length, 0);
-    assert.equal(late.views[0].updates.length, 1, 'plus aucune mise à jour de la vue après l\'arrêt');
+    assert.equal(late.views[0].updates.length, 1, 'no view update after the stop');
 });
 
-test('chef d\'orchestre : un appel à la plateforme qui échoue plus tard est compté', async () => {
-    const {platform, conductor, view} = await boot();
-    let calls = 0;
-    platform.history.add = () => {
-        calls++;
-        return Promise.reject(new Error('liste refusée'));
-    };
-    platform.goTo = () => Promise.reject(new Error('fenêtre introuvable'));
-    platform.drop(PATHS.events, '1.json', hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}));
-    platform.drop(PATHS.events, '2.json', hook(B, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}));
-    await platform.advance(1000);
-    assert.equal(conductor.errors, 1);
-    assert.equal(conductor.lastError, 'liste refusée');
-    view.options.onAction({type: 'bubbleClosed'});
-    await platform.advance(5000);
-    assert.equal(calls, 1, 'la liste en panne n\'est plus sollicitée');
-    view.options.onAction({type: 'go', sessionId: A});
-    await settle();
-    assert.equal(conductor.errors, 2);
-    assert.equal(conductor.lastError, 'fenêtre introuvable');
-    conductor.stop();
-});
-
-test('chef d\'orchestre : tout ce qui part vers la vue et la plateforme est fait de valeurs simples', async () => {
+test('conductor: everything sent to the view and the platform is made of plain values', async () => {
     const {platform, conductor, view} = await boot(p => {
         p.put(`${PATHS.registry}/101.json`, record(A, 101, {status: 'busy'}));
         p.put(`${PATHS.status}/${A}.json`, {
@@ -876,22 +742,19 @@ test('chef d\'orchestre : tout ce qui part vers la vue et la plateforme est fait
     });
     platform.drop(PATHS.events, '1.json', hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}));
     await platform.advance(3000);
-    view.options.onAction({type: 'go', sessionId: A});
     platform.drop(PATHS.config, 'settings.json', JSON.stringify({size: 144}));
     await platform.advance(1000);
-    assert.ok(view.bubbles.length >= 1 && platform.history.entries.length >= 1 && platform.went.length === 1);
-    assertPlain(view.options.settings, 'réglages à la construction');
-    view.updates.forEach((state, index) => assertPlain(state, `état ${index}`));
-    view.bubbles.forEach((bubble, index) => assertPlain(bubble, `bulle ${index}`));
-    view.hidden.forEach((id, index) => assertPlain(id, `bulle cachée ${index}`));
-    view.calls.filter(call => call[0] === 'applySettings').forEach(call => assertPlain(call[1], 'réglages relus'));
-    platform.history.entries.forEach((entry, index) => assertPlain(entry, `historique ${index}`));
-    assertPlain(platform.went[0], 'fenêtre demandée');
-    assertPlain(platform.json(PATHS.prefs) ?? {}, 'préférences');
+    assert.ok(view.bubbles.length >= 1);
+    assertPlain(view.options.settings, 'settings at construction');
+    view.updates.forEach((state, index) => assertPlain(state, `state ${index}`));
+    view.bubbles.forEach((bubble, index) => assertPlain(bubble, `bubble ${index}`));
+    view.hidden.forEach((id, index) => assertPlain(id, `hidden bubble ${index}`));
+    view.calls.filter(call => call[0] === 'applySettings').forEach(call => assertPlain(call[1], 'reloaded settings'));
+    assertPlain(platform.json(PATHS.prefs) ?? {}, 'preferences');
     conductor.stop();
 });
 
-test('chef d\'orchestre : la vue ne partage aucun objet avec le moteur', async () => {
+test('conductor: the view shares no object with the engine', async () => {
     const {platform, conductor, view} = await boot(platform =>
         platform.put(PATHS.userSettings, JSON.stringify({remind: {permission: [120000, 600000]}})));
     platform.drop(PATHS.events, '1.json', hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'ls'}}));
@@ -913,12 +776,12 @@ test('chef d\'orchestre : la vue ne partage aucun objet avec le moteur', async (
     assert.equal(state.badge.count, 1);
     view.options.onAction({type: 'bubbleClosed'});
     await platform.advance(130000);
-    assert.equal(kinds(view).filter(kind => kind === 'permission').length, 2, 'la relance sort toujours');
+    assert.equal(kinds(view).filter(kind => kind === 'permission').length, 2, 'the reminder still comes out');
     assert.ok(view.bubbles[view.bubbles.length - 1].lines.length >= 1);
     conductor.stop();
 });
 
-test('chef d\'orchestre : l\'état envoyé à la vue porte la ligne de diagnostic', async () => {
+test('conductor: the state sent to the view carries the diagnostics line', async () => {
     const {platform, conductor, view} = await boot();
     assert.equal(view.last().health, view.options.describeHealth());
     assert.match(view.last().health, /aucun événement reçu · aucune erreur/);
@@ -928,31 +791,31 @@ test('chef d\'orchestre : l\'état envoyé à la vue porte la ligne de diagnosti
     conductor.stop();
 });
 
-test('chef d\'orchestre : un geste qui casse la vue est compté, jamais propagé', async () => {
+test('conductor: a gesture that breaks the view is counted, never propagated', async () => {
     const {conductor, view} = await boot();
     view.startPlay = () => {
-        throw new Error('jeu cassé');
+        throw new Error('broken game');
     };
     view.options.onAction({type: 'play'});
     conductor.action(null);
-    conductor.action({type: 'inconnu'});
+    conductor.action({type: 'unknown'});
     assert.equal(conductor.errors, 1);
-    assert.equal(conductor.lastError, 'jeu cassé');
+    assert.equal(conductor.lastError, 'broken game');
     assert.equal(conductor.alive, true);
     conductor.stop();
     conductor.action({type: 'seenAll'});
 });
 
-test('chef d\'orchestre : une erreur signalée par la vue sous forme de texte est comptée', async () => {
+test('conductor: an error reported by the view as text is counted', async () => {
     const {conductor, view} = await boot();
-    view.options.onError('la fenêtre a disparu');
-    view.options.onError({message: 'dessin impossible'});
+    view.options.onError('the window is gone');
+    view.options.onError({message: 'cannot draw'});
     assert.equal(conductor.errors, 2);
-    assert.equal(conductor.lastError, 'dessin impossible');
+    assert.equal(conductor.lastError, 'cannot draw');
     conductor.stop();
 });
 
-test('chef d\'orchestre : il ne sert qu\'une fois', async () => {
+test('conductor: it is used only once', async () => {
     const {platform, conductor} = await boot();
     conductor.stop();
     conductor.start();
@@ -962,7 +825,7 @@ test('chef d\'orchestre : il ne sert qu\'une fois', async () => {
     assert.equal(platform.stops, 1);
 });
 
-test('chef d\'orchestre : l\'état est sauvegardé deux secondes après un changement', async () => {
+test('conductor: the state is saved two seconds after a change', async () => {
     const {platform, conductor} = await boot();
     platform.drop(PATHS.events, '1.json', hook(A, 'UserPromptSubmit', {prompt: 'x'}));
     await platform.advance(1500);
@@ -972,19 +835,19 @@ test('chef d\'orchestre : l\'état est sauvegardé deux secondes après un chang
     conductor.stop();
 });
 
-test('chef d\'orchestre : au repos, aucun minuteur ne tourne et rien n\'est lu', async () => {
+test('conductor: at rest, no timer runs and nothing is read', async () => {
     const {platform, conductor} = await boot();
     await platform.advance(15000);
     const wakeups = conductor.scheduler.wakeups;
     const reads = platform.reads;
-    assert.equal(platform.alarms().length, 0, 'aucune alarme posée');
+    assert.equal(platform.alarms().length, 0, 'no alarm set');
     await platform.advance(3600000);
     assert.equal(conductor.scheduler.wakeups, wakeups);
     assert.equal(platform.reads, reads);
     conductor.stop();
 });
 
-test('chef d\'orchestre : l\'arrêt libère tout, une seule fois', async () => {
+test('conductor: the stop releases everything, only once', async () => {
     const {platform, conductor, view} = await boot();
     conductor.stop();
     conductor.stop();
@@ -995,14 +858,13 @@ test('chef d\'orchestre : l\'arrêt libère tout, une seule fois', async () => {
     assert.deepEqual(platform.watched(), []);
     assert.equal(platform.alarms().length, 0);
     assert.equal(platform.stops, 1);
-    assert.ok(platform.history.clears >= 1);
     assert.equal(platform.has(PATHS.marker), false);
     const health = platform.json(PATHS.health);
     assert.equal(health.alive, false);
     assert.equal(health.errors, 0);
 });
 
-function wiring(status, result = {ok: true, message: 'branché'}) {
+function wiring(status, result = {ok: true, message: 'hooked up'}) {
     return p => {
         p.hookups = 0;
         p.setup = {
@@ -1017,7 +879,7 @@ function wiring(status, result = {ok: true, message: 'branché'}) {
 
 const lastPrefs = view => view.calls.filter(call => call[0] === 'applyPrefs').at(-1)?.[1] ?? view.options.prefs;
 
-test('chef d\'orchestre : pas encore branché, il propose de se brancher', async () => {
+test('conductor: not hooked up yet, it offers to hook up', async () => {
     const {platform, conductor, view} = await boot(wiring('unhooked'));
     await platform.advance(2000);
     assert.deepEqual(kinds(view), ['hookup']);
@@ -1025,13 +887,13 @@ test('chef d\'orchestre : pas encore branché, il propose de se brancher', async
     assert.equal(bubble.lines[0], 'Me brancher sur Claude Code ?');
     assert.deepEqual(bubble.choices.map(choice => choice.label), ['Brancher', 'Plus tard']);
     assert.deepEqual(bubble.choices.map(choice => choice.action.type), ['hookup', 'hookupLater']);
-    assert.equal(lastPrefs(view).hooked, false, 'la page des réglages le sait aussi');
-    assert.equal(platform.hookups, 0, 'rien n\'est fait sans réponse');
+    assert.equal(lastPrefs(view).hooked, false, 'the settings page knows it too');
+    assert.equal(platform.hookups, 0, 'nothing is done without an answer');
     assert.equal(conductor.errors, 0, conductor.lastError ?? '');
     conductor.stop();
 });
 
-test('chef d\'orchestre : « Plus tard » est gardé, la question ne revient pas', async () => {
+test('conductor: "Later" is kept, the question does not come back', async () => {
     const first = await boot(wiring('unhooked'));
     await first.platform.advance(2000);
     first.view.options.onAction({type: 'hookupLater'});
@@ -1046,11 +908,11 @@ test('chef d\'orchestre : « Plus tard » est gardé, la question ne revient pas
     });
     await second.platform.advance(5000);
     assert.deepEqual(kinds(second.view), []);
-    assert.equal(lastPrefs(second.view).hooked, false, 'le bouton des réglages reste');
+    assert.equal(lastPrefs(second.view).hooked, false, 'the settings button stays');
     second.conductor.stop();
 });
 
-test('chef d\'orchestre : « Brancher » branche, puis le dit', async () => {
+test('conductor: "Connect" hooks up, then says so', async () => {
     const {platform, conductor, view} = await boot(wiring('unhooked'));
     await platform.advance(2000);
     view.options.onAction({type: 'hookup'});
@@ -1064,8 +926,8 @@ test('chef d\'orchestre : « Brancher » branche, puis le dit', async () => {
     conductor.stop();
 });
 
-test('chef d\'orchestre : un branchement refusé dit pourquoi', async () => {
-    const reason = 'réglages inattendus (« hooks » n\'a pas la forme prévue par Claude Code) : rien n\'est modifié.';
+test('conductor: a refused hookup says why', async () => {
+    const reason = 'unexpected settings ("hooks" does not have the shape Claude Code expects): nothing was changed.';
     const {platform, conductor, view} = await boot(wiring('unhooked', {ok: false, message: reason}));
     await platform.advance(2000);
     view.options.onAction({type: 'hookup'});
@@ -1078,7 +940,7 @@ test('chef d\'orchestre : un branchement refusé dit pourquoi', async () => {
     conductor.stop();
 });
 
-test('chef d\'orchestre : déjà branché, ou sans Claude Code, pas de question', async () => {
+test('conductor: already hooked up, or without Claude Code, no question', async () => {
     for (const [status, hooked] of [['hooked', true], ['absent', null]]) {
         const {platform, conductor, view} = await boot(wiring(status));
         await platform.advance(5000);
@@ -1088,13 +950,13 @@ test('chef d\'orchestre : déjà branché, ou sans Claude Code, pas de question'
     }
 });
 
-test('chef d\'orchestre : un état du branchement illisible n\'arrête pas le chat', async () => {
+test('conductor: an unreadable hookup status does not stop the cat', async () => {
     const {platform, conductor, view} = await boot(p => {
-        p.setup = {status: () => Promise.reject(new Error('réglages illisibles')), hookup: () => Promise.resolve({ok: true})};
+        p.setup = {status: () => Promise.reject(new Error('unreadable settings')), hookup: () => Promise.resolve({ok: true})};
     });
     await platform.advance(3000);
-    assert.equal(conductor.alive, true, 'il tourne toujours');
-    assert.deepEqual(kinds(view), [], 'pas de question');
-    assert.ok(conductor.errors >= 1, 'l\'erreur est comptée');
+    assert.equal(conductor.alive, true, 'it keeps running');
+    assert.deepEqual(kinds(view), [], 'no question');
+    assert.ok(conductor.errors >= 1, 'the error is counted');
     conductor.stop();
 });

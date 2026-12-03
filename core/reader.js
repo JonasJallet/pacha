@@ -79,8 +79,8 @@ export function parseHook(source) {
         return null;
     if (data === undefined)
         return salvage(source);
-    if (typeof data.chat_meme === 'string')
-        return {command: clip(data.chat_meme, 40), argument: text(data.argument)};
+    if (typeof data.pacha === 'string')
+        return {command: clip(data.pacha, 40), argument: text(data.argument)};
     const sessionId = text(data.session_id, 80);
     if (!sessionId)
         return null;

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/apercus/readme/repos.gif" width="300" alt="The cat sitting, blinking and swishing its tail">
+<img src="docs/readme/rest.gif" width="300" alt="The cat sitting, blinking and swishing its tail">
 
 # Pacha
 
@@ -19,25 +19,25 @@ You can pet it, play laser with it, and pick it up to drop it somewhere else, ev
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="docs/apercus/readme/appel.gif" width="250" alt="Paw raised, it calls you"><br><b>It calls you</b><br><sub>A session is waiting for your permission: paw raised, a meow, a bubble.</sub></td>
-<td align="center" width="33%"><img src="docs/apercus/readme/joie.gif" width="250" alt="It jumps for joy"><br><b>It cheers</b><br><sub>A session has finished its turn: it hops, with a “mrrp”.</sub></td>
-<td align="center" width="33%"><img src="docs/apercus/readme/sommeil.gif" width="250" alt="It falls asleep as a loaf"><br><b>It sleeps</b><br><sub>Nothing is running: curled up as a loaf, it breathes.</sub></td>
+<td align="center" width="33%"><img src="docs/readme/call.gif" width="250" alt="Paw raised, it calls you"><br><b>It calls you</b><br><sub>A session is waiting for your permission: paw raised, a meow, a bubble.</sub></td>
+<td align="center" width="33%"><img src="docs/readme/joy.gif" width="250" alt="It jumps for joy"><br><b>It cheers</b><br><sub>A session has finished its turn: it hops, with a “mrrp”.</sub></td>
+<td align="center" width="33%"><img src="docs/readme/sleep.gif" width="250" alt="It falls asleep as a loaf"><br><b>It sleeps</b><br><sub>Nothing is running: curled up as a loaf, it breathes.</sub></td>
 </tr>
 <tr>
-<td align="center"><img src="docs/apercus/readme/laser.gif" width="250" alt="It chases the red dot"><br><b>It plays laser</b><br><sub>Middle click: it runs, crouches and pounces, across all your screens.</sub></td>
-<td align="center"><img src="docs/apercus/readme/porte.gif" width="250" alt="Picked up by the scruff, it dangles, then lands"><br><b>Pick it up</b><br><sub>Click and hold: it dangles by the scruff, let go, it lands on its feet.</sub></td>
-<td align="center"><img src="docs/apercus/readme/pelages.png" width="250" alt="The 36 coats and patterns"><br><b>Your way</b><br><sub>6 coats × 6 patterns, switched on the fly.</sub></td>
+<td align="center"><img src="docs/readme/laser.gif" width="250" alt="It chases the red dot"><br><b>It plays laser</b><br><sub>Middle click: it runs, crouches and pounces, across all your screens.</sub></td>
+<td align="center"><img src="docs/readme/carried.gif" width="250" alt="Picked up by the scruff, it dangles, then lands"><br><b>Pick it up</b><br><sub>Click and hold: it dangles by the scruff, let go, it lands on its feet.</sub></td>
+<td align="center"><img src="docs/readme/coats.png" width="250" alt="The 36 coats and patterns"><br><b>Your way</b><br><sub>6 coats × 6 patterns, switched on the fly.</sub></td>
 </tr>
 </table>
 
-<sub>Animations rendered from the cat's drawing (`tools/dessine.py gifs`). Personal use: Pacha is drawn after a meme that belongs to its author.</sub>
+<sub>Animations rendered from the cat's drawing (`tools/draw.py gifs`). Personal use: Pacha is drawn after a meme that belongs to its author.</sub>
 
 ## Install
 
 On Ubuntu or Debian, a package, like any other application. You build it from this repository (you need [Rust](https://rustup.rs)):
 
 ```bash
-tools/paquet-deb.sh                              # the package: dist/pacha_<version>_amd64.deb
+tools/package-deb.sh                              # the package: dist/pacha_<version>_amd64.deb
 sudo apt install ./dist/pacha_0.5.0_amd64.deb
 ```
 
@@ -45,9 +45,9 @@ That's it. Pacha is in your applications menu, and it starts with your session. 
 
 - **Connect** adds the cat to Claude Code's hooks and status line (`~/.claude/settings.json`). The file is backed up first, the order of your keys is kept, and nothing is written if the file has an unexpected shape: the bubble then tells you why. **Later** never asks again, the button stays in Settings until it is done, then a green pill reads “Connected to Claude Code”.
 - **Starting with the session** is set up for everyone by the package (`/etc/xdg/autostart`). The checkbox in Settings turns it off for you alone (a `~/.config/autostart/pacha.desktop` that masks it), ticking it again restores the default.
-- **Uninstall**, in this order: first `pacha uninstall`, which removes the cat from Claude Code's settings and restores your original status line, then `sudo apt remove pacha`. In the other order, Claude Code would keep calling a program that is gone, and your status line would stay empty. Your settings from before the connection are also kept next to them: `~/.claude/settings.json.avant-pacha-*`.
+- **Uninstall**, in this order: first `pacha uninstall`, which removes the cat from Claude Code's settings and restores your original status line, then `sudo apt remove pacha`. In the other order, Claude Code would keep calling a program that is gone, and your status line would stay empty. Your settings from before the connection are also kept next to them: `~/.claude/settings.json.before-pacha-*`.
 
-The package installs the program (`/usr/bin/pacha`, plus `/usr/bin/chat-meme`, its former name, which points to it), its menu entry, its icon (the cat's head), the autostart entry and the sound credits (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. 3.2 MB, 8.4 MB once installed.
+The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (the cat's head), the autostart entry and the sound credits (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. 3.2 MB, 8.4 MB once installed.
 
 ## What it shows
 
@@ -75,15 +75,15 @@ Bubbles come from the shared engine: permission, question, stop on error, end of
 | :-- | :-- | :-- |
 | Click on the cat | | The board: sessions, their state, since when, the quota, “Play laser”, “All seen”, then “Settings” and “Quit”. |
 | **Click and hold on the cat** (0.3 s), or press then drag | | **It is picked up**: it dangles by the scruff under a closed hand. Carry it wherever you like, on any screen, let go, it falls to the floor, lands crouched, then sits. Its spot is remembered, screen included. |
-| Rub the cat with the mouse, or scroll on it | `pacha caresse` | It purrs. |
-| Middle click, or “Play laser” | `pacha jouer` | A red dot follows the mouse, on every screen. Its eyes follow the dot. The cat runs along the floor, crouches and pounces (one time in three, higher), a higher dot, it jumps, higher still, near an outer edge, it tries to climb, gets up a little, holds on for a moment then slides down to the floor, and tries again later (a cat cannot climb a wall), far from an edge, it watches it and now and then tries a big jump. From one screen to the next, it jumps the step when the floors are not at the same height. A click ends the game, it ends on its own after 30 s without movement or 2 min of play. It stays where the game took it. |
-| “Seen” in a bubble or in the board | `pacha vu` (all) | The session leaves the badge. |
+| Rub the cat with the mouse, or scroll on it | `pacha pet` | It purrs. |
+| Middle click, or “Play laser” | `pacha play` | A red dot follows the mouse, on every screen. Its eyes follow the dot. The cat runs along the floor, crouches and pounces (one time in three, higher), a higher dot, it jumps, higher still, near an outer edge, it tries to climb, gets up a little, holds on for a moment then slides down to the floor, and tries again later (a cat cannot climb a wall), far from an edge, it watches it and now and then tries a big jump. From one screen to the next, it jumps the step when the floors are not at the same height. A click ends the game, it ends on its own after 30 s without movement or 2 min of play. It stays where the game took it. |
+| “Seen” in a bubble or in the board | `pacha seen` (all) | The session leaves the badge. |
 | The cross in the top right corner | | Closes the bubble, the board or the settings page. |
-| “Back to its corner” in the board | `pacha coin` | Sends it back to its corner, bottom right of the main screen. |
-| | `pacha silence on` / `off` | No more bubbles, the badge keeps counting. |
-| | `pacha discret on` / `off` | No words coming from a session are shown. |
-| | `pacha etat` | Whether it is running, whether it is connected to Claude Code, what it sees. |
-| | `pacha essai` | A fake event: the cat should answer with a bubble. |
+| “Back to its corner” in the board | `pacha home` | Sends it back to its corner, bottom right of the main screen. |
+| | `pacha quiet on` / `off` | No more bubbles, the badge keeps counting. |
+| | `pacha discreet on` / `off` | No words coming from a session are shown. |
+| | `pacha status` | Whether it is running, whether it is connected to Claude Code, what it sees. |
+| | `pacha test` | A fake event: the cat should answer with a bubble. |
 | | `pacha stop` / `start` | Stops it (and keeps it from restarting), starts it again. |
 
 Over the cat and its badge, the pointer becomes a hand: they are clickable. The cat never takes the keyboard, and steps back behind a fullscreen window. The empty space around it lets clicks through. During a game or while carried, its window covers the usable area of all screens (not the system bars): there, the mouse is the red dot, or the hand carrying it.
@@ -111,18 +111,18 @@ In the cat: “Settings”, in the board. Each choice applies immediately and is
   | :-- | :-- |
   | A session is waiting for you (permission, question) | a meow, longer when it insists, double when it shouts |
   | A session stops on an error | a plaintive meow |
-  | End of turn, or `pacha essai` | a “mrrp” |
+  | End of turn, or `pacha test` | a “mrrp” |
   | Petting | a purr, breath after breath, as long as it lasts |
 
-  At most one meow every five seconds. In silence mode (`pacha silence on`), no more meows (the purr stays: it answers your hand).
+  At most one meow every five seconds. In silence mode (`pacha quiet on`), no more meows (the purr stays: it answers your hand).
 - **Auto close** (10 s by default): 5 s to 3 min, or Never. Bubbles, board and settings page close on their own, while the mouse is over them, the countdown pauses.
-- **Language**: three round flags (French, English, Japanese, their name on hover), English by default. `PACHA_LANGUE=fr` (or `en`, `ja`, `auto`: the system's) in the environment changes the starting language, as long as nothing has been chosen in the page. Bubbles, board and page switch right away, a bubble already shown stays as it was said. Japanese is drawn with a system font (Noto Sans CJK on Ubuntu, Yu Gothic or Meiryo on Windows, Hiragino on macOS), mapped into memory: 400 KB read out of 19 MB. Terminal commands (`pacha etat`…) stay in French.
+- **Language**: three round flags (French, English, Japanese, their name on hover), English by default. `PACHA_LANGUAGE=fr` (or `en`, `ja`, `auto`: the system's) in the environment changes the starting language, as long as nothing has been chosen in the page. Bubbles, board and page switch right away, a bubble already shown stays as it was said. Japanese is drawn with a system font (Noto Sans CJK on Ubuntu, Yu Gothic or Meiryo on Windows, Hiragino on macOS), mapped into memory: 400 KB read out of 19 MB.
 - At the bottom of the page, discreetly, the program's version.
 
 Through files reloaded on the fly:
 
-- `~/.config/pacha/settings.json`, on top of `data/settings.json`: `{"height": 160}` (height of the sitting cat, 130 points by default), `{"marginRight": 120}`, `{"marginBottom": 48}`, `{"life": "calme"}` (rarer idle movements) or `{"life": "fige"}` (none), `{"dozeMs": 60000}`, `{"tone": "sobre"}` (plain bubbles instead of polite ones).
-- `~/.config/pacha/langue-<code>.json` (`fr`, `en`, `ja`), on top of `data/langues/<code>.json`: the bubbles' phrases and their formats (durations, quotes). Same shape as the shipped file, a missing key keeps its shipped phrase. The window's labels (`ui`) cannot be changed there.
+- `~/.config/pacha/settings.json`, on top of `data/settings.json`: `{"height": 160}` (height of the sitting cat, 130 points by default), `{"marginRight": 120}`, `{"marginBottom": 48}`, `{"life": "calm"}` (rarer idle movements) or `{"life": "frozen"}` (none), `{"dozeMs": 60000}`, `{"tone": "sober"}` (plain bubbles instead of polite ones).
+- `~/.config/pacha/language-<code>.json` (`fr`, `en`, `ja`), on top of `data/languages/<code>.json`: the bubbles' phrases and their formats (durations, quotes). Same shape as the shipped file, a missing key keeps its shipped phrase. The window's labels (`ui`) cannot be changed there.
 
 ## With Claude Code
 
@@ -143,4 +143,4 @@ What the cat never does: block or slow down a session, act on your behalf (it an
 
 ## Going further
 
-Building Pacha, how it is made, its sounds, what it costs, its limits and its tests: [DEVELOPPEMENT.md](DEVELOPPEMENT.md) (in French).
+Building Pacha, how it is made, its sounds, what it costs, its limits and its tests: [DEVELOPMENT.md](DEVELOPMENT.md).

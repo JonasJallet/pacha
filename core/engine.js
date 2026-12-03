@@ -1,4 +1,4 @@
-import {FORMAT_FR, cleanFormat, finalQuestion, folderOf, formatClock, formatDuration, lastSentence, oneLine, truncate} from './text.js';
+import {FALLBACK_FORMAT, cleanFormat, finalQuestion, folderOf, formatClock, formatDuration, lastSentence, oneLine, truncate} from './text.js';
 
 const SNAPSHOT_VERSION = 1;
 const STATES = ['busy', 'permission', 'question', 'done', 'idle', 'failed'];
@@ -17,16 +17,16 @@ const PRIORITY = {
 };
 
 const MOODS = {
-    failed: 'erreur', done: 'content', doneMany: 'content', welcomeBack: 'content',
-    quota5h: 'quota', quota5hHigh: 'quota', quota7d: 'quota', quota7dHigh: 'quota', quotaBack: 'content',
-    context: 'contexte', contextHigh: 'contexte', cleared: 'fete', pet: 'content', test: 'content',
-    sick: 'malade', hookupDone: 'content', hookupFailed: 'erreur',
+    failed: 'error', done: 'happy', doneMany: 'happy', welcomeBack: 'happy',
+    quota5h: 'quota', quota5hHigh: 'quota', quota7d: 'quota', quota7dHigh: 'quota', quotaBack: 'happy',
+    context: 'context', contextHigh: 'context', cleared: 'party', pet: 'happy', test: 'happy',
+    sick: 'sick', hookupDone: 'happy', hookupFailed: 'error',
 };
 
 const CHOICES = {
     hookup: [
-        {key: 'hookup', label: 'Brancher', action: {type: 'hookup'}},
-        {key: 'later', label: 'Plus tard', action: {type: 'hookupLater'}},
+        {key: 'hookup', label: 'Connect', action: {type: 'hookup'}},
+        {key: 'later', label: 'Later', action: {type: 'hookupLater'}},
     ],
 };
 
@@ -41,15 +41,15 @@ function highestStep(steps, pct) {
 
 function attentionMood(shown) {
     if (shown >= 3)
-        return 'crie';
-    return shown === 2 ? 'insiste' : 'attend';
+        return 'shouting';
+    return shown === 2 ? 'insisting' : 'waiting';
 }
 
 export class Engine {
-    constructor({settings, phrases, format = FORMAT_FR}) {
+    constructor({settings, phrases, format = FALLBACK_FORMAT}) {
         this._settings = settings;
         this._phrases = phrases;
-        this._format = {...FORMAT_FR, ...cleanFormat(format)};
+        this._format = {...FALLBACK_FORMAT, ...cleanFormat(format)};
         this._sessions = new Map();
         this._notices = new Map();
         this._effects = [];
@@ -79,7 +79,7 @@ export class Engine {
         if (phrases)
             this._phrases = phrases;
         if (format)
-            this._format = {...FORMAT_FR, ...cleanFormat(format)};
+            this._format = {...FALLBACK_FORMAT, ...cleanFormat(format)};
     }
 
     hookEvent(event, at) {
@@ -89,7 +89,7 @@ export class Engine {
         let session = this._sessions.get(event.sessionId);
         if (event.event === 'SessionEnd') {
             if (session)
-                this._remove(session, at, 'fin de session');
+                this._remove(session, at, 'session ended');
             this._rememberEnded(event.sessionId, at);
             this._evaluate(at);
             return;
@@ -97,7 +97,7 @@ export class Engine {
         const endedAt = this._ended.get(event.sessionId);
         if (endedAt !== undefined) {
             if (event.event !== 'SessionStart' && at - endedAt < ENDED_KEPT_MS) {
-                this._log(at, 'skipped', {session: event.sessionId, why: 'événement après la fin de session'});
+                this._log(at, 'skipped', {session: event.sessionId, why: 'event after the session ended'});
                 return;
             }
             this._ended.delete(event.sessionId);
@@ -113,7 +113,7 @@ export class Engine {
 
         switch (event.event) {
         case 'UserPromptSubmit':
-            this._setState(session, 'busy', at, {why: 'demande soumise'});
+            this._setState(session, 'busy', at, {why: 'prompt submitted'});
             this._effects.push({type: 'readStatus', sessionId: session.id});
             break;
         case 'PermissionRequest': {
@@ -123,7 +123,7 @@ export class Engine {
             const confirmed = again && session.waitConfirmed;
             if (again)
                 session.state = 'busy';
-            this._setState(session, 'permission', at, {detail, why: 'demande de permission', confirmed});
+            this._setState(session, 'permission', at, {detail, why: 'permission request', confirmed});
             break;
         }
         case 'Notification':
@@ -134,14 +134,14 @@ export class Engine {
                 session.background = event.backgroundTasks ?? 0;
             const question = finalQuestion(event.lastMessage);
             this._setState(session, question ? 'question' : 'done', at,
-                {detail: question || lastSentence(event.lastMessage), why: 'fin de tour'});
+                {detail: question || lastSentence(event.lastMessage), why: 'end of turn'});
             this._effects.push({type: 'readStatus', sessionId: session.id});
             break;
         }
         case 'StopFailure': {
             const reasons = this._phrases.reasons ?? {};
-            const detail = reasons[event.error] ?? reasons.unknown ?? 'erreur';
-            this._setState(session, 'failed', at, {detail, why: 'arrêt sur erreur'});
+            const detail = reasons[event.error] ?? reasons.unknown ?? 'error';
+            this._setState(session, 'failed', at, {detail, why: 'stopped on an error'});
             if (event.error === 'rate_limit') {
                 this._quotaBackWanted = true;
                 this._scheduleQuotaBack(at);
@@ -161,7 +161,7 @@ export class Engine {
         this._stats.registry++;
         for (const other of [...this._sessions.values()]) {
             if (other.pid === record.pid && other.id !== record.sessionId)
-                this._remove(other, at, 'session remplacée dans le même processus');
+                this._remove(other, at, 'session replaced under the same pid');
         }
         let session = this._sessions.get(record.sessionId);
         const isNew = !session;
@@ -184,9 +184,9 @@ export class Engine {
         const waitingAs = /permission|sandbox/i.test(record.waitingFor ?? '') ? 'permission' : 'question';
         if (isNew) {
             if (record.status === 'busy')
-                this._setState(session, 'busy', stamp, {why: 'registre'});
+                this._setState(session, 'busy', stamp, {why: 'registry'});
             else if (record.status === 'waiting')
-                this._setState(session, waitingAs, stamp, {why: 'registre', confirmed: true, announceAt: at});
+                this._setState(session, waitingAs, stamp, {why: 'registry', confirmed: true, announceAt: at});
             else
                 session.since = stamp;
         } else if (record.status === 'waiting') {
@@ -204,13 +204,13 @@ export class Engine {
                     }
                 }
             } else if (stamp > session.since) {
-                this._setState(session, waitingAs, stamp, {why: 'registre', confirmed: true, announceAt: at});
+                this._setState(session, waitingAs, stamp, {why: 'registry', confirmed: true, announceAt: at});
             }
         } else if (stamp > session.since) {
             if (record.status === 'busy' && session.state !== 'busy')
-                this._setState(session, 'busy', stamp, {why: 'registre'});
+                this._setState(session, 'busy', stamp, {why: 'registry'});
             else if (record.status === 'idle' && this._idleEndsTurn(session, stamp))
-                this._setState(session, 'done', stamp, {why: 'registre', announceAt: at});
+                this._setState(session, 'done', stamp, {why: 'registry', announceAt: at});
         }
         this._evaluate(at);
     }
@@ -218,7 +218,7 @@ export class Engine {
     registryGone(pid, at) {
         for (const session of [...this._sessions.values()]) {
             if (session.pid === pid)
-                this._remove(session, at, 'fiche disparue');
+                this._remove(session, at, 'registry record gone');
         }
         this._evaluate(at);
     }
@@ -230,9 +230,9 @@ export class Engine {
                 if (alive.has(session.pid))
                     this._effects.push({type: 'checkProcess', pid: session.pid});
                 else
-                    this._remove(session, at, 'absente de l\'inventaire');
+                    this._remove(session, at, 'missing from the registry scan');
             } else if (session.lastEventAt === null || session.lastEventAt < at - this._settings.doneRestMs) {
-                this._remove(session, at, 'sans processus connu et muette');
+                this._remove(session, at, 'no known pid and silent');
             }
         }
         this._evaluate(at);
@@ -244,12 +244,12 @@ export class Engine {
             return;
         const reused = info.startTime && session.procStart && info.startTime !== session.procStart;
         if (info.state === 'missing' || reused) {
-            this._remove(session, at, reused ? 'numéro de processus réutilisé' : 'processus disparu');
+            this._remove(session, at, reused ? 'pid reused' : 'program gone');
         } else if (info.state === 'stopped') {
             if (!session.suspended) {
                 session.suspended = true;
                 this._addNotice(`suspended:${session.id}`, 'suspended', at + this._settings.settleMs, at, {sessionId: session.id});
-                this._log(at, 'state', {session: session.id, state: 'suspended', why: 'processus arrêté'});
+                this._log(at, 'state', {session: session.id, state: 'suspended', why: 'program stopped'});
             }
         } else if (session.suspended) {
             session.suspended = false;
@@ -438,9 +438,9 @@ export class Engine {
             if (session.uncertain)
                 label = labels.uncertain ?? label;
             if (session.suspended)
-                label = labels.suspended ?? 'suspendue';
+                label = labels.suspended ?? 'suspended';
             if (!session.tracked)
-                label = `${label} (${labels.untracked ?? 'non suivie'})`;
+                label = `${label} (${labels.untracked ?? 'not tracked'})`;
             let rank = 3;
             if (attention)
                 rank = 0;
@@ -469,13 +469,13 @@ export class Engine {
         }
         lines.sort((a, b) => a.rank - b.rank || (a.rank < 2 ? a.since - b.since : b.since - a.since));
 
-        let mood = 'calme';
+        let mood = 'calm';
         if (this._env.sick)
-            mood = 'malade';
+            mood = 'sick';
         else if (urgent > 0)
-            mood = failedOnly ? 'erreur' : attentionMood(shownMax);
+            mood = failedOnly ? 'error' : attentionMood(shownMax);
         else if (info > 0)
-            mood = 'content';
+            mood = 'happy';
 
         const quota = {};
         for (const key of ['fiveHour', 'sevenDay']) {
@@ -651,7 +651,7 @@ export class Engine {
         } else if (type === 'agent_needs_input' || type.startsWith('elicitation_dialog') || type === 'elicitation_url_dialog') {
             this._setState(session, 'question', at, {detail: oneLine(event.message), why: 'notification'});
         } else if (type === 'idle_prompt' && session.state === 'busy') {
-            this._setState(session, 'done', at, {why: 'notification d\'inactivité'});
+            this._setState(session, 'done', at, {why: 'idle notification'});
         }
     }
 
@@ -765,7 +765,7 @@ export class Engine {
                     phrase,
                     vars: {
                         pct: Math.round(reading.pct),
-                        heure: current.resetsAt === null ? '?' : formatClock(current.resetsAt),
+                        time: current.resetsAt === null ? '?' : formatClock(current.resetsAt),
                     },
                 });
             }
@@ -815,7 +815,7 @@ export class Engine {
             const texts = (Array.isArray(value) ? value : [value]).filter(text => typeof text === 'string' && text !== '');
             return texts.length > 0 ? texts : null;
         };
-        let variants = pick(this._phrases[this._settings.tone]) ?? pick(this._phrases.sobre);
+        let variants = pick(this._phrases[this._settings.tone]) ?? pick(this._phrases.sober);
         if (!variants) {
             const staged = /^(.+)\.(\d+)$/.exec(key);
             if (staged && Number(staged[2]) > 0)
@@ -858,7 +858,7 @@ export class Engine {
                 this._dropNotice(`attn:${session.id}`);
                 if (this._shown?.key === `attn:${session.id}`)
                     this._hide(at);
-                this._log(at, 'state', {session: session.id, state: 'uncertain', why: 'attente non confirmée'});
+                this._log(at, 'state', {session: session.id, state: 'uncertain', why: 'unconfirmed wait'});
             }
             if (session.state === 'idle' && !session.forgottenAnnounced && at >= session.since + settings.forgottenMs)
                 forgotten = true;
@@ -890,7 +890,7 @@ export class Engine {
                 if (!notice.muted) {
                     notice.muted = true;
                     this._stats.bubblesMuted++;
-                    this._log(at, 'muted', {kind: notice.kind, session: notice.sessionId, why: 'silence'});
+                    this._log(at, 'muted', {kind: notice.kind, session: notice.sessionId, why: 'quiet mode'});
                 }
                 if (!notice.key.startsWith('attn:') || notice.kind === 'done')
                     this._notices.delete(notice.key);
@@ -926,16 +926,16 @@ export class Engine {
             if (session.state !== notice.kind || session.seen)
                 return null;
             if (notice.kind === 'permission' && notice.stage >= 1 && !session.waitConfirmed) {
-                this._log(at, 'skipped', {kind: notice.kind, session: session.id, why: 'attente non confirmée'});
+                this._log(at, 'skipped', {kind: notice.kind, session: session.id, why: 'unconfirmed wait'});
                 return null;
             }
             const stages = (this._settings.remind?.[notice.kind] ?? []).length;
-            const vars = {nom: this._name(session), duree: formatDuration(at - session.since, this._format), raison: session.detail};
+            const vars = {name: this._name(session), duration: formatDuration(at - session.since, this._format), reason: session.detail};
             return {
                 kind: notice.kind, stage: notice.stage, sessionId: session.id,
                 lines: [this._phrase(`${notice.kind}.${Math.min(notice.stage, stages)}`, vars),
                     ...(notice.kind === 'failed' ? [] : this._quote(session.detail))],
-                mood: notice.kind === 'failed' ? 'erreur' : attentionMood(notice.stage + 1),
+                mood: notice.kind === 'failed' ? 'error' : attentionMood(notice.stage + 1),
                 sticky: notice.stage >= 1 && notice.kind !== 'failed',
                 actions: true,
             };
@@ -952,15 +952,15 @@ export class Engine {
                 const listed = names.length > 3 ? `${names.slice(0, 3).join(separator)}…` : names.join(separator);
                 return {
                     kind: 'doneMany', stage: 0, sessionId: null, merged: together.map(other => other.key),
-                    lines: [this._phrase('doneMany', {n: together.length, noms: listed})],
-                    mood: 'content', sticky: false, actions: false,
+                    lines: [this._phrase('doneMany', {n: together.length, names: listed})],
+                    mood: 'happy', sticky: false, actions: false,
                 };
             }
-            const vars = {nom: this._name(session), n: session.background};
+            const vars = {name: this._name(session), n: session.background};
             return {
                 kind: 'done', stage: 0, sessionId: session.id,
                 lines: [this._phrase(session.background > 0 ? 'doneBackground' : 'done.0', vars), ...this._quote(session.detail)],
-                mood: 'content', sticky: false, actions: true,
+                mood: 'happy', sticky: false, actions: true,
             };
         }
         if (notice.kind === 'forgotten') {
@@ -974,14 +974,14 @@ export class Engine {
             if (idle.length === 1) {
                 return {
                     kind: 'forgotten', stage: 0, sessionId: idle[0].id,
-                    lines: [this._phrase('forgotten', {nom: this._name(idle[0]), duree: formatDuration(at - idle[0].since, this._format)})],
-                    mood: 'calme', sticky: false, actions: false,
+                    lines: [this._phrase('forgotten', {name: this._name(idle[0]), duration: formatDuration(at - idle[0].since, this._format)})],
+                    mood: 'calm', sticky: false, actions: false,
                 };
             }
             return {
                 kind: 'forgottenMany', stage: 0, sessionId: null,
-                lines: [this._phrase('forgottenMany', {n: idle.length, duree: formatDuration(this._settings.forgottenMs, this._format)})],
-                mood: 'calme', sticky: false, actions: false,
+                lines: [this._phrase('forgottenMany', {n: idle.length, duration: formatDuration(this._settings.forgottenMs, this._format)})],
+                mood: 'calm', sticky: false, actions: false,
             };
         }
         if (notice.kind === 'suspended') {
@@ -989,16 +989,16 @@ export class Engine {
                 return null;
             return {
                 kind: 'suspended', stage: 0, sessionId: session.id,
-                lines: [this._phrase('suspended', {nom: this._name(session)})],
-                mood: 'calme', sticky: false, actions: false,
+                lines: [this._phrase('suspended', {name: this._name(session)})],
+                mood: 'calm', sticky: false, actions: false,
             };
         }
         const phrase = notice.phrase ?? notice.kind;
-        const vars = session ? {nom: this._name(session), ...notice.vars} : notice.vars;
+        const vars = session ? {name: this._name(session), ...notice.vars} : notice.vars;
         return {
             kind: phrase, stage: 0, sessionId: session?.id ?? null,
             lines: [this._phrase(phrase, vars)],
-            mood: MOODS[phrase] ?? 'calme', sticky: false, actions: false,
+            mood: MOODS[phrase] ?? 'calm', sticky: false, actions: false,
             choices: this._choices(phrase),
         };
     }

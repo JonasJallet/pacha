@@ -6,7 +6,8 @@ function load(name) {
 }
 
 export const SETTINGS = load('settings.json');
-export const PHRASES = load('langues/fr.json').phrases;
+export const PHRASES = load('languages/fr.json').phrases;
+export const FORMAT = load('languages/fr.json').format;
 export const REMINDERS = {remind: {permission: [120000, 600000], question: [300000, 1200000], failed: [600000]}};
 
 export const T0 = 1_800_000_000_000;
@@ -15,7 +16,7 @@ export const B = 'bbbbbbbb-0000-4000-8000-000000000002';
 export const C = 'cccccccc-0000-4000-8000-000000000003';
 
 export function newEngine(overrides = {}) {
-    return new Engine({settings: {...SETTINGS, ...overrides}, phrases: PHRASES});
+    return new Engine({settings: {...SETTINGS, ...overrides}, phrases: PHRASES, format: FORMAT});
 }
 
 export function hook(sessionId, event, fields = {}) {

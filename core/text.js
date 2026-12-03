@@ -93,9 +93,9 @@ export function endsWithQuestion(text) {
     return finalQuestion(text) !== '';
 }
 
-export const FORMAT_FR = Object.freeze({
-    now: 'à l\'instant', minutes: '{m} min', hours: '{h} h {mm}', dayHours: '{d} j {h} h', days: '{d} j',
-    quote: Object.freeze(['« ', ' »']), list: ', ', detail: ' : ',
+export const FALLBACK_FORMAT = Object.freeze({
+    now: 'just now', minutes: '{m} min', hours: '{h} h {mm}', dayHours: '{d} d {h} h', days: '{d} d',
+    quote: Object.freeze(['“', '”']), list: ', ', detail: ': ',
 });
 
 export function cleanFormat(format) {
@@ -117,8 +117,8 @@ export function fill(template, vars) {
     return String(template).replace(/\{(\w+)\}/g, (whole, name) => (name in vars ? String(vars[name]) : whole));
 }
 
-export function formatDuration(milliseconds, format = FORMAT_FR) {
-    const words = {...FORMAT_FR, ...cleanFormat(format)};
+export function formatDuration(milliseconds, format = FALLBACK_FORMAT) {
+    const words = {...FALLBACK_FORMAT, ...cleanFormat(format)};
     const minutes = Math.floor(Math.max(0, milliseconds) / 60000);
     if (minutes < 1)
         return words.now;

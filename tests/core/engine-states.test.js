@@ -1,48 +1,48 @@
 import {assert, test} from './harness.js';
 import {A, B, C, SETTINGS, T0, advance, hook, newEngine, record, session} from './fixtures.js';
 
-test('une demande soumise rend la session occupée', () => {
+test('a submitted prompt makes the session busy', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
     assert.equal(session(engine, A).state, 'busy');
 });
 
-test('une fin de tour rend la session finie, avec sa dernière phrase', () => {
+test('an end of turn makes the session done, with its last sentence', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'J\'ai corrigé le test. Tout est vert.'}), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'I fixed the test. Everything is green.'}), T0);
     assert.equal(session(engine, A).state, 'done');
-    assert.equal(session(engine, A).detail, 'Tout est vert.');
+    assert.equal(session(engine, A).detail, 'Everything is green.');
 });
 
-test('une fin de tour qui se termine par une question devient une question', () => {
+test('an end of turn that ends with a question becomes a question', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'C\'est prêt.\n\nVeux-tu que je lance les tests ?'}), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'It is ready.\n\nShall I run the tests?'}), T0);
     assert.equal(session(engine, A).state, 'question');
-    assert.equal(session(engine, A).detail, 'Veux-tu que je lance les tests ?');
+    assert.equal(session(engine, A).detail, 'Shall I run the tests?');
 });
 
-test('une fin de tour avec des tâches de fond garde leur nombre', () => {
+test('an end of turn with background tasks keeps their number', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Le build tourne.', backgroundTasks: 2}), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'The build is running.', backgroundTasks: 2}), T0);
     assert.equal(session(engine, A).state, 'done');
     assert.equal(session(engine, A).background, 2);
 });
 
-test('une demande de permission place la session en attente, avec l\'outil et la commande', () => {
+test('a permission request puts the session on hold, with the tool and the command', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', {tool: 'Bash', toolDetail: 'npm run build'}), T0);
     assert.equal(session(engine, A).state, 'permission');
     assert.equal(session(engine, A).detail, 'Bash : npm run build');
 });
 
-test('une notification de permission suffit sans demande préalable', () => {
+test('a permission notification is enough without a prior request', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'Notification', {notificationType: 'permission_prompt', message: 'Claude needs your permission to use Bash'}), T0);
     assert.equal(session(engine, A).state, 'permission');
     assert.equal(session(engine, A).detail, 'Claude needs your permission to use Bash');
 });
 
-test('la notification qui suit une demande de permission ne remplace pas son détail', () => {
+test('the notification that follows a permission request does not replace its detail', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', {tool: 'Bash', toolDetail: 'npm run build'}), T0);
     engine.hookEvent(hook(A, 'Notification', {notificationType: 'permission_prompt', message: 'Claude needs your permission'}), T0 + 50);
@@ -50,111 +50,111 @@ test('la notification qui suit une demande de permission ne remplace pas son dé
     assert.equal(session(engine, A).since, T0);
 });
 
-test('une notification de dialogue place la session en attente de réponse', () => {
+test('a dialog notification puts the session waiting for an answer', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'Notification', {notificationType: 'elicitation_dialog', message: 'Quel environnement ?'}), T0);
+    engine.hookEvent(hook(A, 'Notification', {notificationType: 'elicitation_dialog', message: 'Which environment?'}), T0);
     assert.equal(session(engine, A).state, 'question');
 });
 
-test('une notification d\'inactivité sur une session crue occupée la marque finie', () => {
+test('an idle notification on a session thought busy marks it done', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
     engine.hookEvent(hook(A, 'Notification', {notificationType: 'idle_prompt', message: 'Claude is waiting for your input'}), T0 + 60000);
     assert.equal(session(engine, A).state, 'done');
 });
 
-test('un arrêt sur erreur donne l\'état d\'échec et sa raison en clair', () => {
+test('a stop on an error gives the failed state and its reason in plain words', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'StopFailure', {error: 'rate_limit', errorDetails: '429'}), T0);
     assert.equal(session(engine, A).state, 'failed');
     assert.equal(session(engine, A).detail, 'quota atteint');
 });
 
-test('une raison d\'arrêt inconnue reste lisible', () => {
+test('an unknown stop reason stays readable', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'StopFailure', {error: 'nouveau_code'}), T0);
+    engine.hookEvent(hook(A, 'StopFailure', {error: 'new_code'}), T0);
     assert.equal(session(engine, A).detail, 'erreur inconnue');
 });
 
-test('la fin de session retire la session', () => {
+test('the session end removes the session', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
     engine.hookEvent(hook(A, 'SessionEnd', {reason: 'prompt_input_exit'}), T0 + 1000);
     assert.equal(session(engine, A), undefined);
 });
 
-test('un événement inconnu ne change pas l\'état', () => {
+test('an unknown event does not change the state', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
-    engine.hookEvent(hook(A, 'FuturEvenement'), T0 + 10);
+    engine.hookEvent(hook(A, 'FutureEvent'), T0 + 10);
     assert.equal(session(engine, A).state, 'busy');
 });
 
-test('une fiche du registre crée une session non suivie', () => {
+test('a registry record creates an untracked session', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     assert.equal(session(engine, A).tracked, false);
     assert.equal(session(engine, A).state, 'idle');
-    assert.equal(session(engine, A).name, 'test', 'le dossier, sans le numéro du registre');
+    assert.equal(session(engine, A).name, 'test', 'the folder, without the registry number');
 });
 
-test('un événement de session rend la session suivie', () => {
+test('a session event makes the session tracked', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0 + 10);
     assert.equal(session(engine, A).tracked, true);
 });
 
-test('le registre qui repasse à occupé lève une attente de permission', () => {
+test('the registry going back to busy lifts a permission wait', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', {tool: 'Bash', toolDetail: 'ls'}), T0);
     engine.registryRecord(record(A, 111, {status: 'busy', statusUpdatedAt: T0 + 5000}), T0 + 5000);
     assert.equal(session(engine, A).state, 'busy');
 });
 
-test('une fiche du registre plus ancienne que l\'état courant est ignorée', () => {
+test('a registry record older than the current state is ignored', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Fini.'}), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Done.'}), T0);
     engine.registryRecord(record(A, 111, {status: 'busy', statusUpdatedAt: T0 - 30000}), T0 + 100);
     assert.equal(session(engine, A).state, 'done');
 });
 
-test('le registre qui passe au repos sans événement de fin donne une session finie', () => {
+test('the registry going idle without an end event gives a done session', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111, {status: 'busy', statusUpdatedAt: T0 - 1000}), T0);
     engine.registryRecord(record(A, 111, {status: 'idle', statusUpdatedAt: T0 + 60000}), T0 + 60000);
     assert.equal(session(engine, A).state, 'done');
 });
 
-test('l\'événement de fin qui suit le registre complète la session sans la redater', () => {
+test('the end event that follows the registry completes the session without changing its date', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111, {status: 'busy', statusUpdatedAt: T0 - 1000}), T0);
     engine.registryRecord(record(A, 111, {status: 'idle', statusUpdatedAt: T0 + 60000}), T0 + 60000);
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Tout est vert.'}), T0 + 60020);
-    assert.equal(session(engine, A).detail, 'Tout est vert.');
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Everything is green.'}), T0 + 60020);
+    assert.equal(session(engine, A).detail, 'Everything is green.');
     assert.equal(session(engine, A).since, T0 + 60000);
 });
 
-test('la première fiche au repos date la session de son dernier changement de statut', () => {
+test('the first idle record dates the session from its last status change', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111, {status: 'idle', statusUpdatedAt: T0 - 7200000}), T0);
     assert.equal(session(engine, A).state, 'idle');
     assert.equal(session(engine, A).since, T0 - 7200000);
 });
 
-test('le registre en attente d\'un dialogue place la session en attente de réponse', () => {
+test('the registry waiting on a dialog puts the session waiting for an answer', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111, {status: 'waiting', waitingFor: 'dialog open', statusUpdatedAt: T0}), T0);
     assert.equal(session(engine, A).state, 'question');
 });
 
-test('le registre en attente d\'une permission place la session en attente de permission', () => {
+test('the registry waiting on a permission puts the session waiting for permission', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111, {status: 'waiting', waitingFor: 'permission prompt', statusUpdatedAt: T0}), T0);
     assert.equal(session(engine, A).state, 'permission');
 });
 
-test('le registre en attente ne rétrograde pas une permission connue en simple question', () => {
+test('the waiting registry does not downgrade a known permission to a plain question', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', {tool: 'Bash', toolDetail: 'ls'}), T0);
     engine.registryRecord(record(A, 111, {status: 'waiting', waitingFor: 'dialog open', statusUpdatedAt: T0 + 20}), T0 + 20);
@@ -162,14 +162,14 @@ test('le registre en attente ne rétrograde pas une permission connue en simple 
     assert.equal(session(engine, A).detail, 'Bash : ls');
 });
 
-test('un statut inconnu du registre ne change pas l\'état', () => {
+test('an unknown registry status does not change the state', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111, {status: 'busy', statusUpdatedAt: T0}), T0);
-    engine.registryRecord(record(A, 111, {status: 'statut-futur', statusUpdatedAt: T0 + 1000}), T0 + 1000);
+    engine.registryRecord(record(A, 111, {status: 'future-status', statusUpdatedAt: T0 + 1000}), T0 + 1000);
     assert.equal(session(engine, A).state, 'busy');
 });
 
-test('un nouvel identifiant de session pour le même processus remplace l\'ancienne session', () => {
+test('a new session id for the same process replaces the old session', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     engine.registryRecord(record(B, 111), T0 + 1000);
@@ -177,36 +177,36 @@ test('un nouvel identifiant de session pour le même processus remplace l\'ancie
     assert.ok(session(engine, B));
 });
 
-test('la disparition de la fiche du registre retire la session', () => {
+test('the registry record going away removes the session', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     engine.registryGone(111, T0 + 1000);
     assert.equal(session(engine, A), undefined);
 });
 
-test('le nom donné par l\'utilisateur l\'emporte sur le titre, qui l\'emporte sur le dossier', () => {
+test('the name given by the user wins over the title, which wins over the folder', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     assert.equal(session(engine, A).name, 'test');
-    engine.hookEvent(hook(A, 'UserPromptSubmit', {title: 'Migration des factures'}), T0 + 10);
-    assert.equal(session(engine, A).name, 'Migration des factures');
-    engine.registryRecord(record(A, 111, {name: 'factures', nameSource: 'user', status: 'busy', statusUpdatedAt: T0 + 20}), T0 + 20);
-    assert.equal(session(engine, A).name, 'factures');
+    engine.hookEvent(hook(A, 'UserPromptSubmit', {title: 'Invoice migration'}), T0 + 10);
+    assert.equal(session(engine, A).name, 'Invoice migration');
+    engine.registryRecord(record(A, 111, {name: 'invoices', nameSource: 'user', status: 'busy', statusUpdatedAt: T0 + 20}), T0 + 20);
+    assert.equal(session(engine, A).name, 'invoices');
 });
 
-test('sans registre ni titre, la session porte le nom de son dossier', () => {
+test('without registry or title, the session is named after its folder', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
     assert.equal(session(engine, A).name, 'test');
 });
 
-test('un titre trop long est coupé', () => {
+test('a title that is too long is cut', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'UserPromptSubmit', {title: 'Un titre vraiment beaucoup trop long pour tenir dans une bulle de chat'}), T0);
+    engine.hookEvent(hook(A, 'UserPromptSubmit', {title: 'A title that is really much too long to fit in a cat bubble'}), T0);
     assert.ok(session(engine, A).name.length <= 32, session(engine, A).name);
 });
 
-test('une session suspendue est marquée, puis démarquée quand elle reprend', () => {
+test('a suspended session is marked, then unmarked when it resumes', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     engine.processInfo(111, {state: 'stopped', startTime: '1000', ppid: 1}, T0 + 10);
@@ -215,47 +215,47 @@ test('une session suspendue est marquée, puis démarquée quand elle reprend', 
     assert.equal(session(engine, A).suspended, false);
 });
 
-test('un processus disparu retire la session', () => {
+test('a vanished process removes the session', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     engine.processInfo(111, {state: 'missing'}, T0 + 10);
     assert.equal(session(engine, A), undefined);
 });
 
-test('un numéro de processus réutilisé par un autre programme est traité comme disparu', () => {
+test('a process id reused by another program is treated as gone', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     engine.processInfo(111, {state: 'running', startTime: '9999', ppid: 1}, T0 + 10);
     assert.equal(session(engine, A), undefined);
 });
 
-test('une nouvelle fiche du registre demande une vérification du processus', () => {
+test('a new registry record asks for a process check', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     assert.ok(engine.drainEffects().some(e => e.type === 'checkProcess' && e.pid === 111));
 });
 
-test('une fin de tour demande la lecture de la barre d\'état de la session', () => {
+test('an end of turn asks for the status line of the session to be read', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Fini.'}), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Done.'}), T0);
     assert.ok(engine.drainEffects().some(e => e.type === 'readStatus' && e.sessionId === A));
 });
 
-test('une session finie repasse au repos après le délai prévu', () => {
+test('a done session goes back to idle after the set delay', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Fini.'}), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Done.'}), T0);
     advance(engine, T0 + SETTINGS.doneRestMs + 1);
     assert.equal(session(engine, A, T0 + SETTINGS.doneRestMs + 1).state, 'idle');
 });
 
-test('dire vu sur une session finie la passe au repos', () => {
+test('marking a done session as seen makes it idle', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Fini.'}), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Done.'}), T0);
     engine.action({type: 'seen', sessionId: A}, T0 + 1000);
     assert.equal(session(engine, A).state, 'idle');
 });
 
-test('dire vu sur une permission la garde en attente, mais vue', () => {
+test('marking a permission as seen keeps it waiting, but seen', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', {tool: 'Bash', toolDetail: 'ls'}), T0);
     engine.action({type: 'seen', sessionId: A}, T0 + 1000);
@@ -263,14 +263,14 @@ test('dire vu sur une permission la garde en attente, mais vue', () => {
     assert.equal(session(engine, A).seen, true);
 });
 
-test('une permission que rien ne confirme devient incertaine après le délai', () => {
+test('a permission that nothing confirms becomes uncertain after the delay', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', {tool: 'Bash', toolDetail: 'ls'}), T0);
     advance(engine, T0 + SETTINGS.staleMs + 1);
     assert.equal(session(engine, A, T0 + SETTINGS.staleMs + 1).uncertain, true);
 });
 
-test('une permission confirmée par le registre ne devient pas incertaine', () => {
+test('a permission confirmed by the registry does not become uncertain', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', {tool: 'Bash', toolDetail: 'ls'}), T0);
     engine.registryRecord(record(A, 111, {status: 'waiting', waitingFor: 'dialog open', statusUpdatedAt: T0 + 30}), T0 + 30);
@@ -278,15 +278,15 @@ test('une permission confirmée par le registre ne devient pas incertaine', () =
     assert.equal(session(engine, A, T0 + SETTINGS.staleMs + 1).uncertain, false);
 });
 
-test('trois sessions restent distinctes', () => {
+test('three sessions stay separate', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
-    engine.hookEvent(hook(B, 'Stop', {lastMessage: 'Fini.'}), T0);
+    engine.hookEvent(hook(B, 'Stop', {lastMessage: 'Done.'}), T0);
     engine.hookEvent(hook(C, 'PermissionRequest', {tool: 'Bash', toolDetail: 'ls'}), T0);
     assert.deepEqual(['busy', 'done', 'permission'], [A, B, C].map(id => session(engine, id).state));
 });
 
-test('après un inventaire du registre, les sessions dont la fiche a disparu sont retirées', () => {
+test('after a registry scan, sessions whose record is gone are removed', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     engine.registryRecord(record(B, 222), T0);
@@ -295,7 +295,7 @@ test('après un inventaire du registre, les sessions dont la fiche a disparu son
     assert.deepEqual(engine.view(T0 + 1000).sessions.map(s => s.id).sort(), [B, C]);
 });
 
-test('une demande de rafraîchissement vérifie chaque processus et relit chaque barre d\'état', () => {
+test('a refresh request checks each process and rereads each status line', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     engine.hookEvent(hook(B, 'UserPromptSubmit'), T0);
@@ -306,31 +306,31 @@ test('une demande de rafraîchissement vérifie chaque processus et relit chaque
     assert.deepEqual(effects.filter(e => e.type === 'readStatus').map(e => e.sessionId).sort(), [A, B]);
 });
 
-test('le registre au repos ne rétrograde pas une fin de tour qui pose une question', () => {
+test('the idle registry does not downgrade an end of turn that asks a question', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'On continue ?'}), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Shall we go on?'}), T0);
     engine.registryRecord(record(A, 111, {status: 'idle', statusUpdatedAt: T0 + 300}), T0 + 300);
     assert.equal(session(engine, A).state, 'question');
-    assert.equal(session(engine, A).detail, 'On continue ?');
+    assert.equal(session(engine, A).detail, 'Shall we go on?');
 });
 
-test('pour une session non suivie, le registre au repos met fin à une attente', () => {
+test('for an untracked session, the idle registry ends a wait', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111, {status: 'waiting', waitingFor: 'dialog open', statusUpdatedAt: T0}), T0);
     engine.registryRecord(record(A, 111, {status: 'idle', statusUpdatedAt: T0 + 5000}), T0 + 5000);
     assert.equal(session(engine, A).state, 'done');
 });
 
-test('une fin de tour coupée garde le nombre de tâches de fond connu', () => {
+test('a truncated end of turn keeps the known number of background tasks', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Le build tourne.', backgroundTasks: 2}), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'The build is running.', backgroundTasks: 2}), T0);
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0 + 1000);
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Encore.', backgroundTasks: 3}), T0 + 2000);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Again.', backgroundTasks: 3}), T0 + 2000);
     engine.hookEvent(hook(A, 'Stop', {partial: true}), T0 + 2100);
     assert.equal(session(engine, A).background, 3);
 });
 
-test('l\'inventaire du registre fait revérifier le processus de chaque session gardée', () => {
+test('the registry scan has the process of each kept session checked again', () => {
     const engine = newEngine();
     engine.registryRecord(record(A, 111), T0);
     engine.drainEffects();
@@ -338,15 +338,15 @@ test('l\'inventaire du registre fait revérifier le processus de chaque session 
     assert.ok(engine.drainEffects().some(e => e.type === 'checkProcess' && e.pid === 111));
 });
 
-test('l\'inventaire du registre retire une session sans processus connu et muette depuis longtemps', () => {
+test('the registry scan removes a session with no known process and silent for a long time', () => {
     const engine = newEngine();
-    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Fini.'}), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Done.'}), T0);
     engine.hookEvent(hook(B, 'UserPromptSubmit'), T0 + SETTINGS.doneRestMs);
     engine.registrySync([], T0 + SETTINGS.doneRestMs + 60000);
     assert.deepEqual(engine.view(T0 + SETTINGS.doneRestMs + 60000).sessions.map(s => s.id), [B]);
 });
 
-test('une permission refusée (registre au repos, pas de fin de tour) n\'est plus en attente', () => {
+test('a refused permission (idle registry, no end of turn) is no longer waiting', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', {tool: 'Bash', toolDetail: 'ls'}), T0);
     engine.registryRecord(record(A, 111, {status: 'waiting', waitingFor: 'dialog open', statusUpdatedAt: T0 + 10}), T0 + 10);
@@ -355,7 +355,7 @@ test('une permission refusée (registre au repos, pas de fin de tour) n\'est plu
     assert.equal(engine.view(T0 + 20000).badge?.tone, 'info');
 });
 
-test('une question confirmée par le registre, puis annulée, n\'est plus en attente', () => {
+test('a question confirmed by the registry, then cancelled, is no longer waiting', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
     engine.registryRecord(record(A, 111, {status: 'waiting', waitingFor: 'input needed', statusUpdatedAt: T0 + 1000}), T0 + 1000);
@@ -364,7 +364,7 @@ test('une question confirmée par le registre, puis annulée, n\'est plus en att
     assert.equal(session(engine, A).state, 'done');
 });
 
-test('une permission devenue incertaine redevient sûre quand le registre la confirme', () => {
+test('a permission that became uncertain is certain again when the registry confirms it', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', {tool: 'Bash', toolDetail: 'ls'}), T0);
     engine.tick(T0 + SETTINGS.staleMs + 1000);

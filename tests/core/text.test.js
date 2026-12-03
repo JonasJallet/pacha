@@ -6,29 +6,29 @@ import {
 
 const HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
-test('oneLine ramène les retours à la ligne et les blancs répétés à une espace', () => {
+test('oneLine turns line breaks and repeated whitespace into a single space', () => {
     assert.equal(oneLine('a\n  b\tc  '), 'a b c');
 });
 
-test('truncate laisse un texte court intact', () => {
+test('truncate leaves a short text untouched', () => {
     assert.equal(truncate('abc', 4), 'abc');
 });
 
-test('truncate coupe à la longueur demandée, points de suspension compris', () => {
+test('truncate cuts to the requested length, ellipsis included', () => {
     assert.equal(truncate('abcdefgh', 4), 'abc…');
 });
 
-test('truncate coupe de préférence entre deux mots', () => {
-    assert.equal(truncate('bonjour le monde entier', 12), 'bonjour le…');
+test('truncate prefers to cut between two words', () => {
+    assert.equal(truncate('hello to the whole world', 12), 'hello to…');
 });
 
-test('truncate ne laisse jamais la moitié d\'un émoji', () => {
+test('truncate never leaves half an emoji', () => {
     assert.equal(truncate('abc😀def', 5), 'abc…');
     assert.equal(truncate('abc😀def', 6), 'abc😀…');
-    assert.equal(HALF.test(truncate(`${'a'.repeat(58)}😀 suite du texte`, 60)), false);
+    assert.equal(HALF.test(truncate(`${'a'.repeat(58)}😀 rest of the text`, 60)), false);
 });
 
-test('clip garde le début d\'un texte sans couper un émoji en deux', () => {
+test('clip keeps the start of a text without splitting an emoji', () => {
     assert.equal(clip('ab😀', 4), 'ab😀');
     assert.equal(clip('ab😀', 3), 'ab');
     assert.equal(clip('ab😀', 2), 'ab');
@@ -36,118 +36,118 @@ test('clip garde le début d\'un texte sans couper un émoji en deux', () => {
     assert.equal(clip('abc', 0), '');
 });
 
-test('clipEnd garde la fin d\'un texte sans couper un émoji en deux', () => {
+test('clipEnd keeps the end of a text without splitting an emoji', () => {
     assert.equal(clipEnd('😀ab', 4), '😀ab');
     assert.equal(clipEnd('😀ab', 3), 'ab');
     assert.equal(clipEnd('abc', 10), 'abc');
     assert.equal(clipEnd('abc', 0), '');
 });
 
-test('wellFormed remplace les moitiés d\'émoji isolées et ne touche à rien d\'autre', () => {
+test('wellFormed replaces lone emoji halves and touches nothing else', () => {
     assert.equal(wellFormed('a😀b'), 'a😀b');
     assert.equal(wellFormed('a\uD83Db'), 'a\uFFFDb');
     assert.equal(wellFormed('a\uDE00b'), 'a\uFFFDb');
-    assert.equal(wellFormed('fin\uD83D'), 'fin\uFFFD');
+    assert.equal(wellFormed('end\uD83D'), 'end\uFFFD');
     assert.equal(wellFormed('\uDE00\uD83D'), '\uFFFD\uFFFD');
     assert.equal(wellFormed(''), '');
 });
 
-test('lastSentence rend la dernière phrase d\'un message', () => {
-    assert.equal(lastSentence('J\'ai fini. Tout est vert.'), 'Tout est vert.');
+test('lastSentence returns the last sentence of a message', () => {
+    assert.equal(lastSentence('I am done. Everything is green.'), 'Everything is green.');
 });
 
-test('lastSentence ignore la mise en forme et les lignes vides de fin', () => {
-    assert.equal(lastSentence('Fait.\n\n**Veux-tu que je lance les tests ?**\n\n'), 'Veux-tu que je lance les tests ?');
+test('lastSentence ignores markup and trailing blank lines', () => {
+    assert.equal(lastSentence('Done.\n\n**Should I run the tests?**\n\n'), 'Should I run the tests?');
 });
 
-test('lastSentence ne coupe pas sur le point d\'un nom de fichier', () => {
-    assert.equal(lastSentence('C\'est prêt. J\'ai modifié app.config.js et rien d\'autre.'),
-        'J\'ai modifié app.config.js et rien d\'autre.');
+test('lastSentence does not split on the dot of a file name', () => {
+    assert.equal(lastSentence('It is ready. I changed app.config.js and nothing else.'),
+        'I changed app.config.js and nothing else.');
 });
 
-test('lastSentence rend une chaîne vide pour un message vide', () => {
+test('lastSentence returns an empty string for an empty message', () => {
     assert.equal(lastSentence('  \n '), '');
 });
 
-test('endsWithQuestion reconnaît une question malgré la mise en forme', () => {
-    assert.ok(endsWithQuestion('On continue ?'));
-    assert.ok(endsWithQuestion('**On continue ?**  \n'));
-    assert.ok(!endsWithQuestion('C\'est fait.'));
-    assert.ok(!endsWithQuestion('Pourquoi ? Parce que le test échoue.'));
+test('endsWithQuestion recognizes a question despite markup', () => {
+    assert.ok(endsWithQuestion('Shall we go on?'));
+    assert.ok(endsWithQuestion('**Shall we go on?**  \n'));
+    assert.ok(!endsWithQuestion('It is done.'));
+    assert.ok(!endsWithQuestion('Why? Because the test fails.'));
 });
 
-test('formatDuration parle en minutes, heures et jours', () => {
-    assert.equal(formatDuration(20 * 1000), 'à l\'instant');
+test('formatDuration speaks in minutes, hours and days', () => {
+    assert.equal(formatDuration(20 * 1000), 'just now');
     assert.equal(formatDuration(90 * 1000), '1 min');
     assert.equal(formatDuration(59 * 60 * 1000), '59 min');
     assert.equal(formatDuration(65 * 60 * 1000), '1 h 05');
-    assert.equal(formatDuration(26 * 3600 * 1000), '1 j 2 h');
-    assert.equal(formatDuration(3 * 24 * 3600 * 1000), '3 j');
+    assert.equal(formatDuration(26 * 3600 * 1000), '1 d 2 h');
+    assert.equal(formatDuration(3 * 24 * 3600 * 1000), '3 d');
 });
 
-test('formatDuration traite une durée négative comme nulle', () => {
-    assert.equal(formatDuration(-5000), 'à l\'instant');
+test('formatDuration treats a negative duration as zero', () => {
+    assert.equal(formatDuration(-5000), 'just now');
 });
 
-test('formatClock donne l\'heure locale sur deux fois deux chiffres', () => {
+test('formatClock gives the local time as two pairs of digits', () => {
     const at = new Date(2026, 10, 24, 8, 5).getTime();
     assert.equal(formatClock(at), '08:05');
 });
 
-test('folderOf rend le dernier dossier d\'un chemin', () => {
+test('folderOf returns the last folder of a path', () => {
     assert.equal(folderOf('/home/x/Dev/test'), 'test');
     assert.equal(folderOf('/home/x/Dev/test/'), 'test');
     assert.equal(folderOf('/'), '/');
     assert.equal(folderOf(undefined), '');
 });
 
-test('folderOf lit aussi un chemin de Windows', () => {
-    assert.equal(folderOf('C:\\Users\\x\\Dev\\boutique'), 'boutique');
-    assert.equal(folderOf('C:\\Users\\x\\Dev\\boutique\\'), 'boutique');
-    assert.equal(folderOf('c:/Users/x/Dev/boutique'), 'boutique');
-    assert.equal(folderOf('\\\\serveur\\partage\\projet'), 'projet');
+test('folderOf also reads a Windows path', () => {
+    assert.equal(folderOf('C:\\Users\\x\\Dev\\shop'), 'shop');
+    assert.equal(folderOf('C:\\Users\\x\\Dev\\shop\\'), 'shop');
+    assert.equal(folderOf('c:/Users/x/Dev/shop'), 'shop');
+    assert.equal(folderOf('\\\\server\\share\\project'), 'project');
     assert.equal(folderOf('C:\\'), 'C:');
 });
 
-test('folderOf garde entier un nom de dossier Unix qui contient une barre oblique inversée', () => {
+test('folderOf keeps a Unix folder name that contains a backslash whole', () => {
     assert.equal(folderOf('/home/x/Dev/a\\b'), 'a\\b');
 });
 
-test('lastSentence garde les tirets bas et les astérisques à l\'intérieur des mots', () => {
-    assert.equal(lastSentence('J\'ai renommé app_config en main_config.'), 'J\'ai renommé app_config en main_config.');
-    assert.equal(lastSentence('Le motif est **important** : src/*.js reste tel quel.'), 'Le motif est important : src/*.js reste tel quel.');
+test('lastSentence keeps underscores and asterisks inside words', () => {
+    assert.equal(lastSentence('I renamed app_config to main_config.'), 'I renamed app_config to main_config.');
+    assert.equal(lastSentence('The pattern is **important**: src/*.js stays as is.'), 'The pattern is important: src/*.js stays as is.');
 });
 
-test('finalQuestion trouve la question suivie d\'une liste de choix', () => {
-    const message = 'C\'est prêt.\n\nQuelle option préfères-tu ?\n- A : tout migrer\n- B : migrer par lots';
-    assert.equal(finalQuestion(message), 'Quelle option préfères-tu ?');
+test('finalQuestion finds the question followed by a list of choices', () => {
+    const message = 'It is ready.\n\nWhich option do you prefer?\n- A: migrate everything\n- B: migrate in batches';
+    assert.equal(finalQuestion(message), 'Which option do you prefer?');
     assert.ok(endsWithQuestion(message));
 });
 
-test('finalQuestion trouve la question suivie d\'une parenthèse ou d\'un bloc de code', () => {
-    assert.equal(finalQuestion('Je lance ça ?\n(cela prend deux minutes)'), 'Je lance ça ?');
-    assert.equal(finalQuestion('Je lance cette commande ?\n```\nnpm test\n```'), 'Je lance cette commande ?');
+test('finalQuestion finds the question followed by a parenthesis or a code block', () => {
+    assert.equal(finalQuestion('Shall I run it?\n(it takes two minutes)'), 'Shall I run it?');
+    assert.equal(finalQuestion('Shall I run this command?\n```\nnpm test\n```'), 'Shall I run this command?');
 });
 
-test('finalQuestion ne prend pas une question suivie d\'une vraie réponse', () => {
-    assert.equal(finalQuestion('Pourquoi ça échouait ?\nParce que le cache était périmé. C\'est corrigé.'), '');
+test('finalQuestion skips a question followed by a real answer', () => {
+    assert.equal(finalQuestion('Why was it failing?\nBecause the cache was stale. It is fixed.'), '');
 });
 
-test('lastSentence garde tels quels les noms écrits entre accents graves', () => {
-    assert.equal(lastSentence('J\'ai corrigé `_boot` et `_pump` dans controller.js.'), 'J\'ai corrigé _boot et _pump dans controller.js.');
-    assert.equal(lastSentence('Le fichier `__init__.py` est prêt.'), 'Le fichier __init__.py est prêt.');
+test('lastSentence keeps names written between backticks as they are', () => {
+    assert.equal(lastSentence('I fixed `_boot` and `_pump` in controller.js.'), 'I fixed _boot and _pump in controller.js.');
+    assert.equal(lastSentence('The file `__init__.py` is ready.'), 'The file __init__.py is ready.');
 });
 
-test('lastSentence retire le gras d\'un titre suivi de deux-points', () => {
-    assert.equal(lastSentence('**Prochaine étape :** lancer les tests ?'), 'Prochaine étape : lancer les tests ?');
+test('lastSentence removes the bold from a heading followed by a colon', () => {
+    assert.equal(lastSentence('**Next step:** run the tests?'), 'Next step: run the tests?');
 });
 
-test('finalQuestion reconnaît une question suivie d\'un choix entre parenthèses sur la même ligne', () => {
-    assert.equal(finalQuestion('Tu valides ? (oui/non)'), 'Tu valides ?');
-    assert.equal(finalQuestion('C\'est prêt. Tu valides? (y/n)'), 'Tu valides?');
+test('finalQuestion recognizes a question followed by a choice in parentheses on the same line, with or without a space before the question mark', () => {
+    assert.equal(finalQuestion('Do you approve ? (yes/no)'), 'Do you approve ?');
+    assert.equal(finalQuestion('It is ready. Do you approve? (y/n)'), 'Do you approve?');
 });
 
-test('finalQuestion reconnaît la question d\'un message coupé au milieu d\'un bloc de code', () => {
-    const tail = 'const x = 1;\nconst y = 2;\n```\n\nVeux-tu que je l\'applique ?';
-    assert.equal(finalQuestion(tail), 'Veux-tu que je l\'applique ?');
+test('finalQuestion recognizes the question of a message cut in the middle of a code block', () => {
+    const tail = 'const x = 1;\nconst y = 2;\n```\n\nShall I apply it?';
+    assert.equal(finalQuestion(tail), 'Shall I apply it?');
 });
