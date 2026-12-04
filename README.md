@@ -65,7 +65,9 @@ The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (t
 
 It does not lie back down as soon as the work stops: it waits for twenty quiet seconds (`dozeMs`).
 
-Bubbles come from the shared engine: permission, question, stop on error, end of turn, quota, context (with the `/compact` tip at 95 %), suspended session, forgotten sessions. Each one is said only once: no reminders, the badge counts what is still waiting. When you come back after being away, there is no summary: each session still waiting gets its bubble, once. One bubble at a time, a permission goes ahead of the rest. They stay for the chosen time (“Auto close”, 10 s by default). When the last session waiting for you has been seen, it says nothing more.
+Bubbles come from the shared engine: permission, question, stop on error, end of turn, quota, context (with the `/compact` tip at 95 %), suspended session, forgotten sessions. Each one is said only once: no reminders, the badge counts what is still waiting. When you come back after being away, there is no summary: each session still waiting gets its bubble, once. One bubble at a time, a permission goes ahead of the rest. They stay for the chosen time (“Auto close”, 10 s by default).
+
+**You can answer from the bubble.** A permission shows what Claude wants to do (the command, or the file and its change, “Show all” for a long one, and a line saying so when it is too long to show whole) with “Allow” and “Deny”; a question asked in Claude Code's menu shows its answers. The terminal stays usable meanwhile: the first answer wins, and the bubble goes away if you answer there. A bubble that asks for a decision stays until you answer or click “Seen”, several requests come one after the other. A click in the first half second after a bubble appears is ignored, and the keyboard never answers. “Deny” stops Claude, which waits for your instructions. This needs the connection made by version 0.7.0: the cat offers to update it at each start until it is done. When the last session waiting for you has been seen, it says nothing more.
 
 **Sessions carry the title Claude Code gives them** (“Merge the two migrations”), read from the end of the session's log. Without a title yet, the name of their folder, with a number if two sessions share the folder. In discreet mode, the folder only.
 
@@ -77,14 +79,15 @@ Bubbles come from the shared engine: permission, question, stop on error, end of
 | **Click and hold on the cat** (0.3 s), or press then drag | | **It is picked up**: it dangles by the scruff under a closed hand. Carry it wherever you like, on any screen, let go, it falls to the floor, lands crouched, then sits. Its spot is remembered, screen included. |
 | Rub the cat with the mouse, or scroll on it | `pacha pet` | It purrs. |
 | Middle click, or “Play laser” | `pacha play` | A red dot follows the mouse, on every screen. Its eyes follow the dot. The cat runs along the floor, crouches and pounces (one time in three, higher), a higher dot, it jumps, higher still, near an outer edge, it tries to climb, gets up a little, holds on for a moment then slides down to the floor, and tries again later (a cat cannot climb a wall), far from an edge, it watches it and now and then tries a big jump. From one screen to the next, it jumps the step when the floors are not at the same height. A click ends the game, it ends on its own after 30 s without movement or 2 min of play. It stays where the game took it. |
-| “Seen” in a bubble or in the board | `pacha seen` (all) | The session leaves the badge. |
-| The cross in the top right corner | | Closes the bubble, the board or the settings page. |
+| “Allow” / “Deny”, or an answer, in a bubble | | Answers Claude Code from the bubble (see above). |
+| “Seen” at the top right of a bubble, or in the board | `pacha seen` (all) | The session leaves the badge. |
+| The cross in the top right corner | | Closes a bubble without “Seen”, the board or the settings page. |
 | “Back to its corner” in the board | `pacha home` | Sends it back to its corner, bottom right of the main screen. |
 | | `pacha quiet on` / `off` | No more bubbles, the badge keeps counting. |
-| | `pacha discreet on` / `off` | No words coming from a session are shown. |
+| “Discreet mode” in the settings | `pacha discreet on` / `off` | No words coming from a session are shown: a permission's command stays hidden until “Show”, and “Allow” waits for it. |
 | | `pacha status` | Whether it is running, whether it is connected to Claude Code, what it sees. |
 | | `pacha test` | A fake event: the cat should answer with a bubble. |
-| | `pacha stop` / `start` | Stops it (and keeps it from restarting), starts it again. |
+| | `pacha stop` / `start` | Stops it (and keeps it from restarting at login), starts it again, like its icon in the applications menu. |
 
 Over the cat and its badge, the pointer becomes a hand: they are clickable. The cat never takes the keyboard, and steps back behind a fullscreen window. The empty space around it lets clicks through. During a game or while carried, its window covers the usable area of all screens (not the system bars): there, the mouse is the red dot, or the hand carrying it.
 
@@ -102,10 +105,14 @@ On Windows and macOS, it stays on the main screen.
 
 In the cat: “Settings”, in the board. Each choice applies immediately and is kept in `~/.config/pacha/prefs.json`.
 
-- **Launch at login**: the checkbox shows what the system will actually do.
-- **Connect to Claude Code**: until it is done, then the green pill, with Claude Code's little character (drawn after its terminal logo, an Anthropic trademark, for personal use).
+- At the top, the cat's behaviour, one line each with a switch:
+  - **Launch at login**: the switch shows what the system will actually do.
+  - **Discreet mode**: bubbles keep commands and messages to themselves.
+  - **Sounds** and their **Volume** (see below).
+  - **Auto close** (10 s by default): a “‹ 10 s ›” selector, 5 s to 3 min, or Never. Bubbles, board and settings page close on their own, while the mouse is over them, the countdown pauses. A bubble that asks for a decision stays until it is answered.
+- **Connect to Claude Code**: until it is done, “Update” when the connection predates answering from the bubble, then the green pill, with Claude Code's little character (drawn after its terminal logo, an Anthropic trademark, for personal use).
 - **Coat**: taupe (the original cat), black, blue grey, ginger, cream, chocolate. **Pattern**: patches, solid, tabby, Siamese, tuxedo, calico.
-- **Sounds** and **Volume** (on, 50 % by default):
+- **Sounds** (on, volume 50 % by default):
 
   | Moment | Sound |
   | :-- | :-- |
@@ -115,7 +122,6 @@ In the cat: “Settings”, in the board. Each choice applies immediately and is
   | Petting | a purr, breath after breath, as long as it lasts |
 
   At most one meow every five seconds. In silence mode (`pacha quiet on`), no more meows (the purr stays: it answers your hand).
-- **Auto close** (10 s by default): 5 s to 3 min, or Never. Bubbles, board and settings page close on their own, while the mouse is over them, the countdown pauses.
 - **Language**: three round flags (French, English, Japanese, their name on hover), English by default. `PACHA_LANGUAGE=fr` (or `en`, `ja`, `auto`: the system's) in the environment changes the starting language, as long as nothing has been chosen in the page. Bubbles, board and page switch right away, a bubble already shown stays as it was said. Japanese is drawn with a system font (Noto Sans CJK on Ubuntu, Yu Gothic or Meiryo on Windows, Hiragino on macOS), mapped into memory: 400 KB read out of 19 MB.
 - At the bottom of the page, discreetly, the program's version.
 

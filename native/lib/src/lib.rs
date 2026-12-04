@@ -5,6 +5,7 @@ pub mod coat;
 pub mod desk;
 pub mod flags;
 pub mod paint;
+pub mod request;
 pub mod setup;
 pub mod skin;
 pub mod sound;

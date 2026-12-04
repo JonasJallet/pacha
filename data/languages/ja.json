@@ -20,6 +20,30 @@
       "unknown": "不明なエラー"
     },
     "polite": {
+      "hookupUpdate": [
+        "吹き出しから答えられるよう、Claude Code との接続を更新する必要があります。"
+      ],
+      "ask.command": [
+        "これを実行してもいいですか？"
+      ],
+      "ask.edit": [
+        "このファイルを編集してもいいですか？"
+      ],
+      "ask.write": [
+        "このファイルを書いてもいいですか？"
+      ],
+      "ask.other": [
+        "{tool}を使ってもいいですか？"
+      ],
+      "decided.allow": [
+        "許可しました · Claude が続けます"
+      ],
+      "decided.deny": [
+        "拒否しました · Claude が指示を待っています"
+      ],
+      "answered": [
+        "「{answer}」を Claude に送りました"
+      ],
       "permission.0": [
         "お邪魔してすみません。{name}が許可をお待ちです。",
         "失礼します、{name}がゴーサインを待っています。"
@@ -113,6 +137,30 @@
       ]
     },
     "sober": {
+      "hookupUpdate": [
+        "吹き出しから答えられるよう、Claude Code との接続を更新する必要があります。"
+      ],
+      "ask.command": [
+        "これを実行してもいいですか？"
+      ],
+      "ask.edit": [
+        "このファイルを編集してもいいですか？"
+      ],
+      "ask.write": [
+        "このファイルを書いてもいいですか？"
+      ],
+      "ask.other": [
+        "{tool}を使ってもいいですか？"
+      ],
+      "decided.allow": [
+        "許可しました · Claude が続けます"
+      ],
+      "decided.deny": [
+        "拒否しました · Claude が指示を待っています"
+      ],
+      "answered": [
+        "「{answer}」を Claude に送りました"
+      ],
       "permission.0": [
         "{name}が許可を待っています。"
       ],
@@ -202,6 +250,7 @@
       ]
     },
     "buttons": {
+      "update": "更新",
       "hookup": "つなぐ",
       "later": "あとで"
     },
@@ -230,6 +279,14 @@
   },
   "ui": {
     "bubble.seen": "確認",
+    "bubble.allow": "許可",
+    "bubble.deny": "拒否",
+    "bubble.more": "すべて表示",
+    "bubble.less": "閉じる",
+    "bubble.show": "表示",
+    "bubble.hide": "隠す",
+    "bubble.cut": "…続きはターミナルで確認してください",
+    "bubble.question": "質問",
     "common.close": "閉じる",
     "table.title": "セッション",
     "table.empty": "セッションはありません。",
@@ -253,6 +310,13 @@
     "settings.sound": "サウンド",
     "settings.volume": "音量",
     "settings.close": "自動で閉じる",
+    "settings.discreet": "控えめモード",
+    "settings.discreetNote": "吹き出しにコマンドやメッセージを出しません。",
+    "settings.closeNote": "許可の確認は答えるまで表示されます。",
+    "settings.shorter": "短く",
+    "settings.longer": "長く",
+    "settings.outdated": "接続の更新が必要です",
+    "settings.update": "更新",
     "settings.never": "しない",
     "settings.seconds": "{n}秒",
     "settings.minutes": "{n}分",

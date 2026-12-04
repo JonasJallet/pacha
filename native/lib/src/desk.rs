@@ -10,6 +10,7 @@ use notify::{Config, EventKind, EventKindMask, PollWatcher, RecommendedWatcher, 
 use serde_json::{Value, json};
 
 use crate::brain::Host;
+use crate::request;
 use crate::setup::{self, Wiring};
 use crate::startup::Startup;
 
@@ -596,9 +597,14 @@ impl Host for Desk {
             "processInfo" => process_info(number(args, 0)? as u64),
             "setupStatus" => json!(match setup::wiring(Path::new(text(args, 0)?)) {
                 Wiring::Hooked => "hooked",
+                Wiring::Outdated => "outdated",
                 Wiring::Unhooked => "unhooked",
                 Wiring::Absent => "absent",
             }),
+            "reply" => {
+                request::write_reply(Path::new(text(args, 0)?), text(args, 1)?, args.get(2).unwrap_or(&Value::Null))?;
+                Value::Null
+            }
             "hookup" => {
                 let current = std::env::current_exe().map_err(|error| error.to_string())?;
                 let installed = Startup::from_env().installed_exe();

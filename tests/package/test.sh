@@ -42,7 +42,8 @@ check "the program is in /usr/bin, executable" '[[ $(mode "$files/usr/bin/pacha"
 menu="$files/usr/share/applications/pacha.desktop"
 check "the menu entry is there" '[[ $(mode "$menu") == 644 ]]'
 check "it starts the program without a terminal" \
-    'grep -qx "Exec=pacha" "$menu" && grep -qx "Terminal=false" "$menu" && grep -qx "Icon=pacha" "$menu"'
+    'grep -q "^Exec=pacha" "$menu" && grep -qx "Terminal=false" "$menu" && grep -qx "Icon=pacha" "$menu"'
+check "a click on it starts the cat again, even after \"pacha stop\"" 'grep -qx "Exec=pacha start" "$menu"'
 check "it goes under utilities" 'grep -qx "Categories=Utility;" "$menu"'
 check "it speaks English, French and Japanese" \
     'grep -qx "Comment=The cat that watches over your Claude Code sessions" "$menu" && grep -qx "Comment\[fr\]=Le chat qui veille sur les sessions de Claude Code" "$menu" && grep -q "^Comment\[ja\]=" "$menu" && grep -q "^GenericName\[ja\]=" "$menu" && grep -q "^GenericName\[fr\]=Chat de bureau$" "$menu"'

@@ -277,8 +277,111 @@ struct Bubble {
     session: Option<String>,
     lines: Vec<String>,
     actions: bool,
-    urgent: bool,
     choices: Vec<(String, Value)>,
+    decision: Option<Decision>,
+    armed_since: Option<f64>,
+    pressed_at: Option<f64>,
+    open: bool,
+    revealed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Decision {
+    request_id: String,
+    kind: String,
+    tool: String,
+    name: String,
+    lines: Vec<CardLine>,
+    choices: Vec<String>,
+    masked: bool,
+    truncated: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct CardLine {
+    text: String,
+    tone: Tone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Tone {
+    Plain,
+    Muted,
+    Removed,
+    Added,
+}
+
+const CARD_CLOSED: usize = 3;
+const CARD_OPEN: usize = 8;
+const ARM_SECONDS: f64 = 0.5;
+const CARD_FILL: egui::Color32 = egui::Color32::from_rgb(0xf4, 0xed, 0xe7);
+const CARD_EDGE: egui::Color32 = egui::Color32::from_rgb(0xe6, 0xda, 0xd1);
+const PILL: egui::Color32 = egui::Color32::from_rgb(0xef, 0xe6, 0xdf);
+const PILL_HOVER: egui::Color32 = egui::Color32::from_rgb(0xe6, 0xdb, 0xd3);
+const SOFT: egui::Color32 = egui::Color32::from_rgb(0xa3, 0x94, 0x9a);
+const INK_DEEP: egui::Color32 = egui::Color32::from_rgb(0x3a, 0x2d, 0x31);
+
+fn decision(data: &Value) -> Option<Decision> {
+    let value = data.get("decision").filter(|value| value.is_object())?;
+    let text = |key: &str| value[key].as_str().unwrap_or("").to_string();
+    let request_id = value["requestId"].as_str().filter(|id| !id.is_empty())?.to_string();
+    let lines = value["lines"]
+        .as_array()
+        .map(|lines| {
+            lines
+                .iter()
+                .filter_map(|line| {
+                    let tone = match line["tone"].as_str() {
+                        Some("muted") => Tone::Muted,
+                        Some("removed") => Tone::Removed,
+                        Some("added") => Tone::Added,
+                        _ => Tone::Plain,
+                    };
+                    Some(CardLine { text: line["text"].as_str()?.to_string(), tone })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let choices = value["choices"].as_array().map(|labels| labels.iter().filter_map(|label| label.as_str().map(String::from)).collect()).unwrap_or_default();
+    Some(Decision {
+        request_id,
+        kind: text("kind"),
+        tool: text("tool"),
+        name: text("name"),
+        lines,
+        choices,
+        masked: value["masked"].as_bool().unwrap_or(false),
+        truncated: value["truncated"].as_bool().unwrap_or(false),
+    })
+}
+
+fn card_view(rows: usize, open: bool) -> (usize, bool) {
+    (rows.min(if open { CARD_OPEN } else { CARD_CLOSED }), rows > CARD_CLOSED)
+}
+
+fn armed(since: Option<f64>, now: f64) -> bool {
+    since.is_some_and(|since| now - since >= ARM_SECONDS)
+}
+
+fn accepts(press_start: Option<f64>, since: Option<f64>) -> bool {
+    matches!((press_start, since), (Some(press), Some(since)) if press - since >= ARM_SECONDS)
+}
+
+fn header_widths(available: f32, name: f32, tool: f32) -> (f32, f32) {
+    let tool = tool.min(available * 0.45);
+    (name.min(available - tool - 7.0).max(0.0), tool)
+}
+
+fn allow_enabled(masked: bool, revealed: bool, armed: bool) -> bool {
+    armed && (!masked || revealed)
+}
+
+fn wide(letter: char) -> bool {
+    matches!(letter as u32, 0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6)
+}
+
+fn answer_fits(labels: &[String]) -> bool {
+    (2..=3).contains(&labels.len()) && labels.iter().all(|label| label.chars().map(|letter| if wide(letter) { 2 } else { 1 }).sum::<usize>() <= 14)
 }
 
 fn choices(data: &Value) -> Vec<(String, Value)> {
@@ -667,6 +770,8 @@ struct Prefs {
     volume: u8,
     close_ms: Option<u32>,
     hooked: Option<bool>,
+    outdated: bool,
+    discreet: bool,
     language: String,
     language_shown: String,
     language_system: String,
@@ -681,6 +786,8 @@ impl Default for Prefs {
             volume: 50,
             close_ms: Some(10000),
             hooked: None,
+            outdated: false,
+            discreet: false,
             language: "en".into(),
             language_shown: "en".into(),
             language_system: "en".into(),
@@ -708,6 +815,8 @@ impl Prefs {
                 None => defaults.close_ms,
             },
             hooked: value["hooked"].as_bool(),
+            outdated: value["outdated"].as_bool().unwrap_or(false),
+            discreet: value["discreet"].as_bool().unwrap_or(false),
             language: value["language"].as_str().filter(|code| LANGUAGE_VALUES.contains(code)).map_or(defaults.language, String::from),
             language_shown: value["languageShown"].as_str().filter(|code| LANGUAGE_VALUES[1..].contains(code)).map_or(defaults.language_shown, String::from),
             language_system: value["languageSystem"].as_str().filter(|code| LANGUAGE_VALUES[1..].contains(code)).map_or(defaults.language_system, String::from),
@@ -729,6 +838,9 @@ struct Outcome {
     try_volume: Option<u8>,
     hovered: bool,
     hidden: bool,
+    bubble_open: Option<bool>,
+    bubble_revealed: Option<bool>,
+    bubble_pressed: Option<f64>,
 }
 
 struct PageView {
@@ -792,8 +904,12 @@ impl Stage {
                         .map(|lines| lines.iter().filter_map(|line| line.as_str().map(String::from)).collect())
                         .unwrap_or_default(),
                     actions: data["actions"].as_bool().unwrap_or(false),
-                    urgent: matches!(data["mood"].as_str(), Some("waiting" | "insisting" | "shouting" | "error")),
                     choices: choices(data),
+                    decision: decision(data),
+                    armed_since: None,
+                    pressed_at: None,
+                    open: false,
+                    revealed: false,
                 });
                 self.bubble_hover = false;
                 self.menu = false;
@@ -1619,6 +1735,26 @@ impl Stage {
             ctx.request_repaint();
         }
         self.panel_veil = veil;
+        let clock = ctx.input(|input| input.time);
+        if let Some(bubble) = self.bubble.as_mut() {
+            if let Some(open) = outcome.bubble_open {
+                bubble.open = open;
+            }
+            if let Some(revealed) = outcome.bubble_revealed {
+                bubble.revealed = revealed;
+                bubble.armed_since = Some(clock);
+            }
+            if let Some(pressed) = outcome.bubble_pressed {
+                bubble.pressed_at = Some(pressed);
+            }
+            if bubble.armed_since.is_none() && !outcome.hidden && !menu {
+                bubble.armed_since = Some(clock);
+            }
+            if bubble.decision.is_some() && !armed(bubble.armed_since, clock) {
+                let left = bubble.armed_since.map_or(ARM_SECONDS, |since| ARM_SECONDS - (clock - since));
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.02)));
+            }
+        }
         for action in outcome.actions {
             if self.trace {
                 note(&format!("gesture: {action}"));
@@ -1971,7 +2107,17 @@ struct Framed {
     closed: bool,
 }
 
-fn balloon(ui: &mut egui::Ui, tail_x: f32, content: impl FnOnce(&mut egui::Ui)) -> Framed {
+fn tail_base(frame: egui::Rect) -> f32 {
+    frame.bottom() - 2.0
+}
+
+fn tail_points(frame: egui::Rect, tail_x: f32) -> [egui::Pos2; 3] {
+    let base = tail_base(frame);
+    let x = tail_x.clamp(frame.left() + 26.0, frame.right() - 26.0);
+    [egui::pos2(x - 9.0, base - 3.0), egui::pos2(x + 9.0, base - 3.0), egui::pos2(x + 3.0, base + TAIL)]
+}
+
+fn balloon(ui: &mut egui::Ui, tail_x: f32, closable: bool, content: impl FnOnce(&mut egui::Ui)) -> Framed {
     let frame = egui::Frame::new()
         .fill(PAPER)
         .stroke(egui::Stroke::new(1.5, INK))
@@ -1985,13 +2131,17 @@ fn balloon(ui: &mut egui::Ui, tail_x: f32, content: impl FnOnce(&mut egui::Ui)) 
             content(ui);
         })
         .response;
-    let base = response.rect.bottom() - 2.0;
-    let x = tail_x.clamp(response.rect.left() + 26.0, response.rect.right() - 26.0);
-    let (left, right, tip) = (egui::pos2(x - 9.0, base - 1.5), egui::pos2(x + 9.0, base - 1.5), egui::pos2(x + 3.0, base + TAIL));
+    let base = tail_base(response.rect);
+    let [left, right, tip] = tail_points(response.rect, tail_x);
+    let edge = |top: egui::Pos2| top + (tip - top) * ((base - top.y) / (tip.y - top.y));
     let painter = ui.painter();
     painter.add(egui::Shape::convex_polygon(vec![left, right, tip], PAPER, egui::Stroke::NONE));
-    painter.line_segment([egui::pos2(left.x, base), tip], egui::Stroke::new(1.5, INK));
-    painter.line_segment([egui::pos2(right.x, base), tip], egui::Stroke::new(1.5, INK));
+    painter.line_segment([edge(left), tip], egui::Stroke::new(1.5, INK));
+    painter.line_segment([edge(right), tip], egui::Stroke::new(1.5, INK));
+    let height = response.rect.height() + TAIL + 2.0;
+    if !closable {
+        return Framed { height, cross: egui::Rect::NOTHING, closed: false };
+    }
     let cross = egui::Rect::from_center_size(egui::pos2(response.rect.right() - 20.0, response.rect.top() + 19.0), egui::vec2(22.0, 22.0));
     let clicked = ui.interact(cross, ui.scope_id().with("close"), egui::Sense::click());
     let painter = ui.painter();
@@ -2002,19 +2152,212 @@ fn balloon(ui: &mut egui::Ui, tail_x: f32, content: impl FnOnce(&mut egui::Ui)) 
     let center = cross.center();
     painter.line_segment([center + egui::vec2(-arm, -arm), center + egui::vec2(arm, arm)], egui::Stroke::new(1.8, color));
     painter.line_segment([center + egui::vec2(-arm, arm), center + egui::vec2(arm, -arm)], egui::Stroke::new(1.8, color));
-    Framed { height: response.rect.height() + TAIL + 2.0, cross, closed: clicked.clicked() }
+    Framed { height, cross, closed: clicked.clicked() }
+}
+
+fn pill(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(12.0), INK);
+    let size = egui::vec2(galley.size().x + 32.0, 22.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 11.0, if response.hovered() { PILL_HOVER } else { PILL });
+    painter.galley(egui::pos2(rect.left() + 9.0, rect.center().y - galley.size().y / 2.0), galley, INK);
+    let center = egui::pos2(rect.right() - 12.0, rect.center().y);
+    let arm = 3.0;
+    painter.line_segment([center + egui::vec2(-arm, -arm), center + egui::vec2(arm, arm)], egui::Stroke::new(1.4, MUTED));
+    painter.line_segment([center + egui::vec2(-arm, arm), center + egui::vec2(arm, -arm)], egui::Stroke::new(1.4, MUTED));
+    response
+}
+
+fn big_button(ui: &mut egui::Ui, label: &str, width: f32, primary: bool, enabled: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 34.0), egui::Sense::click());
+    let hovered = enabled && response.hovered();
+    let fade = |color: egui::Color32| if enabled { color } else { color.gamma_multiply(0.4) };
+    let (fill, text) = if primary { (if hovered { INK_DEEP } else { INK }, PAPER) } else { (if hovered { PILL } else { PAPER }, INK) };
+    let painter = ui.painter();
+    painter.rect(rect, 17.0, fade(fill), egui::Stroke::new(1.0, fade(INK)), egui::StrokeKind::Inside);
+    let galley = painter.layout_no_wrap(label.to_string(), egui::FontId::proportional(13.5), fade(text));
+    let check = if primary { 13.0 + 6.0 } else { 0.0 };
+    let left = rect.center().x - (check + galley.size().x) / 2.0;
+    if primary {
+        let y = rect.center().y;
+        let points = [egui::pos2(left + 1.5, y + 0.5), egui::pos2(left + 5.0, y + 4.0), egui::pos2(left + 11.5, y - 3.5)];
+        painter.add(egui::Shape::line(points.to_vec(), egui::Stroke::new(2.0, fade(text))));
+    }
+    painter.galley(egui::pos2(left + check, rect.center().y - galley.size().y / 2.0), galley, fade(text));
+    response
+}
+
+fn card(ui: &mut egui::Ui, bubble: &Bubble, decision: &Decision, texts: &Texts, outcome: &mut Outcome) {
+    let hidden = decision.masked && !bubble.revealed;
+    let font = egui::FontId::monospace(13.0);
+    let inner = ui.available_width() - 2.0 * 10.0 - 2.0;
+    let mut job = egui::text::LayoutJob::default();
+    let format = |color: egui::Color32| egui::TextFormat { font_id: font.clone(), color, ..Default::default() };
+    if hidden {
+        job.append("•••••• ••• ••••••••", 0.0, format(SOFT));
+    } else {
+        for (index, line) in decision.lines.iter().enumerate() {
+            let color = match line.tone {
+                Tone::Plain => INK,
+                Tone::Muted => MUTED,
+                Tone::Removed => QUIT,
+                Tone::Added => WIRED,
+            };
+            let text = if index + 1 < decision.lines.len() { format!("{}\n", line.text) } else { line.text.clone() };
+            job.append(&text, 0.0, format(color));
+        }
+    }
+    job.wrap.max_width = inner;
+    job.wrap.break_anywhere = true;
+    let mut galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job.clone()));
+    let scrolls = bubble.open && galley.rows.len() > CARD_OPEN;
+    if scrolls {
+        job.wrap.max_width = inner - 12.0;
+        galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
+    }
+    let rows = galley.rows.len();
+    let row = galley.size().y / rows.max(1) as f32;
+    let (visible, long) = card_view(rows, bubble.open);
+    let shown = egui::Frame::new()
+        .fill(CARD_FILL)
+        .stroke(egui::Stroke::new(1.0, CARD_EDGE))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(inner);
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
+            egui::ScrollArea::vertical()
+                .id_salt(("card", bubble.id))
+                .max_height(visible as f32 * row)
+                .auto_shrink([false, true])
+                .scroll_source(if scrolls { egui::scroll_area::ScrollSource::ALL } else { egui::scroll_area::ScrollSource::NONE })
+                .scroll_bar_visibility(if scrolls {
+                    egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
+                } else {
+                    egui::scroll_area::ScrollBarVisibility::AlwaysHidden
+                })
+                .show(ui, |ui| {
+                    ui.add(egui::Label::new(galley.clone()).selectable(false));
+                });
+        });
+    if long && !bubble.open && !hidden {
+        let rect = shown.response.rect.shrink(1.0);
+        let painter = ui.painter();
+        for step in 0..6 {
+            let top = rect.bottom() - 22.0 + step as f32 * 3.0;
+            let band = egui::Rect::from_min_max(egui::pos2(rect.left(), top), egui::pos2(rect.right(), (top + 3.0).min(rect.bottom() - 6.0)));
+            painter.rect_filled(band, 0.0, CARD_FILL.gamma_multiply(0.15 + 0.15 * step as f32));
+        }
+        painter.rect_filled(egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 6.0), rect.max), egui::CornerRadius { sw: 7, se: 7, ..Default::default() }, CARD_FILL);
+    }
+    if decision.truncated && !hidden {
+        ui.add(egui::Label::new(egui::RichText::new(texts.get("bubble.cut")).size(11.5).italics().color(MUTED)).wrap());
+    }
+    let mut toggles = Vec::new();
+    if decision.masked {
+        toggles.push((texts.get(if bubble.revealed { "bubble.hide" } else { "bubble.show" }), true));
+    }
+    if long && !hidden {
+        toggles.push((texts.get(if bubble.open { "bubble.less" } else { "bubble.more" }), false));
+    }
+    if toggles.is_empty() {
+        return;
+    }
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 18.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        for (label, reveal) in toggles {
+            let response = ui.add(egui::Button::new(egui::RichText::new(&label).size(12.0).color(MUTED)).frame(false));
+            outcome.controls.push((label, response.rect));
+            if response.clicked_by(egui::PointerButton::Primary) {
+                if reveal {
+                    outcome.bubble_revealed = Some(!bubble.revealed);
+                } else {
+                    outcome.bubble_open = Some(!bubble.open);
+                }
+            }
+        }
+    });
 }
 
 fn speech(ui: &mut egui::Ui, bubble: &Bubble, tail_x: f32, texts: &Texts) -> Outcome {
     let mut outcome = Outcome::default();
-    let framed = balloon(ui, tail_x, |ui| {
+    let (now, pressed_now) = ui.input(|input| (input.time, input.pointer.primary_pressed().then_some(input.time)));
+    outcome.bubble_pressed = pressed_now;
+    let ready = armed(bubble.armed_since, now);
+    let pressed_in_time = accepts(pressed_now.or(bubble.pressed_at), bubble.armed_since);
+    let framed = balloon(ui, tail_x, !bubble.actions, |ui| {
+        if bubble.actions {
+            let seen = texts.get("bubble.seen");
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 22.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let response = pill(ui, &seen);
+                outcome.controls.push((seen.clone(), response.rect));
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    outcome.actions.push(match &bubble.session {
+                        Some(session) => json!({"type": "seen", "sessionId": session}),
+                        None => json!({"type": "bubbleClosed", "id": bubble.id}),
+                    });
+                }
+                if let Some(decision) = &bubble.decision {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 7.0;
+                        let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 4.0, URGENT);
+                        let tool = format!("· {}", if decision.kind == "question" { texts.get("bubble.question") } else { decision.tool.clone() });
+                        let measure = |text: &str, font: egui::FontId| ui.painter().layout_no_wrap(text.to_string(), font, INK).size().x + 1.0;
+                        let name_width = measure(&decision.name, egui::FontId::proportional(13.0));
+                        let tool_width = measure(&tool, egui::FontId::proportional(13.0));
+                        let (name_room, tool_room) = header_widths(ui.available_width() - 8.0 - 7.0, name_width, tool_width);
+                        ui.allocate_ui(egui::vec2(name_room, 18.0), |ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(&decision.name).size(13.0).strong().color(INK)).truncate().selectable(false));
+                        });
+                        ui.allocate_ui(egui::vec2(tool_room, 18.0), |ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(&tool).size(13.0).color(MUTED)).truncate().selectable(false));
+                        });
+                    });
+                }
+            });
+        }
         for (index, line) in bubble.lines.iter().enumerate() {
             if index == 0 {
                 let text = egui::RichText::new(line).size(15.0).color(INK);
-                let width = ui.available_width() - CROSS;
+                let width = ui.available_width() - if bubble.actions { 0.0 } else { CROSS };
                 ui.allocate_ui(egui::vec2(width, 0.0), |ui| ui.add(egui::Label::new(text).wrap()));
             } else {
                 ui.add(egui::Label::new(egui::RichText::new(line).size(13.0).color(MUTED)).wrap());
+            }
+        }
+        if let Some(decision) = &bubble.decision {
+            if !decision.lines.is_empty() {
+                card(ui, bubble, decision, texts, &mut outcome);
+            }
+            let gap = 8.0;
+            let answers: Vec<(String, Value, bool, bool)> = if decision.kind == "question" {
+                if answer_fits(&decision.choices) {
+                    decision.choices.iter().enumerate().map(|(index, label)| {
+                        (label.clone(), json!({"type": "answer", "requestId": decision.request_id, "label": label}), index == 0, ready)
+                    }).collect()
+                } else {
+                    Vec::new()
+                }
+            } else {
+                vec![
+                    (texts.get("bubble.deny"), json!({"type": "decide", "requestId": decision.request_id, "value": "deny"}), false, ready),
+                    (texts.get("bubble.allow"), json!({"type": "decide", "requestId": decision.request_id, "value": "allow"}), true, allow_enabled(decision.masked, bubble.revealed, ready)),
+                ]
+            };
+            if !answers.is_empty() {
+                ui.add_space(2.0);
+                let width = (ui.available_width() - gap * (answers.len() - 1) as f32) / answers.len() as f32;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for (label, action, primary, enabled) in answers {
+                        let response = big_button(ui, &label, width, primary, enabled);
+                        outcome.controls.push((label, response.rect));
+                        if enabled && pressed_in_time && response.clicked_by(egui::PointerButton::Primary) {
+                            outcome.actions.push(action);
+                        }
+                    }
+                });
             }
         }
         if !bubble.choices.is_empty() {
@@ -2031,20 +2374,11 @@ fn speech(ui: &mut egui::Ui, bubble: &Bubble, tail_x: f32, texts: &Texts) -> Out
                 }
             });
         }
-        if bubble.actions {
-            ui.horizontal(|ui| {
-                let seen = egui::RichText::new(texts.get("bubble.seen")).size(13.0).color(if bubble.urgent { URGENT } else { INK });
-                if ui.button(seen).clicked() {
-                    outcome.actions.push(match &bubble.session {
-                        Some(session) => json!({"type": "seen", "sessionId": session}),
-                        None => json!({"type": "bubbleClosed", "id": bubble.id}),
-                    });
-                }
-            });
-        }
     });
     outcome.height = framed.height;
-    outcome.controls.push((texts.get("common.close"), framed.cross));
+    if !bubble.actions {
+        outcome.controls.push((texts.get("common.close"), framed.cross));
+    }
     if framed.closed {
         outcome.actions.push(json!({"type": "bubbleClosed", "id": bubble.id}));
     }
@@ -2053,7 +2387,7 @@ fn speech(ui: &mut egui::Ui, bubble: &Bubble, tail_x: f32, texts: &Texts) -> Out
 
 fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, texts: &Texts) -> Outcome {
     let mut outcome = Outcome::default();
-    let framed = balloon(ui, tail_x, |ui| {
+    let framed = balloon(ui, tail_x, true, |ui| {
         ui.label(egui::RichText::new(texts.get("table.title")).size(12.5).color(MUTED));
         let sessions = state["sessions"].as_array().cloned().unwrap_or_default();
         if sessions.is_empty() {
@@ -2210,24 +2544,193 @@ fn quota_line(texts: &Texts, five_hour: Option<f64>, seven_day: Option<f64>) -> 
     (!parts.is_empty()).then(|| texts.fill("table.quota", &[("parts", &parts.join(" · "))]))
 }
 
+const GROUP: egui::Color32 = egui::Color32::from_rgb(0xf6, 0xef, 0xe9);
+const RULE: egui::Color32 = egui::Color32::from_rgb(0xeb, 0xe1, 0xd9);
+const SWITCH_OFF: egui::Color32 = egui::Color32::from_rgb(0xdd, 0xd1, 0xc9);
+const EDGE: egui::Color32 = egui::Color32::from_rgb(0xd8, 0xcd, 0xc6);
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Power,
+    Eye,
+    Sound,
+    Clock,
+}
+
+fn close_step(index: usize, delta: i32) -> usize {
+    (index as i64 + delta as i64).clamp(0, CLOSE_CHOICES.len() as i64 - 1) as usize
+}
+
+fn arc(center: egui::Pos2, radius: f32, from: f32, to: f32) -> Vec<egui::Pos2> {
+    (0..=16).map(|step| from + (to - from) * step as f32 / 16.0).map(|angle| center + egui::vec2(angle.cos(), angle.sin()) * radius).collect()
+}
+
+fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, background: egui::Color32) {
+    let stroke = egui::Stroke::new(1.5, MUTED);
+    let center = rect.center();
+    let at = |x: f32, y: f32| rect.min + egui::vec2(x, y);
+    match icon {
+        Icon::Power => {
+            painter.add(egui::Shape::line(arc(center + egui::vec2(0.0, 0.8), 5.6, -1.0, std::f32::consts::PI + 1.0), stroke));
+            painter.line_segment([at(8.0, 1.6), at(8.0, 7.4)], stroke);
+        }
+        Icon::Eye => {
+            let upper: Vec<egui::Pos2> = (0..=16).map(|step| step as f32 / 16.0).map(|t| at(1.5 + 13.0 * t, 8.0 - 6.0 * (std::f32::consts::PI * t).sin())).collect();
+            let lower: Vec<egui::Pos2> = (0..=16).map(|step| step as f32 / 16.0).map(|t| at(1.5 + 13.0 * t, 8.0 + 6.0 * (std::f32::consts::PI * t).sin())).collect();
+            painter.add(egui::Shape::line(upper, stroke));
+            painter.add(egui::Shape::line(lower, stroke));
+            painter.circle_filled(center, 2.1, MUTED);
+            painter.line_segment([at(2.5, 13.5), at(13.5, 2.5)], egui::Stroke::new(3.2, background));
+            painter.line_segment([at(2.5, 13.5), at(13.5, 2.5)], stroke);
+        }
+        Icon::Sound => {
+            painter.add(egui::Shape::closed_line(vec![at(2.0, 6.0), at(4.5, 6.0), at(8.0, 3.0), at(8.0, 13.0), at(4.5, 10.0), at(2.0, 10.0)], stroke));
+            painter.add(egui::Shape::line(arc(at(9.0, 8.0), 2.8, -0.9, 0.9), egui::Stroke::new(1.4, MUTED)));
+            painter.add(egui::Shape::line(arc(at(9.0, 8.0), 5.2, -0.9, 0.9), egui::Stroke::new(1.4, MUTED)));
+        }
+        Icon::Clock => {
+            painter.circle_stroke(at(8.0, 8.5), 5.8, stroke);
+            painter.add(egui::Shape::line(vec![at(8.0, 5.2), at(8.0, 8.5), at(10.4, 10.0)], stroke));
+            painter.line_segment([at(6.4, 1.4), at(9.6, 1.4)], stroke);
+        }
+    }
+}
+
+fn switch(ui: &mut egui::Ui, on: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(34.0, 20.0), egui::Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 10.0, if on { CALM } else { SWITCH_OFF });
+    let knob = egui::pos2(if on { rect.right() - 10.0 } else { rect.left() + 10.0 }, rect.center().y);
+    painter.circle_filled(knob + egui::vec2(0.0, 0.7), 8.0, egui::Color32::from_black_alpha(45));
+    painter.circle_filled(knob, 8.0, PAPER);
+    response
+}
+
+fn stepper(ui: &mut egui::Ui, label: &str, at_start: bool, at_end: bool) -> (egui::Response, egui::Response) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0, 24.0), egui::Sense::hover());
+    let shorter = egui::Rect::from_min_size(rect.min + egui::vec2(1.0, 1.0), egui::vec2(24.0, 22.0));
+    let longer = egui::Rect::from_min_size(egui::pos2(rect.right() - 25.0, rect.top() + 1.0), egui::vec2(24.0, 22.0));
+    let previous = ui.interact(shorter, ui.scope_id().with("shorter"), egui::Sense::click());
+    let next = ui.interact(longer, ui.scope_id().with("longer"), egui::Sense::click());
+    let painter = ui.painter();
+    painter.rect(rect, 12.0, PAPER, egui::Stroke::new(1.0, EDGE), egui::StrokeKind::Inside);
+    for (response, area, end, left) in [(&previous, shorter, at_start, true), (&next, longer, at_end, false)] {
+        if response.hovered() && !end {
+            painter.rect_filled(area, 11.0, PILL);
+        }
+        let color = if end { INK.gamma_multiply(0.3) } else { INK };
+        let c = area.center();
+        let (tip, back) = if left { (-2.0, 1.5) } else { (2.0, -1.5) };
+        painter.add(egui::Shape::line(vec![c + egui::vec2(back, -3.0), c + egui::vec2(tip, 0.0), c + egui::vec2(back, 3.0)], egui::Stroke::new(1.6, color)));
+    }
+    painter.text(rect.center(), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(12.0), INK);
+    (previous, next)
+}
+
+fn setting_row(ui: &mut egui::Ui, icon: Icon, label: &str, note: Option<&str>, right_width: f32, right: impl FnOnce(&mut egui::Ui)) {
+    let width = ui.available_width();
+    let text_width = (width - 16.0 - 9.0 - 9.0 - right_width).max(40.0);
+    let title = ui.painter().layout(label.to_string(), egui::FontId::proportional(12.5), INK, text_width);
+    let note = note.map(|note| ui.painter().layout(note.to_string(), egui::FontId::proportional(10.5), MUTED, text_width));
+    let text_height = title.size().y + note.as_ref().map_or(0.0, |note| note.size().y + 1.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, (text_height + 14.0).max(36.0)), egui::Sense::hover());
+    let top = rect.center().y - text_height / 2.0;
+    let title_height = title.size().y;
+    paint_icon(ui.painter(), egui::Rect::from_min_size(egui::pos2(rect.left(), top + title_height / 2.0 - 8.0), egui::vec2(16.0, 16.0)), icon, GROUP);
+    ui.painter().galley(egui::pos2(rect.left() + 25.0, top), title, INK);
+    if let Some(note) = note {
+        ui.painter().galley(egui::pos2(rect.left() + 25.0, top + title_height + 1.0), note, MUTED);
+    }
+    let area = egui::Rect::from_min_max(egui::pos2(rect.right() - right_width, rect.top()), rect.max);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::right_to_left(egui::Align::Center)));
+    right(&mut child);
+}
+
+fn rule(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, RULE);
+}
+
 fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> Outcome {
     let mut outcome = Outcome::default();
     let text = |label: &str| egui::RichText::new(label).size(12.5).color(INK);
-    let framed = balloon(ui, tail_x, |ui| {
+    let framed = balloon(ui, tail_x, true, |ui| {
         ui.label(egui::RichText::new(texts.get("settings.title")).size(14.5).strong().color(INK));
         ui.add_space(2.0);
-        let mut on = view.startup_on;
-        let label = texts.get("settings.startup");
-        let response = ui.checkbox(&mut on, text(&label));
-        outcome.controls.push((label, response.rect));
-        if response.changed() {
-            outcome.startup = Some(on);
-        }
-        if let Some(note) = &view.startup_note {
-            ui.label(egui::RichText::new(note).size(10.5).color(MUTED));
-        }
-        match view.prefs.hooked {
-            Some(false) => {
+        egui::Frame::new().fill(GROUP).corner_radius(10).inner_margin(egui::Margin::symmetric(10, 0)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let label = texts.get("settings.startup");
+            setting_row(ui, Icon::Power, &label, view.startup_note.as_deref(), 40.0, |ui| {
+                let response = switch(ui, view.startup_on);
+                outcome.controls.push((label.clone(), response.rect));
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    outcome.startup = Some(!view.startup_on);
+                }
+            });
+            rule(ui);
+            let label = texts.get("settings.discreet");
+            setting_row(ui, Icon::Eye, &label, Some(&texts.get("settings.discreetNote")), 40.0, |ui| {
+                let response = switch(ui, view.prefs.discreet);
+                outcome.controls.push((label.clone(), response.rect));
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    outcome.actions.push(json!({"type": "discreet", "value": !view.prefs.discreet}));
+                }
+            });
+            rule(ui);
+            let label = texts.get("settings.sound");
+            let volume_label = texts.get("settings.volume");
+            let volume_width = ui.painter().layout_no_wrap(volume_label.clone(), egui::FontId::proportional(11.0), MUTED).size().x;
+            setting_row(ui, Icon::Sound, &label, None, 34.0 + 64.0 + volume_width + 20.0, |ui| {
+                let response = switch(ui, view.prefs.sound);
+                outcome.controls.push((label.clone(), response.rect));
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    outcome.actions.push(json!({"type": "sound", "value": !view.prefs.sound}));
+                }
+                ui.add_space(4.0);
+                let mut volume = view.volume;
+                ui.spacing_mut().slider_width = 64.0;
+                let response = ui.add(egui::Slider::new(&mut volume, 0..=100).show_value(false));
+                outcome.controls.push((volume_label.clone(), response.rect));
+                if response.changed() {
+                    outcome.volume_draft = Some(volume);
+                }
+                if response.drag_stopped() || response.clicked() {
+                    outcome.try_volume = Some(volume);
+                    outcome.actions.push(json!({"type": "volume", "value": volume}));
+                }
+                ui.label(egui::RichText::new(&volume_label).size(11.0).color(MUTED));
+            });
+            rule(ui);
+            let label = texts.get("settings.close");
+            let index = close_index(view.prefs.close_ms);
+            setting_row(ui, Icon::Clock, &label, Some(&texts.get("settings.closeNote")), 100.0, |ui| {
+                let last = CLOSE_CHOICES.len() - 1;
+                let (shorter, longer) = stepper(ui, &close_label(texts, CLOSE_CHOICES[index]), index == 0, index == last);
+                outcome.controls.push((texts.get("settings.shorter"), shorter.rect));
+                outcome.controls.push((texts.get("settings.longer"), longer.rect));
+                for (response, delta) in [(shorter, -1), (longer, 1)] {
+                    let step = close_step(index, delta);
+                    if step != index && response.clicked_by(egui::PointerButton::Primary) {
+                        outcome.actions.push(json!({"type": "closeMs", "value": CLOSE_CHOICES[step]}));
+                    }
+                }
+            });
+        });
+        ui.add_space(2.0);
+        match (view.prefs.hooked, view.prefs.outdated) {
+            (Some(true), true) => {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(texts.get("settings.outdated")).size(12.0).color(QUIT));
+                    let label = texts.get("settings.update");
+                    let response = ui.button(text(&label));
+                    outcome.controls.push((label, response.rect));
+                    if response.clicked() {
+                        outcome.actions.push(json!({"type": "hookup"}));
+                    }
+                });
+            }
+            (Some(false), _) => {
                 let label = texts.get("settings.hookup");
                 let response = ui.button(text(&label));
                 outcome.controls.push((label, response.rect));
@@ -2235,7 +2738,7 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
                     outcome.actions.push(json!({"type": "hookup"}));
                 }
             }
-            Some(true) => {
+            (Some(true), false) => {
                 let pill = egui::Frame::new().fill(WIRED_FILL).corner_radius(9).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
@@ -2250,7 +2753,7 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
                 });
                 outcome.controls.push((texts.get("settings.hooked"), pill.response.rect));
             }
-            None => {}
+            (None, _) => {}
         }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -2264,50 +2767,19 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
             }
         });
         ui.label(text(&texts.get("settings.pattern")));
-        ui.horizontal_wrapped(|ui| {
-            for (id, _, _) in builtin::PATTERNS {
-                let label = texts.get(&format!("pattern.{id}"));
-                let response = ui.selectable_label(id == view.prefs.pattern, text(&label));
-                outcome.controls.push((label, response.rect));
-                if response.clicked() && id != view.prefs.pattern {
-                    outcome.actions.push(json!({"type": "pattern", "value": id}));
+        ui.scope(|ui| {
+            ui.visuals_mut().selection.bg_fill = PILL;
+            ui.visuals_mut().selection.stroke = egui::Stroke::new(1.0, INK);
+            ui.horizontal_wrapped(|ui| {
+                for (id, _, _) in builtin::PATTERNS {
+                    let label = texts.get(&format!("pattern.{id}"));
+                    let response = ui.selectable_label(id == view.prefs.pattern, text(&label));
+                    outcome.controls.push((label, response.rect));
+                    if response.clicked() && id != view.prefs.pattern {
+                        outcome.actions.push(json!({"type": "pattern", "value": id}));
+                    }
                 }
-            }
-        });
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            let mut sound = view.prefs.sound;
-            let label = texts.get("settings.sound");
-            let response = ui.checkbox(&mut sound, text(&label));
-            outcome.controls.push((label, response.rect));
-            if response.changed() {
-                outcome.actions.push(json!({"type": "sound", "value": sound}));
-            }
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new(texts.get("settings.volume")).size(12.0).color(MUTED));
-            let mut volume = view.volume;
-            ui.spacing_mut().slider_width = 110.0;
-            let response = ui.add(egui::Slider::new(&mut volume, 0..=100).show_value(false));
-            outcome.controls.push((texts.get("settings.volume"), response.rect));
-            if response.changed() {
-                outcome.volume_draft = Some(volume);
-            }
-            if response.drag_stopped() || response.clicked() {
-                outcome.try_volume = Some(volume);
-                outcome.actions.push(json!({"type": "volume", "value": volume}));
-            }
-        });
-        ui.horizontal(|ui| {
-            let label = texts.get("settings.close");
-            ui.label(text(&label));
-            let mut index = close_index(view.prefs.close_ms);
-            ui.spacing_mut().slider_width = 120.0;
-            let response = ui.add(egui::Slider::new(&mut index, 0..=CLOSE_CHOICES.len() - 1).show_value(false));
-            outcome.controls.push((label, response.rect));
-            ui.label(egui::RichText::new(close_label(texts, CLOSE_CHOICES[index])).size(12.0).color(MUTED));
-            if response.changed() {
-                outcome.actions.push(json!({"type": "closeMs", "value": CLOSE_CHOICES[index]}));
-            }
+            });
         });
         ui.horizontal(|ui| {
             ui.label(text(&texts.get("settings.language")));
@@ -2345,9 +2817,202 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
 
 #[cfg(test)]
 mod tests {
-    use super::{CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, TILT_DOWN, TILT_UP, mascot_pixmap, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, leaning, offer_refused, quota_line, reserved, stalled, startup_note, tilt_toward, wall_placement, work_screen};
+    use super::{Bubble, CardLine, PageView, Tone, accepts, allow_enabled, close_step, header_widths, settings, answer_fits, armed, card_view, decision, speech, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, TAIL, TILT_DOWN, TILT_UP, mascot_pixmap, tail_base, tail_points, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, leaning, offer_refused, quota_line, reserved, stalled, startup_note, tilt_toward, wall_placement, work_screen};
     use pacha_lib::texts::Texts;
     use eframe::egui;
+
+    fn decision_bubble(lines: usize, open: bool) -> Bubble {
+        let card: Vec<serde_json::Value> = (0..lines).map(|index| json!({"text": format!("line {index} of a rather long command that wraps"), "tone": "plain"})).collect();
+        let data = json!({"decision": {"requestId": "r1", "kind": "command", "tool": "Bash", "name": "shop", "lines": card, "choices": null, "masked": false}});
+        Bubble {
+            id: 1,
+            session: Some("aaaaaaaa-0000-4000-8000-000000000001".into()),
+            lines: vec!["Je peux lancer ça ?".into()],
+            actions: true,
+            choices: Vec::new(),
+            decision: decision(&data),
+            armed_since: Some(-1.0),
+            pressed_at: None,
+            open,
+            revealed: false,
+        }
+    }
+
+    fn drawn(bubble: &Bubble) -> (Vec<String>, f32) {
+        let texts = Texts::new("fr");
+        let ctx = egui::Context::default();
+        let mut labels = Vec::new();
+        let mut height = 0.0;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let outcome = speech(ui, bubble, 150.0, &texts);
+            labels = outcome.controls.iter().map(|(label, _)| label.clone()).collect();
+            height = outcome.height;
+        });
+        output.textures_delta.clear();
+        (labels, height)
+    }
+
+    fn page(prefs: serde_json::Value) -> PageView {
+        let coats = Coats::parse(builtin::COATS).unwrap();
+        PageView {
+            coats: Vec::new(),
+            prefs: Prefs::from(&prefs, &coats),
+            volume: 50,
+            startup_on: false,
+            startup_note: None,
+            version: "0.7.0",
+            flags: Vec::new(),
+            mascot: None,
+        }
+    }
+
+    fn page_controls(view: &PageView) -> Vec<String> {
+        let texts = Texts::new("fr");
+        let ctx = egui::Context::default();
+        let mut labels = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            labels = settings(ui, view, 150.0, &texts).controls.into_iter().map(|(label, _)| label).collect();
+        });
+        output.textures_delta.clear();
+        labels
+    }
+
+    #[test]
+    fn the_close_step_stays_within_the_choices() {
+        assert_eq!(close_step(0, -1), 0);
+        assert_eq!(close_step(0, 1), 1);
+        assert_eq!(close_step(3, -1), 2);
+        assert_eq!(close_step(CLOSE_CHOICES.len() - 1, 1), CLOSE_CHOICES.len() - 1);
+    }
+
+    #[test]
+    fn the_discreet_preference_is_read() {
+        let coats = Coats::parse(builtin::COATS).unwrap();
+        assert!(Prefs::from(&json!({"discreet": true}), &coats).discreet);
+        assert!(!Prefs::from(&json!({}), &coats).discreet);
+        assert!(Prefs::from(&json!({"outdated": true}), &coats).outdated);
+    }
+
+    #[test]
+    fn the_settings_register_every_control() {
+        let labels = page_controls(&page(json!({"hooked": true})));
+        for label in ["Lancer à l'ouverture de session", "Mode discret", "Sons", "Volume", "Plus court", "Plus long", "Branché sur Claude Code", "Retour"] {
+            assert!(labels.iter().any(|known| known == label), "{label} in {labels:?}");
+        }
+        assert!(!labels.iter().any(|known| known == "Mettre à jour"), "{labels:?}");
+    }
+
+    #[test]
+    fn an_outdated_wiring_shows_the_update_button() {
+        let labels = page_controls(&page(json!({"hooked": true, "outdated": true})));
+        assert!(labels.iter().any(|known| known == "Mettre à jour"), "{labels:?}");
+        assert!(!labels.iter().any(|known| known == "Branché sur Claude Code"), "{labels:?}");
+    }
+
+    #[test]
+    fn the_card_shows_three_rows_then_eight_when_open() {
+        assert_eq!(card_view(2, false), (2, false));
+        assert_eq!(card_view(3, false), (3, false));
+        assert_eq!(card_view(9, false), (3, true));
+        assert_eq!(card_view(9, true), (8, true));
+        assert_eq!(card_view(5, true), (5, true));
+    }
+
+    #[test]
+    fn a_click_is_ignored_for_half_a_second() {
+        assert!(!armed(Some(10.0), 10.2));
+        assert!(!armed(Some(10.0), 10.49));
+        assert!(armed(Some(10.0), 10.5));
+        assert!(armed(Some(10.0), 12.0));
+        assert!(!armed(None, 99.0), "not before the bubble is on screen");
+    }
+
+    #[test]
+    fn a_press_that_began_too_early_is_refused() {
+        assert!(!accepts(Some(0.3), Some(0.0)), "pressed at 0.3 s, released later");
+        assert!(accepts(Some(0.6), Some(0.0)));
+        assert!(!accepts(Some(5.0), None));
+        assert!(!accepts(None, Some(0.0)));
+    }
+
+    #[test]
+    fn a_long_tool_name_keeps_the_header_within_the_bubble() {
+        assert_eq!(header_widths(200.0, 50.0, 40.0), (50.0, 40.0));
+        assert_eq!(header_widths(200.0, 300.0, 40.0), (153.0, 40.0));
+        assert_eq!(header_widths(200.0, 50.0, 400.0), (50.0, 90.0));
+        assert_eq!(header_widths(200.0, 300.0, 400.0), (103.0, 90.0));
+    }
+
+    #[test]
+    fn allow_waits_for_a_masked_card_to_be_revealed() {
+        assert!(allow_enabled(false, false, true));
+        assert!(!allow_enabled(true, false, true));
+        assert!(allow_enabled(true, true, true));
+        assert!(!allow_enabled(false, false, false));
+    }
+
+    #[test]
+    fn long_or_numerous_answers_fall_back_to_seen() {
+        let labels = |list: &[&str]| list.iter().map(|label| label.to_string()).collect::<Vec<_>>();
+        assert!(answer_fits(&labels(&["Oui", "Non"])));
+        assert!(answer_fits(&labels(&["Oui", "Non", "Peut-être"])));
+        assert!(!answer_fits(&labels(&["Oui"])));
+        assert!(!answer_fits(&labels(&["A", "B", "C", "D"])));
+        assert!(!answer_fits(&labels(&["Oui, et refais tous les essais", "Non"])));
+        assert!(answer_fits(&labels(&["はい", "いいえ"])));
+        assert!(!answer_fits(&labels(&["はい、すべての試験をやり直す", "いいえ"])));
+    }
+
+    #[test]
+    fn a_decision_is_read_from_the_bubble() {
+        let data = json!({"decision": {"requestId": "r1", "kind": "edit", "tool": "Edit", "name": "shop", "choices": null, "masked": true,
+            "lines": [{"text": "a.rs", "tone": "muted"}, {"text": "x", "tone": "removed"}, {"text": "y", "tone": "added"}, {"text": "z", "tone": "odd"}, {"tone": "plain"}]}});
+        let read = decision(&data).expect("a decision");
+        assert_eq!((read.request_id.as_str(), read.kind.as_str(), read.tool.as_str(), read.name.as_str(), read.masked), ("r1", "edit", "Edit", "shop", true));
+        assert_eq!(read.lines.iter().map(|line| line.tone).collect::<Vec<_>>(), [Tone::Muted, Tone::Removed, Tone::Added, Tone::Plain]);
+        assert_eq!(read.lines[0], CardLine { text: "a.rs".into(), tone: Tone::Muted });
+        assert!(read.choices.is_empty());
+        assert!(!read.truncated);
+        let cut = decision(&json!({"decision": {"requestId": "r3", "kind": "command", "lines": [], "truncated": true}})).unwrap();
+        assert!(cut.truncated, "a cut card is known to the bubble");
+        let question = decision(&json!({"decision": {"requestId": "r2", "kind": "question", "lines": [], "choices": ["Oui", "Non", 3]}})).unwrap();
+        assert_eq!(question.choices, ["Oui", "Non"]);
+        assert!(decision(&json!({"decision": null})).is_none());
+        assert!(decision(&json!({"decision": {"kind": "edit"}})).is_none());
+    }
+
+    #[test]
+    fn a_decision_bubble_registers_its_controls() {
+        let (labels, _) = drawn(&decision_bubble(1, false));
+        for label in ["Valider", "Refuser", "Vu"] {
+            assert!(labels.iter().any(|known| known == label), "{label} in {labels:?}");
+        }
+        let (labels, _) = drawn(&decision_bubble(12, false));
+        assert!(labels.iter().any(|known| known == "Tout voir"), "{labels:?}");
+    }
+
+    #[test]
+    fn a_huge_card_stays_within_the_bubble_height() {
+        let (_, closed) = drawn(&decision_bubble(40, false));
+        let (_, open) = drawn(&decision_bubble(40, true));
+        assert!(closed > 0.0 && closed < open, "{closed} {open}");
+        assert!(open <= 320.0, "open card: {open} px");
+    }
+
+    #[test]
+    fn the_tail_covers_the_whole_bottom_border() {
+        let frame = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(300.0, 100.0));
+        let base = tail_base(frame);
+        assert_eq!(base, 98.0, "the frame ends above its outer margin");
+        let [left, right, tip] = tail_points(frame, 150.0);
+        assert!(left.y <= base - 3.0 && right.y <= base - 3.0, "the tail covers the border and a little paper: {left:?} {right:?}");
+        assert_eq!(tip.y, base + TAIL);
+        assert_eq!((left.x, right.x, tip.x), (141.0, 159.0, 153.0));
+        let [left, _, tip] = tail_points(frame, -50.0);
+        assert_eq!((left.x, tip.x), (17.0, 29.0), "kept inside the rounded corner");
+        let [_, right, _] = tail_points(frame, 900.0);
+        assert_eq!(right.x, 283.0);
+    }
 
     #[test]
     fn at_the_wall_it_rises_then_stays() {

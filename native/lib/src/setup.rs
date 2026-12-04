@@ -6,6 +6,10 @@ use serde_json::{Map, Value, json};
 pub const EVENTS: [&str; 7] =
     ["SessionStart", "UserPromptSubmit", "PermissionRequest", "Notification", "Stop", "StopFailure", "SessionEnd"];
 
+const WAITING: &str = "PermissionRequest";
+const WAIT_SECONDS: u64 = 600;
+const WAIT_FLAG: &str = "--wait";
+
 pub struct Setup {
     pub exe: PathBuf,
     pub settings: PathBuf,
@@ -20,6 +24,18 @@ impl Setup {
             json!({"type": "command", "command": exe, "args": ["hook"], "async": true})
         } else {
             json!({"type": "command", "command": format!("{} hook", quote(&exe)), "async": true})
+        }
+    }
+
+    fn hook_for(&self, event: &str) -> Value {
+        if event != WAITING {
+            return self.hook();
+        }
+        let exe = self.exe.to_string_lossy();
+        if self.windows {
+            json!({"type": "command", "command": exe, "args": ["hook", WAIT_FLAG], "timeout": WAIT_SECONDS})
+        } else {
+            json!({"type": "command", "command": format!("{} hook {WAIT_FLAG}", quote(&exe)), "timeout": WAIT_SECONDS})
         }
     }
 
@@ -39,11 +55,18 @@ fn quote(text: &str) -> String {
 pub fn is_ours(hook: &Value) -> bool {
     let Some(command) = hook.get("command").and_then(Value::as_str) else { return false };
     let named = |path: &str| path.rsplit(['/', '\\']).next().is_some_and(|name| name.starts_with("pacha"));
-    if hook.get("args") == Some(&json!(["hook"])) {
+    if hook.get("args") == Some(&json!(["hook"])) || hook.get("args") == Some(&json!(["hook", WAIT_FLAG])) {
         return named(command);
     }
     let trimmed = command.trim_end();
-    trimmed.ends_with(" hook") && named(trimmed.trim_end_matches(" hook").trim_matches(['\'', '"']))
+    let program = trimmed.strip_suffix(" hook").or_else(|| trimmed.strip_suffix(" hook --wait"));
+    program.is_some_and(|program| named(program.trim_matches(['\'', '"'])))
+}
+
+fn waits(hook: &Value) -> bool {
+    let flagged = hook.get("args") == Some(&json!(["hook", WAIT_FLAG]))
+        || hook.get("command").and_then(Value::as_str).is_some_and(|command| command.trim_end().ends_with(" hook --wait"));
+    is_ours(hook) && flagged && hook.get("async").is_none_or(|flag| flag == false) && hook["timeout"] == WAIT_SECONDS
 }
 
 fn is_our_bar(command: &str) -> bool {
@@ -183,7 +206,7 @@ pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
                 kept.push(group);
             }
         }
-        kept.push(json!({"hooks": [setup.hook()]}));
+        kept.push(json!({"hooks": [setup.hook_for(event)]}));
         hooks.insert(event.to_string(), Value::Array(kept));
     }
     settings.insert("hooks".into(), Value::Object(hooks));
@@ -238,6 +261,7 @@ pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wiring {
     Hooked,
+    Outdated,
     Unhooked,
     Absent,
 }
@@ -253,7 +277,17 @@ pub fn wiring(settings: &Path) -> Wiring {
             groups.iter().any(|group| group["hooks"].as_array().is_some_and(|hooks| hooks.iter().any(is_ours)))
         })
     });
-    if wired { Wiring::Hooked } else { Wiring::Unhooked }
+    if !wired {
+        return Wiring::Unhooked;
+    }
+    let waits = value["hooks"][WAITING].as_array().is_some_and(|groups| {
+        groups.iter().any(|group| {
+            group["hooks"].as_array().is_some_and(|hooks| {
+                hooks.iter().any(waits)
+            })
+        })
+    });
+    if waits { Wiring::Hooked } else { Wiring::Outdated }
 }
 
 pub fn packaged(exe: &Path) -> bool {

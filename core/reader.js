@@ -38,11 +38,94 @@ function describeTool(input) {
     return '';
 }
 
+const MAX_LINES = 120;
+const MAX_LINE = 500;
+const HIDDEN = /[\x00-\x08\x0b-\x1f\x7f-\x9f‪-‮⁦-⁩]/g;
+
+function visible(text) {
+    return text.replace(/\t/g, '  ').replace(HIDDEN, letter => {
+        const code = letter.charCodeAt(0);
+        return code <= 0xff ? `\\x${code.toString(16).padStart(2, '0')}` : `\\u${code.toString(16).padStart(4, '0')}`;
+    });
+}
+
+function questionsOf(input) {
+    const questions = Array.isArray(input.questions) ? input.questions : [];
+    return questions.filter(entry => entry !== null && typeof entry === 'object').map(entry => ({
+        question: clip(oneLine(entry.question), MAX_LINE),
+        labels: (Array.isArray(entry.options) ? entry.options : [])
+            .map(option => clip(oneLine(option?.label), 80)).filter(label => label !== ''),
+        multiSelect: entry.multiSelect === true,
+    }));
+}
+
+function describeRequest(tool, input, clipped) {
+    const data = input !== null && typeof input === 'object' ? input : {};
+    if (tool === 'AskUserQuestion')
+        return {kind: 'question', lines: [], questions: questionsOf(data), truncated: false};
+    if (tool === 'ExitPlanMode')
+        return {kind: 'plan', lines: [], questions: [], truncated: false};
+    const lines = [];
+    let cut = clipped === true;
+    const add = (value, tone, room = MAX_LINES - lines.length) => {
+        if (typeof value !== 'string')
+            return 0;
+        const all = value.split('\n');
+        const kept = all.slice(0, Math.max(0, room));
+        cut = cut || all.length > kept.length;
+        for (const text of kept) {
+            const shown = visible(text);
+            cut = cut || shown.length > MAX_LINE;
+            lines.push({text: clip(shown, MAX_LINE), tone});
+        }
+        return kept.length;
+    };
+    const fields = (skip, tone) => {
+        for (const [key, value] of Object.entries(data)) {
+            if (skip.includes(key) || value === null || value === undefined || value === '')
+                continue;
+            add(`${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`, tone);
+        }
+    };
+    const path = data.file_path ?? data.notebook_path ?? data.path;
+    let kind;
+    if (typeof data.command === 'string') {
+        kind = 'command';
+        add(data.command, 'plain');
+        if (data.dangerouslyDisableSandbox === true)
+            add('dangerouslyDisableSandbox: true', 'removed');
+        if (tool !== 'Bash')
+            fields(['command', 'description', 'dangerouslyDisableSandbox'], 'muted');
+    } else if (tool === 'Edit' || tool === 'MultiEdit') {
+        kind = 'edit';
+        add(path, 'muted', 1);
+        const edits = (Array.isArray(data.edits) ? data.edits : [data]).filter(edit => edit !== null && typeof edit === 'object');
+        if (data.replace_all === true || edits.some(edit => edit.replace_all === true))
+            add('replace_all: true', 'muted');
+        const room = MAX_LINES - lines.length;
+        let removedLeft = Math.ceil(room / 2);
+        let addedLeft = room - removedLeft;
+        for (const edit of edits) {
+            removedLeft -= add(edit.old_string, 'removed', removedLeft);
+            addedLeft -= add(edit.new_string, 'added', addedLeft);
+        }
+    } else if (tool === 'Write') {
+        kind = 'write';
+        add(path, 'muted', 1);
+        add(data.content, 'plain');
+    } else {
+        kind = 'other';
+        fields([], 'plain');
+    }
+    return {kind, lines, questions: [], truncated: cut};
+}
+
 function blankEvent() {
     return {
         event: '', sessionId: null, cwd: null, title: null, source: null, reason: null,
         notificationType: null, message: null, tool: null, toolDetail: '',
         lastMessage: null, backgroundTasks: 0, error: null, errorDetails: null, partial: false,
+        requestId: null, request: null,
     };
 }
 
@@ -69,6 +152,7 @@ function salvage(source) {
         title: field(source, 'session_title', 200),
         notificationType: field(source, 'notification_type', 60),
         error: field(source, 'error', 60),
+        requestId: field(source, 'pacha_request', 64),
         partial: true,
     };
 }
@@ -101,6 +185,8 @@ export function parseHook(source) {
         backgroundTasks: Array.isArray(data.background_tasks) ? data.background_tasks.length : 0,
         error: text(data.error, 60),
         errorDetails: text(data.error_details),
+        requestId: text(data.pacha_request, 64),
+        request: data.hook_event_name === 'PermissionRequest' ? describeRequest(data.tool_name, data.tool_input, data.pacha_clipped) : null,
     };
 }
 

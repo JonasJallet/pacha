@@ -1,0 +1,178 @@
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+static SERIAL: AtomicUsize = AtomicUsize::new(0);
+
+struct Home(PathBuf);
+
+impl Home {
+    fn new() -> Home {
+        let root = std::env::temp_dir().join(format!("pacha-hook-{}-{}", std::process::id(), SERIAL.fetch_add(1, Ordering::SeqCst)));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = Home(root);
+        std::fs::create_dir_all(home.events()).unwrap();
+        std::fs::create_dir_all(home.state()).unwrap();
+        home
+    }
+
+    fn runtime(&self) -> PathBuf {
+        self.0.join("run").join("pacha")
+    }
+
+    fn events(&self) -> PathBuf {
+        self.runtime().join("events")
+    }
+
+    fn state(&self) -> PathBuf {
+        self.0.join("state").join("pacha")
+    }
+
+    fn hold(&self) -> std::fs::File {
+        let lock = std::fs::File::create(self.state().join("pacha.lock")).unwrap();
+        lock.try_lock().unwrap();
+        lock
+    }
+
+    fn hook(&self, wait_ms: u64, payload: &Value) -> Child {
+        self.run(&["hook", "--wait"], wait_ms, payload)
+    }
+
+    fn run(&self, args: &[&str], wait_ms: u64, payload: &Value) -> Child {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_pacha"))
+            .args(args)
+            .env("HOME", &self.0)
+            .env("XDG_RUNTIME_DIR", self.0.join("run"))
+            .env("XDG_STATE_HOME", self.0.join("state"))
+            .env("XDG_CONFIG_HOME", self.0.join("config"))
+            .env("XDG_CACHE_HOME", self.0.join("cache"))
+            .env("CLAUDE_CONFIG_DIR", self.0.join("claude"))
+            .env("PACHA_REQUEST_WAIT_MS", wait_ms.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+        child
+    }
+
+    fn events_written(&self, count: usize) -> Vec<Value> {
+        let start = Instant::now();
+        loop {
+            let mut found: Vec<(PathBuf, Value)> = std::fs::read_dir(self.events())
+                .unwrap()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+                .filter_map(|path| Some((path.clone(), serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?)))
+                .collect();
+            if found.len() >= count || start.elapsed() > Duration::from_secs(5) {
+                found.sort_by(|a, b| a.0.cmp(&b.0));
+                return found.into_iter().map(|(_, event)| event).collect();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn permission() -> Value {
+    json!({"session_id": "aaaaaaaa-0000-4000-8000-000000000001", "cwd": "/tmp", "hook_event_name": "PermissionRequest",
+        "tool_name": "Bash", "tool_input": {"command": "git push"}})
+}
+
+fn output(child: Child) -> String {
+    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+}
+
+#[test]
+fn the_hook_prints_the_decision_written_for_its_request() {
+    let home = Home::new();
+    let _lock = home.hold();
+    let child = home.hook(20000, &permission());
+    let events = home.events_written(1);
+    let id = events[0]["pacha_request"].as_str().expect("a tagged request").to_string();
+    assert_eq!(events[0]["tool_input"]["command"], "git push");
+    pacha_lib::request::write_reply(&home.runtime(), &id, &json!({"decision": "allow"})).unwrap();
+    let printed: Value = serde_json::from_str(output(child).trim()).expect("a JSON decision");
+    assert_eq!(printed, json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}}));
+}
+
+#[test]
+fn the_hook_returns_at_once_when_the_cat_is_not_running() {
+    let home = Home::new();
+    let start = Instant::now();
+    let child = home.hook(20000, &permission());
+    assert_eq!(output(child), "");
+    assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    let events = home.events_written(1);
+    assert_eq!(events.len(), 1);
+    assert!(events[0].get("pacha_request").is_none(), "{}", events[0]);
+}
+
+#[test]
+fn the_hook_leaves_a_request_end_event_when_nobody_answers() {
+    let home = Home::new();
+    let _lock = home.hold();
+    let child = home.hook(300, &permission());
+    assert_eq!(output(child), "");
+    let events = home.events_written(2);
+    assert_eq!(events.len(), 2, "{events:?}");
+    let id = events.iter().find(|event| event["hook_event_name"] == "PermissionRequest").unwrap()["pacha_request"].clone();
+    let end = events.iter().find(|event| event["hook_event_name"] == "RequestEnd").expect("a RequestEnd");
+    assert_eq!(end["pacha_request"], id);
+    assert_eq!(end["session_id"], "aaaaaaaa-0000-4000-8000-000000000001");
+}
+
+#[test]
+fn other_events_are_left_as_they_were() {
+    let home = Home::new();
+    let _lock = home.hold();
+    let child = home.hook(20000, &json!({"session_id": "aaaaaaaa-0000-4000-8000-000000000001", "hook_event_name": "Stop"}));
+    assert_eq!(output(child), "");
+    let events = home.events_written(1);
+    assert!(events[0].get("pacha_request").is_none());
+}
+
+#[test]
+fn a_plain_hook_never_waits_for_a_permission() {
+    let home = Home::new();
+    let _lock = home.hold();
+    let start = Instant::now();
+    let child = home.run(&["hook"], 20000, &permission());
+    assert_eq!(output(child), "");
+    assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    let events = home.events_written(1);
+    assert!(events[0].get("pacha_request").is_none(), "an old hookup keeps the bubble of today: {}", events[0]);
+}
+
+#[test]
+fn the_hook_reads_its_input_before_leaving() {
+    let home = Home::new();
+    std::fs::remove_dir_all(home.events()).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_pacha"))
+        .args(["hook", "--wait"])
+        .env("HOME", &home.0)
+        .env("XDG_RUNTIME_DIR", home.0.join("run"))
+        .env("XDG_STATE_HOME", home.0.join("state"))
+        .env("XDG_CONFIG_HOME", home.0.join("config"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let big = json!({"session_id": "s", "hook_event_name": "PermissionRequest", "tool_name": "Write",
+        "tool_input": {"file_path": "/tmp/a", "content": "x".repeat(1_000_000)}}).to_string();
+    let written = child.stdin.take().unwrap().write_all(big.as_bytes());
+    assert!(written.is_ok(), "Claude Code could write the whole event: {written:?}");
+    assert_eq!(output(child), "");
+}

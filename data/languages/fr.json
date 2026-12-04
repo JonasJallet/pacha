@@ -20,6 +20,30 @@
       "unknown": "erreur inconnue"
     },
     "polite": {
+      "hookupUpdate": [
+        "Mon branchement à Claude Code doit être mis à jour pour que tu puisses valider depuis mes bulles."
+      ],
+      "ask.command": [
+        "Je peux lancer ça ?"
+      ],
+      "ask.edit": [
+        "Je peux modifier ce fichier ?"
+      ],
+      "ask.write": [
+        "Je peux créer ce fichier ?"
+      ],
+      "ask.other": [
+        "Je peux utiliser {tool} ?"
+      ],
+      "decided.allow": [
+        "Validé · Claude continue"
+      ],
+      "decided.deny": [
+        "Refusé · Claude attend tes instructions"
+      ],
+      "answered": [
+        "« {answer} » envoyé à Claude"
+      ],
       "permission.0": [
         "Pardon de déranger : {name} aimerait ta permission.",
         "Excuse-moi, {name} attend ton feu vert."
@@ -113,6 +137,30 @@
       ]
     },
     "sober": {
+      "hookupUpdate": [
+        "Mon branchement à Claude Code doit être mis à jour pour que tu puisses valider depuis mes bulles."
+      ],
+      "ask.command": [
+        "Je peux lancer ça ?"
+      ],
+      "ask.edit": [
+        "Je peux modifier ce fichier ?"
+      ],
+      "ask.write": [
+        "Je peux créer ce fichier ?"
+      ],
+      "ask.other": [
+        "Je peux utiliser {tool} ?"
+      ],
+      "decided.allow": [
+        "Validé · Claude continue"
+      ],
+      "decided.deny": [
+        "Refusé · Claude attend tes instructions"
+      ],
+      "answered": [
+        "« {answer} » envoyé à Claude"
+      ],
       "permission.0": [
         "{name} attend ta permission."
       ],
@@ -202,6 +250,7 @@
       ]
     },
     "buttons": {
+      "update": "Mettre à jour",
       "hookup": "Brancher",
       "later": "Plus tard"
     },
@@ -230,6 +279,14 @@
   },
   "ui": {
     "bubble.seen": "Vu",
+    "bubble.allow": "Valider",
+    "bubble.deny": "Refuser",
+    "bubble.more": "Tout voir",
+    "bubble.less": "Réduire",
+    "bubble.show": "Afficher",
+    "bubble.hide": "Masquer",
+    "bubble.cut": "… la suite se lit dans le terminal",
+    "bubble.question": "question",
     "common.close": "Fermer",
     "table.title": "Sessions",
     "table.empty": "Aucune session en vue.",
@@ -253,6 +310,13 @@
     "settings.sound": "Sons",
     "settings.volume": "Volume",
     "settings.close": "Fermeture auto",
+    "settings.discreet": "Mode discret",
+    "settings.discreetNote": "Les bulles taisent commandes et messages.",
+    "settings.closeNote": "Les demandes de permission restent affichées.",
+    "settings.shorter": "Plus court",
+    "settings.longer": "Plus long",
+    "settings.outdated": "Branchement à mettre à jour",
+    "settings.update": "Mettre à jour",
     "settings.never": "Jamais",
     "settings.seconds": "{n} s",
     "settings.minutes": "{n} min",

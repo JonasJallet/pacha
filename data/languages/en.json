@@ -20,6 +20,30 @@
       "unknown": "unknown error"
     },
     "polite": {
+      "hookupUpdate": [
+        "My Claude Code connection needs an update so you can answer from my bubbles."
+      ],
+      "ask.command": [
+        "May I run this?"
+      ],
+      "ask.edit": [
+        "May I edit this file?"
+      ],
+      "ask.write": [
+        "May I write this file?"
+      ],
+      "ask.other": [
+        "May I use {tool}?"
+      ],
+      "decided.allow": [
+        "Allowed · Claude goes on"
+      ],
+      "decided.deny": [
+        "Denied · Claude waits for you"
+      ],
+      "answered": [
+        "“{answer}” sent to Claude"
+      ],
       "permission.0": [
         "Sorry to bother you: {name} would like your permission.",
         "Excuse me, {name} is waiting for your go-ahead."
@@ -113,6 +137,30 @@
       ]
     },
     "sober": {
+      "hookupUpdate": [
+        "My Claude Code connection needs an update so you can answer from my bubbles."
+      ],
+      "ask.command": [
+        "May I run this?"
+      ],
+      "ask.edit": [
+        "May I edit this file?"
+      ],
+      "ask.write": [
+        "May I write this file?"
+      ],
+      "ask.other": [
+        "May I use {tool}?"
+      ],
+      "decided.allow": [
+        "Allowed · Claude goes on"
+      ],
+      "decided.deny": [
+        "Denied · Claude waits for you"
+      ],
+      "answered": [
+        "“{answer}” sent to Claude"
+      ],
       "permission.0": [
         "{name} is waiting for your permission."
       ],
@@ -202,6 +250,7 @@
       ]
     },
     "buttons": {
+      "update": "Update",
       "hookup": "Connect",
       "later": "Later"
     },
@@ -230,6 +279,14 @@
   },
   "ui": {
     "bubble.seen": "Seen",
+    "bubble.allow": "Allow",
+    "bubble.deny": "Deny",
+    "bubble.more": "Show all",
+    "bubble.less": "Show less",
+    "bubble.show": "Show",
+    "bubble.hide": "Hide",
+    "bubble.cut": "… the rest is in the terminal",
+    "bubble.question": "question",
     "common.close": "Close",
     "table.title": "Sessions",
     "table.empty": "No session in sight.",
@@ -253,6 +310,13 @@
     "settings.sound": "Sounds",
     "settings.volume": "Volume",
     "settings.close": "Auto close",
+    "settings.discreet": "Discreet mode",
+    "settings.discreetNote": "Bubbles keep commands and messages to themselves.",
+    "settings.closeNote": "Permission requests stay on screen.",
+    "settings.shorter": "Shorter",
+    "settings.longer": "Longer",
+    "settings.outdated": "Connection needs an update",
+    "settings.update": "Update",
     "settings.never": "Never",
     "settings.seconds": "{n} s",
     "settings.minutes": "{n} min",

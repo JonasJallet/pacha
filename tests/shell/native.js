@@ -21,8 +21,9 @@ function launch() {
 }
 
 function fire(payload) {
-    const process = Gio.Subprocess.new([BINARY, 'hook'], Gio.SubprocessFlags.STDIN_PIPE);
-    return new Promise((resolve, reject) => {
+    const args = payload.hook_event_name === 'PermissionRequest' ? [BINARY, 'hook', '--wait'] : [BINARY, 'hook'];
+    const process = Gio.Subprocess.new(args, Gio.SubprocessFlags.STDIN_PIPE);
+    const done = new Promise((resolve, reject) => {
         process.communicate_utf8_async(JSON.stringify(payload), null, (source, result) => {
             try {
                 source.communicate_utf8_finish(result);
@@ -32,6 +33,10 @@ function fire(payload) {
             }
         });
     });
+    if (payload.hook_event_name !== 'PermissionRequest')
+        return done;
+    done.catch(() => {});
+    return sleep(150);
 }
 
 function launchWindow() {
@@ -78,12 +83,6 @@ async function click(x, y) {
     await sleep(70);
     device().notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
     await sleep(250);
-}
-
-async function clickButton(offset) {
-    const panel = rectOf(panelWindow());
-    note(`click on the panel (${offset})`, {panel, x: panel.x + offset, y: panel.y + panel.height - 40});
-    await click(panel.x + offset, panel.y + panel.height - 40);
 }
 
 function control(label) {
@@ -209,7 +208,12 @@ async function play(cat) {
     await waitFor(() => panelWindow() !== null, 8000, 'permission bubble');
     await sleep(1200);
     await capture('3-permission');
-    await clickButton(32);
+    const seen = control('Vu');
+    check('the permission bubble shows "Vu", "Refuser" and "Valider"', seen !== null && control('Refuser') !== null && control('Valider') !== null);
+    if (seen) {
+        const panel = rectOf(panelWindow());
+        await click(panel.x + seen.x + seen.width / 2, panel.y + seen.y + seen.height / 2);
+    }
     await waitFor(() => panelWindow() === null, 4000, 'bubble closed by "Vu"');
     check('"Vu" closes the permission bubble', panelWindow() === null);
     await sleep(1500);

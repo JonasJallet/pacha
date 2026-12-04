@@ -40,13 +40,14 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
 - **`native/lib/`** holds:
   - the puppet (`skin.rs`, `anim.rs`), its painting (`paint.rs`) and its coats (`coat.rs`),
   - the embedded brain (`brain.rs`, `js/host.js`), tied to the system by `cat.rs`,
-  - access to the system (`desk.rs`), the hookup to Claude Code (`setup.rs`), the startup (`startup.rs`) and the choice of a sound player (`sound.rs`),
+  - access to the system (`desk.rs`), the hookup to Claude Code (`setup.rs`), the answers given from the bubble (`request.rs`), the startup (`startup.rs`) and the choice of a sound player (`sound.rs`),
   - the window's labels in the cat's language (`texts.rs`) and the language flags (`flags.rs`).
 - **`native/app/`** holds:
   - the window (`stage.rs`), the screens and their floor (`floor.rs`, `monitors.rs`),
   - the X11 input shape (`shape.rs`, `PACHA_SHAPE=off` disables it), the Japanese font (`fonts.rs`), the voice (`voice.rs`) and the commands (`cli.rs`, `hook.rs`).
 
   The window decides nothing, and sleeps when nothing moves.
+- Answering from the bubble: Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook --wait`, no `async`, `timeout` 600 s); a connection made before 0.7.0 calls plain `pacha hook`, which never waits, and the bubble keeps only “Seen”. While the cat runs, `pacha hook --wait` tags the event with a request id (`pacha_request`), drops it in `events/` as usual, then waits up to 590 s for `requests/<id>.json` in the runtime folder (private, 0700). The brain keeps the request with its session and shows a decision bubble; a click becomes a `reply` effect that the host writes to that file, and `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`). The card shows control characters as escapes (`\x1b`) and says when it is cut. A press must begin at least 0.5 s after the bubble is on screen. When the session moves on without it (answer given in the terminal), the brain writes `gone` and the hook leaves quietly; with no answer, the hook drops a `RequestEnd` event and the bubble goes away. `PACHA_REQUEST_WAIT_MS` shortens the wait for the tests.
 - The truth is on disk: the state is rebuilt at each start, what happened during an absence is not retold, only the sessions still waiting get their bubble.
 
 ### The cat's drawing
@@ -112,22 +113,24 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 ```bash
 tests/run-all.sh                  # everything, lightest first (--no-shell to stop before the test Shell)
 
-gjs -m tests/core/run.js          # shared core (421 tests, on gjs then on node), languages included
+gjs -m tests/core/run.js          # shared core (462 tests, on gjs then on node), languages included
 node tests/core/run.js
 
-tools/cargo-capped.sh test        # the program: window, screens, floor, font, veil, voice (57), desk (21), puppet (28), startup (10),
-                                  #   installer and hookup (30), brain (24), languages and flags (9),
-                                  #   coats (6), sounds (11), and the core's 421 tests replayed in QuickJS
-tests/native/test.sh              # its commands, without a screen, in a fake home folder (59)
-tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed (28)
+tools/cargo-capped.sh test        # the program: window, bubble, settings, screens, floor, font, veil, voice (71), the hook waiting
+                                  #   for an answer (6), desk (21), puppet (29), startup (10), installer and hookup (34),
+                                  #   answers from the bubble (9), brain (24), languages and flags (9),
+                                  #   coats (6), sounds (11), and the core's 462 tests replayed in QuickJS
+tests/native/test.sh              # its commands, without a screen, in a fake home folder (61)
+tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed (29)
 tools/check-targets.sh            # type check for Windows and macOS
 
-tests/shell/run.sh tests/shell/native.js --x11=pacha              # the program, its idle cost, the Japanese font (26)
+tests/shell/run.sh tests/shell/native.js --x11=pacha              # the program, its idle cost, the Japanese font (27)
 tests/shell/run.sh tests/shell/native-settings.js --x11=pacha     # settings, page, auto close, languages (39)
 tests/shell/run.sh tests/shell/native-game.js --x11=pacha         # the laser, climbing, its cost (26)
 tests/shell/run.sh tests/shell/native-clicks.js --x11=pacha --screens=1920x1200
                                   # the board shown whole, the laser started at once (12)
 tests/shell/run.sh tests/shell/native-hookup.js --x11=pacha       # the "Connect" bubble (9)
+tests/shell/run.sh tests/shell/native-decide.js --x11=pacha       # answering from the bubble, end to end, and the settings switches (10)
 tests/shell/run.sh tests/shell/bench-screens.js --screens=1280x720,1024x768
                                   # the two-screen bench itself (2)
 tests/shell/run.sh tests/shell/native-screens.js --x11=pacha --screens=1280x720,1024x768

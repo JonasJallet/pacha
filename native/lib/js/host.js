@@ -136,6 +136,9 @@ function platform(paths, version) {
             };
         },
         processInfo: pid => later('processInfo', pid),
+        requests: {
+            reply: (id, body) => later('reply', paths.runtime, id, body),
+        },
         setup: {
             status: () => later('setupStatus', claudeSettings),
             hookup: () => later('hookup', claudeSettings, paths.config),

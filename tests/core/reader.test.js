@@ -208,3 +208,121 @@ test('real event: session end', () => {
     assert.equal(event.event, 'SessionEnd');
     assert.equal(event.reason, 'other');
 });
+
+test('a permission request keeps its request id', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'git push'}, pacha_request: 'r123-456'}));
+    assert.equal(event.requestId, 'r123-456');
+});
+
+test('an event without pacha_request has no request id', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'git push'}}));
+    assert.equal(event.requestId, null);
+    assert.equal(event.request.kind, 'command');
+});
+
+test('a Bash request keeps every line of its command', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'cd /tmp\nls -la\n\techo "done"'}}));
+    assert.deepEqual(event.request, {kind: 'command', lines: [
+        {text: 'cd /tmp', tone: 'plain'}, {text: 'ls -la', tone: 'plain'}, {text: '  echo "done"', tone: 'plain'},
+    ], questions: [], truncated: false});
+});
+
+test('an Edit request shows the path, the removed lines then the added lines', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Edit',
+        tool_input: {file_path: '/home/x/a.rs', old_string: 'let a = 1;\nlet b = 2;', new_string: 'let a = 3;'}}));
+    assert.deepEqual(event.request.kind, 'edit');
+    assert.deepEqual(event.request.lines, [
+        {text: '/home/x/a.rs', tone: 'muted'}, {text: 'let a = 1;', tone: 'removed'},
+        {text: 'let b = 2;', tone: 'removed'}, {text: 'let a = 3;', tone: 'added'},
+    ]);
+    const multi = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'MultiEdit',
+        tool_input: {file_path: '/home/x/a.rs', edits: [{old_string: 'a', new_string: 'b'}, {old_string: 'c', new_string: 'd'}]}}));
+    assert.deepEqual(multi.request.lines.map(line => `${line.tone}:${line.text}`),
+        ['muted:/home/x/a.rs', 'removed:a', 'added:b', 'removed:c', 'added:d']);
+});
+
+test('a Write request shows the path then the content', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Write',
+        tool_input: {file_path: '/home/x/hello.txt', content: 'hello\nworld'}}));
+    assert.equal(event.request.kind, 'write');
+    assert.deepEqual(event.request.lines.map(line => `${line.tone}:${line.text}`),
+        ['muted:/home/x/hello.txt', 'plain:hello', 'plain:world']);
+});
+
+test('a question request keeps its questions and labels', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion', tool_input: {questions: [
+        {question: 'Je crée salut.txt ?', header: 'Fichier', options: [{label: 'Oui', description: 'Créer'}, {label: 'Non'}], multiSelect: false},
+    ]}}));
+    assert.deepEqual(event.request, {kind: 'question', lines: [],
+        questions: [{question: 'Je crée salut.txt ?', labels: ['Oui', 'Non'], multiSelect: false}], truncated: false});
+});
+
+test('a plan request has no lines', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: {plan: '1. Do it'}}));
+    assert.deepEqual(event.request, {kind: 'plan', lines: [], questions: [], truncated: false});
+});
+
+test('another tool shows each of its fields', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'WebFetch', tool_input: {url: 'https://example.com', prompt: 'x', depth: 2}}));
+    assert.deepEqual(event.request, {kind: 'other', lines: [
+        {text: 'url: https://example.com', tone: 'plain'}, {text: 'prompt: x', tone: 'plain'}, {text: 'depth: 2', tone: 'plain'},
+    ], questions: [], truncated: false});
+});
+
+test('a tool with a command shows its other fields', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'mcp__ssh__run', tool_input: {command: 'uptime', host: 'prod-1', description: 'Load'}}));
+    assert.deepEqual(event.request.lines, [{text: 'uptime', tone: 'plain'}, {text: 'host: prod-1', tone: 'muted'}]);
+});
+
+test('a Bash request shows a sandbox escape', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'ls ~', dangerouslyDisableSandbox: true}}));
+    assert.deepEqual(event.request.lines, [{text: 'ls ~', tone: 'plain'}, {text: 'dangerouslyDisableSandbox: true', tone: 'removed'}]);
+});
+
+test('an Edit replacing every occurrence says so', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Edit',
+        tool_input: {file_path: '/home/x/a.rs', old_string: 'a', new_string: 'b', replace_all: true}}));
+    assert.deepEqual(event.request.lines.map(line => `${line.tone}:${line.text}`),
+        ['muted:/home/x/a.rs', 'muted:replace_all: true', 'removed:a', 'added:b']);
+});
+
+test('an Edit keeps its added lines after many removed ones', () => {
+    const removed = Array.from({length: 150}, (_, index) => `old ${index}`).join('\n');
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Edit',
+        tool_input: {file_path: '/home/x/a.rs', old_string: removed, new_string: 'new line'}}));
+    assert.ok(event.request.lines.some(line => line.tone === 'added' && line.text === 'new line'), 'the added line is shown');
+    assert.equal(event.request.truncated, true);
+});
+
+test('a short command is not marked as cut, a long line is', () => {
+    const short = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'git push'}}));
+    assert.equal(short.request.truncated, false);
+    const long = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'x'.repeat(600)}}));
+    assert.equal(long.request.truncated, true);
+    assert.equal(long.request.lines[0].text.length, 500);
+});
+
+test('a request clipped by the hook is marked as cut', () => {
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'ls'}, pacha_clipped: true}));
+    assert.equal(event.request.truncated, true);
+});
+
+test('a RequestEnd event keeps its request id', () => {
+    const event = parseHook(hook({hook_event_name: 'RequestEnd', pacha_request: 'r1-2'}));
+    assert.equal(event.event, 'RequestEnd');
+    assert.equal(event.requestId, 'r1-2');
+    assert.equal(event.request, null);
+});
+
+test('a huge or escaped command stays bounded, its escapes shown', () => {
+    const line = '\x1b[31mrm -rf build\x1b[0m\r\n' + 'x'.repeat(600) + '‮\n';
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: line.repeat(200)}}));
+    const lines = event.request.lines;
+    assert.ok(lines.length <= 120, `${lines.length} lines`);
+    assert.ok(lines.every(entry => entry.text.length <= 500), 'every line is clipped');
+    assert.ok(lines.every(entry => !/[\x00-\x08\x0b-\x1f\x7f-\x9f‪-‮⁦-⁩]/.test(entry.text)), 'no raw control character');
+    assert.equal(lines[0].text, '\\x1b[31mrm -rf build\\x1b[0m\\x0d');
+    assert.equal(event.request.truncated, true);
+    const unterminated = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'echo \x1b]title\nrm -rf ~'}}));
+    assert.deepEqual(unterminated.request.lines.map(entry => entry.text), ['echo \\x1b]title', 'rm -rf ~'], 'nothing is swallowed');
+});

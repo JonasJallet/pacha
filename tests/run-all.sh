@@ -35,6 +35,8 @@ if [[ ${1:-} != --no-shell ]]; then
         "$root/tests/shell/run.sh" "$root/tests/shell/native-clicks.js" --x11=pacha --screens=1920x1200
     step "Test Shell: hooking up to Claude Code" env PACHA_TEST_TIMEOUT=120 \
         "$root/tests/shell/run.sh" "$root/tests/shell/native-hookup.js" --x11=pacha
+    step "Test Shell: answering from the bubble" env PACHA_TEST_TIMEOUT=150 \
+        "$root/tests/shell/run.sh" "$root/tests/shell/native-decide.js" --x11=pacha
     step "Two-screen test Shell: the bench" env PACHA_TEST_TIMEOUT=60 \
         "$root/tests/shell/run.sh" "$root/tests/shell/bench-screens.js" --screens=1280x720,1024x768
     step "Two-screen test Shell: home, laser and carry" env PACHA_TEST_TIMEOUT=240 \

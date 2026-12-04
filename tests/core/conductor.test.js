@@ -477,7 +477,7 @@ test('conductor: quiet and discreet modes are kept in the preferences', async ()
 
 test('conductor: coat, pattern, sound and volume are kept and sent back to the view', async () => {
     const {platform, conductor, view} = await boot();
-    assert.deepEqual(view.options.prefs, {coat: null, pattern: null, sound: true, volume: 50, closeMs: 10000, language: 'fr', hooked: null, languageShown: 'fr', languageSystem: 'fr'});
+    assert.deepEqual(view.options.prefs, {coat: null, pattern: null, sound: true, volume: 50, closeMs: 10000, language: 'fr', hooked: null, outdated: false, discreet: false, languageShown: 'fr', languageSystem: 'fr'});
     view.options.onAction({type: 'coat', value: 'ginger'});
     view.options.onAction({type: 'pattern', value: 'tabby'});
     view.options.onAction({type: 'sound', value: false});
@@ -488,7 +488,7 @@ test('conductor: coat, pattern, sound and volume are kept and sent back to the v
         {coat: 'ginger', pattern: 'tabby', sound: false, volume: 30});
     const sent = view.calls.filter(call => call[0] === 'applyPrefs');
     assert.equal(sent.length, 4, 'one update per choice');
-    assert.deepEqual(sent[sent.length - 1][1], {coat: 'ginger', pattern: 'tabby', sound: false, volume: 30, closeMs: 10000, language: 'fr', hooked: null, languageShown: 'fr', languageSystem: 'fr'});
+    assert.deepEqual(sent[sent.length - 1][1], {coat: 'ginger', pattern: 'tabby', sound: false, volume: 30, closeMs: 10000, language: 'fr', hooked: null, outdated: false, discreet: false, languageShown: 'fr', languageSystem: 'fr'});
     conductor.stop();
 });
 
@@ -540,7 +540,7 @@ test('conductor: an invalid choice is ignored', async () => {
 
 test('conductor: damaged preferences give the defaults', async () => {
     const {conductor, view} = await boot(p => p.put(PATHS.prefs, {coat: 42, pattern: '../x', volume: 'loud', sound: null}));
-    assert.deepEqual(view.options.prefs, {coat: null, pattern: null, sound: true, volume: 50, closeMs: 10000, language: 'fr', hooked: null, languageShown: 'fr', languageSystem: 'fr'});
+    assert.deepEqual(view.options.prefs, {coat: null, pattern: null, sound: true, volume: 50, closeMs: 10000, language: 'fr', hooked: null, outdated: false, discreet: false, languageShown: 'fr', languageSystem: 'fr'});
     conductor.stop();
 });
 
@@ -958,5 +958,69 @@ test('conductor: an unreadable hookup status does not stop the cat', async () =>
     assert.equal(conductor.alive, true, 'it keeps running');
     assert.deepEqual(kinds(view), [], 'no question');
     assert.ok(conductor.errors >= 1, 'the error is counted');
+    conductor.stop();
+});
+
+test('conductor: a reply effect goes to the platform', async () => {
+    const {platform, conductor, view} = await boot(p => {
+        p.replies = [];
+        p.requests = {reply: (id, body) => {
+            p.replies.push([id, body]);
+            return Promise.resolve();
+        }};
+    });
+    platform.put(`${PATHS.events}/1.json`, hook(A, 'PermissionRequest', {tool_name: 'Bash', tool_input: {command: 'git push'}, pacha_request: 'r1-1'}));
+    platform.emit(PATHS.events, '1.json', 'written');
+    await platform.advance(2000);
+    assert.equal(view.bubbles.at(-1).decision.requestId, 'r1-1');
+    view.options.onAction({type: 'decide', requestId: 'r1-1', value: 'allow'});
+    await settle();
+    assert.deepEqual(platform.replies, [['r1-1', {decision: 'allow'}]]);
+    assert.equal(conductor.errors, 0, conductor.lastError ?? '');
+    conductor.stop();
+});
+
+test('conductor: an outdated wiring is offered at every start, even after Later', async () => {
+    const first = await boot(wiring('outdated'));
+    await first.platform.advance(2000);
+    assert.deepEqual(kinds(first.view), ['hookupUpdate']);
+    const bubble = first.view.bubbles[0];
+    assert.equal(bubble.lines[0], 'Mon branchement à Claude Code doit être mis à jour pour que tu puisses valider depuis mes bulles.');
+    assert.deepEqual(bubble.choices.map(choice => choice.label), ['Mettre à jour', 'Plus tard']);
+    assert.deepEqual(bubble.choices.map(choice => choice.action.type), ['hookup', 'hookupLater']);
+    first.view.options.onAction({type: 'hookupLater'});
+    await settle();
+    first.conductor.stop();
+
+    const second = await boot(p => {
+        wiring('outdated')(p);
+        p.put(PATHS.prefs, {hookupAsked: true});
+    });
+    await second.platform.advance(2000);
+    assert.deepEqual(kinds(second.view), ['hookupUpdate'], 'asked again at the next start');
+    second.conductor.stop();
+});
+
+test('conductor: an outdated wiring shows in the settings', async () => {
+    const {platform, conductor, view} = await boot(wiring('outdated'));
+    await platform.advance(2000);
+    assert.equal(lastPrefs(view).hooked, true);
+    assert.equal(lastPrefs(view).outdated, true);
+    view.options.onAction({type: 'hookup'});
+    await settle();
+    await platform.advance(2000);
+    assert.equal(platform.hookups, 1);
+    assert.equal(lastPrefs(view).outdated, false, 'up to date once hooked up again');
+    conductor.stop();
+});
+
+test('conductor: discreet from the settings is saved and shown', async () => {
+    const {platform, conductor, view} = await boot();
+    assert.equal(lastPrefs(view).discreet, false);
+    view.options.onAction({type: 'discreet', value: true});
+    await settle();
+    assert.equal(platform.json(PATHS.prefs).discreet, true);
+    assert.equal(lastPrefs(view).discreet, true);
+    assert.equal(conductor.engine.view(platform.time).discreet, true);
     conductor.stop();
 });

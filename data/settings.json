@@ -13,6 +13,8 @@
   "bubbleMsPerChar": 45,
   "bubbleMaxMs": 15000,
   "stickyMaxMs": 60000,
+  "requestWaitMs": 590000,
+  "decisionResultMs": 1200,
 
   "remind": {
     "permission": [],

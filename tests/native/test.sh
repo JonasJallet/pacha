@@ -105,7 +105,9 @@ out=$("$cat" install --autostart 2>&1); code=$?
 check "the installation succeeds and says so" '[[ $code -eq 0 && $out == *"Installation complete"* ]]'
 check "the program is copied to its place" '[[ -x $installed ]] && cmp -s "$cat" "$installed"'
 check "the seven events call the installed program" \
-    '[[ $(json "sum(1 for e in d[\"hooks\"].values() for g in e for h in g[\"hooks\"] if h[\"command\"].endswith(\"pacha'"'"' hook\"))") -eq 7 ]]'
+    '[[ $(json "sum(1 for e in d[\"hooks\"].values() for g in e for h in g[\"hooks\"] if h[\"command\"].endswith(\"pacha'"'"' hook\") or h[\"command\"].endswith(\"pacha'"'"' hook --wait\"))") -eq 7 ]]'
+check "the permission event waits for the answer from the bubble" \
+    '[[ $(json "[h for g in d[\"hooks\"][\"PermissionRequest\"] for h in g[\"hooks\"]][0].get(\"timeout\")") == 600 && $(json "[h for g in d[\"hooks\"][\"PermissionRequest\"] for h in g[\"hooks\"]][0].get(\"async\")") == None && $(json "[h for g in d[\"hooks\"][\"PermissionRequest\"] for h in g[\"hooks\"]][0][\"command\"].endswith(\"hook --wait\")") == True ]]'
 check "the script already there is kept" '[[ $(json "d[\"hooks\"][\"Stop\"][0][\"hooks\"][0][\"command\"]") == "echo other" ]]'
 check "the status line goes through the installed program" \
     '[[ $(json "d[\"statusLine\"][\"command\"]") == "'"'"'$installed'"'"' statusline" ]]'
@@ -227,6 +229,9 @@ check "when stopped, the gestures say so" '[[ $code -eq 1 && $out == *"is stoppe
 
 out=$("$cat" 2>&1); code=$?
 check "when stopped, the cat does not open and says so" '[[ $code -eq 0 && $out == *"is stopped"* ]]'
+out=$("$cat" start 2>&1); code=$?
+check "\"start\" removes the stop file and starts the cat" \
+    '[[ $code -eq 0 && ! -e $XDG_CONFIG_HOME/pacha/stop && $out == *"started again"* ]]'
 
 nosound="$work/no-sound"; mkdir -p "$nosound"
 for tool in sh env cat; do ln -sf "$(command -v $tool)" "$nosound/$tool"; done

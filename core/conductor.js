@@ -444,6 +444,11 @@ export class Conductor {
         case 'checkProcess':
             this._checkProcess(effect.pid);
             break;
+        case 'reply':
+            Promise.resolve()
+                .then(() => this._platform.requests?.reply(effect.requestId, effect.body))
+                .catch(error => this._onError(error));
+            break;
         case 'readStatus':
             if (SESSION_ID.test(effect.sessionId)) {
                 this._scheduler.set(`status:${effect.sessionId}`, this._now() + 1200,
@@ -692,6 +697,8 @@ export class Conductor {
         for (const [key, fallback] of Object.entries(VIEW_PREFS))
             prefs[key] = validPref(key, this._prefs[key]) ? this._prefs[key] : fallback;
         prefs.hooked = this._hooked;
+        prefs.outdated = this._outdated === true;
+        prefs.discreet = this._prefs.discreet === true;
         if (!validPref('language', this._prefs.language))
             prefs.language = this._defaultLanguage;
         prefs.languageShown = this._language();
@@ -737,9 +744,15 @@ export class Conductor {
         }
         if (!this._alive)
             return;
-        this._hooked = status === 'hooked' ? true : status === 'unhooked' ? false : null;
+        this._hooked = status === 'hooked' || status === 'outdated' ? true : status === 'unhooked' ? false : null;
+        this._outdated = status === 'outdated';
         this._view.applyPrefs?.(this._viewPrefs());
-        if (status === 'unhooked' && this._prefs.hookupAsked !== true && !this._safe) {
+        if (this._safe)
+            return;
+        if (status === 'outdated') {
+            this._engine.command('hookupUpdate', this._now());
+            this.pump();
+        } else if (status === 'unhooked' && this._prefs.hookupAsked !== true) {
             this._engine.command('hookup', this._now());
             this.pump();
         }
@@ -765,6 +778,7 @@ export class Conductor {
         this._engine.command(ok ? 'hookupDone' : 'hookupFailed', this._now(), {reason: reason});
         if (ok) {
             this._hooked = true;
+            this._outdated = false;
             this._view.applyPrefs?.(this._viewPrefs());
         }
         this.pump();
@@ -814,11 +828,18 @@ export class Conductor {
         case 'bubbleClosed':
         case 'bubbleHover':
         case 'pet':
+        case 'decide':
+        case 'answer':
             this._engine.action(action, time);
             break;
         case 'quiet':
-        case 'discreet':
             this._setPreference(action.type, action.value);
+            break;
+        case 'discreet':
+            if (typeof action.value === 'boolean') {
+                this._setPreference('discreet', action.value);
+                this._view.applyPrefs?.(this._viewPrefs());
+            }
             break;
         case 'language':
             if (validPref('language', action.value))

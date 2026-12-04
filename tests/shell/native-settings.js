@@ -183,8 +183,9 @@ function command(...args) {
 }
 
 function fire(payload) {
-    const process = Gio.Subprocess.new([BINARY, 'hook'], Gio.SubprocessFlags.STDIN_PIPE);
-    return new Promise((resolve, reject) => {
+    const args = payload.hook_event_name === 'PermissionRequest' ? [BINARY, 'hook', '--wait'] : [BINARY, 'hook'];
+    const process = Gio.Subprocess.new(args, Gio.SubprocessFlags.STDIN_PIPE);
+    const done = new Promise((resolve, reject) => {
         process.communicate_utf8_async(JSON.stringify(payload), null, (source, result) => {
             try {
                 source.communicate_utf8_finish(result);
@@ -194,6 +195,10 @@ function fire(payload) {
             }
         });
     });
+    if (payload.hook_event_name !== 'PermissionRequest')
+        return done;
+    done.catch(() => {});
+    return sleep(150);
 }
 const permission = session => fire({session_id: session, cwd: '/home/demo/Dev/shop', hook_event_name: 'PermissionRequest',
     tool_name: 'Bash', tool_input: {command: 'ls'}});
@@ -289,6 +294,8 @@ async function page() {
         check('a permission meows', soundLines().includes('meow.wav 0.50'), JSON.stringify(soundLines()));
         await waitFor(() => panelWindow() !== null, 4000, 'bubble').catch(() => {});
         await sleep(600);
+        await clickControl(log, 'Vu');
+        await waitFor(() => panelWindow() === null, 4000, 'permission seen').catch(() => {});
 
         await openSettings(log);
         const settingsButton = controls(log)['Réglages'];
@@ -354,7 +361,7 @@ async function page() {
         await waitFor(() => JSON.parse(readText(prefsFile) || '{}').sound === true, 3000, 'sounds back on').catch(() => {});
 
         await openSettings(log);
-        await clickControl(log, 'Fermeture auto', {fraction: 0.03});
+        await clickControl(log, 'Plus court');
         await waitFor(() => JSON.parse(readText(prefsFile) || '{}').closeMs === 5000, 3000, 'closing at 5 s').catch(() => {});
         check('"Fermeture auto" at 5 s', JSON.parse(readText(prefsFile) || '{}').closeMs === 5000, readText(prefsFile));
         const closesWithin = async (low, high) => {

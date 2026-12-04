@@ -497,7 +497,7 @@ fn choices_reach_the_native_view() {
         let created = fake.views.iter().find(|(method, _)| method == "create").map(|(_, payload)| payload).expect("view created");
         assert_eq!(
             created["prefs"],
-            json!({"coat": null, "pattern": null, "sound": true, "volume": 50, "closeMs": 10000, "language": "en", "hooked": null,
+            json!({"coat": null, "pattern": null, "sound": true, "volume": 50, "closeMs": 10000, "language": "en", "hooked": null, "outdated": false, "discreet": false,
                    "languageShown": "en", "languageSystem": "fr"})
         );
     }

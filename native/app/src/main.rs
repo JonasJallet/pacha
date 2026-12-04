@@ -80,7 +80,7 @@ fn main() {
     }
     let code = match command {
         "hook" => {
-            hook::run(&paths());
+            hook::run(&paths(), rest.iter().any(|argument| argument == "--wait"));
             0
         }
         "statusline" => cli::statusline(&paths()),

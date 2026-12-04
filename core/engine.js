@@ -28,6 +28,10 @@ const CHOICES = {
         {key: 'hookup', label: 'Connect', action: {type: 'hookup'}},
         {key: 'later', label: 'Later', action: {type: 'hookupLater'}},
     ],
+    hookupUpdate: [
+        {key: 'update', label: 'Update', action: {type: 'hookup'}},
+        {key: 'later', label: 'Later', action: {type: 'hookupLater'}},
+    ],
 };
 
 function highestStep(steps, pct) {
@@ -87,6 +91,12 @@ export class Engine {
             return;
         this._stats.events++;
         let session = this._sessions.get(event.sessionId);
+        if (event.event === 'RequestEnd') {
+            if (session)
+                this._end(session, event.requestId, at);
+            this._evaluate(at);
+            return;
+        }
         if (event.event === 'SessionEnd') {
             if (session)
                 this._remove(session, at, 'session ended');
@@ -124,6 +134,8 @@ export class Engine {
             if (again)
                 session.state = 'busy';
             this._setState(session, 'permission', at, {detail, why: 'permission request', confirmed});
+            if (event.requestId)
+                this._hold(session, event, at);
             break;
         }
         case 'Notification':
@@ -287,6 +299,10 @@ export class Engine {
             for (const session of this._sessions.values())
                 this._markSeen(session, at);
             break;
+        case 'decide':
+        case 'answer':
+            this._decide(action, at);
+            break;
         case 'bubbleClosed':
             if (this._shown) {
                 this._shown = null;
@@ -299,7 +315,7 @@ export class Engine {
         case 'bubbleHover':
             if (this._shown) {
                 this._shown.hovered = action.on === true;
-                this._shown.hideAt = this._shown.hovered ? Infinity : at + this._shown.duration;
+                this._shown.hideAt = this._shown.hovered ? Infinity : this._shown.until ?? at + this._shown.duration;
             }
             break;
         default:
@@ -314,8 +330,8 @@ export class Engine {
             if (this._shown?.key === 'hookup')
                 this._hide(at);
         }
-        if (name === 'hookup')
-            this._addNotice('hookup', 'hookup', at + this._settings.settleMs, at, {phrase: 'hookup'});
+        if (name === 'hookup' || name === 'hookupUpdate')
+            this._addNotice('hookup', 'hookup', at + this._settings.settleMs, at, {phrase: name});
         else if (name === 'hookupDone' || name === 'hookupFailed')
             this._addNotice('say:hookup', 'say', at, at, {phrase: name, vars});
         else if (name === 'test')
@@ -331,6 +347,16 @@ export class Engine {
         const wasQuiet = this._env.quiet;
         const wasDiscreet = this._env.discreet;
         this._env = {...this._env, ...environment};
+        if (!wasQuiet && this._env.quiet) {
+            for (const session of this._sessions.values())
+                this._release(session);
+        }
+        if (wasDiscreet !== this._env.discreet && this._shown?.decision) {
+            const session = this._sessions.get(this._shown.sessionId);
+            this._hide(at);
+            if (session?.request)
+                this._addNotice(`attn:${session.id}`, 'permission', at, at, {sessionId: session.id, stage: 0});
+        }
         if (wasQuiet && !this._env.quiet) {
             for (const notice of this._notices.values())
                 notice.muted = false;
@@ -407,6 +433,8 @@ export class Engine {
                 consider(session.since + settings.doneRestMs);
             if (session.state === 'permission' && !session.uncertain && !session.waitConfirmed)
                 consider(session.since + settings.staleMs);
+            if (session.request)
+                consider(session.request.since + settings.requestWaitMs);
             if (session.state === 'idle' && !session.forgottenAnnounced && session.since + settings.forgottenMs > this._now)
                 consider(session.since + settings.forgottenMs);
         }
@@ -590,13 +618,14 @@ export class Engine {
             uncertain: false, waitConfirmed: false, detail: '', background: 0,
             suspended: false, forgottenAnnounced: false,
             contextPct: null, contextStep: 0, cost: null,
-            shown: 0, lastEventAt: null,
+            shown: 0, lastEventAt: null, request: null,
         };
         this._sessions.set(id, session);
         return session;
     }
 
     _remove(session, at, why) {
+        this._release(session);
         this._sessions.delete(session.id);
         for (const key of [`attn:${session.id}`, `suspended:${session.id}`, `context:${session.id}`])
             this._notices.delete(key);
@@ -663,6 +692,7 @@ export class Engine {
                 session.waitConfirmed = true;
             return;
         }
+        this._release(session);
         this._dropNotice(`attn:${session.id}`, at);
         if (this._shown?.key === `attn:${session.id}`)
             this._hide(at);
@@ -686,6 +716,80 @@ export class Engine {
             }
         }
         this._countAttention(announceAt);
+    }
+
+    _hold(session, event, at) {
+        if (session.request && session.request.id !== event.requestId)
+            this._release(session);
+        if (this._env.quiet) {
+            this._effects.push({type: 'reply', requestId: event.requestId, body: {decision: 'gone'}});
+            return;
+        }
+        const request = event.request ?? {kind: 'other', lines: [], questions: []};
+        session.request = {
+            id: event.requestId, kind: request.kind, tool: event.tool ?? '',
+            lines: request.lines ?? [], questions: request.questions ?? [], truncated: request.truncated === true, since: at,
+        };
+        session.seen = false;
+        if (this._shown?.sessionId === session.id)
+            this._hide(at);
+        this._addNotice(`attn:${session.id}`, 'permission', at + this._settings.settleMs, at, {sessionId: session.id, stage: 0});
+    }
+
+    _release(session) {
+        if (!session.request)
+            return;
+        this._effects.push({type: 'reply', requestId: session.request.id, body: {decision: 'gone'}});
+        session.request = null;
+    }
+
+    _end(session, requestId, at) {
+        if (!session.request || session.request.id !== requestId)
+            return;
+        session.request = null;
+        this._dropNotice(`attn:${session.id}`);
+        if (this._shown?.sessionId === session.id)
+            this._hide(at);
+    }
+
+    _decide(action, at) {
+        const session = [...this._sessions.values()].find(candidate => candidate.request && candidate.request.id === action.requestId);
+        if (!session)
+            return;
+        const request = session.request;
+        let answer;
+        if (action.type === 'decide' && (action.value === 'allow' || action.value === 'deny') && !['question', 'plan'].includes(request.kind)) {
+            answer = {body: {decision: action.value}, phrase: `decided.${action.value}`, vars: {}, mood: action.value === 'allow' ? 'happy' : 'calm'};
+        } else if (action.type === 'answer' && request.kind === 'question' && typeof action.label === 'string' &&
+            (request.questions[0]?.labels ?? []).includes(action.label)) {
+            answer = {body: {decision: 'answer', label: action.label}, phrase: 'answered', vars: {answer: action.label}, mood: 'happy'};
+        } else {
+            return;
+        }
+        this._effects.push({type: 'reply', requestId: request.id, body: answer.body});
+        session.request = null;
+        session.seen = true;
+        this._dropNotice(`attn:${session.id}`);
+        this._show({key: `decided:${session.id}`, kind: 'decided', priority: PRIORITY.permission}, {
+            kind: 'decided', stage: 0, sessionId: session.id, lines: [this._phrase(answer.phrase, answer.vars)],
+            mood: answer.mood, sticky: false, actions: false, duration: this._settings.decisionResultMs,
+        }, at);
+    }
+
+    _decision(session) {
+        const request = session.request;
+        if (!request || request.kind === 'plan')
+            return null;
+        const base = {requestId: request.id, kind: request.kind, tool: request.tool, name: this._name(session)};
+        if (request.kind === 'question') {
+            const only = request.questions.length === 1 ? request.questions[0] : null;
+            if (!only || only.multiSelect || only.labels.length < 2 || only.labels.length > 3 || this._env.discreet)
+                return null;
+            return {line: only.question, payload: {...base, lines: [], choices: [...only.labels], masked: false, truncated: false}};
+        }
+        const key = {command: 'ask.command', edit: 'ask.edit', write: 'ask.write'}[request.kind] ?? 'ask.other';
+        return {line: this._phrase(key, {tool: request.tool}),
+            payload: {...base, lines: request.lines, choices: null, masked: this._env.discreet, truncated: request.truncated}};
     }
 
     _markSeen(session, at) {
@@ -862,6 +966,8 @@ export class Engine {
             }
             if (session.state === 'idle' && !session.forgottenAnnounced && at >= session.since + settings.forgottenMs)
                 forgotten = true;
+            if (session.request && at >= session.request.since + settings.requestWaitMs)
+                this._end(session, session.request.id, at);
         }
         if (forgotten && !this._env.quiet && !this._notices.has('forgotten') && !this._replaying) {
             const due = Math.max(at + settings.settleMs, this._lastForgottenAt + settings.forgottenGapMs);
@@ -898,6 +1004,8 @@ export class Engine {
             return;
         }
         due.sort((a, b) => b.priority - a.priority || a.createdAt - b.createdAt || a.sequence - b.sequence);
+        if (this._shown?.decision)
+            return;
         if (this._shown) {
             const best = due[0];
             const yields = this._shown.hideAt === Infinity && !this._shown.hovered;
@@ -928,6 +1036,14 @@ export class Engine {
             if (notice.kind === 'permission' && notice.stage >= 1 && !session.waitConfirmed) {
                 this._log(at, 'skipped', {kind: notice.kind, session: session.id, why: 'unconfirmed wait'});
                 return null;
+            }
+            const decision = notice.kind === 'permission' ? this._decision(session) : null;
+            if (decision) {
+                return {
+                    kind: 'permission', stage: notice.stage, sessionId: session.id, lines: [decision.line],
+                    mood: attentionMood(notice.stage + 1), sticky: false, actions: true, decision: decision.payload,
+                    until: session.request.since + this._settings.requestWaitMs,
+                };
             }
             const stages = (this._settings.remind?.[notice.kind] ?? []).length;
             const vars = {name: this._name(session), duration: formatDuration(at - session.since, this._format), reason: session.detail};
@@ -1007,19 +1123,22 @@ export class Engine {
         const settings = this._settings;
         const length = content.lines.join(' ').length;
         const close = this._env.closeMs;
-        const duration = close === null ? Infinity
+        const duration = typeof content.duration === 'number' ? content.duration
+            : close === null ? Infinity
             : typeof close === 'number' ? close
             : content.sticky ? settings.stickyMaxMs
             : Math.min(settings.bubbleMaxMs, settings.bubbleMs + settings.bubbleMsPerChar * length);
         const bubble = {
             type: 'bubble', id: ++this._bubbleId, kind: content.kind, sessionId: content.sessionId,
             stage: content.stage, lines: content.lines, mood: content.mood,
-            sticky: content.sticky, actions: content.actions, hideAt: at + duration,
+            sticky: content.sticky, actions: content.actions, hideAt: content.until ?? at + duration,
             choices: content.choices ? JSON.parse(JSON.stringify(content.choices)) : null,
+            decision: content.decision ? JSON.parse(JSON.stringify(content.decision)) : null,
         };
         this._shown = {
             id: bubble.id, key: notice.key, sessionId: content.sessionId,
-            priority: notice.priority, hideAt: bubble.hideAt, duration, hovered: false,
+            priority: notice.priority, hideAt: bubble.hideAt, duration, hovered: false, decision: !!content.decision,
+            until: content.until ?? null,
         };
         this._effects.push(bubble);
         this._stats.bubblesShown++;
