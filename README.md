@@ -9,7 +9,7 @@
 It tells you which session is waiting for your permission, which one has finished, and where your quota and context stand.<br>
 You can pet it, play laser with it, and pick it up to drop it somewhere else, even on another screen.
 
-`Linux` · `Rust + QuickJS` · `.deb package` · `English, French, Japanese` · `v0.6.1`
+`Linux` · `Rust + QuickJS` · `.deb package` · `English, French, Japanese` · `v0.7.0`
 
 </div>
 
@@ -38,7 +38,7 @@ On Ubuntu or Debian, a package, like any other application. You build it from th
 
 ```bash
 tools/package-deb.sh                              # the package: dist/pacha_<version>_amd64.deb
-sudo apt install ./dist/pacha_0.6.1_amd64.deb
+sudo apt install ./dist/pacha_0.7.0_amd64.deb
 ```
 
 That's it. Pacha is in your applications menu, and it starts with your session. The package, the command and the folders are all called `pacha`.
