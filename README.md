@@ -7,7 +7,7 @@
 **A cat on your desktop that speaks for your Claude Code sessions.**
 
 It tells you which session is waiting for your permission, which one has finished, and where your quota and context stand.<br>
-You can pet it, play laser with it, and pick it up to drop it somewhere else, even on another screen.
+You can pet it, play laser with it, let it play with a ball of yarn, and pick it up to drop it somewhere else, even on another screen.
 
 `Linux` · `Rust + QuickJS` · `.deb package` · `English, French, Japanese` · `v0.7.0`
 
@@ -25,8 +25,12 @@ You can pet it, play laser with it, and pick it up to drop it somewhere else, ev
 </tr>
 <tr>
 <td align="center"><img src="docs/readme/laser.gif" width="250" alt="It chases the red dot"><br><b>It plays laser</b><br><sub>Middle click: it runs, crouches and pounces, across all your screens.</sub></td>
+<td align="center"><img src="docs/readme/yarn.gif" width="250" alt="It swats a ball of yarn, then sits up to juggle it with both paws"><br><b>It plays with yarn</b><br><sub>“Play with yarn” in its board, or <code>pacha yarn</code>: it chases it, swats it, juggles it, while you work.</sub></td>
 <td align="center"><img src="docs/readme/carried.gif" width="250" alt="Picked up by the scruff, it dangles, then lands"><br><b>Pick it up</b><br><sub>Click and hold: it dangles by the scruff, let go, it lands on its feet.</sub></td>
-<td align="center"><img src="docs/readme/coats.png" width="250" alt="The 36 coats and patterns"><br><b>Your way</b><br><sub>6 coats × 6 patterns, switched on the fly.</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/readme/purr.gif" width="250" alt="A hand strokes its head, it closes its eyes and purrs"><br><b>It purrs</b><br><sub>Rub it with the mouse, or scroll on it: eyes closed, a purr.</sub></td>
+<td align="center" colspan="2"><img src="docs/readme/coats.png" width="250" alt="The 36 coats and patterns"><br><b>Your way</b><br><sub>6 coats × 6 patterns, switched on the fly.</sub></td>
 </tr>
 </table>
 
@@ -61,6 +65,8 @@ The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (t
 | Ears down | A session stopped on an error, or the cat itself can no longer see anything. |
 | Laughing eyes, purring | You are petting it. |
 | Standing, it runs, crouches, pounces | You are playing laser. |
+| It chases a ball of yarn, swats it, juggles it with both paws, or nibbles it lying flat | It is playing with yarn. |
+| Curled up against its ball of yarn | It played with yarn and fell asleep. This one does not mean that nothing is running: the badge and the bubbles still tell. |
 | Hanging by the scruff, legs dangling | You are carrying it. |
 
 It does not lie back down as soon as the work stops: it waits for twenty quiet seconds (`dozeMs`).
@@ -75,10 +81,11 @@ Bubbles come from the shared engine: permission, question, stop on error, end of
 
 | Gesture | Command | Effect |
 | :-- | :-- | :-- |
-| Click on the cat | | The board: sessions, their state, since when, the quota, “Play laser”, “All seen”, then “Settings” and “Quit”. |
+| Click on the cat | | The board: sessions, their state, since when, the quota, “Play laser”, “Play with yarn”, “All seen”, “Back to its corner”, then “Settings” and “Quit”. |
 | **Click and hold on the cat** (0.3 s), or press then drag | | **It is picked up**: it dangles by the scruff under a closed hand. Carry it wherever you like, on any screen, let go, it falls to the floor, lands crouched, then sits. Its spot is remembered, screen included. |
 | Rub the cat with the mouse, or scroll on it | `pacha pet` | It purrs. |
 | Middle click, or “Play laser” | `pacha play` | A red dot follows the mouse, on every screen. Its eyes follow the dot. The cat runs along the floor, crouches and pounces (one time in three, higher), a higher dot, it jumps, higher still, near an outer edge, it tries to climb, gets up a little, holds on for a moment then slides down to the floor, and tries again later (a cat cannot climb a wall), far from an edge, it watches it and now and then tries a big jump. From one screen to the next, it jumps the step when the floors are not at the same height. A click ends the game, it ends on its own after 30 s without movement or 2 min of play. It stays where the game took it. |
+| “Play with yarn” | `pacha yarn` | It plays on its own with a ball of yarn at the bottom of your screens: it runs after it, crouches and pounces, swats it, sits up to juggle it between its two front paws, lies flat to nibble it, and now and then sits to watch it. Your desktop stays usable: only the cat takes clicks, the ball lets them through. A click on the cat ends the game, holding it picks it up. A bubble ends the game, and while a bubble is waiting the game does not start (the board entry is greyed, `pacha yarn` says why). Quiet mode does not end it. After about 3 minutes it falls asleep against its ball, until you click it (`yarnAwakeMs`). It stays where the game took it. |
 | “Allow” / “Deny”, or an answer, in a bubble | | Answers Claude Code from the bubble (see above). |
 | “Seen” at the top right of a bubble, or in the board | `pacha seen` (all) | The session leaves the badge. |
 | The cross in the top right corner | | Closes a bubble without “Seen”, the board or the settings page. |
@@ -89,7 +96,7 @@ Bubbles come from the shared engine: permission, question, stop on error, end of
 | | `pacha test` | A fake event: the cat should answer with a bubble. |
 | | `pacha stop` / `start` | Stops it (and keeps it from restarting at login), starts it again, like its icon in the applications menu. |
 
-Over the cat and its badge, the pointer becomes a hand: they are clickable. The cat never takes the keyboard, and steps back behind a fullscreen window. The empty space around it lets clicks through. During a game or while carried, its window covers the usable area of all screens (not the system bars): there, the mouse is the red dot, or the hand carrying it.
+Over the cat and its badge, the pointer becomes a hand: they are clickable. The cat never takes the keyboard, and steps back behind a fullscreen window. The empty space around it lets clicks through. During a laser game or while carried, its window covers the usable area of all screens (not the system bars): there, the mouse is the red dot, or the hand carrying it. During a yarn game, its window keeps its size and follows it, and the ball has its own small window that lets clicks through.
 
 ### Several screens
 
@@ -99,7 +106,7 @@ On Linux, the cat's floor is the bottom of all your screens side by side. Each s
 - A screen unplugged or turned off (the laptop without its screens): it settles right away in its corner of the main screen, and goes back to its spot when the screen returns. The program reads the screens from X itself (RandR) and watches for changes: winit's list could keep a disabled screen, and the cat stayed sitting on it, invisible.
 - Screens stacked one above the other: only the lowest one counts.
 
-On Windows and macOS, it stays on the main screen.
+On Windows and macOS, it stays on the main screen. There, the cat's whole window takes the clicks (a rectangle a little larger than the cat): during a yarn game, a click right beside the cat ends it.
 
 ## Settings
 
@@ -127,7 +134,7 @@ In the cat: “Settings”, in the board. Each choice applies immediately and is
 
 Through files reloaded on the fly:
 
-- `~/.config/pacha/settings.json`, on top of `data/settings.json`: `{"height": 160}` (height of the sitting cat, 130 points by default), `{"marginRight": 120}`, `{"marginBottom": 48}`, `{"life": "calm"}` (rarer idle movements) or `{"life": "frozen"}` (none), `{"dozeMs": 60000}`, `{"tone": "sober"}` (plain bubbles instead of polite ones).
+- `~/.config/pacha/settings.json`, on top of `data/settings.json`: `{"height": 160}` (height of the sitting cat, 130 points by default), `{"marginRight": 120}`, `{"marginBottom": 48}`, `{"life": "calm"}` (rarer idle movements) or `{"life": "frozen"}` (none), `{"dozeMs": 60000}`, `{"yarnAwakeMs": 300000}` (how long it plays with yarn before its nap), `{"tone": "sober"}` (plain bubbles instead of polite ones).
 - `~/.config/pacha/language-<code>.json` (`fr`, `en`, `ja`), on top of `data/languages/<code>.json`: the bubbles' phrases and their formats (durations, quotes). Same shape as the shipped file, a missing key keeps its shipped phrase. The window's labels (`ui`) cannot be changed there.
 
 ## With Claude Code

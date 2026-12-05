@@ -1,4 +1,6 @@
-const DEFAULTS = {life: 'lively', dozeMs: 20000, playIdleStopMs: 30000, playMaxMs: 120000};
+import {YARN, roll} from './yarn.js';
+
+const DEFAULTS = {life: 'lively', dozeMs: 20000, playIdleStopMs: 30000, playMaxMs: 120000, yarnAwakeMs: 180000};
 
 const LIFE = {
     awake: {blink: [2500, 6500], tailSwish: [9000, 22000], ear: [12000, 30000], look: [25000, 60000], headTilt: [40000, 90000]},
@@ -18,6 +20,21 @@ const PLAY = {
     climbMax: 260, clingMs: 350, slideSeconds: 0.5, retryMs: 1500, landMs: 250,
 };
 const LATE_MS = 2000;
+const YARN_PLAY = {
+    reach: 100, reactionMs: 300, watchChance: 0.25, watchMs: [2000, 4000], playMs: [3000, 6000], beatMs: 300, strideMs: 50,
+    hop: 48, settleMs: 300, wiggle: 3, wiggleMs: 900, liftChance: 0.3, lift: [250, 500], swatHitMs: 140, napReach: 1.2,
+    pounceShare: 1 / 3, juggleShare: 1 / 14, nibbleShare: 1 / 6,
+};
+
+function yarnPoints(field) {
+    const points = field?.yarnPoints;
+    const pair = value => Array.isArray(value) && value.length === 2 && value.every(isNumber);
+    if (!points || !pair(points.near) || !pair(points.far) || !pair(points.belly))
+        return null;
+    return {near: [...points.near], far: [...points.far], belly: [...points.belly]};
+}
+
+const tenth = value => Math.round(value * 10) / 10;
 
 const ATTITUDES = {
     sleep: {pose: 'loaf', seconds: 0.45, ease: 'inout', enter: [{play: 'plop', moved: true}], life: 'sleep'},
@@ -36,6 +53,7 @@ const ATTITUDES = {
     purr: {pose: 'happy', loop: 'purr', life: null},
     purrAsleep: {pose: 'loaf', loop: 'purr', life: null},
     play: {pose: 'stand', seconds: 0.22, ease: 'out', life: null},
+    yarnNap: {pose: 'loaf', seconds: 0.45, ease: 'inout', enter: [{play: 'plop', moved: true}], life: 'sleep'},
     held: {pose: 'held', loop: 'dangle', seconds: 0.15, ease: 'out', life: null},
     landed: {pose: 'crouch', seconds: 0.1, ease: 'out', life: null},
 };
@@ -114,6 +132,7 @@ export class Director {
         this._bubbleAttitude = null;
         this._petUntil = null;
         this._game = null;
+        this._yarn = null;
         this._carried = false;
         this._landingUntil = null;
         this._lastCatches = 0;
@@ -122,6 +141,10 @@ export class Director {
 
     get attitude() {
         return this._attitude;
+    }
+
+    get yarning() {
+        return this._yarn !== null;
     }
 
     get catches() {
@@ -138,13 +161,16 @@ export class Director {
 
     view(state, at) {
         this._state = state;
-        if (state?.sick)
+        if (state?.sick) {
             this._stopGame(at);
+            this._stopYarn(at);
+        }
         this._resolve(at);
     }
 
     bubble(effect, at) {
         this._stopGame(at);
+        this._stopYarn(at);
         this._bubble = effect;
         this._bubbleAttitude = BUBBLE_ATTITUDES[effect?.mood] ?? 'speak';
         const sound = soundFor(effect);
@@ -170,7 +196,7 @@ export class Director {
                 this._resolve(at);
             return;
         }
-        if (this._game || this._carried || this._safe || this._attitude === null || this._state?.sick || !usable(field))
+        if (this._game || this._yarn || this._carried || this._safe || this._attitude === null || this._state?.sick || !usable(field))
             return;
         const x = clamp(field.x, field.min, field.max);
         const top = isNumber(field.top) ? Math.max(0, field.top) : 0;
@@ -187,6 +213,32 @@ export class Director {
         this._petUntil = null;
         this._emit({type: 'playing'});
         this._resolve(at);
+    }
+
+    yarn(on, at, field) {
+        if (!on) {
+            if (this._stopYarn(at))
+                this._resolve(at);
+            return;
+        }
+        if (this._yarn || this._game || this._carried || this._safe || this._bubble || this._attitude === null || this._state?.sick || !usable(field))
+            return;
+        const x = clamp(field.x, field.min, field.max);
+        const top = isNumber(field.top) ? Math.max(0, field.top) : 0;
+        const floors = validFloors(field) ?? [{left: -Infinity, right: Infinity, ground: 0, top}];
+        const ground = (floors.find(floor => x < floor.right) ?? floors[floors.length - 1]).ground;
+        this._yarn = {
+            min: field.min, max: field.max, scale: field.scale, top, floors,
+            edgeLeft: isNumber(field.left) ? Math.min(field.left, field.min) : field.min,
+            edgeRight: isNumber(field.right) ? Math.max(field.right, field.max) : field.max,
+            from: x, to: x, fromY: ground, toY: ground, peak: 0, startAt: at, endAt: at,
+            right: null, gait: null, phase: 'idle', ball: {x, y: ground, until: at}, startedAt: at, bouts: 0, watched: false,
+            points: yarnPoints(field),
+        };
+        this._petUntil = null;
+        this._emit({type: 'yarnPlaying'});
+        this._resolve(at);
+        this._yarnServe(at);
     }
 
     pointer(x, y, at) {
@@ -214,6 +266,7 @@ export class Director {
             if (this._carried)
                 return;
             this._stopGame(at);
+            this._stopYarn(at);
             this._carried = true;
             this._petUntil = null;
             this._landingUntil = null;
@@ -236,7 +289,7 @@ export class Director {
     }
 
     gesture(type, at) {
-        if (this._game || this._carried)
+        if (this._game || this._yarn || this._carried)
             return;
         if (type === 'pet') {
             this._petUntil = at + PET_MS;
@@ -309,7 +362,7 @@ export class Director {
         this._settings.life = life === 'calm' || life === 'frozen' ? life : 'lively';
         const doze = settings?.dozeMs;
         this._settings.dozeMs = typeof doze === 'number' && doze >= 0 ? doze : DEFAULTS.dozeMs;
-        for (const key of ['playIdleStopMs', 'playMaxMs'])
+        for (const key of ['playIdleStopMs', 'playMaxMs', 'yarnAwakeMs'])
             this._settings[key] = isNumber(settings?.[key]) && settings[key] > 0 ? settings[key] : DEFAULTS[key];
     }
 
@@ -354,6 +407,8 @@ export class Director {
             attitude = 'landed';
         else if (this._game)
             attitude = 'play';
+        else if (this._yarn)
+            attitude = this._yarn.phase === 'nap' ? 'yarnNap' : 'play';
         else if (this._petUntil !== null)
             attitude = ground === 'sleep' ? 'purrAsleep' : 'purr';
         else if (this._bubble)
@@ -391,7 +446,7 @@ export class Director {
             });
         }
         if (!this._safe) {
-            const waking = (previous === 'sleep' || previous === 'purrAsleep') && AWAKE_GROUNDS.includes(name);
+            const waking = (previous === 'sleep' || previous === 'purrAsleep' || previous === 'yarnNap') && AWAKE_GROUNDS.includes(name);
             const entrance = waking ? [{play: 'stretch', after: 250}] : previous === null ? [] : attitude.enter ?? [];
             for (const step of entrance) {
                 if (!step.moved || moved)
@@ -430,12 +485,12 @@ export class Director {
     }
 
     _position(at) {
-        const {from, to, startAt, endAt} = this._game;
+        const {from, to, startAt, endAt} = this._active();
         return at >= endAt || endAt <= startAt ? to : from + (to - from) * (at - startAt) / (endAt - startAt);
     }
 
     _height(at) {
-        const {fromY, toY, peak, startAt, endAt} = this._game;
+        const {fromY, toY, peak, startAt, endAt} = this._active();
         if (at >= endAt || endAt <= startAt)
             return toY;
         const t = (at - startAt) / (endAt - startAt);
@@ -463,6 +518,287 @@ export class Director {
         return true;
     }
 
+    _active() {
+        return this._game ?? this._yarn;
+    }
+
+    _stopYarn(at) {
+        const yarn = this._yarn;
+        if (!yarn)
+            return false;
+        const x = Math.round(clamp(this._position(at), yarn.min, yarn.max));
+        const y = this._height(at);
+        const ground = this._groundAt(x);
+        this._forget('game');
+        this._yarn = null;
+        if (Math.abs(y - ground) > 0.5)
+            this._emit({type: 'leap', x, y: Math.round(ground), seconds: PLAY.dropSeconds, peak: 0});
+        this._emit({type: 'yarnPlayed', x});
+        this._emit({type: 'face', right: false});
+        if (this._ground === 'sleep')
+            this._ground = 'watch';
+        return true;
+    }
+
+    _ballRange() {
+        const yarn = this._yarn;
+        const radius = YARN.radius * yarn.scale;
+        return [yarn.edgeLeft + radius, Math.max(yarn.edgeLeft + radius, yarn.edgeRight - radius)];
+    }
+
+    _away(x, side) {
+        const [low, high] = this._ballRange();
+        const room = side > 0 ? high - x : x - low;
+        return room < YARN.rollMin ? -side : side;
+    }
+
+    _rollBall(from, direction, at, lift = 0) {
+        const yarn = this._yarn;
+        const distance = YARN.rollMin + this._random() * (YARN.rollMax - YARN.rollMin);
+        const ground = {floors: yarn.floors, left: yarn.edgeLeft, right: yarn.edgeRight, scale: yarn.scale};
+        const {path, end} = roll(from, {distance, direction, lift}, ground);
+        yarn.ball = {x: end.x, y: end.y, until: at + path[path.length - 1][0]};
+        this._emit({type: 'ball', path});
+    }
+
+    _yarnServe(at) {
+        const yarn = this._yarn;
+        const here = this._position(at);
+        const side = this._away(here, this._random() < 0.5 ? -1 : 1);
+        this._rollBall({x: here + side * YARN_PLAY.reach * yarn.scale, y: this._groundAt(here)}, side, at);
+        this._later(at + YARN_PLAY.reactionMs, time => this._yarnNext(time), at, 'game');
+    }
+
+    _yarnRun(target, side, gait, at, then) {
+        const yarn = this._yarn;
+        const units = Math.abs(target - this._position(at)) / yarn.scale;
+        const pace = gait ?? (units > PLAY.runFrom ? 'run' : 'walk');
+        this._strike('stand', 0.14, 'out');
+        this._turn(side > 0);
+        yarn.phase = 'chase';
+        this._go(target, pace, units / PLAY[pace], at, then, then);
+    }
+
+    _yarnNext(at) {
+        const yarn = this._yarn;
+        if (!yarn)
+            return;
+        this._gait(null);
+        yarn.phase = 'idle';
+        if (at - yarn.startedAt >= this._settings.yarnAwakeMs) {
+            this._yarnNap(at);
+            return;
+        }
+        const here = this._position(at);
+        const ball = yarn.ball;
+        const side = ball.x >= here ? 1 : -1;
+        const target = Math.round(clamp(ball.x - side * YARN_PLAY.reach * yarn.scale, yarn.min, yarn.max));
+        if (Math.abs(target - here) >= 2) {
+            this._yarnRun(target, side, null, at, time => this._yarnNext(time));
+            return;
+        }
+        this._turn(side > 0);
+        if (at < ball.until) {
+            this._later(ball.until, time => this._yarnNext(time), at, 'game');
+            return;
+        }
+        if (yarn.bouts > 0 && !yarn.watched && this._random() < YARN_PLAY.watchChance) {
+            this._yarnWatch(at);
+            return;
+        }
+        yarn.watched = false;
+        yarn.bouts++;
+        const pick = this._random();
+        if (pick < YARN_PLAY.pounceShare) {
+            this._yarnPounce(at);
+            return;
+        }
+        const onTheSpot = 1 - YARN_PLAY.juggleShare - YARN_PLAY.nibbleShare;
+        if (pick >= onTheSpot) {
+            const juggling = pick < onTheSpot + YARN_PLAY.juggleShare;
+            if (this._onTheSpot(juggling ? ['near', 'far'] : ['belly'], at)) {
+                if (juggling)
+                    this._yarnJuggle(at);
+                else
+                    this._yarnNibble(at);
+                return;
+            }
+        }
+        this._yarnSwat(at);
+    }
+
+    _spot(point, at) {
+        const yarn = this._yarn;
+        const here = this._position(at);
+        return {x: here + (yarn.right ? -point[0] : point[0]), y: this._groundAt(here) + point[1]};
+    }
+
+    _onTheSpot(names, at) {
+        const yarn = this._yarn;
+        if (yarn.points === null)
+            return false;
+        const [low, high] = this._ballRange();
+        const floor = this._groundAt(this._position(at));
+        const margin = YARN_PLAY.wiggle * yarn.scale;
+        const width = YARN.radius * yarn.scale + margin;
+        return names.every(name => {
+            const spot = this._spot(yarn.points[name], at);
+            return [spot.x - margin, spot.x + margin].every(x => x >= low && x <= high) &&
+                [spot.x - width, spot.x + width].every(x => this._groundAt(x) === floor);
+        });
+    }
+
+    _playMs() {
+        return YARN_PLAY.playMs[0] + this._random() * (YARN_PLAY.playMs[1] - YARN_PLAY.playMs[0]);
+    }
+
+    _ballPath(points, at) {
+        const yarn = this._yarn;
+        const path = points.map(([ms, x, y]) => [Math.round(ms), tenth(x), tenth(y)]);
+        const [ms, x, y] = path[path.length - 1];
+        yarn.ball = {x, y, until: at + ms};
+        this._emit({type: 'ball', path});
+    }
+
+    _glide(from, to, ms) {
+        const points = [];
+        for (let time = 0; time <= ms; time += YARN_PLAY.strideMs) {
+            const share = time / ms;
+            points.push([time, from.x + (to.x - from.x) * share, from.y + (to.y - from.y) * share]);
+        }
+        return points;
+    }
+
+    _yarnJuggle(at) {
+        const yarn = this._yarn;
+        yarn.phase = 'juggle';
+        const near = this._spot(yarn.points.near, at);
+        const far = this._spot(yarn.points.far, at);
+        this._strike('sitPlay', 0.3, 'out');
+        this._ballPath(this._glide({x: yarn.ball.x, y: yarn.ball.y}, near, YARN_PLAY.settleMs), at);
+        this._later(at + YARN_PLAY.settleMs, time => {
+            const strokes = Math.round(this._playMs() / (2 * YARN_PLAY.beatMs));
+            const hop = YARN_PLAY.hop * yarn.scale;
+            const points = [];
+            for (let beat = 0; beat < 2 * strokes; beat++) {
+                const [from, to] = beat % 2 === 0 ? [near, far] : [far, near];
+                for (let time = 0; time < YARN_PLAY.beatMs; time += YARN_PLAY.strideMs) {
+                    const share = time / YARN_PLAY.beatMs;
+                    points.push([beat * YARN_PLAY.beatMs + time, from.x + (to.x - from.x) * share, from.y + (to.y - from.y) * share + 4 * hop * share * (1 - share)]);
+                }
+            }
+            const lasts = 2 * strokes * YARN_PLAY.beatMs;
+            points.push([lasts, near.x, near.y]);
+            this._loops.add('swatUp');
+            this._play('swatUp');
+            this._ballPath(points, time);
+            this._later(time + lasts, end => {
+                this._loops.delete('swatUp');
+                this._emit({type: 'stop', name: 'swatUp'});
+                this._strike('stand', 0.3, 'back');
+                const floor = this._groundAt(near.x);
+                const fall = [];
+                for (let ms = 0; ms <= YARN_PLAY.settleMs; ms += YARN_PLAY.strideMs) {
+                    const share = ms / YARN_PLAY.settleMs;
+                    fall.push([ms, near.x, near.y + (floor - near.y) * share * share]);
+                }
+                this._ballPath(fall, end);
+                this._later(end + YARN_PLAY.settleMs + YARN_PLAY.reactionMs / 2, next => this._yarnSwat(next), end, 'game');
+            }, time, 'game');
+        }, at, 'game');
+    }
+
+    _yarnNibble(at) {
+        const yarn = this._yarn;
+        yarn.phase = 'nibble';
+        const spot = this._spot(yarn.points.belly, at);
+        this._strike('belly', 0.3, 'out');
+        const lasts = Math.round(this._playMs() / YARN_PLAY.strideMs) * YARN_PLAY.strideMs;
+        const wiggle = YARN_PLAY.wiggle * yarn.scale;
+        const points = this._glide({x: yarn.ball.x, y: yarn.ball.y}, spot, YARN_PLAY.settleMs);
+        for (let time = YARN_PLAY.strideMs; time <= lasts; time += YARN_PLAY.strideMs)
+            points.push([YARN_PLAY.settleMs + time, spot.x + wiggle * Math.sin(2 * Math.PI * time / YARN_PLAY.wiggleMs), spot.y]);
+        this._ballPath(points, at);
+        this._later(at + YARN_PLAY.settleMs, () => {
+            this._loops.add('nibble');
+            this._play('nibble');
+        }, at, 'game');
+        this._later(at + YARN_PLAY.settleMs + lasts, time => {
+            this._loops.delete('nibble');
+            this._emit({type: 'stop', name: 'nibble'});
+            this._strike('stand', 0.3, 'back');
+            this._later(time + YARN_PLAY.settleMs, next => this._yarnSwat(next), time, 'game');
+        }, at, 'game');
+    }
+
+    _yarnSwat(at) {
+        const yarn = this._yarn;
+        yarn.phase = 'swat';
+        const side = yarn.right ? 1 : -1;
+        this._strike('stand', 0.14, 'out');
+        this._play('swat');
+        this._later(at + YARN_PLAY.swatHitMs, time => {
+            const lifted = this._random() < YARN_PLAY.liftChance;
+            const lift = lifted ? YARN_PLAY.lift[0] + this._random() * (YARN_PLAY.lift[1] - YARN_PLAY.lift[0]) : 0;
+            this._rollBall({x: yarn.ball.x, y: yarn.ball.y}, this._away(yarn.ball.x, side), time, lift);
+            this._later(time + YARN_PLAY.reactionMs, next => this._yarnNext(next), time, 'game');
+        }, at, 'game');
+    }
+
+    _yarnPounce(at) {
+        const yarn = this._yarn;
+        yarn.phase = 'crouch';
+        this._strike('crouch', 0.16, 'out');
+        this._later(at + PLAY.crouchMs, () => this._play('wiggle'), at, 'game');
+        this._later(at + PLAY.crouchMs + PLAY.wiggleMs, time => {
+            yarn.phase = 'pounce';
+            const side = yarn.right ? 1 : -1;
+            this._strike('stand', 0.1, 'out');
+            this._play('pounce');
+            const landing = Math.round(clamp(yarn.ball.x - side * YARN_PLAY.reach * yarn.scale * 0.4, yarn.min, yarn.max));
+            const peak = PLAY.hop * yarn.scale * (this._random() < 1 / 3 ? PLAY.hopHigh : 1);
+            this._leap(landing, this._groundAt(landing), peak, PLAY.leapSeconds, time, end => {
+                this._rollBall({x: yarn.ball.x, y: yarn.ball.y}, this._away(yarn.ball.x, side), end);
+                this._later(end + YARN_PLAY.reactionMs, next => this._yarnNext(next), end, 'game');
+            });
+        }, at, 'game');
+    }
+
+    _yarnWatch(at) {
+        const yarn = this._yarn;
+        yarn.phase = 'watch';
+        yarn.watched = true;
+        this._strike('sit', 0.25, 'back');
+        this._later(at + 400, () => this._play('tailSwish'), at, 'game');
+        const wait = YARN_PLAY.watchMs[0] + this._random() * (YARN_PLAY.watchMs[1] - YARN_PLAY.watchMs[0]);
+        this._later(at + wait, time => {
+            this._strike('stand', 0.2, 'out');
+            this._yarnNext(time);
+        }, at, 'game');
+    }
+
+    _yarnNap(at) {
+        const yarn = this._yarn;
+        if (!yarn)
+            return;
+        const ball = yarn.ball;
+        if (at < ball.until) {
+            this._later(ball.until, time => this._yarnNap(time), at, 'game');
+            return;
+        }
+        const here = this._position(at);
+        const side = ball.x >= here ? 1 : -1;
+        const target = Math.round(clamp(ball.x - side * YARN_PLAY.reach * yarn.scale * YARN_PLAY.napReach, yarn.min, yarn.max));
+        if (Math.abs(target - here) >= 2) {
+            this._yarnRun(target, side, 'walk', at, time => this._yarnNap(time));
+            return;
+        }
+        this._gait(null);
+        this._turn(side > 0);
+        yarn.phase = 'nap';
+        this._resolve(at);
+    }
+
     _strike(pose, seconds, ease) {
         if (this._pose === pose)
             return;
@@ -471,7 +807,7 @@ export class Director {
     }
 
     _gait(name) {
-        const game = this._game;
+        const game = this._active();
         if (game.gait === name)
             return;
         if (game.gait) {
@@ -486,7 +822,7 @@ export class Director {
     }
 
     _turn(right) {
-        const game = this._game;
+        const game = this._active();
         if (game.right === right)
             return;
         if (game.right !== null)
@@ -495,8 +831,8 @@ export class Director {
         this._emit({type: 'face', right});
     }
 
-    _go(target, gait, seconds, at, then) {
-        const game = this._game;
+    _go(target, gait, seconds, at, then, next = time => this._chase(time)) {
+        const game = this._active();
         const here = this._position(at);
         const y = this._height(at);
         const step = this._step(here, y, target);
@@ -504,16 +840,16 @@ export class Director {
             const direction = Math.sign(target - here);
             const toEdge = Math.abs(step.x - here);
             if (toEdge < 1)
-                this._climbStep(step, direction, at);
+                this._climbStep(step, direction, at, next);
             else
-                this._move(step.x, y, gait, toEdge / game.scale / PLAY[gait], at, time => this._climbStep(step, direction, time));
+                this._move(step.x, y, gait, toEdge / game.scale / PLAY[gait], at, time => this._climbStep(step, direction, time, next));
             return;
         }
         this._move(target, y, gait, seconds, at, then);
     }
 
     _move(target, y, gait, seconds, at, then) {
-        const game = this._game;
+        const game = this._active();
         this._forget('game');
         game.from = this._position(at);
         game.to = target;
@@ -526,7 +862,7 @@ export class Director {
     }
 
     _step(here, y, target) {
-        const floors = this._game.floors;
+        const floors = this._active().floors;
         const right = target > here;
         const edges = floors.slice(1)
             .map(floor => ({x: floor.left, to: right ? floor.ground : this._groundAt(floor.left - 0.5)}))
@@ -535,8 +871,8 @@ export class Director {
         return edges.find(edge => Math.abs(edge.to - y) > PLAY.stepMin) ?? null;
     }
 
-    _climbStep(step, direction, at) {
-        const game = this._game;
+    _climbStep(step, direction, at, next = time => this._chase(time)) {
+        const game = this._active();
         const scale = game.scale;
         const up = step.to > this._height(at);
         const landing = clamp(step.x + direction * PLAY.stepLand * scale, game.min, game.max);
@@ -544,12 +880,12 @@ export class Director {
         this._leap(landing, step.to, (up ? PLAY.stepUpPeak : PLAY.stepDownPeak) * scale,
             up ? PLAY.stepUpSeconds : PLAY.stepDownSeconds, at, time => {
                 game.phase = 'idle';
-                this._chase(time);
+                next(time);
             });
     }
 
     _halt(at) {
-        const game = this._game;
+        const game = this._active();
         const here = Math.round(this._position(at));
         const y = this._height(at);
         this._forget('game');
@@ -559,7 +895,7 @@ export class Director {
     }
 
     _floor(x) {
-        const floors = this._game.floors;
+        const floors = this._active().floors;
         return floors.find(floor => x < floor.right) ?? floors[floors.length - 1];
     }
 
@@ -634,7 +970,7 @@ export class Director {
     }
 
     _leap(x, y, peak, seconds, at, then) {
-        const game = this._game;
+        const game = this._active();
         this._forget('game');
         this._gait(null);
         game.from = this._position(at);

@@ -86,6 +86,11 @@ impl Cat {
         self.brain.send("play", json!([on, field])).map(|_| ())
     }
 
+    pub fn yarn(&self, field: Option<Value>) -> Result<(), String> {
+        let on = field.is_some();
+        self.brain.send("yarn", json!([on, field])).map(|_| ())
+    }
+
     pub fn pointer(&self, at: Option<(f32, f32)>) -> Result<(), String> {
         let (x, y) = at.map_or((None, None), |(x, y)| (Some(x), Some(y)));
         self.brain.send("pointer", json!([x, y])).map(|_| ())

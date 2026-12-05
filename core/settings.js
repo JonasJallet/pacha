@@ -6,7 +6,7 @@ const BOUNDS = {
     staleMs: [1000, DAY], doneFreshMs: [1000, DAY], doneRestMs: [1000, DAY],
     forgottenMs: [60000, 30 * DAY], forgottenGapMs: [0, 30 * DAY],
     quotaHigh: [1, 100], contextHigh: [1, 100],
-    playIdleStopMs: [1000, 600000], playMaxMs: [1000, 3600000], animationBudgetMs: [0, 3600000],
+    playIdleStopMs: [1000, 600000], playMaxMs: [1000, 3600000], yarnAwakeMs: [1000, 3600000], animationBudgetMs: [0, 3600000],
 };
 const LISTS = {remind: [1000, DAY], quotaSteps: [1, 100]};
 

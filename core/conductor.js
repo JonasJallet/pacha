@@ -566,6 +566,9 @@ export class Conductor {
         case 'play':
             this._view.startPlay();
             break;
+        case 'yarn':
+            this._startYarn();
+            break;
         case 'home':
             this._act({type: 'resetHome'});
             break;
@@ -820,6 +823,14 @@ export class Conductor {
         }
     }
 
+    _startYarn() {
+        if (this._engine?.bubbleShown) {
+            this._platform.log('[pacha] yarn refused: a bubble is waiting');
+            return;
+        }
+        this._view?.startYarn?.();
+    }
+
     _act(action) {
         const time = this._now();
         switch (action?.type) {
@@ -859,6 +870,9 @@ export class Conductor {
             break;
         case 'play':
             this._view.startPlay();
+            break;
+        case 'yarn':
+            this._startYarn();
             break;
         case 'home': {
             const home = validHome({screen: action.screen ?? null, fraction: action.fraction});
@@ -914,6 +928,7 @@ export class Conductor {
             timerWakeups: this._scheduler?.wakeups ?? 0,
             animationSpentMs: this._view?.animationSpent ?? 0,
             engine: this._engine?.stats() ?? null,
+            bubble: this._engine?.bubbleShown ?? false,
             view: full ? this._engine?.view(time) ?? null : null,
             journal: full ? this._engine?.journal() ?? [] : [],
         };

@@ -34,5 +34,6 @@
 
   "playIdleStopMs": 30000,
   "playMaxMs": 120000,
+  "yarnAwakeMs": 180000,
   "animationBudgetMs": 60000
 }

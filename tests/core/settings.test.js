@@ -61,3 +61,10 @@ test('labels and stop reasons can be customized too', () => {
     assert.equal(mergePhrases(PHRASES, {labels: {busy: 'grinding'}}).labels.busy, 'grinding');
     assert.equal(mergePhrases(PHRASES, {labels: {busy: ['x']}}).labels.busy, PHRASES.labels.busy);
 });
+
+test('the yarn game wakes for a bounded time', () => {
+    assert.equal(SETTINGS.yarnAwakeMs, 180000);
+    assert.equal(mergeSettings(SETTINGS, {yarnAwakeMs: 500}).yarnAwakeMs, 1000);
+    assert.equal(mergeSettings(SETTINGS, {yarnAwakeMs: 'long'}).yarnAwakeMs, 180000);
+    assert.equal(mergeSettings(SETTINGS, {yarnAwakeMs: 20000}).yarnAwakeMs, 20000);
+});

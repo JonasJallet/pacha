@@ -18,6 +18,7 @@ pub mod builtin {
     pub const RIG: &str = include_str!("../../../skins/polite/rig.json");
     pub const MOVES: &str = include_str!("../../../skins/polite/moves.json");
     pub const ART: &str = include_str!("../../../skins/polite/cat.svg");
+    pub const YARN: &str = include_str!("../../../skins/polite/yarn.svg");
     pub const COATS: &str = include_str!("../../../skins/polite/coats.json");
     pub const LANGUAGES: [(&str, &str); 3] = [
         ("fr", include_str!("../../../data/languages/fr.json")),

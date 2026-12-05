@@ -11,7 +11,9 @@
   "scream": {"head": {"r": -5, "y": -5}, "legFN": {"r": 128}, "earL": {"r": -14}, "earR": {"r": 14}, "mouth": {"o": 0}, "mouthOpen": {"o": 1, "sx": 1.25, "sy": 1.3}, "eyes": {"sx": 1.18, "sy": 1.18}, "tail1": {"r": -24}, "tail2": {"r": -10}},
   "curious": {"head": {"r": -11, "x": -2}, "earL": {"r": -4}, "earR": {"r": 8}},
   "crouch": {"body": {"x": 34, "y": -17, "r": -90, "sx": 0.72, "sy": 1.12}, "head": {"x": -40, "y": 58, "r": 4}, "tail1": {"x": 46, "y": -58, "r": -30}, "tail2": {"r": 20}, "tail3": {"r": 30}, "legFN": {"x": 8, "y": 14, "r": 28, "sy": 0.8}, "legFF": {"x": 0, "y": 14, "r": 28, "sy": 0.8}, "legHN": {"x": 52, "y": -30, "r": -62, "sx": 0.85}, "legHF": {"x": 40, "y": -30, "r": -62, "sx": 0.85}, "thigh": {"o": 0}, "eyes": {"sx": 1.12, "sy": 1.12}, "earL": {"r": -8}, "earR": {"r": 8}},
-  "held": {"head": {"y": -6, "r": 3}, "earL": {"r": -5}, "earR": {"r": 5}, "eyes": {"sx": 1.1, "sy": 1.1}, "body": {"y": 14, "r": 2, "sx": 0.95, "sy": 1.18}, "legFN": {"x": 6, "y": 26, "r": 12, "sy": 0.92}, "legFF": {"x": 6, "y": 40, "r": 4, "sy": 0.92}, "legHN": {"x": 10, "y": 64, "r": -88}, "legHF": {"x": -42, "y": 62, "r": -70}, "thigh": {"o": 0}, "tail1": {"x": -4, "y": 34, "r": 80}, "tail2": {"r": -22}, "tail3": {"r": -62}}
+  "held": {"head": {"y": -6, "r": 3}, "earL": {"r": -5}, "earR": {"r": 5}, "eyes": {"sx": 1.1, "sy": 1.1}, "body": {"y": 14, "r": 2, "sx": 0.95, "sy": 1.18}, "legFN": {"x": 6, "y": 26, "r": 12, "sy": 0.92}, "legFF": {"x": 6, "y": 40, "r": 4, "sy": 0.92}, "legHN": {"x": 10, "y": 64, "r": -88}, "legHF": {"x": -42, "y": 62, "r": -70}, "thigh": {"o": 0}, "tail1": {"x": -4, "y": 34, "r": 80}, "tail2": {"r": -22}, "tail3": {"r": -62}},
+  "sitPlay": {"head": {"r": 4, "y": 2}, "legFN": {"r": 80, "x": -34, "y": 4}, "legFF": {"r": 80, "x": -26, "y": -2}, "tail1": {"r": -18}, "earL": {"r": -5}, "earR": {"r": 5}, "eyes": {"x": -7, "y": -2}},
+  "belly": {"body": {"x": 34, "y": -17, "r": -90, "sx": 0.72, "sy": 1.12}, "head": {"x": -34, "y": 70, "r": 6}, "tail1": {"x": 46, "y": -58, "r": -30}, "tail2": {"r": 20}, "tail3": {"r": 30}, "legFN": {"x": 2, "y": 18, "r": 46, "sy": 0.8}, "legFF": {"x": -8, "y": 18, "r": 52, "sy": 0.8}, "legHN": {"x": 52, "y": -30, "r": -62, "sx": 0.85}, "legHF": {"x": 40, "y": -30, "r": -62, "sx": 0.85}, "thigh": {"o": 0}, "eyes": {"x": -5, "y": 6, "sx": 1.12, "sy": 1.12}, "earL": {"r": -8}, "earR": {"r": 8}}
  },
  "animations": {
   "blink": {"duration": 170, "ease": "inout", "tracks": {"eyes": {"sy": [1, 0.08, 1], "at": [0, 0.45, 1]}}},
@@ -36,6 +38,9 @@
   "run": {"duration": 360, "loop": true, "pose": "stand", "tracks": {"legFN": {"r": {"wave": [34, 0]}}, "legFF": {"r": {"wave": [34, 0.12]}}, "legHN": {"r": {"wave": [30, 0.5]}}, "legHF": {"r": {"wave": [30, 0.62]}}, "cat": {"y": {"wave": [5, 0.2, 1]}, "sx": {"wave": [0.03, 0.2, 1]}}, "head": {"r": {"wave": [3, 0.3]}}, "body": {"r": {"wave": [3, 0.1]}}, "tail1": {"r": {"wave": [8, 0.4]}}, "tail2": {"r": {"wave": [8, 0.55]}}}},
   "sway": {"duration": 5200, "pose": "sad", "tracks": {"head": {"r": {"wave": [3, 0, 2]}, "x": {"wave": [2, 0, 2]}}, "body": {"r": {"wave": [1.2, 0, 2]}}}},
   "droop": {"duration": 900, "ease": "inout", "pose": "sad", "tracks": {"head": {"y": [0, 5, 5, 0], "at": [0, 0.3, 0.7, 1]}, "earL": {"r": [0, -8, -8, 0], "at": [0, 0.3, 0.7, 1]}, "earR": {"r": [0, 8, 8, 0], "at": [0, 0.3, 0.7, 1]}}},
-  "earTwitchL": {"duration": 320, "ease": "out", "tracks": {"earL": {"r": [0, -15, 4, 0]}}}
+  "earTwitchL": {"duration": 320, "ease": "out", "tracks": {"earL": {"r": [0, -15, 4, 0]}}},
+  "swat": {"duration": 360, "ease": "sine", "pose": "stand", "tracks": {"legFN": {"r": [0, 75, 25, 0], "x": [0, -28, -32, 0], "at": [0, 0.35, 0.6, 1]}, "head": {"r": [0, -4, -4, 0]}, "body": {"r": [0, -3, 0]}, "tail1": {"r": [0, 8, 0]}}},
+  "swatUp": {"duration": 600, "loop": true, "pose": "sitPlay", "tracks": {"legFN": {"r": {"wave": [26, 0]}}, "legFF": {"r": {"wave": [26, 0.5]}}, "head": {"y": {"wave": [1.5, 0.15, 2]}}, "tail1": {"r": {"wave": [6, 0.1]}}, "body": {"r": {"wave": [1.0, 0.1, 2]}}}},
+  "nibble": {"duration": 900, "loop": true, "pose": "belly", "tracks": {"head": {"y": {"wave": [5, 0]}, "r": {"wave": [3, 0.3]}}, "legFN": {"r": {"wave": [10, 0]}}, "legFF": {"r": {"wave": [10, 0.5]}}, "tail1": {"r": {"wave": [8, 0.2]}}, "tail2": {"r": {"wave": [10, 0.35]}}}}
  }
 }

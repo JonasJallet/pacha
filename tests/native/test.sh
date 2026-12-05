@@ -36,7 +36,7 @@ SID='aaaaaaaa-0000-4000-8000-000000000001'
 payload="{\"session_id\":\"$SID\",\"cwd\":\"/tmp/x\",\"hook_event_name\":\"Stop\",\"last_assistant_message\":\"Done, “quoted” ✓.\"}"
 
 out=$("$cat" --version); check "the version is shown" '[[ $out == "pacha "[0-9]* ]]'
-out=$("$cat" --help); check "the help lists the commands" '[[ $out == *install* && $out == *status* && $out == *quiet* && $out == *play* && $out == *home* ]]'
+out=$("$cat" --help); check "the help lists the commands" '[[ $out == *install* && $out == *status* && $out == *quiet* && $out == *play* && $out == *yarn* && $out == *home* ]]'
 out=$("$cat" dance 2>&1); code=$?
 check "an unknown command is refused with the help" '[[ $code -eq 2 && $out == *"Unknown command"* ]]'
 
@@ -201,6 +201,9 @@ check "a refused command leaves no file" '[[ $(count "$events") -eq 0 ]]'
 
 out=$("$cat" play 2>&1); code=$?
 check "with no cat running, \"play\" fails and says so" '[[ $code -eq 1 && $out == *"not running"* ]]'
+
+out=$("$cat" yarn 2>&1); code=$?
+check "with no cat running, \"yarn\" fails and says so" '[[ $code -eq 1 && $out == *"not running"* ]]'
 
 out=$("$cat" quiet on 2>&1); code=$?
 check "\"quiet on\" with no cat is saved for its next start" \

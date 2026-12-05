@@ -41,7 +41,7 @@ if [[ ${1:-} != --no-shell ]]; then
         "$root/tests/shell/run.sh" "$root/tests/shell/bench-screens.js" --screens=1280x720,1024x768
     step "Two-screen test Shell: home, laser and carry" env PACHA_TEST_TIMEOUT=240 \
         "$root/tests/shell/run.sh" "$root/tests/shell/native-screens.js" --x11=pacha --screens=1280x720,1024x768
-    step "Two-screen test Shell: grab, drop and laser filmed, no duplicate" "$root/tests/shell/carry-filmed.sh"
+    step "Two-screen test Shell: grab, drop, laser and yarn filmed, no duplicate" "$root/tests/shell/carry-filmed.sh"
     step "Two-screen test Shell: a screen turned off, then given back" env PACHA_TEST_TIMEOUT=120 \
         "$root/tests/shell/run.sh" "$root/tests/shell/native-screen-removed.js" --x11=pacha --screens=1280x720,1024x768
 fi

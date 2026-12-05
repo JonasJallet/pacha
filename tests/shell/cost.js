@@ -111,7 +111,8 @@ export async function run() {
     const left = Math.min(...monitors.map(monitor => monitor.x));
     const right = Math.max(...monitors.map(monitor => monitor.x + monitor.width));
     GLib.mkdir_with_parents(config(), 0o700);
-    GLib.file_set_contents(`${config()}/settings.json`, JSON.stringify({dozeMs: 600000}));
+    GLib.file_set_contents(`${config()}/settings.json`, JSON.stringify({dozeMs: 600000, yarnAwakeMs: 20000}));
+    GLib.file_set_contents(`${config()}/prefs.json`, JSON.stringify({hookupAsked: true}));
     const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
     launcher.setenv('PACHA_TRACE', '1', true);
     launcher.set_stderr_file_path(`${OUT}/cat-cost.log`);
@@ -188,6 +189,25 @@ export async function run() {
             await sleep(1200);
         });
         note('private memory after the carry (MB)', memory(pid));
+
+        await sleep(3000);
+        const costLog = () => readText(`${OUT}/cat-cost.log`);
+        await command('yarn');
+        await waitFor(() => /yarn: started/.test(costLog()), 5000, 'yarn game').catch(() => {});
+        await sleep(1000);
+        await measure('a yarn game, 12 s', pids, () => sleep(12000));
+        await waitFor(() => /cat: pose loaf/.test(costLog().split('yarn: started').slice(-1)[0]), 40000, 'yarn nap').catch(() => {});
+        await sleep(2000);
+        await measure('the yarn nap, 20 s', pids, () => sleep(20000));
+        note('private memory after the yarn game (MB)', memory(pid));
+        const napping = ours().find(actor => rectOf(actor).width > 100 && rectOf(actor).width < 260);
+        if (napping) {
+            const spot = rectOf(napping);
+            await moveTo(spot.x + spot.width * 0.45, spot.y + spot.height * 0.7, 200);
+            await button(Clutter.ButtonState.PRESSED);
+            await button(Clutter.ButtonState.RELEASED);
+        }
+        await sleep(3000);
 
         GLib.file_set_contents(`${config()}/settings.json`, JSON.stringify({dozeMs: 1000}));
         await sleep(6000);

@@ -86,6 +86,7 @@ const view = {
         conductor?.action({type: 'pet'});
     },
     startPlay: () => call('view', 'startPlay'),
+    startYarn: () => call('view', 'startYarn'),
     resetHome: () => call('view', 'resetHome'),
     applySettings(settings) {
         call('view', 'applySettings', settings);
@@ -194,6 +195,10 @@ const entries = {
 
     play(on, field) {
         direct(at => director.play(on === true, at, field));
+    },
+
+    yarn(on, field) {
+        direct(at => director.yarn(on === true, at, field));
     },
 
     pointer(x, y) {

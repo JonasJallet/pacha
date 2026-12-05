@@ -36,23 +36,24 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
 
 ## How it is made
 
-- **`core/`** decides and orchestrates, in plain ECMAScript, without any host function. `engine.js` holds the sessions and the bubbles, `conductor.js` the startup, rereading the disk, the settings and failures, `director.js` the cat's pose and movements, the laser game on a stepped floor, and carrying. The same files run under gjs and node for the tests, and in the program, which embeds QuickJS.
+- **`core/`** decides and orchestrates, in plain ECMAScript, without any host function. `engine.js` holds the sessions and the bubbles, `conductor.js` the startup, rereading the disk, the settings and failures, `director.js` the cat's pose and movements, the laser game on a stepped floor, the yarn game, and carrying, `yarn.js` the ball's roll (it slows down, bounces off the outer edges and a higher screen's step, falls from a lower one's). The same files run under gjs and node for the tests, and in the program, which embeds QuickJS.
 - **`native/lib/`** holds:
-  - the puppet (`skin.rs`, `anim.rs`), its painting (`paint.rs`) and its coats (`coat.rs`),
+  - the puppet (`skin.rs`, `anim.rs`), its painting (`paint.rs`, also the ball of yarn's three layers) and its coats (`coat.rs`),
   - the embedded brain (`brain.rs`, `js/host.js`), tied to the system by `cat.rs`,
   - access to the system (`desk.rs`), the hookup to Claude Code (`setup.rs`), the answers given from the bubble (`request.rs`), the startup (`startup.rs`) and the choice of a sound player (`sound.rs`),
   - the window's labels in the cat's language (`texts.rs`) and the language flags (`flags.rs`).
 - **`native/app/`** holds:
-  - the window (`stage.rs`), the screens and their floor (`floor.rs`, `monitors.rs`),
+  - the window (`stage.rs`), the screens and their floor (`floor.rs`, `monitors.rs`), the yarn game's windows (`yarn.rs`: the cat's own window, which follows it without ever changing size, and the ball's small window, which lets clicks through, follows the ball when it rolls and stays still while it plays on the spot, never moving while the ball changes place inside it, since the compositor may show a new image before the move; the contact points for juggling, read from the puppet),
   - the X11 input shape (`shape.rs`, `PACHA_SHAPE=off` disables it), the Japanese font (`fonts.rs`), the voice (`voice.rs`) and the commands (`cli.rs`, `hook.rs`).
 
   The window decides nothing, and sleeps when nothing moves.
+- A window must never be entirely off the screens: Xwayland then gives it one frame a second, and since the ball is drawn in the same loop as the cat, the whole program would freeze for about a second (seen on 2026-12-04, past an outer edge and in the gap under a smaller screen). The ball never leaves the screens and rolls on the floor under it, and the program brings back any window whose center would be off every screen.
 - Answering from the bubble: Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook --wait`, no `async`, `timeout` 600 s); a connection made before 0.7.0 calls plain `pacha hook`, which never waits, and the bubble keeps only “Seen”. While the cat runs, `pacha hook --wait` tags the event with a request id (`pacha_request`), drops it in `events/` as usual, then waits up to 590 s for `requests/<id>.json` in the runtime folder (private, 0700). The brain keeps the request with its session and shows a decision bubble; a click becomes a `reply` effect that the host writes to that file, and `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`). The card shows control characters as escapes (`\x1b`) and says when it is cut. A press must begin at least 0.5 s after the bubble is on screen. When the session moves on without it (answer given in the terminal), the brain writes `gone` and the hook leaves quietly; with no answer, the hook drops a `RequestEnd` event and the bubble goes away. `PACHA_REQUEST_WAIT_MS` shortens the wait for the tests.
 - The truth is on disk: the state is rebuilt at each start, what happened during an absence is not retold, only the sessions still waiting get their bubble.
 
 ### The cat's drawing
 
-A puppet of 19 parts (head, ears, eyes, mouths, body, legs, three tail segments), each with its pivot. `tools/draw.py` is the source of the drawing (parts, patterns, coats), `skins/polite/moves.json`, written by hand, describes poses and animations. The program replays them as they are, and its tests compare its computations with the mock-up's. On screen, the parts' layers are painted once then assembled by the graphics card (`native/lib/src/paint.rs`, `Sprites` and `assemble`), and a test checks that the assembly looks like the vector drawing, pose by pose.
+A puppet of 19 parts (head, ears, eyes, mouths, body, legs, three tail segments), each with its pivot. `tools/draw.py` is the source of the drawing (parts, patterns, coats), `skins/polite/moves.json`, written by hand, describes poses and animations. The program replays them as they are, and its tests compare its computations with the mock-up's. On screen, the parts' layers are painted once then assembled by the graphics card (`native/lib/src/paint.rs`, `Sprites` and `assemble`), and a test checks that the assembly looks like the vector drawing, pose by pose. The ball of yarn is drawn the same way: `tools/draw.py` writes `skins/polite/yarn.svg` in three layers (under, strands, over), painted once, and only the strands turn.
 
 ```bash
 python3 tools/draw.py write                       # after touching up the drawing
@@ -93,9 +94,13 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 | Laser game, one screen | 5.7 % | 6 % |
 | Laser game, two screens | 5.4 % | 9 % |
 | Carrying | 4.5 % | 5 to 7 % |
+| Yarn game, running after the ball | 6 to 7 % | 5 to 7.5 % |
+| Yarn game, juggling or nibbling on the spot | 5.1 to 5.4 % | 5.2 to 5.5 % |
+| Yarn game, its nap | 0.7 to 0.9 % | 0.6 to 0.8 % |
 
 - **How**: each layer of each part of the cat is painted once, at twice the screen size, then at each frame the graphics card assembles them (one quad per layer). The processor only computes where the 19 parts go: 0.1 to 0.4 ms per frame, against 3 to 4.4 ms when it repainted the whole vector drawing (before 2026-12-01: laser 17 %, petting 13 %, idle 2 to 3 %). The cat's silhouette (what receives clicks) is only repainted at the end of a movement, or twice a second during a movement outside the game.
 - **Several screens**: nothing more for Pacha, GNOME composes a bigger window during the laser and carrying.
+- **The yarn game** (measured on 2026-12-04 and 2026-12-05, release build, against the laser in the same runs): while the cat runs after the ball, each move of its window makes it draw again at the compositor's pace, so it costs about what the laser costs, even though the windows are small. On the spot, the ball's window stays still and the ball is three layers painted once and turned by the graphics card: juggling 5.4 % + 5.4 % (8 % + 7.8 to 7.9 % when the window followed the ball, measured back to back twice on 2026-12-05), nibbling 5.1 % + 5.2 to 5.5 % (5.5 to 5.7 % + 5.7 to 5.9 % before). Asleep against its ball, it costs what the sleeping cat costs: a forgotten game ends there after about 3 minutes.
 - **Memory**: 27 MB of its own (1 MB of it for the layers), stable after a game and a carry.
 - **Size**: a 3.2 MB package, 8.4 MB installed (253 KB of it sounds). **Building** the release build: 1 min 30 s and 2.2 GiB the first time, 40 s to 1 min afterwards.
 - `{"life": "calm"}` spaces out idle movements, `{"life": "frozen"}` removes them.
@@ -107,20 +112,21 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 - The end of a permission wait is read from Claude Code's registry, which is not documented.
 - The permission request and the notification have not been observed on a real session, reading them follows the documentation. Sessions from VS Code and from the desktop app have not been checked on a real session yet.
 - No answering from the bubble, discreet mode is switched by hand.
+- On Windows and macOS, during a yarn game, the cat's whole window rectangle takes clicks, not only the cat.
 
 ## Tests
 
 ```bash
 tests/run-all.sh                  # everything, lightest first (--no-shell to stop before the test Shell)
 
-gjs -m tests/core/run.js          # shared core (462 tests, on gjs then on node), languages included
+gjs -m tests/core/run.js          # shared core (497 tests, on gjs then on node), languages included
 node tests/core/run.js
 
-tools/cargo-capped.sh test        # the program: window, bubble, settings, screens, floor, font, veil, voice (71), the hook waiting
-                                  #   for an answer (6), desk (21), puppet (29), startup (10), installer and hookup (34),
-                                  #   answers from the bubble (9), brain (24), languages and flags (9),
-                                  #   coats (6), sounds (11), and the core's 462 tests replayed in QuickJS
-tests/native/test.sh              # its commands, without a screen, in a fake home folder (61)
+tools/cargo-capped.sh test        # the program: window, bubble, settings, screens, floor, font, veil, voice, yarn (93), the hook waiting
+                                  #   for an answer (6), desk (21), puppet (33), startup (10), installer and hookup (34),
+                                  #   answers from the bubble (9), brain (26), languages and flags (9),
+                                  #   coats (6), sounds (11), and the core's 497 tests replayed in QuickJS
+tests/native/test.sh              # its commands, without a screen, in a fake home folder (62)
 tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed (29)
 tools/check-targets.sh            # type check for Windows and macOS
 
@@ -135,9 +141,13 @@ tests/shell/run.sh tests/shell/bench-screens.js --screens=1280x720,1024x768
                                   # the two-screen bench itself (2)
 tests/shell/run.sh tests/shell/native-screens.js --x11=pacha --screens=1280x720,1024x768
                                   # two screens: placement, the laser from one screen to the other, carrying (19)
+tests/shell/run.sh tests/shell/native-yarn.js --x11=pacha --screens=1280x720,1024x768
+                                  # the yarn game: board, clicks through the ball, end by a click or a bubble,
+                                  #   never off the screens nor frozen, the shape after a turn, the ball's window still
+                                  #   while it plays on the spot, its nap (25)
 tests/shell/run.sh tests/shell/native-screen-removed.js --x11=pacha --screens=1280x720,1024x768
-                                  # a screen disabled then restored: the cat follows it (5)
-tests/shell/carry-filmed.sh       # picking up, putting down and the laser, filmed frame by frame: never a doubled cat
+                                  # a screen disabled then restored: the cat follows it, also during a yarn game (8)
+tests/shell/carry-filmed.sh       # picking up, putting down, the laser and the yarn game, filmed frame by frame: never a doubled cat
 PACHA_BINARY=native/target/release/pacha tests/shell/run.sh tests/shell/cost.js --x11=pacha
                                   # the cost, situation by situation, thread by thread (a measurement, not a test)
 ```

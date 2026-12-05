@@ -24,12 +24,14 @@ fn the_shipped_cat_has_its_parts_poses_and_animations() {
     let model = model();
     assert_eq!(model.parts.len(), 19);
     assert_eq!(model.rest_pose, "sit");
-    for pose in ["sit", "stand", "loaf", "wave", "sad", "happy", "scream", "crouch"] {
+    for pose in ["sit", "stand", "loaf", "wave", "sad", "happy", "scream", "crouch", "sitPlay", "belly"] {
         assert!(model.pose(pose).is_some(), "pose {pose}");
     }
-    for animation in ["blink", "walk", "hop", "snooze", "waving", "talk", "purr", "pounce"] {
+    for animation in ["blink", "walk", "hop", "snooze", "waving", "talk", "purr", "pounce", "swat", "swatUp", "nibble"] {
         assert!(model.animation(animation).is_some(), "animation {animation}");
     }
+    assert!(model.pose("back").is_none(), "no more rolling onto its back");
+    assert!(model.animation("bat").is_none() && model.animation("kick").is_none());
     for (index, part) in model.parts.iter().enumerate() {
         if let Some(parent) = part.parent {
             assert!(parent < index, "{} before its parent", part.id);
@@ -221,13 +223,13 @@ fn pixel(pixmap: &Pixmap, x: u32, y: u32) -> (u8, u8, u8, u8) {
 fn the_sitting_cat_is_drawn_where_expected() {
     let image = render("sit", false);
     assert_eq!(pixel(&image, 2, 2).3, 0, "the corner is transparent");
-    let fur = pixel(&image, 92, 50);
+    let fur = pixel(&image, 93, 54);
     assert!(fur.3 == 255 && fur.0 > 235 && fur.1 > 230, "light forehead: {fur:?}");
-    let eye = pixel(&image, 73, 69);
+    let eye = pixel(&image, 74, 70);
     assert!(eye.3 == 255 && eye.0 < 90, "dark eye: {eye:?}");
-    let patch = pixel(&image, 135, 64);
+    let patch = pixel(&image, 133, 67);
     assert!(patch.0 > 80 && patch.0 < 140 && patch.0 > patch.2, "brown patch: {patch:?}");
-    let halo = pixel(&image, 93, 35);
+    let halo = pixel(&image, 93, 40);
     assert!(halo == (255, 255, 255, 255), "white contour above the head: {halo:?}");
     let ground = pixel(&image, 100, 199);
     assert_eq!(ground.3, 0, "nothing below the ground: {ground:?}");
@@ -242,7 +244,7 @@ fn the_head_outline_has_no_light_seam_under_the_dark_patch() {
         let side = (400.0 * scale).ceil() as u32;
         let mut pixmap = Pixmap::new(side, side).unwrap();
         painter.paint(&model, model.pose("sit").unwrap(), &View { scale, dx: 0.0, dy: 0.0, flip: false, turn: 0.0 }, &mut pixmap);
-        let at = |x: f32, y: f32| ((16.0 + 0.92 * x) * scale, (17.76 + 0.92 * y) * scale);
+        let at = |x: f32, y: f32| ((28.8 + 0.856 * x) * scale, (31.968 + 0.856 * y) * scale);
         let (px, py) = at(262.0, 120.0);
         let patch = lum(pixel(&pixmap, px as u32, py as u32));
         assert!(patch > 80.0 && patch < 110.0, "dark patch at scale {scale}: {patch}");
@@ -286,7 +288,7 @@ fn a_half_faded_part_is_half_visible() {
     values[eyes].o = 0.5;
     let mut pixmap = Pixmap::new(200, 200).unwrap();
     painter.paint(&model, &values, &View { scale: 0.5, dx: 0.0, dy: 0.0, flip: false, turn: 0.0 }, &mut pixmap);
-    let eye = pixel(&pixmap, 73, 69);
+    let eye = pixel(&pixmap, 74, 70);
     assert!(eye.0 > 110 && eye.0 < 180, "eye half blended into the fur: {eye:?}");
 }
 
@@ -330,6 +332,50 @@ fn a_point_on_the_head_follows_the_head() {
     assert_eq!(locate(&model, &values, head, (268.0, 92.0)), (268.0, 62.0));
 }
 
+fn lowest_ink(pixmap: &Pixmap) -> u32 {
+    (0..pixmap.height()).rev().find(|&y| (0..pixmap.width()).any(|x| pixel(pixmap, x, y).3 > 0)).unwrap_or(0)
+}
+
+#[test]
+fn the_play_poses_stay_inside_their_window() {
+    let sitting = lowest_ink(&framed("sit", false));
+    for pose in ["sitPlay", "belly"] {
+        for flip in [false, true] {
+            let image = framed(pose, flip);
+            let (width, height) = (image.width(), image.height());
+            assert!(lowest_ink(&image) <= sitting, "{pose} (flipped {flip}) goes below the sitting cat");
+            for y in 0..height {
+                assert_eq!(pixel(&image, 0, y).3, 0, "{pose} flipped {flip}: cut at the left edge (row {y})");
+                assert_eq!(pixel(&image, width - 1, y).3, 0, "{pose} flipped {flip}: cut at the right edge (row {y})");
+            }
+            for x in 0..width {
+                assert_eq!(pixel(&image, x, 0).3, 0, "{pose} flipped {flip}: cut at the top (column {x})");
+            }
+        }
+    }
+}
+
+#[test]
+fn each_paw_comes_back_to_its_contact_point_every_stroke() {
+    let model = model();
+    let mut player = Player::new(model.clone());
+    assert!(player.set_pose("sitPlay", 0.0, 0.0, Ease::Lin));
+    assert!(player.play("swatUp", 0.0));
+    let tip = |part: &str, at: f64| {
+        let index = model.part(part).unwrap();
+        let (px, py) = model.parts[index].pivot;
+        locate(&model, &player.values(at), index, (px, py + 84.0))
+    };
+    for (part, first) in [("legFN", 1.2), ("legFF", 1.5)] {
+        let (a, b) = (tip(part, first), tip(part, first + 0.6));
+        let gap = ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
+        assert!(gap < 0.5, "{part}: {a:?} then {b:?}");
+        assert!(a.0 < 140.0, "{part} strikes in front of the cat: {a:?}");
+    }
+    let (near, far) = (tip("legFN", 1.2), tip("legFF", 1.5));
+    assert!(((near.0 - far.0).powi(2) + (near.1 - far.1).powi(2)).sqrt() >= 3.0, "two distinct touches: {near:?} {far:?}");
+}
+
 fn framed(pose: &str, flip: bool) -> Pixmap {
     let model = model();
     let painter = Painter::new(builtin::ART, &model).expect("drawing");
@@ -340,7 +386,7 @@ fn framed(pose: &str, flip: bool) -> Pixmap {
 
 #[test]
 fn flipped_in_its_window_the_cat_keeps_its_whole_tail() {
-    for pose in ["stand", "sit", "loaf", "crouch"] {
+    for pose in ["stand", "sit", "loaf", "crouch", "sitPlay", "belly"] {
         let (normal, flipped) = (framed(pose, false), framed(pose, true));
         let (width, height) = (normal.width(), normal.height());
         for y in 0..height {
@@ -460,6 +506,39 @@ fn nearest_ink(pixmap: &Pixmap, x: f32, y: f32, reach: f32) -> f32 {
     nearest
 }
 
+const HEAD_BEFORE: u32 = 216;
+
+fn head_height(model: &Model) -> u32 {
+    let head = model.part("head").unwrap();
+    let descends = |mut index: usize| loop {
+        if index == head {
+            return true;
+        }
+        match model.parts[index].parent {
+            Some(parent) => index = parent,
+            None => return false,
+        }
+    };
+    let mut values = model.pose("sit").unwrap().to_vec();
+    for (index, value) in values.iter_mut().enumerate() {
+        if !descends(index) && model.parts[index].parent.is_some() {
+            value.o = 0.0;
+        }
+    }
+    let painter = Painter::new(builtin::ART, model).unwrap();
+    let mut pixmap = Pixmap::new(900, 900).unwrap();
+    painter.paint(model, &values, &View { scale: 1.0, dx: 250.0, dy: 250.0, flip: false, turn: 0.0 }, &mut pixmap);
+    ink_box(&pixmap).1
+}
+
+#[test]
+fn the_head_is_drawn_at_93_percent_of_its_former_size() {
+    let height = head_height(&model());
+    assert!(height > 100, "the head is drawn: {height} px");
+    let former = HEAD_BEFORE as f32;
+    assert!((former * 0.92..=former * 0.94).contains(&(height as f32)), "head {height} px high, {:.3} of the former {HEAD_BEFORE}", height as f32 / former);
+}
+
 #[test]
 fn the_held_pose_is_taller_and_narrower_than_sitting() {
     let model = model();
@@ -510,7 +589,7 @@ fn the_assembly_looks_like_the_vector_drawing() {
     ];
     for view in views {
         let sprites = painter.sprites(&model, view.scale * 2.0);
-        for pose in ["sit", "stand", "loaf", "wave", "crouch", "held"] {
+        for pose in ["sit", "stand", "loaf", "wave", "crouch", "held", "sitPlay", "belly"] {
             let values = model.pose(pose).unwrap();
             let mut vector = Pixmap::new(280, 300).unwrap();
             painter.paint(&model, values, &view, &mut vector);
@@ -583,4 +662,25 @@ fn the_eyes_look_at_the_point() {
     assert!(y < -3.0 && x.abs() < 3.0, "turned: ({x}, {y})");
     let (x, _) = gaze(&model, &plain, eye, (98.0, 67.5), reach);
     assert!(x > 0.0 && x < 3.5, "very close: ({x})");
+}
+
+#[test]
+fn while_it_juggles_both_eyes_stay_in_place_on_the_face() {
+    let model = model();
+    let mut player = Player::new(model.clone());
+    assert!(player.set_pose("sitPlay", 0.0, 0.0, Ease::Lin));
+    assert!(player.play("swatUp", 0.0));
+    let (eyes, mouth) = (model.part("eyes").unwrap(), model.part("mouth").unwrap());
+    let ((ex, ey), mouth_pivot) = (model.parts[eyes].pivot, model.parts[mouth].pivot);
+    for (side, dx) in [("left", -33.0), ("right", 33.0)] {
+        let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
+        for step in 0..120 {
+            let values = player.values(1.0 + step as f64 * 0.005);
+            let eye = locate(&model, &values, eyes, (ex + dx, ey));
+            let face = locate(&model, &values, mouth, mouth_pivot);
+            low = low.min(eye.1 - face.1);
+            high = high.max(eye.1 - face.1);
+        }
+        assert!(high - low <= 0.5, "the {side} eye moves {} units up and down on the face", high - low);
+    }
 }

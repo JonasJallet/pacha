@@ -482,6 +482,27 @@ fn a_game_without_a_catch_ends_without_a_word() {
 }
 
 #[test]
+fn a_yarn_game_reaches_the_director() {
+    let (fake, brain) = started();
+    advance(&fake, &brain, 12_000.0);
+    brain.send("yarn", json!([true, {"x": 1000, "min": 100, "max": 1200, "scale": 0.5, "left": 0, "right": 1300}])).expect("yarn start");
+    let kinds = |fake: &Rc<RefCell<Fake>>, kind: &str| fake.borrow().cat.iter().filter(|command| command["type"] == kind).count();
+    assert_eq!(kinds(&fake, "yarnPlaying"), 1, "{:?}", fake.borrow().cat);
+    assert!(kinds(&fake, "ball") >= 1, "the ball rolls out: {:?}", fake.borrow().cat);
+    advance(&fake, &brain, 4000.0);
+    brain.send("yarn", json!([false])).expect("yarn end");
+    assert_eq!(kinds(&fake, "yarnPlayed"), 1);
+}
+
+#[test]
+fn the_yarn_command_asks_the_view_to_start() {
+    let (fake, brain) = started();
+    advance(&fake, &brain, 12_000.0);
+    drop_event(&fake, &brain, "1.json", r#"{"pacha":"yarn"}"#);
+    assert!(fake.borrow().views.iter().any(|(method, _)| method == "startYarn"), "{:?}", fake.borrow().views.iter().map(|(method, _)| method.clone()).collect::<Vec<_>>());
+}
+
+#[test]
 fn the_play_command_asks_the_view_to_start() {
     let (fake, brain) = started();
     advance(&fake, &brain, 12_000.0);

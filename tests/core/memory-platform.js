@@ -209,6 +209,7 @@ export function memoryPlatform({registry = true, minimal = false} = {}) {
                 hideBubble: id => view.hidden.push(id),
                 pet: () => view.calls.push('pet'),
                 startPlay: () => view.calls.push('startPlay'),
+                startYarn: () => view.calls.push('startYarn'),
                 resetHome: () => view.calls.push('resetHome'),
                 applySettings: settings => view.calls.push(['applySettings', settings]),
                 applyPrefs: prefs => view.calls.push(['applyPrefs', prefs]),

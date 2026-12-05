@@ -6,12 +6,12 @@ import subprocess
 import sys
 
 USAGE = '''usage: draw.py COMMAND ARGUMENTS
-  write                            write skins/polite from this drawing: patterns/*.svg, cat.svg, rig.json
+  write                            write skins/polite from this drawing: patterns/*.svg, cat.svg, rig.json, yarn.svg
   sheet TARGET.png [POSE ...]      the poses side by side (all of them by default)
   film ANIMATION TARGET.png [--images N] [--pose POSE] [--gif]
                                    an animation frame by frame, --gif also writes TARGET.gif
   demo TARGET.gif                  a short story: it calls, cheers, walks and sleeps
-  gifs FOLDER                      the README animations
+  gifs FOLDER [NAME ...]           the README animations (all of them by default)
   coats TARGET.png [--bare]        every coat with every pattern, plus TARGET-poses.png
   icon FOLDER                      the application icon: pacha.svg and PNGs at 48, 128 and 256
   reference TARGET.json            the reference timeline the program's tests compare against'''
@@ -38,6 +38,11 @@ NOSE_INK = '#c96a7c'
 MOUTH_IN = '#5c2a36'
 TONGUE = '#f08a9c'
 WHITE = '#ffffff'
+YARN_RED = '#d9534f'
+YARN_STRAND = '#a8322e'
+YARN_LIGHT = '#ee8a84'
+YARN_SHADE = '#bf4541'
+YARN_RADIUS = 30
 
 ROLES = ('ink', 'light', 'lightShade', 'main', 'mainShade', 'mainSoft', 'stripe', 'second', 'muzzle', 'eye')
 PATTERNS = ('spots', 'plain', 'tabby', 'siamese', 'tuxedo', 'calico')
@@ -99,7 +104,7 @@ PARTS = {}
 
 
 FAR_FRONT_X = 172
-HEAD_SCALE = 0.92
+HEAD_SCALE = 0.856
 HEAD_PARTS = ('head', 'earL', 'earR', 'eyes', 'lids', 'joy', 'mouth', 'mouthOpen', 'mouthSad')
 
 
@@ -718,6 +723,9 @@ def reference(target):
         (5.4, 'stop', 'walk'), (5.4, 'pose', 'sit', 0.24, 'back'),
         (5.5, 'pose', 'loaf', 0.5, 'inout'), (6.0, 'play', 'snooze'),
         (8.2, 'stop', 'snooze'), (8.2, 'pose', 'sit', 0.35, 'back'), (8.3, 'play', 'blink'),
+        (8.8, 'pose', 'stand', 0.24, 'back'), (9.0, 'play', 'swat'),
+        (9.5, 'pose', 'sitPlay', 0.3, 'out'), (9.8, 'play', 'swatUp'),
+        (10.9, 'stop', 'swatUp'), (10.9, 'pose', 'belly', 0.3, 'out'), (11.2, 'play', 'nibble'),
     ]
     for command in commands:
         at, kind, name = command[:3]
@@ -731,7 +739,7 @@ def reference(target):
                     line.plays[index] = (start, at, played)
     names = order()
     samples = []
-    for step in range(0, 66):
+    for step in range(0, 92):
         at = round(step * 0.137, 3)
         values = line.values(at, shifts=False)
         samples.append({'at': at, 'values': [[round(values[name][key], 5) for key in ('r', 'x', 'y', 'sx', 'sy', 'o')]
@@ -886,6 +894,115 @@ def scene_laser(line, left=170, top=70):
     return 5.4, dot
 
 
+def yarn_pieces(r, angle, clip):
+    line = r * 0.15
+
+    def strand(offset, turn, bend, share):
+        half = math.sqrt(max(r * r - offset * offset, 0)) * share
+        points = [(-half, offset), (0, offset - r * bend), (half, offset)]
+        cos, sin = math.cos(turn), math.sin(turn)
+        (x0, y0), (x1, y1), (x2, y2) = [(x * cos - y * sin, x * sin + y * cos) for x, y in points]
+        return f'M{x0:.2f},{y0:.2f} Q{x1:.2f},{y1:.2f} {x2:.2f},{y2:.2f}'
+
+    def path(d, color, width):
+        return f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{width:.2f}" stroke-linecap="round"/>'
+
+    bands = []
+    for turn, offsets in ((0.0, (-0.52, -0.12, 0.28)), (math.radians(100), (-0.32, 0.08, 0.48))):
+        bands.append(path(' '.join(strand(k * r, angle + turn, 0.33, 0.95) for k in offsets), YARN_RED, r * 0.34))
+        for k in offsets:
+            bands.append(path(strand(k * r, angle + turn, 0.33, 0.95), YARN_STRAND, r * 0.22))
+            bands.append(path(strand((k - 0.03) * r, angle + turn, 0.33, 0.78), YARN_LIGHT, r * 0.07))
+    disc = f'<defs><clipPath id="{clip}"><circle r="{r:.2f}"/></clipPath></defs>'
+    under = f'<circle r="{r * 1.19:.2f}" fill="{WHITE}"/><circle r="{r:.2f}" fill="{YARN_RED}"/>'
+    strands = f'<g clip-path="url(#{clip})">{"".join(bands)}</g>'
+    over = (f'<g clip-path="url(#{clip})"><circle cx="{-r * 0.3:.2f}" cy="{-r * 0.32:.2f}" r="{r * 1.08:.2f}" fill="none" '
+            f'stroke="{YARN_SHADE}" stroke-width="{r * 0.42:.2f}" stroke-opacity="0.55"/></g>'
+            f'<circle r="{r:.2f}" fill="none" stroke="{INK}" stroke-width="{line:.2f}"/>')
+    return disc, under, strands, over
+
+
+def yarn_svg(cx, cy, radius, angle):
+    clip = f'yarn{_serial[0]}-{int(cx * 10)}-{int(cy * 10)}'
+    _serial[0] += 1
+    disc, under, strands, over = yarn_pieces(radius, angle, clip)
+    return f'<g transform="translate({cx:.1f},{cy:.1f})">{disc}{under}{strands}{over}</g>'
+
+
+def yarn_skin():
+    centre = 40
+    disc, under, strands, over = yarn_pieces(YARN_RADIUS, 0.0, 'yarn-disc')
+    groups = ''.join(f'<g id="yarn-{name}" transform="translate({centre},{centre})">{body}</g>'
+                     for name, body in (('under', under), ('strands', strands), ('over', over)))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{2 * centre}" height="{2 * centre}" viewBox="0 0 {2 * centre} {2 * centre}">'
+            f'<g transform="translate({centre},{centre})">{disc}</g>{groups}</svg>')
+
+def locate(values, name, point):
+    chain = []
+    part_name = name
+    while part_name:
+        chain.append(part_name)
+        part_name = PARTS[part_name]['parent']
+    m = (1, 0, 0, 1, 0, 0)
+    for part_name in reversed(chain):
+        m = multiply(m, matrix(PARTS[part_name], values[part_name]))
+    x, y = point
+    return m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]
+
+
+def paw_tip(line, name, at):
+    px, py = PARTS[name]['pivot']
+    return locate(line.values(at, shifts=False), name, (px, py + 84))
+
+
+def scene_yarn(line, left=170, top=70):
+    line.pose(0, 'stand', 0)
+    line.shift(0, 'cat', {'x': 130}, 0)
+    line.play(0.2, 'walk', until=1.2)
+    line.shift(0.2, 'cat', {'x': 0}, 1.0, 'lin')
+    line.play(1.25, 'swat')
+    line.pose(1.9, 'sitPlay', 0.3, 'out')
+    line.play(2.2, 'swatUp', until=5.2)
+    line.pose(5.3, 'stand', 0.3, 'back')
+    line.play(5.7, 'swat')
+    floor = GROUND - YARN_RADIUS
+    near, far = paw_tip(line, 'legFN', 3.4), paw_tip(line, 'legFF', 3.7)
+    contacts = [(near[0] - 4, near[1] - YARN_RADIUS + 6), (far[0] - 4, far[1] - YARN_RADIUS + 6)]
+    hop = 48
+
+    def ease(start, end, t0, t1, at):
+        if at <= t0:
+            return start
+        if at >= t1:
+            return end
+        share = (at - t0) / (t1 - t0)
+        return start + (end - start) * (1 - (1 - share) ** 2)
+
+    def where(at):
+        if at < 1.35:
+            return ease(-60, 40, 0.0, 1.0, at), floor
+        if at < 1.9:
+            return ease(40, 58, 1.35, 1.8, at), floor
+        if at < 2.2:
+            share = (at - 1.9) / 0.3
+            return 58 + (contacts[0][0] - 58) * share, floor + (contacts[0][1] - floor) * share
+        if at < 5.2:
+            beats = (at - 2.2) / 0.3
+            index = int(beats)
+            share = beats - index
+            start, end = contacts[index % 2], contacts[(index + 1) % 2]
+            return start[0] + (end[0] - start[0]) * share, start[1] + (end[1] - start[1]) * share - 4 * hop * share * (1 - share)
+        if at < 5.5:
+            share = (at - 5.2) / 0.3
+            return contacts[0][0] + (58 - contacts[0][0]) * share, contacts[0][1] + (floor - contacts[0][1]) * share * share
+        return ease(58, -140, 5.8, 6.6, at), floor
+
+    def ball(at):
+        x, y = where(at)
+        return yarn_svg(left + x, top + y, YARN_RADIUS, x / YARN_RADIUS)
+    return 6.8, ball
+
+
 def scene_carried(line, left=170, top=200):
     line.pose(0, 'sit', 0)
     line.play(0.3, 'blink')
@@ -912,17 +1029,48 @@ def scene_carried(line, left=170, top=200):
     return 4.4, hand
 
 
+def scene_purr(line, left=170, top=70):
+    line.pose(0, 'sit', 0)
+    line.play(0.25, 'blink')
+    line.pose(0.8, 'happy', 0.18)
+    line.play(0.8, 'purr', until=3.6)
+    line.pose(3.7, 'sit', 0.25)
+    line.play(4.1, 'blink')
+
+    def hand(at):
+        if not 0.4 <= at < 3.5:
+            return ''
+        arrive = Timeline._tween(None, at, 0.4, 0.3, 'out')
+        leave = Timeline._tween(None, at, 3.2, 0.3, 'in')
+        stroke = math.sin(2 * math.pi * (at - 0.7) / 0.9) if at > 0.7 else 0.0
+        x = left + 192 + 46 * stroke
+        y = top + 58 - 70 * (1 - arrive) - 70 * leave
+        ink, skin = '#2a2226', '#fff7f0'
+        fingers = ''.join(f'<rect x="{-42 + 21 * i}" y="-6" width="21" height="34" rx="10" fill="{skin}" stroke="{ink}" stroke-width="5"/>'
+                          for i in range(4))
+        return (f'<g transform="translate({x:.1f},{y:.1f})">'
+                f'<rect x="-46" y="-52" width="92" height="64" rx="26" fill="{skin}" stroke="{ink}" stroke-width="5"/>'
+                f'<ellipse cx="-50" cy="-12" rx="14" ry="22" transform="rotate(-25 -50 -12)" fill="{skin}" stroke="{ink}" stroke-width="5"/>'
+                f'{fingers}</g>')
+    return 4.6, hand
+
 SCENES = {'rest': (scene_rest, 70), 'call': (scene_call, 70), 'joy': (scene_joy, 70),
-          'sleep': (scene_sleep, 70), 'laser': (scene_laser, 70), 'carried': (scene_carried, 200)}
+          'sleep': (scene_sleep, 70), 'laser': (scene_laser, 70), 'carried': (scene_carried, 200),
+          'yarn': (scene_yarn, 70), 'purr': (scene_purr, 70)}
 
 
-def gifs(folder, fps=20, scale=0.5, wide=740):
+def gifs(folder, names=(), fps=20, scale=0.5, wide=740):
     os.makedirs(folder, exist_ok=True)
     moves = load_moves()
+    for name in names:
+        if name not in SCENES:
+            raise SystemExit(f'unknown scene: {name}')
     for name, (scene, top) in SCENES.items():
+        if names and name not in names:
+            continue
         line = Timeline(moves)
         left = (wide - CANVAS[0]) // 2
-        length, overlay = scene(line, left, top) if scene in (scene_laser, scene_carried) else scene(line)
+        length, overlay = scene(line, left, top) if scene in (scene_laser, scene_carried, scene_yarn, scene_purr) else scene(line)
         animate(os.path.join(folder, f'{name}.gif'), line, length, fps, scale, wide, top, overlay, transparent=True)
 
 
@@ -946,13 +1094,15 @@ def main():
         with open(os.path.join(SKIN, 'rig.json'), 'w', encoding='utf-8') as output:
             json.dump(rig, output, indent=1, ensure_ascii=False)
             output.write('\n')
+        with open(os.path.join(SKIN, 'yarn.svg'), 'w', encoding='utf-8') as output:
+            output.write(dress(yarn_skin(), 'taupe') + '\n')
         print(f'{len(PARTS)} parts, {len(PATTERNS)} patterns written to {SKIN}')
     elif command == 'coats':
         coat_sheet(sys.argv[2], bare='--bare' in sys.argv[3:])
     elif command == 'icon':
         icon(sys.argv[2])
     elif command == 'gifs':
-        gifs(sys.argv[2])
+        gifs(sys.argv[2], sys.argv[3:])
     elif command == 'sheet':
         moves = load_moves()
         names = sys.argv[3:] or list(moves['poses'])

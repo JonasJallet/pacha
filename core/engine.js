@@ -537,6 +537,10 @@ export class Engine {
         return [...this._journal];
     }
 
+    get bubbleShown() {
+        return this._shown !== null;
+    }
+
     snapshot() {
         return {
             version: SNAPSHOT_VERSION,

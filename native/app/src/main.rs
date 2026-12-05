@@ -18,6 +18,7 @@ mod monitors;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod shape;
 mod stage;
+mod yarn;
 mod veil;
 mod voice;
 

@@ -20,6 +20,7 @@ const EMBEDDED: &[(&str, &str)] = &[
     ("core/scheduler.js", include_str!("../../../core/scheduler.js")),
     ("core/settings.js", include_str!("../../../core/settings.js")),
     ("core/text.js", include_str!("../../../core/text.js")),
+    ("core/yarn.js", include_str!("../../../core/yarn.js")),
 ];
 
 #[derive(Debug, Clone, Default)]

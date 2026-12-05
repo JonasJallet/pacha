@@ -614,6 +614,43 @@ test('conductor: play and pet gestures are passed on', async () => {
     conductor.stop();
 });
 
+test('conductor: the yarn action and the yarn command ask the view to start the yarn game', async () => {
+    const {platform, conductor, view} = await boot();
+    view.options.onAction({type: 'yarn'});
+    assert.equal(view.calls.filter(call => call === 'startYarn').length, 1, 'from the board');
+    platform.drop(PATHS.events, 'command-1.json', JSON.stringify({pacha: 'yarn'}));
+    await platform.advance(100);
+    assert.equal(view.calls.filter(call => call === 'startYarn').length, 2, 'from the command line');
+    assert.equal(conductor.errors, 0, conductor.lastError ?? '');
+    conductor.stop();
+});
+
+test('conductor: neither starts the yarn game while a bubble is shown', async () => {
+    const {platform, conductor, view} = await boot();
+    platform.drop(PATHS.events, 'command-1.json', JSON.stringify({pacha: 'test'}));
+    await platform.advance(100);
+    assert.deepEqual(kinds(view), ['test']);
+    view.options.onAction({type: 'yarn'});
+    platform.drop(PATHS.events, 'command-2.json', JSON.stringify({pacha: 'yarn'}));
+    await platform.advance(100);
+    assert.ok(!view.calls.includes('startYarn'), JSON.stringify(view.calls));
+    assert.equal(conductor.errors, 0, conductor.lastError ?? '');
+    conductor.stop();
+});
+
+test('conductor: the health report says whether a bubble is shown', async () => {
+    const {platform, conductor} = await boot();
+    platform.drop(PATHS.events, 'command-1.json', JSON.stringify({pacha: 'dump'}));
+    await platform.advance(100);
+    assert.equal(platform.json(PATHS.health).bubble, false);
+    platform.drop(PATHS.events, 'command-2.json', JSON.stringify({pacha: 'test'}));
+    await platform.advance(100);
+    platform.drop(PATHS.events, 'command-3.json', JSON.stringify({pacha: 'dump'}));
+    await platform.advance(100);
+    assert.equal(platform.json(PATHS.health).bubble, true);
+    conductor.stop();
+});
+
 test('conductor: commands dropped by the command line are run', async () => {
     const {platform, conductor, view} = await boot();
     const send = (name, command, argument) =>

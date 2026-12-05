@@ -51,6 +51,8 @@ def main(folder):
                      if blob['cells'] >= 4 and blob['y'] + blob['height'] > TOP_BAR]
             if film['phase'] in ('laser', 'end'):
                 found = [blob for blob in found if blob['width'] > DOT or blob['height'] > DOT]
+            if film['phase'] == 'yarn':
+                found = [blob for blob in found if blob['height'] > DOT]
             if found:
                 if missing and seen_at is not None:
                     longest = max(longest, frame['at'] - seen_at)

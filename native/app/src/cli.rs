@@ -30,6 +30,7 @@ Usage: pacha [COMMAND]
   discreet on|off   no word from the sessions shows on screen
   pet               pets the cat
   play              brings out the laser: the cat chases the red dot (a click stops it)
+  yarn              brings out a ball of yarn: the cat plays on its own (a click on it stops it)
   home              sends the cat back to its corner, after a game took it away
   stop              stops the cat and keeps it from starting again
   start             lifts the stop and starts the cat again
@@ -167,6 +168,26 @@ fn send(paths: &Paths, command: &str, argument: &str) -> i32 {
     3
 }
 
+fn health_report(paths: &Paths) -> Option<Value> {
+    let health = paths.runtime.join("health.json");
+    let before = std::fs::metadata(&health).and_then(|meta| meta.modified()).ok();
+    if send(paths, "dump", "") == 0 {
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(2) && std::fs::metadata(&health).and_then(|meta| meta.modified()).ok() == before {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    std::fs::read_to_string(&health).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok())
+}
+
+fn yarn(paths: &Paths) -> i32 {
+    if !paths.config.join("stop").exists() && paths.running() && health_report(paths).is_some_and(|report| report["bubble"] == true) {
+        eprintln!("A bubble is waiting: answer it or mark it seen, then the cat can play.");
+        return 1;
+    }
+    send(paths, "yarn", "")
+}
+
 fn remember(paths: &Paths, key: &str, value: bool) -> Result<(), String> {
     std::fs::create_dir_all(&paths.config).map_err(|error| error.to_string())?;
     let file = paths.config.join("prefs.json");
@@ -230,15 +251,7 @@ fn status(paths: &Paths, version: &str) -> i32 {
     if !alive {
         return 0;
     }
-    let health = paths.runtime.join("health.json");
-    let before = std::fs::metadata(&health).and_then(|meta| meta.modified()).ok();
-    if send(paths, "dump", "") == 0 {
-        let started = Instant::now();
-        while started.elapsed() < Duration::from_secs(2) && std::fs::metadata(&health).and_then(|meta| meta.modified()).ok() == before {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-    if let Some(report) = std::fs::read_to_string(&health).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()) {
+    if let Some(report) = health_report(paths) {
         println!("  errors:               {}{}", report["errors"], report["lastError"].as_str().map(|error| format!(" (last: {error})")).unwrap_or_default());
         println!("  events received:      {}", report["events"]);
         let sessions = report["view"]["sessions"].as_array().cloned().unwrap_or_default();
@@ -257,6 +270,7 @@ pub fn gesture(paths: &Paths, version: &str, command: &str, args: &[String]) -> 
         "seen" => send(paths, "seen", ""),
         "pet" => send(paths, "pet", ""),
         "play" => send(paths, "play", ""),
+        "yarn" => yarn(paths),
         "home" => send(paths, "home", ""),
         "quiet" => on_off(paths, "quiet", args.first()),
         "discreet" => on_off(paths, "discreet", args.first()),

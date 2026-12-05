@@ -7,7 +7,7 @@ use pacha_lib::builtin;
 use pacha_lib::cat::Cat;
 use pacha_lib::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
 use pacha_lib::desk::{LOCK, Paths};
-use pacha_lib::paint::{BADGE_AT, Painter, Sprites, View, assemble, gaze, locate};
+use pacha_lib::paint::{BADGE_AT, Painter, Sprites, View, assemble, gaze, locate, yarn_layers};
 use pacha_lib::skin::{Ease, Model};
 use pacha_lib::sound;
 use pacha_lib::startup::Startup;
@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 use crate::veil::{After, Veil};
 use crate::voice::Voice;
+use crate::yarn::{BALL_RADIUS, Ball, BallView, ball_rect, ball_view, capped_turn, cat_window, on_screens, paint_ball, spin, yarn_field, yarn_points};
 
 const TOP: f32 = 70.0;
 const RIGHT: f32 = 40.0;
@@ -34,9 +35,28 @@ const GRIP_DISTANCE: f32 = 6.0;
 const GRAVITY: f64 = 2500.0;
 const HELD_EXTRA: f32 = 130.0;
 
-fn offer_refused(offered: bool, commands: &[Value]) -> bool {
-    offered && !commands.iter().any(|command| command["type"] == "playing")
+fn offer_refused(offered: bool, commands: &[Value], accepted: &str) -> bool {
+    offered && !commands.iter().any(|command| command["type"] == accepted)
 }
+
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+fn badge_square(model: &Model, values: &[pacha_lib::skin::Values], view: &View, reach: f32) -> Option<(f32, f32, f32, f32)> {
+    let head = model.part("head")?;
+    let (x, y) = locate(model, values, head, BADGE_AT);
+    let (cx, cy) = (view.x(model, x), view.dy + y * view.scale);
+    let (left, top) = ((cx - reach).max(0.0), (cy - reach).max(0.0));
+    Some((left, top, cx + reach - left, cy + reach - top))
+}
+
+fn ends_the_yarn_game(clicked: bool, on_cat: bool, shaped: bool) -> bool {
+    clicked && (on_cat || !shaped)
+}
+
+fn yarn_look(ball: egui::Pos2, anchor: egui::Pos2, window: egui::Pos2) -> egui::Pos2 {
+    window + (ball - anchor)
+}
+
+
 
 fn grip_after(pressed_at: f64, now: f64, moved: f32) -> bool {
     now - pressed_at >= GRIP_SECONDS - 1e-9 || moved >= GRIP_DISTANCE
@@ -245,6 +265,17 @@ struct Game {
     hand: egui::Pos2,
     abandoned: bool,
 }
+
+struct Yarn {
+    terrain: Terrain,
+    areas: Vec<Area>,
+    origin: f32,
+    motion: Motion,
+    right: bool,
+    ball: Ball,
+}
+
+const BALL_TURN: f32 = 0.5236;
 
 fn stalled(playing: bool, wide: bool, veiled: bool) -> bool {
     playing && !wide && !veiled
@@ -577,6 +608,14 @@ pub fn run(paths: Paths, version: &'static str) -> Result<(), String> {
                 was_wide: false,
                 veil: None,
                 placed_at: None,
+                yarn: None,
+                yarn_offered: None,
+                yarn_wanted: false,
+                yarn_shown: false,
+                ball_angle: 0.0,
+                ball_mark: None,
+                ball_layers: None,
+                ball_view: None,
             }))
         }),
     )
@@ -744,6 +783,14 @@ struct Stage {
     was_wide: bool,
     veil: Option<Veil>,
     placed_at: Option<(i32, i32)>,
+    yarn: Option<Yarn>,
+    yarn_offered: Option<Yarn>,
+    yarn_wanted: bool,
+    yarn_shown: bool,
+    ball_angle: f32,
+    ball_mark: Option<f32>,
+    ball_layers: Option<(f32, [egui::TextureHandle; 3])>,
+    ball_view: Option<BallView>,
 }
 
 const CLOSE_CHOICES: [Option<u32>; 8] = [Some(5000), Some(10000), Some(20000), Some(30000), Some(60000), Some(120000), Some(180000), None];
@@ -886,6 +933,9 @@ impl Stage {
                     if running || self.offered.is_some() {
                         self.report(self.cat.play(None));
                     }
+                    if self.yarn.is_some() || self.yarn_offered.is_some() {
+                        self.report(self.cat.yarn(None));
+                    }
                     if !running {
                         self.resize(ctx, look.window(&self.model));
                     }
@@ -924,6 +974,13 @@ impl Stage {
                 self.menu = false;
                 if self.trace {
                     note(&format!("game: requested{}", if self.safe { " (safe mode: refused)" } else { "" }));
+                }
+            }
+            "startYarn" => {
+                self.yarn_wanted = !self.safe;
+                self.menu = false;
+                if self.trace {
+                    note(&format!("yarn: requested{}", if self.safe { " (safe mode: refused)" } else { "" }));
                 }
             }
             "resetHome" => {
@@ -983,6 +1040,66 @@ impl Stage {
                     }
                 }
             }
+            Some("yarnPlaying") => {
+                if let Some(yarn) = self.yarn_offered.take() {
+                    self.yarn = Some(yarn);
+                    self.ball_angle = 0.0;
+                    self.ball_mark = None;
+                    self.ball_view = None;
+                    self.menu = false;
+                    if self.trace {
+                        note("yarn: started");
+                    }
+                }
+            }
+            Some("ball") => {
+                let trace = self.trace;
+                if let Some(yarn) = self.yarn.as_mut() {
+                    if let Some(points) = command["path"].as_array() {
+                        let path: Vec<(f64, f32, f32)> = points
+                            .iter()
+                            .filter_map(|point| Some((point[0].as_f64()?, point[1].as_f64()? as f32, point[2].as_f64()? as f32)))
+                            .collect();
+                        let seconds = path.last().map_or(0.0, |point| point.0 / 1000.0);
+                        yarn.ball.follow(at, path);
+                        if trace {
+                            note(&format!("ball: rolls for {seconds:.2} s"));
+                        }
+                    }
+                }
+            }
+            Some("yarnPlayed") => {
+                self.yarn_offered = None;
+                if let Some(yarn) = self.yarn.take() {
+                    let size = self.look.window(&self.model);
+                    let scale = self.look.scale(&self.model);
+                    let here = yarn.motion.at(at).0;
+                    if self.trace {
+                        note(&format!("yarn: over, cat at {here:.0}"));
+                    }
+                    let moved = (here - yarn.origin).abs() >= 1.0;
+                    if let Some(home) = moved.then(|| home_after(&yarn.terrain, &yarn.areas, here, MIDDLE * scale, size.x)).flatten() {
+                        self.report(self.cat.action(json!({"type": "home", "screen": home.screen, "fraction": home.fraction})));
+                        self.home = Some(home);
+                    }
+                    self.placed_for = None;
+                }
+            }
+            Some(kind @ ("move" | "leap" | "climb")) if self.yarn.is_some() => {
+                let trace = self.trace;
+                if let Some(yarn) = self.yarn.as_mut() {
+                    let from = yarn.motion.at(at);
+                    let number = |key: &str, default: f32| command[key].as_f64().map_or(default, |value| value as f32);
+                    let to = if kind == "climb" { (from.0, number("y", from.1).max(0.0)) } else { (number("x", from.0), number("y", 0.0).max(0.0)) };
+                    let peak = if kind == "leap" { number("peak", 0.0).max(0.0) } else { 0.0 };
+                    let seconds = command["seconds"].as_f64().unwrap_or(0.0).max(0.0);
+                    yarn.motion = Motion { from, to, peak, start: at, seconds, fall: false };
+                    if trace {
+                        let verb = match kind { "move" => "runs", "leap" => "leaps", _ => "climbs" };
+                        note(&format!("yarn: {verb} from ({:.0}, {:.0}) to ({:.0}, {:.0}) in {seconds:.2} s", from.0, from.1, to.0, to.1));
+                    }
+                }
+            }
             Some(kind @ ("move" | "leap" | "climb")) => {
                 let trace = self.trace;
                 if let Some(game) = self.game.as_mut().filter(|game| !game.over) {
@@ -1019,8 +1136,18 @@ impl Stage {
                 }
             }
             Some("face") => {
-                if let Some(game) = self.game.as_mut() {
-                    game.right = command["right"].as_bool().unwrap_or(false);
+                let right = command["right"].as_bool().unwrap_or(false);
+                if let Some(yarn) = self.yarn.as_mut() {
+                    yarn.right = right;
+                    #[cfg(all(unix, not(target_os = "macos")))]
+                    {
+                        self.shape_at = f64::NEG_INFINITY;
+                    }
+                    if self.trace {
+                        note(&format!("yarn: faces {} at {at:.3} s", if right { "right" } else { "left" }));
+                    }
+                } else if let Some(game) = self.game.as_mut() {
+                    game.right = right;
                 }
             }
             Some("played") => {
@@ -1047,6 +1174,10 @@ impl Stage {
                 }
             }
             Some("pose") => {
+                #[cfg(all(unix, not(target_os = "macos")))]
+                if self.yarn.is_some() {
+                    self.shape_at = f64::NEG_INFINITY;
+                }
                 let ease = command["ease"].as_str().and_then(Ease::parse).unwrap_or(Ease::InOut);
                 let seconds = if self.safe { 0.0 } else { command["seconds"].as_f64().unwrap_or(0.25) };
                 self.player.set_pose(name, at, seconds, ease);
@@ -1069,7 +1200,10 @@ impl Stage {
             Some("hush") => self.voice.hush(),
             _ => {}
         }
-        self.dirty = true;
+        let carried_by_the_window = self.yarn.is_some() && matches!(command["type"].as_str(), Some("move" | "leap" | "climb" | "ball"));
+        if !carried_by_the_window {
+            self.dirty = true;
+        }
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -1157,6 +1291,14 @@ impl Stage {
         let screen = work_screen((origin.x, origin.y), (monitor_size.width, monitor_size.height), insets, scale);
         self.screen_name = Some(area.name.clone());
         self.screen = Some(screen);
+        if self.yarn.as_ref().is_some_and(|yarn| yarn.areas != self.areas) {
+            self.report(self.cat.yarn(None));
+            self.yarn = None;
+            self.yarn_offered = None;
+            if self.trace {
+                note("yarn: the screens changed, the game stops");
+            }
+        }
         if self.game.as_ref().is_some_and(|game| !game.over && game.areas != self.areas) {
             self.report(self.cat.play(None));
             if let Some(game) = self.game.as_mut().filter(|game| game.carried.is_some() || game.falling) {
@@ -1212,26 +1354,15 @@ impl Stage {
         egui::Rect::from_min_size(egui::pos2(rect.left() + left.round(), (base - size.y - y).round()), size + egui::vec2(0.0, extra.round()))
     }
 
-    fn offer_game(&mut self) {
-        let Some(anchor) = self.anchor else {
-            self.note_play("no place yet");
-            return;
-        };
-        let Some(terrain) = terrain(&self.areas) else {
-            self.note_play("no screen");
-            return;
-        };
-        if self.game.is_some() || self.offered.is_some() {
-            self.note_play(if self.game.is_some() { "a game is already there" } else { "an offer is already waiting for its answer" });
-            return;
-        }
+    fn game_field(&self) -> Result<(Terrain, f32, f32, Value), &'static str> {
+        let anchor = self.anchor.ok_or("no place yet")?;
+        let terrain = terrain(&self.areas).ok_or("no screen")?;
         let scale = self.look.scale(&self.model);
         let window = self.look.window(&self.model);
         let here = anchor.left() - terrain.left + MIDDLE * scale;
         let (low, high) = (MIDDLE * scale, terrain.width - (self.model.canvas.0 - MIDDLE + RIGHT) * scale);
         if high - low < window.x {
-            self.note_play("no room to run");
-            return;
+            return Err("no room to run");
         }
         let ground = floor_at(&terrain.floors, here).map_or(0.0, |floor| floor.ground);
         let floors: Vec<Value> = terrain
@@ -1241,6 +1372,52 @@ impl Stage {
             .collect();
         let top = floors.iter().filter_map(|floor| floor["top"].as_f64()).fold(0.0, f64::max);
         let field = json!({"x": here, "min": low, "max": high, "scale": scale, "top": top, "left": 0.0, "right": terrain.width, "floors": floors});
+        Ok((terrain, here, ground, field))
+    }
+
+    fn offer_yarn(&mut self) {
+        let busy = if self.yarn.is_some() || self.game.is_some() {
+            Some("a game is already there")
+        } else if self.yarn_offered.is_some() || self.offered.is_some() {
+            Some("an offer is already waiting for its answer")
+        } else {
+            None
+        };
+        let prepared = match busy {
+            Some(why) => Err(why),
+            None => self.game_field(),
+        };
+        let (terrain, here, ground, mut field) = match prepared {
+            Ok(prepared) => prepared,
+            Err(why) => {
+                if self.trace {
+                    note(&format!("yarn: request dropped, {why}"));
+                }
+                return;
+            }
+        };
+        if let Some(points) = yarn_points(&self.model) {
+            field["yarnPoints"] = yarn_field(&points, self.look.scale(&self.model));
+        }
+        self.yarn_offered = Some(Yarn { terrain, areas: self.areas.clone(), origin: here, motion: Motion::still((here, ground)), right: false, ball: Ball::resting(here, ground) });
+        self.report(self.cat.yarn(Some(field)));
+        if self.trace {
+            note("yarn: offered to the brain");
+        }
+    }
+
+    fn offer_game(&mut self) {
+        if self.anchor.is_some() && terrain(&self.areas).is_some() && (self.game.is_some() || self.offered.is_some()) {
+            self.note_play(if self.game.is_some() { "a game is already there" } else { "an offer is already waiting for its answer" });
+            return;
+        }
+        let (terrain, here, ground, field) = match self.game_field() {
+            Ok(prepared) => prepared,
+            Err(why) => {
+                self.note_play(why);
+                return;
+            }
+        };
         self.offered = Some(Game {
             terrain,
             areas: self.areas.clone(),
@@ -1264,6 +1441,89 @@ impl Stage {
         }
     }
 
+    fn input_shaped(&self) -> bool {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            self.shaper.is_some()
+        }
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        {
+            false
+        }
+    }
+
+    fn ball_center(&self, at: f64) -> Option<egui::Pos2> {
+        let yarn = self.yarn.as_ref()?;
+        let scale = self.look.scale(&self.model);
+        let radius = BALL_RADIUS * scale;
+        let view = self.ball_view.unwrap_or_else(|| ball_view(None, &yarn.terrain, &yarn.ball, at, radius, BELOW * scale));
+        Some(ball_rect(view, radius, &yarn.areas).1)
+    }
+
+    fn ensure_ball_layers(&mut self, ctx: &egui::Context) {
+        let scale = self.look.scale(&self.model) * ctx.pixels_per_point() * 2.0;
+        if self.ball_layers.as_ref().is_some_and(|(done, _)| (done - scale).abs() < 1e-4) {
+            return;
+        }
+        let started = Instant::now();
+        match yarn_layers(builtin::YARN, scale) {
+            Ok(layers) => {
+                let [under, strands, over] = layers.map(|pixmap| {
+                    let size = [pixmap.width() as usize, pixmap.height() as usize];
+                    egui::ColorImage::from_rgba_premultiplied(size, pixmap.data())
+                });
+                let load = |name: &str, image| ctx.load_texture(name, image, egui::TextureOptions::LINEAR);
+                self.ball_layers = Some((scale, [load("ball-under", under), load("ball-strands", strands), load("ball-over", over)]));
+                if self.trace {
+                    note(&format!("ball layers: 3 images at {scale:.2} pixels per unit, painted in {:.1} ms", started.elapsed().as_secs_f64() * 1000.0));
+                }
+            }
+            Err(error) => note(&format!("ball layers: {error}")),
+        }
+    }
+
+    fn yarn_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame, at: f64) {
+        let size = self.look.window(&self.model);
+        let middle = self.view(1.0, at).x(&self.model, MIDDLE);
+        let Some(yarn) = self.yarn.as_ref() else {
+            self.yarn_shown = false;
+            return;
+        };
+        let (x, y) = yarn.motion.at(at);
+        let corner = on_screens(egui::Rect::from_min_size(cat_window(&yarn.terrain, x, y, middle, size), size), &yarn.areas).min;
+        if let Some(window) = frame.winit_window() {
+            let pixels = window.scale_factor();
+            let physical = ((f64::from(corner.x) * pixels).round() as i32, (f64::from(corner.y) * pixels).round() as i32);
+            if self.placed_at != Some(physical) {
+                window.set_outer_position(winit::dpi::PhysicalPosition::new(physical.0, physical.1));
+                self.placed_at = Some(physical);
+            }
+        }
+        self.anchor = Some(egui::Rect::from_min_size(corner, size));
+        let scale = self.look.scale(&self.model);
+        let radius = BALL_RADIUS * scale;
+        let view = ball_view(self.ball_view, &yarn.terrain, &yarn.ball, at, radius, BELOW * scale);
+        let (rect, center) = ball_rect(view, radius, &yarn.areas);
+        self.ball_view = Some(view);
+        let target = spin(yarn.ball.travel(at), radius);
+        self.ball_angle = capped_turn(self.ball_angle, self.ball_mark, target, BALL_TURN);
+        self.ball_mark = Some(target);
+        let angle = self.ball_angle;
+        self.ensure_ball_layers(ctx);
+        let Some(layers) = self.ball_layers.as_ref().map(|(_, layers)| layers.each_ref().map(|layer| layer.id())) else { return };
+        if !self.yarn_shown {
+            self.yarn_shown = true;
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                self.clear_tries = 3;
+            }
+        }
+        let builder = overlay("Pacha").with_inner_size(rect.size()).with_position(rect.min).with_mouse_passthrough(true);
+        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("pacha-yarn"), builder, |ui, _class| {
+            paint_ball(ui.painter(), ui.max_rect().min + (center - rect.min), radius, angle, layers);
+        });
+    }
+
     fn note_play(&self, why: &str) {
         if self.trace {
             note(&format!("game: request dropped, {why}"));
@@ -1275,7 +1535,7 @@ impl Stage {
         if let Some((right, weight)) = self.game.as_ref().and_then(|game| game.lean(at)) {
             return leaning(egui::Pos2::ZERO, egui::Pos2::ZERO, right, weight, scale, self.model.ground).0;
         }
-        View::framed(scale, TOP, RIGHT, self.game.as_ref().is_some_and(|game| game.right))
+        View::framed(scale, TOP, RIGHT, self.game.as_ref().is_some_and(|game| game.right) || self.yarn.as_ref().is_some_and(|yarn| yarn.right))
     }
 
     fn render(&mut self, ctx: &egui::Context, rect: egui::Rect, at: f64) {
@@ -1328,6 +1588,7 @@ impl Stage {
         let view = self.view(1.0, at);
         let mut values = self.player.values(at);
         let dot = self.game.as_ref().filter(|game| !game.over && game.carried.is_none()).and_then(|game| game.dot);
+        let dot = dot.or_else(|| self.ball_center(at).zip(self.anchor).map(|(ball, anchor)| yarn_look(ball, anchor.min, rect.min)));
         if let (Some(dot), Some(eyes)) = (dot, self.model.part("eyes")) {
             let eye = locate(&self.model, &values, eyes, self.model.parts[eyes].pivot);
             let (dx, dy) = gaze(&self.model, &view, eye, (dot.x - rect.min.x, dot.y - rect.min.y), GAZE_REACH);
@@ -1351,6 +1612,13 @@ impl Stage {
     #[cfg(all(unix, not(target_os = "macos")))]
     fn shape(&mut self, frame: &eframe::Frame, density: f32, at: f64) {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let mut extra = Vec::new();
+        if self.state["badge"]["count"].as_u64().is_some_and(|count| count > 0) {
+            let reach = (16.0 * density * (self.look.height / 170.0)).max(12.0);
+            if let Some((left, top, width, height)) = badge_square(&self.model, &self.player.values(at), &self.view(density, at), reach) {
+                extra.push(x11rb::protocol::xproto::Rectangle { x: left as i16, y: top as i16, width: width as u16, height: height as u16 });
+            }
+        }
         let (Some(shaper), Some(pixmap), Some(window)) = (self.shaper.as_mut(), self.pixmap.as_ref(), frame.winit_window()) else { return };
         let id = match window.window_handle().map(|handle| handle.as_raw()) {
             Ok(RawWindowHandle::Xlib(handle)) => handle.window as u32,
@@ -1359,21 +1627,6 @@ impl Stage {
         };
         let size = window.inner_size();
         let size = (size.width, size.height);
-        let mut extra = Vec::new();
-        if self.state["badge"]["count"].as_u64().is_some_and(|count| count > 0) {
-            if let Some(head) = self.model.part("head") {
-                let scale = self.look.scale(&self.model) * density;
-                let (x, y) = locate(&self.model, &self.player.values(at), head, BADGE_AT);
-                let reach = (16.0 * density * (self.look.height / 170.0)).max(12.0);
-                let (cx, cy) = (x * scale, (y + TOP) * scale);
-                extra.push(x11rb::protocol::xproto::Rectangle {
-                    x: (cx - reach).max(0.0) as i16,
-                    y: (cy - reach).max(0.0) as i16,
-                    width: (2.0 * reach) as u16,
-                    height: (2.0 * reach) as u16,
-                });
-            }
-        }
         if let Some(game) = self.game.as_ref().filter(|game| !game.over) {
             let pixels = |value: f32| (value * density).round();
             let rects: Vec<(i16, i16, u16, u16)> = game
@@ -1481,8 +1734,12 @@ impl Stage {
 
     fn start_carry(&mut self, ctx: &egui::Context, pointer: egui::Pos2) {
         let (Some(anchor), Some(terrain)) = (self.anchor, terrain(&self.areas)) else { return };
-        let scale = self.look.scale(&self.model);
-        let x = anchor.left() - terrain.left + MIDDLE * scale;
+        let middle = self.view(1.0, self.time()).x(&self.model, MIDDLE);
+        if self.yarn.take().is_some() && self.trace {
+            note("yarn: the cat is picked up, the game stops");
+        }
+        self.yarn_offered = None;
+        let x = anchor.left() - terrain.left + middle;
         let ground = floor_at(&terrain.floors, x).map_or(0.0, |floor| floor.ground);
         let held = (pointer.x - terrain.left, terrain.top + terrain.base - pointer.y);
         let size = egui::vec2(terrain.width, terrain.height);
@@ -1651,6 +1908,7 @@ impl Stage {
         }
         let mut veil = self.panel_veil.take();
         let (bubble, state, menu, moved) = (self.bubble.clone(), self.state.clone(), self.menu, self.home.is_some());
+        let yarn_allowed = self.bubble.is_none();
         if menu && self.page && self.flag_textures.is_empty() {
             for (code, name) in languages() {
                 if let Some(pixmap) = flags::flag(code, 40) {
@@ -1709,7 +1967,7 @@ impl Stage {
             let mut outcome = if let Some(page) = &page {
                 settings(ui, page, tail_x, texts)
             } else if menu {
-                table(ui, &state, tail_x, moved, texts)
+                table(ui, &state, tail_x, moved, yarn_allowed, texts)
             } else if let Some(bubble) = &bubble {
                 speech(ui, bubble, tail_x, texts)
             } else {
@@ -1856,6 +2114,10 @@ impl Stage {
         if std::mem::take(&mut self.play_wanted) {
             self.offer_game();
         }
+        if std::mem::take(&mut self.yarn_wanted) {
+            self.offer_yarn();
+        }
+        self.yarn_frame(&ctx, frame, at);
         let wide = self.game.as_ref().is_some_and(|game| game.fills(whole.width(), whole.height()));
         if !wide && self.game.as_ref().is_some_and(|game| game.over) {
             self.game = None;
@@ -1959,7 +2221,7 @@ impl Stage {
                 ctx.request_repaint_after(Duration::from_secs_f64((since + GRIP_SECONDS - at).max(0.01)));
             }
         }
-        let rubbed = self.pressed.is_none() && self.rub.track(pointer.map(|position| position.x), at);
+        let rubbed = self.pressed.is_none() && self.yarn.is_none() && self.rub.track(pointer.map(|position| position.x), at);
         if rubbed || (scrolled && at - self.rub.last_pet > 0.4) {
             self.rub.last_pet = at;
             self.report(self.cat.gesture("pet"));
@@ -1978,15 +2240,25 @@ impl Stage {
                 note(if hand { "cursor: hand" } else { "cursor: arrow" });
             }
         }
-        if (response.clicked() || response.secondary_clicked()) && (self.over || on_badge) {
-            self.menu = !self.menu;
-            self.page = false;
-            if self.menu {
-                self.report(self.cat.action(json!({"type": "menuOpened"})));
+        let clicked = response.clicked() || response.secondary_clicked();
+        if self.yarn.is_some() {
+            if ends_the_yarn_game(clicked || response.middle_clicked(), self.over || on_badge, self.input_shaped()) {
+                if self.trace {
+                    note("yarn: click, the game stops");
+                }
+                self.report(self.cat.yarn(None));
             }
-        }
-        if response.middle_clicked() && self.over {
-            self.report(self.cat.action(json!({"type": "play"})));
+        } else {
+            if clicked && (self.over || on_badge) {
+                self.menu = !self.menu;
+                self.page = false;
+                if self.menu {
+                    self.report(self.cat.action(json!({"type": "menuOpened"})));
+                }
+            }
+            if response.middle_clicked() && self.over {
+                self.report(self.cat.action(json!({"type": "play"})));
+            }
         }
 
         if !self.menu {
@@ -2028,7 +2300,8 @@ impl eframe::App for Stage {
         }
         let at = self.time();
         let commands = self.cat.take_commands();
-        let refused = offer_refused(self.offered.is_some(), &commands);
+        let refused = offer_refused(self.offered.is_some(), &commands, "playing");
+        let yarn_refused = offer_refused(self.yarn_offered.is_some(), &commands, "yarnPlaying");
         for command in commands {
             self.apply_command(&command, at, ctx);
         }
@@ -2036,6 +2309,12 @@ impl eframe::App for Stage {
             self.offered = None;
             if self.trace {
                 note("game: the brain did not take the game");
+            }
+        }
+        if yarn_refused {
+            self.yarn_offered = None;
+            if self.trace {
+                note("yarn: the brain did not take the game");
             }
         }
         self.player.prune(at);
@@ -2053,7 +2332,7 @@ impl eframe::App for Stage {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        let gliding = self.game.as_ref().is_some_and(|game| game.gliding(at));
+        let gliding = self.game.as_ref().is_some_and(|game| game.gliding(at)) || self.yarn.as_ref().is_some_and(|yarn| yarn.motion.gliding(at) || yarn.ball.moving(at));
         let fps = if gliding { Some(pacha_lib::anim::DEFAULT_FPS) } else { self.player.wanted_fps(at) };
         if let Some(fps) = fps {
             ctx.request_repaint_after(Duration::from_secs_f32(1.0 / fps));
@@ -2385,7 +2664,7 @@ fn speech(ui: &mut egui::Ui, bubble: &Bubble, tail_x: f32, texts: &Texts) -> Out
     outcome
 }
 
-fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, texts: &Texts) -> Outcome {
+fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, yarn_allowed: bool, texts: &Texts) -> Outcome {
     let mut outcome = Outcome::default();
     let framed = balloon(ui, tail_x, true, |ui| {
         ui.label(egui::RichText::new(texts.get("table.title")).size(12.5).color(MUTED));
@@ -2433,11 +2712,28 @@ fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, texts: &Tex
                 outcome.actions.push(json!({"type": "play"}));
                 outcome.close_menu = true;
             }
-            if ui.button(egui::RichText::new(texts.get("table.allSeen")).size(12.5)).clicked() {
+            let label = texts.get("table.yarn");
+            let button = ui.add_enabled(yarn_allowed, egui::Button::new(egui::RichText::new(&label).size(12.5)));
+            outcome.controls.push((label, button.rect));
+            if button.clicked() {
+                outcome.actions.push(json!({"type": "yarn"}));
+                outcome.close_menu = true;
+            }
+        });
+        ui.horizontal(|ui| {
+            let label = texts.get("table.allSeen");
+            let button = ui.button(egui::RichText::new(&label).size(12.5));
+            outcome.controls.push((label, button.rect));
+            if button.clicked() {
                 outcome.actions.push(json!({"type": "seenAll"}));
             }
-            if moved && ui.button(egui::RichText::new(texts.get("table.home")).size(12.5)).clicked() {
-                outcome.actions.push(json!({"type": "resetHome"}));
+            if moved {
+                let label = texts.get("table.home");
+                let button = ui.button(egui::RichText::new(&label).size(12.5));
+                outcome.controls.push((label, button.rect));
+                if button.clicked() {
+                    outcome.actions.push(json!({"type": "resetHome"}));
+                }
             }
         });
         ui.horizontal(|ui| {
@@ -2817,7 +3113,7 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
 
 #[cfg(test)]
 mod tests {
-    use super::{Bubble, CardLine, PageView, Tone, accepts, allow_enabled, close_step, header_widths, settings, answer_fits, armed, card_view, decision, speech, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, TAIL, TILT_DOWN, TILT_UP, mascot_pixmap, tail_base, tail_points, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, leaning, offer_refused, quota_line, reserved, stalled, startup_note, tilt_toward, wall_placement, work_screen};
+    use super::{Bubble, CardLine, PageView, Tone, PANEL_WIDTH, table, accepts, allow_enabled, close_step, header_widths, settings, answer_fits, armed, card_view, decision, speech, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, TAIL, TILT_DOWN, TILT_UP, mascot_pixmap, tail_base, tail_points, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, leaning, offer_refused, quota_line, reserved, stalled, startup_note, tilt_toward, wall_placement, work_screen, yarn_look, badge_square, ends_the_yarn_game, TOP, RIGHT};
     use pacha_lib::texts::Texts;
     use eframe::egui;
 
@@ -2891,6 +3187,59 @@ mod tests {
         assert!(Prefs::from(&json!({"discreet": true}), &coats).discreet);
         assert!(!Prefs::from(&json!({}), &coats).discreet);
         assert!(Prefs::from(&json!({"outdated": true}), &coats).outdated);
+    }
+
+    fn board(language: &str, yarn_allowed: bool, click: Option<&str>) -> (Vec<(String, egui::Rect)>, Vec<serde_json::Value>) {
+        let texts = Texts::new(language);
+        let ctx = egui::Context::default();
+        let state = serde_json::json!({"sessions": []});
+        let mut controls = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            controls = table(ui, &state, 150.0, true, yarn_allowed, &texts).controls;
+        });
+        output.textures_delta.clear();
+        let mut actions = Vec::new();
+        if let Some(label) = click {
+            let center = controls.iter().find(|(known, _)| known == label).unwrap_or_else(|| panic!("{label} in {controls:?}")).1.center();
+            for pressed in [true, false] {
+                let events = vec![
+                    egui::Event::PointerMoved(center),
+                    egui::Event::PointerButton { pos: center, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::default() },
+                ];
+                let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                    actions.extend(table(ui, &state, 150.0, true, yarn_allowed, &texts).actions);
+                });
+                output.textures_delta.clear();
+            }
+        }
+        (controls, actions)
+    }
+
+    #[test]
+    fn the_board_offers_both_games() {
+        let (controls, _) = board("fr", true, None);
+        for label in ["Jouer au laser", "Jouer à la pelote"] {
+            assert!(controls.iter().any(|(known, _)| known == label), "{label} in {controls:?}");
+        }
+    }
+
+    #[test]
+    fn the_yarn_entry_does_nothing_while_a_bubble_waits() {
+        let (_, allowed) = board("fr", true, Some("Jouer à la pelote"));
+        assert!(allowed.iter().any(|action| action["type"] == "yarn"), "{allowed:?}");
+        let (_, refused) = board("fr", false, Some("Jouer à la pelote"));
+        assert!(!refused.iter().any(|action| action["type"] == "yarn"), "{refused:?}");
+    }
+
+    #[test]
+    fn the_board_fits_its_width_in_every_language() {
+        for language in ["fr", "en", "ja"] {
+            let (controls, _) = board(language, true, None);
+            assert!(controls.len() >= 6, "{language}: {controls:?}");
+            for (label, rect) in &controls {
+                assert!(rect.right() <= PANEL_WIDTH, "{language}: {label} ends at {}", rect.right());
+            }
+        }
     }
 
     #[test]
@@ -3076,10 +3425,52 @@ mod tests {
     fn a_game_refused_by_the_brain_does_not_block_the_next_ones() {
         use serde_json::json;
         let accepted = [json!({"type": "pose", "name": "stand"}), json!({"type": "playing"})];
-        assert!(!offer_refused(true, &accepted));
-        assert!(offer_refused(true, &[json!({"type": "pose", "name": "stand"})]), "no \"playing\": refused");
-        assert!(offer_refused(true, &[]));
-        assert!(!offer_refused(false, &[]), "nothing was offered");
+        assert!(!offer_refused(true, &accepted, "playing"));
+        assert!(offer_refused(true, &[json!({"type": "pose", "name": "stand"})], "playing"), "no \"playing\": refused");
+        assert!(offer_refused(true, &[], "playing"));
+        assert!(!offer_refused(false, &[], "playing"), "nothing was offered");
+    }
+
+    #[test]
+    fn a_yarn_game_refused_by_the_brain_does_not_block_the_next_ones() {
+        use serde_json::json;
+        let accepted = [json!({"type": "pose", "name": "stand"}), json!({"type": "yarnPlaying"})];
+        assert!(!offer_refused(true, &accepted, "yarnPlaying"));
+        assert!(offer_refused(true, &[json!({"type": "playing"})], "yarnPlaying"), "a laser answer is not a yarn answer");
+        assert!(offer_refused(true, &[], "yarnPlaying"));
+        assert!(!offer_refused(false, &[], "yarnPlaying"), "nothing was offered");
+    }
+
+    #[test]
+    fn the_badge_takes_clicks_where_it_is_drawn() {
+        let model = pacha_lib::skin::Model::parse(pacha_lib::builtin::RIG, pacha_lib::builtin::MOVES).unwrap();
+        let values = model.pose("stand").unwrap();
+        let head = model.part("head").unwrap();
+        let (x, y) = pacha_lib::paint::locate(&model, values, head, pacha_lib::paint::BADGE_AT);
+        for flip in [false, true] {
+            let drawn = pacha_lib::paint::View::framed(0.38, TOP, RIGHT, flip);
+            let pixels = pacha_lib::paint::View::framed(0.38 * 2.0, TOP, RIGHT, flip);
+            let spot = (drawn.x(&model, x) * 2.0, (drawn.dy + y * drawn.scale) * 2.0);
+            let (left, top, width, height) = badge_square(&model, values, &pixels, 20.0).unwrap();
+            assert!((left + width / 2.0 - spot.0).abs() < 1.0 && (top + height / 2.0 - spot.1).abs() < 1.0,
+                "flipped {flip}: square at {:?}, badge drawn at {spot:?}", (left + width / 2.0, top + height / 2.0));
+        }
+    }
+
+    #[test]
+    fn where_the_whole_window_takes_clicks_a_click_beside_the_cat_ends_the_yarn_game() {
+        assert!(ends_the_yarn_game(true, false, false), "no input shape: the click is the cat's");
+        assert!(!ends_the_yarn_game(true, false, true), "with an input shape, beside the cat is not the cat");
+        assert!(ends_the_yarn_game(true, true, true));
+        assert!(!ends_the_yarn_game(false, true, false), "no click, no end");
+    }
+
+    #[test]
+    fn the_eyes_look_at_the_ball_during_a_yarn_game() {
+        let look = yarn_look(egui::pos2(1500.0, 740.0), egui::pos2(1300.0, 600.0), egui::pos2(0.0, 0.0));
+        assert_eq!(look, egui::pos2(200.0, 140.0));
+        let shifted = yarn_look(egui::pos2(1500.0, 740.0), egui::pos2(1300.0, 600.0), egui::pos2(4.0, 2.0));
+        assert_eq!(shifted, egui::pos2(204.0, 142.0));
     }
 
     #[test]

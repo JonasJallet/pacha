@@ -111,7 +111,7 @@ export async function run() {
         finish();
         return;
     }
-    GLib.file_set_contents(`${config()}/prefs.json`, JSON.stringify({home: {screen: other.name, fraction: 0.9}}));
+    GLib.file_set_contents(`${config()}/prefs.json`, JSON.stringify({home: {screen: other.name, fraction: 0.9}, hookupAsked: true}));
 
     const log = 'cat-removed.log';
     cat = launch(log);
@@ -158,6 +158,54 @@ export async function run() {
     await sleep(500);
     const trace = readText(`${OUT}/${log}`);
     note('screens seen by the cat during the test', trace.split('\n').filter(line => / screen |placed at/.test(line)).slice(-12));
+
+    const before = readText(`${OUT}/${log}`).length;
+    const lines = () => readText(`${OUT}/${log}`).slice(before);
+    await new Promise(resolve => Gio.Subprocess.new([BINARY, 'yarn'], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
+        .wait_async(null, () => resolve()));
+    const started = await waitFor(() => /yarn: started/.test(lines()), 5000, 'yarn game').then(() => true, () => false);
+    check('a yarn game starts on the two screens', started, lines().split('\n').filter(line => line.includes('yarn')).join(' | '));
+    await sleep(1500);
+    let changedAt = null;
+    const samples = [];
+    const changed = Main.layoutManager.connect('monitors-changed', () => {
+        changedAt ??= GLib.get_monotonic_time() / 1000;
+    });
+    const sampling = global.stage.connect('after-paint', () => {
+        if (changedAt !== null)
+            samples.push({ms: Math.round(GLib.get_monotonic_time() / 1000 - changedAt), windows: ours().map(rectOf)});
+    });
+    try {
+        await applyScreens(x => x === first.x);
+    } catch (error) {
+        check(`screen 2 is turned off during the yarn game (${error.message})`, false);
+    }
+    await waitFor(() => monitorsNow().length === 1, 5000, 'a single screen again').catch(() => {});
+    const ended = await waitFor(() => /yarn: (over|the screens changed)/.test(lines()), 6000, 'yarn game over').then(() => true, () => false);
+    const alone = monitorsNow()[0];
+    await waitFor(() => ours().length === 1 && inside(rectOf(catWindow()), alone), 8000, 'cat on the remaining screen').catch(() => {});
+    await sleep(500);
+    global.stage.disconnect(sampling);
+    Main.layoutManager.disconnect(changed);
+    const centered = rect => {
+        const [x, y] = [rect.x + rect.width / 2, rect.y + rect.height / 2];
+        return x >= alone.x && x <= alone.x + alone.width && y >= alone.y && y <= alone.y + alone.height;
+    };
+    const returned = samples.findIndex(sample => sample.windows.length > 0 && sample.windows.every(centered));
+    const astray = returned < 0 ? [] : samples.slice(returned).filter(sample => !sample.windows.every(centered));
+    note('screen gone during a yarn game', {firstOnTheRemainingScreen: returned < 0 ? null : samples[returned].ms, astray: astray.slice(0, 3)});
+    check('once screen 2 is gone, the cat is on the remaining screen within half a second, and stays there',
+        returned >= 0 && samples[returned].ms <= 500 && astray.length === 0, JSON.stringify({returned: returned < 0 ? null : samples[returned], astray: astray.slice(0, 3)}));
+    await capture('screen-removed-yarn');
+    check('a screen turned off during a yarn game ends it, and the cat sits on the remaining screen',
+        ended && ours().length === 1 && inside(rectOf(catWindow()), alone),
+        JSON.stringify({ended, windows: ours().map(rectOf), alone}));
+    try {
+        await applyScreensBack(first, second);
+    } catch (error) {
+        check(`screen 2 is given back again (${error.message})`, false);
+    }
+    await waitFor(() => monitorsNow().length === 2, 5000, 'two screens again').catch(() => {});
     await stop(cat);
     finish();
 }

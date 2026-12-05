@@ -158,7 +158,7 @@ export async function run() {
         await closePanel();
         const spot = () => {
             const place = rectOf(catWindow());
-            return {x: Math.round(place.x + place.width * 0.42), y: Math.round(place.y + place.height * 0.55)};
+            return {x: Math.round(place.x + place.width * 0.45), y: Math.round(place.y + place.height * 0.7)};
         };
 
         const opened = [];

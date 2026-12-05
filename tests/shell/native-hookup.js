@@ -67,7 +67,7 @@ function controls(log) {
 async function openSettings(log) {
     for (let attempt = 0; attempt < 4 && controls(log)['Réglages'] === undefined; attempt++) {
         const place = rectOf(catWindow());
-        await click(place.x + place.width * 0.42, place.y + place.height * 0.55);
+        await click(place.x + place.width * 0.45, place.y + place.height * 0.7);
         await sleep(700);
     }
     await waitFor(() => panelWindow() !== null && controls(log)['Réglages'] !== undefined, 5000, 'board');
