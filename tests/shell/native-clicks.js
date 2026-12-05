@@ -194,13 +194,13 @@ export async function run() {
         for (let round = 0; round < 2; round++) {
             const at = spot();
             await click(Clutter.BUTTON_PRIMARY, at.x, at.y);
-            await waitFor(() => panel() !== null && control('Jouer au laser') !== null, 3000, 'board').catch(() => {});
+            await waitFor(() => panel() !== null && control('Laser') !== null, 3000, 'board').catch(() => {});
             await sleep(400);
-            const button = control('Jouer au laser');
-            check(`the board has its "Jouer au laser" button (${round + 1})`, button !== null);
+            const button = control('Laser');
+            check(`the board has its "Laser" tile (${round + 1})`, button !== null);
             if (!button)
                 break;
-            check(`"Jouer au laser" starts the game right away (${round + 1})`,
+            check(`"Laser" starts the game right away (${round + 1})`,
                 await starts(`board ${round + 1}`, () => click(Clutter.BUTTON_PRIMARY, button.x, button.y)));
             await sleep(800);
             check(`during the game, the whole strip receives the mouse (${round + 1})`,

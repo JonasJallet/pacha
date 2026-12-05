@@ -25,7 +25,7 @@ You can pet it, play laser with it, let it play with a ball of yarn, and pick it
 </tr>
 <tr>
 <td align="center"><img src="docs/readme/laser.gif" width="250" alt="It chases the red dot"><br><b>It plays laser</b><br><sub>Middle click: it runs, crouches and pounces, across all your screens.</sub></td>
-<td align="center"><img src="docs/readme/yarn.gif" width="250" alt="It swats a ball of yarn, then sits up to juggle it with both paws"><br><b>It plays with yarn</b><br><sub>“Play with yarn” in its board, or <code>pacha yarn</code>: it chases it, swats it, juggles it, while you work.</sub></td>
+<td align="center"><img src="docs/readme/yarn.gif" width="250" alt="It swats a ball of yarn, then sits up to juggle it with both paws"><br><b>It plays with yarn</b><br><sub>The “Yarn” tile in its board, or <code>pacha yarn</code>: it chases it, swats it, juggles it, while you work.</sub></td>
 <td align="center"><img src="docs/readme/carried.gif" width="250" alt="Picked up by the scruff, it dangles, then lands"><br><b>Pick it up</b><br><sub>Click and hold: it dangles by the scruff, let go, it lands on its feet.</sub></td>
 </tr>
 <tr>
@@ -81,15 +81,15 @@ Bubbles come from the shared engine: permission, question, stop on error, end of
 
 | Gesture | Command | Effect |
 | :-- | :-- | :-- |
-| Click on the cat | | The board: sessions, their state, since when, the quota, “Play laser”, “Play with yarn”, “All seen”, “Back to its corner”, then “Settings” and “Quit”. |
+| Click on the cat | | The board: sessions, their state, since when, the quota, “All seen” at the top next to the cross (when a session is waiting to be seen), three tiles “Laser”, “Yarn” and “Its corner” (greyed when it is already there), and at the bottom two round buttons, settings and quit (their name shows on hover). |
 | **Click and hold on the cat** (0.3 s), or press then drag | | **It is picked up**: it dangles by the scruff under a closed hand. Carry it wherever you like, on any screen, let go, it falls to the floor, lands crouched, then sits. Its spot is remembered, screen included. |
 | Rub the cat with the mouse, or scroll on it | `pacha pet` | It purrs. |
-| Middle click, or “Play laser” | `pacha play` | A red dot follows the mouse, on every screen. Its eyes follow the dot. The cat runs along the floor, crouches and pounces (one time in three, higher), a higher dot, it jumps, higher still, near an outer edge, it tries to climb, gets up a little, holds on for a moment then slides down to the floor, and tries again later (a cat cannot climb a wall), far from an edge, it watches it and now and then tries a big jump. From one screen to the next, it jumps the step when the floors are not at the same height. A click ends the game, it ends on its own after 30 s without movement or 2 min of play. It stays where the game took it. |
-| “Play with yarn” | `pacha yarn` | It plays on its own with a ball of yarn at the bottom of your screens: it runs after it, crouches and pounces, swats it, sits up to juggle it between its two front paws, lies flat to nibble it, and now and then sits to watch it. Your desktop stays usable: only the cat takes clicks, the ball lets them through. A click on the cat ends the game, holding it picks it up. A bubble ends the game, and while a bubble is waiting the game does not start (the board entry is greyed, `pacha yarn` says why). Quiet mode does not end it. After about 3 minutes it falls asleep against its ball, until you click it (`yarnAwakeMs`). It stays where the game took it. |
+| Middle click, or the “Laser” tile | `pacha play` | A red dot follows the mouse, on every screen. Its eyes follow the dot. The cat runs along the floor, crouches and pounces (one time in three, higher), a higher dot, it jumps, higher still, near an outer edge, it tries to climb, gets up a little, holds on for a moment then slides down to the floor, and tries again later (a cat cannot climb a wall), far from an edge, it watches it and now and then tries a big jump. From one screen to the next, it jumps the step when the floors are not at the same height. A click ends the game, it ends on its own after 30 s without movement or 2 min of play. It stays where the game took it. |
+| The “Yarn” tile | `pacha yarn` | It plays on its own with a ball of yarn at the bottom of your screens: it runs after it, crouches and pounces, swats it, sits up to juggle it between its two front paws, lies flat to nibble it, and now and then sits to watch it. Your desktop stays usable: only the cat takes clicks, the ball lets them through. A click on the cat ends the game, holding it picks it up. A bubble ends the game, and while a bubble is waiting the game does not start (the tile is greyed, `pacha yarn` says why). Quiet mode does not end it. After about 3 minutes it falls asleep against its ball, until you click it (`yarnAwakeMs`). It stays where the game took it. |
 | “Allow” / “Deny”, or an answer, in a bubble | | Answers Claude Code from the bubble (see above). |
-| “Seen” at the top right of a bubble, or in the board | `pacha seen` (all) | The session leaves the badge. |
-| The cross in the top right corner | | Closes a bubble without “Seen”, the board or the settings page. |
-| “Back to its corner” in the board | `pacha home` | Sends it back to its corner, bottom right of the main screen. |
+| “Seen” at the top right of a bubble or next to a session in the board, “All seen” at the top of the board | `pacha seen` (all) | The session leaves the badge. |
+| The cross in the top right corner | | Closes a bubble without “Seen”, the board or the settings page. The round ‹ at the top left of the settings page goes back to the board. |
+| The “Its corner” tile in the board | `pacha home` | Sends it back to its corner, bottom right of the main screen. |
 | | `pacha quiet on` / `off` | No more bubbles, the badge keeps counting. |
 | “Discreet mode” in the settings | `pacha discreet on` / `off` | No words coming from a session are shown: a permission's command stays hidden until “Show”, and “Allow” waits for it. |
 | | `pacha status` | Whether it is running, whether it is connected to Claude Code, what it sees. |
@@ -110,7 +110,7 @@ On Windows and macOS, it stays on the main screen. There, the cat's whole window
 
 ## Settings
 
-In the cat: “Settings”, in the board. Each choice applies immediately and is kept in `~/.config/pacha/prefs.json`.
+In the cat: the round settings button at the bottom of the board. Each choice applies immediately and is kept in `~/.config/pacha/prefs.json`.
 
 - At the top, the cat's behaviour, one line each with a switch:
   - **Launch at login**: the switch shows what the system will actually do.

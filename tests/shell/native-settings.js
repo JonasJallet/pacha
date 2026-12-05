@@ -308,10 +308,11 @@ async function page() {
         const cargo = readText(`${ROOT}/native/Cargo.toml`).match(/^version = "(.+)"/m)?.[1];
         const version = controls(log)[`version ${cargo}`];
         const back = controls(log)['Retour'];
-        check(`the version (${cargo}) is at the bottom of the page, left of "Retour"`,
-            version !== undefined && back !== undefined && version.x + version.width < back.x &&
-            Math.abs(version.y + version.height / 2 - (back.y + back.height / 2)) <= 4,
-            JSON.stringify({version, back}));
+        const close = controls(log)['Fermer'];
+        check(`the version (${cargo}) is at the bottom of the page, "Retour" at the top left on the line of the cross`,
+            version !== undefined && back !== undefined && close !== undefined && version.y > back.y + 100 && back.x < 30 &&
+            Math.abs(back.y + back.height / 2 - (close.y + close.height / 2)) <= 2,
+            JSON.stringify({version, back, close}));
         await capture('settings-page');
         await clickControl(log, 'Noir');
         await waitFor(() => readText(`${OUT}/${log}`).includes('coat black · pattern spots'), 4000, 'black').catch(() => {});

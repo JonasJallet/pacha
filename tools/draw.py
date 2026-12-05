@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 USAGE = '''usage: draw.py COMMAND ARGUMENTS
-  write                            write skins/polite from this drawing: patterns/*.svg, cat.svg, rig.json, yarn.svg
+  write                            write skins/polite from this drawing: patterns/*.svg, cat.svg, rig.json, yarn.svg, icons.svg
   sheet TARGET.png [POSE ...]      the poses side by side (all of them by default)
   film ANIMATION TARGET.png [--images N] [--pose POSE] [--gif]
                                    an animation frame by frame, --gif also writes TARGET.gif
@@ -922,6 +922,54 @@ def yarn_pieces(r, angle, clip):
     return disc, under, strands, over
 
 
+ICON_WHITE = '#ffffff'
+LASER_RED = '#ff2d2d'
+BASKET, BASKET_RIM, BASKET_CUSHION, BASKET_CAT = '#e7b57a', '#d4975a', '#f2a7a7', '#f8efe7'
+
+
+def icon_pieces():
+    def stroked(d, color=ICON_WHITE, width=1.7):
+        return f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"/>'
+
+    rays = ''.join(f'<line x1="{math.cos(a) * 9.5:.2f}" y1="{math.sin(a) * 9.5:.2f}" x2="{math.cos(a) * 11.2:.2f}" y2="{math.sin(a) * 11.2:.2f}" '
+                   f'stroke="{LASER_RED}" stroke-width="1.4" stroke-linecap="round"/>' for a in (math.radians(d) for d in (-45, 45, 135, 225)))
+    laser = (f'<circle r="7.5" fill="{LASER_RED}" fill-opacity="0.16"/><circle r="4.6" fill="{LASER_RED}" fill-opacity="0.35"/>'
+             f'<circle r="2.8" fill="{LASER_RED}"/>{rays}')
+    disc, _, strands, over = yarn_pieces(8.2, 0.6, 'icon-ball-disc')
+    ball = f'{disc}<circle r="8.2" fill="{YARN_RED}"/>{strands}{over}'
+    k = 0.86
+    line = f'stroke="{INK}" stroke-width="{1.5 * k:.2f}" stroke-linejoin="round" stroke-linecap="round"'
+
+    def at(x, y):
+        return f'{x * k:.2f},{(y + 1.6) * k:.2f}'
+    head = (f'<path d="M{at(-6.6, -7.4)} L{at(-6.3, -13.4)} L{at(-2.4, -10.2)} Z" fill="{BASKET_CAT}" {line}/>'
+            f'<path d="M{at(6.6, -7.4)} L{at(6.3, -13.4)} L{at(2.4, -10.2)} Z" fill="{BASKET_CAT}" {line}/>'
+            f'<path d="M{at(-7.8, -1)} C{at(-7.8, -12.6)} {at(7.8, -12.6)} {at(7.8, -1)} Z" fill="{BASKET_CAT}" {line}/>'
+            f'<path d="M{at(-4.9, -6.0)} q{1.35 * k:.2f},{1.25 * k:.2f} {2.7 * k:.2f},0 M{at(2.2, -6.0)} q{1.35 * k:.2f},{1.25 * k:.2f} {2.7 * k:.2f},0" '
+            f'fill="none" stroke="{INK}" stroke-width="{1.15 * k:.2f}" stroke-linecap="round"/>')
+    weave = f'stroke="{INK}" stroke-width="{1.0 * k:.2f}" stroke-linecap="round"'
+    body = (f'<path d="M{at(-10, -0.5)} L{at(10, -0.5)} L{at(7.6, 8.6)} Q{at(0, 10.6)} {at(-7.6, 8.6)} Z" fill="{BASKET}" {line}/>'
+            f'<path d="M{at(-8.8, 3.4)} L{at(8.8, 3.4)} M{at(-8.1, 6.4)} L{at(8.1, 6.4)}" stroke-opacity="0.45" {weave}/>'
+            f'<path d="M{at(-4.6, 0)} L{at(-3.9, 9.2)} M{at(0, 0)} L{at(0, 9.9)} M{at(4.6, 0)} L{at(3.9, 9.2)}" stroke-opacity="0.3" {weave}/>'
+            f'<rect x="{-11.2 * k:.2f}" y="{(-3 + 1.6) * k:.2f}" width="{22.4 * k:.2f}" height="{3.4 * k:.2f}" rx="{1.6 * k:.2f}" fill="{BASKET_RIM}" {line}/>')
+    corner = head + body
+    seen = stroked('M-9,0.5 l3.6,3.6 l6.4,-7.2') + stroked('M-2,4.1 l0.1,0 l6.9,-7.8')
+    teeth = ''.join(f'<line x1="{math.cos(a) * 6.3:.2f}" y1="{math.sin(a) * 6.3:.2f}" x2="{math.cos(a) * 8.6:.2f}" y2="{math.sin(a) * 8.6:.2f}" '
+                    f'stroke="{ICON_WHITE}" stroke-width="2.6" stroke-linecap="round"/>' for a in (math.radians(d) for d in range(0, 360, 45)))
+    settings = teeth + f'<circle r="5.6" fill="none" stroke="{ICON_WHITE}" stroke-width="1.7"/><circle r="2.2" fill="none" stroke="{ICON_WHITE}" stroke-width="1.7"/>'
+    side = 7 * math.sin(math.radians(35))
+    top = -7 * math.cos(math.radians(35))
+    quit = stroked(f'M{side:.2f},{top:.2f} A7,7 0 1 1 {-side:.2f},{top:.2f}') + stroked('M0,-9 L0,-1.5')
+    check = stroked('M-4.6,0.2 l3.2,3.2 l5.8,-6.4')
+    back = stroked('M2.4,-5 L-2.6,0 L2.4,5', width=1.8)
+    return {'laser': laser, 'ball': ball, 'corner': corner, 'seen': seen, 'settings': settings, 'quit': quit, 'check': check, 'back': back}
+
+
+def icons_skin():
+    groups = ''.join(f'<g id="icon-{name}" transform="translate(12,12)">{body}</g>' for name, body in icon_pieces().items())
+    return f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">{groups}</svg>'
+
+
 def yarn_svg(cx, cy, radius, angle):
     clip = f'yarn{_serial[0]}-{int(cx * 10)}-{int(cy * 10)}'
     _serial[0] += 1
@@ -1096,6 +1144,8 @@ def main():
             output.write('\n')
         with open(os.path.join(SKIN, 'yarn.svg'), 'w', encoding='utf-8') as output:
             output.write(dress(yarn_skin(), 'taupe') + '\n')
+        with open(os.path.join(SKIN, 'icons.svg'), 'w', encoding='utf-8') as output:
+            output.write(dress(icons_skin(), 'taupe') + '\n')
         print(f'{len(PARTS)} parts, {len(PATTERNS)} patterns written to {SKIN}')
     elif command == 'coats':
         coat_sheet(sys.argv[2], bare='--bare' in sys.argv[3:])

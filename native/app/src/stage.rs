@@ -7,7 +7,7 @@ use pacha_lib::builtin;
 use pacha_lib::cat::Cat;
 use pacha_lib::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
 use pacha_lib::desk::{LOCK, Paths};
-use pacha_lib::paint::{BADGE_AT, Painter, Sprites, View, assemble, gaze, locate, yarn_layers};
+use pacha_lib::paint::{BADGE_AT, ICON_IDS, Painter, Sprites, View, assemble, gaze, locate, render_groups, yarn_layers};
 use pacha_lib::skin::{Ease, Model};
 use pacha_lib::sound;
 use pacha_lib::startup::Startup;
@@ -540,6 +540,7 @@ pub fn run(paths: Paths, version: &'static str) -> Result<(), String> {
                 texts: Texts::new("en"),
                 flag_textures: Vec::new(),
                 mascot: None,
+                panel_icons: None,
                 voice,
                 page: false,
                 startup: Startup::from_env(),
@@ -720,6 +721,7 @@ struct Stage {
     texts: Texts,
     flag_textures: Vec<(&'static str, String, egui::TextureHandle)>,
     mascot: Option<(f32, egui::TextureHandle)>,
+    panel_icons: Option<(f32, Vec<egui::TextureHandle>, PanelIcons)>,
     voice: Voice,
     page: bool,
     startup: Startup,
@@ -1909,6 +1911,11 @@ impl Stage {
         let mut veil = self.panel_veil.take();
         let (bubble, state, menu, moved) = (self.bubble.clone(), self.state.clone(), self.menu, self.home.is_some());
         let yarn_allowed = self.bubble.is_none();
+        let icon_scale = icon_scale(ctx.pixels_per_point());
+        if self.panel_icons.as_ref().is_none_or(|(scale, _, _)| (*scale - icon_scale).abs() > 1e-3) {
+            self.panel_icons = panel_icons(ctx, icon_scale).map(|(handles, icons)| (icon_scale, handles, icons));
+        }
+        let icons = self.panel_icons.as_ref().map(|(_, _, icons)| *icons);
         if menu && self.page && self.flag_textures.is_empty() {
             for (code, name) in languages() {
                 if let Some(pixmap) = flags::flag(code, 40) {
@@ -1964,12 +1971,12 @@ impl Stage {
                     note(&format!("panel at {clock:.3} s: {line}"));
                 }
             }
-            let mut outcome = if let Some(page) = &page {
-                settings(ui, page, tail_x, texts)
-            } else if menu {
-                table(ui, &state, tail_x, moved, yarn_allowed, texts)
-            } else if let Some(bubble) = &bubble {
-                speech(ui, bubble, tail_x, texts)
+            let mut outcome = if let (Some(page), Some(icons)) = (&page, icons.as_ref()) {
+                settings(ui, page, tail_x, texts, icons)
+            } else if let (true, Some(icons)) = (menu, icons.as_ref()) {
+                table(ui, &state, tail_x, moved, yarn_allowed, texts, icons)
+            } else if let (Some(bubble), Some(icons)) = (&bubble, icons.as_ref()) {
+                speech(ui, bubble, tail_x, texts, icons)
             } else {
                 Outcome::default()
             };
@@ -2384,6 +2391,8 @@ struct Framed {
     height: f32,
     cross: egui::Rect,
     closed: bool,
+    back: egui::Rect,
+    went_back: bool,
 }
 
 fn tail_base(frame: egui::Rect) -> f32 {
@@ -2396,7 +2405,7 @@ fn tail_points(frame: egui::Rect, tail_x: f32) -> [egui::Pos2; 3] {
     [egui::pos2(x - 9.0, base - 3.0), egui::pos2(x + 9.0, base - 3.0), egui::pos2(x + 3.0, base + TAIL)]
 }
 
-fn balloon(ui: &mut egui::Ui, tail_x: f32, closable: bool, content: impl FnOnce(&mut egui::Ui)) -> Framed {
+fn balloon(ui: &mut egui::Ui, tail_x: f32, closable: bool, back: Option<egui::TextureId>, content: impl FnOnce(&mut egui::Ui)) -> Framed {
     let frame = egui::Frame::new()
         .fill(PAPER)
         .stroke(egui::Stroke::new(1.5, INK))
@@ -2419,32 +2428,38 @@ fn balloon(ui: &mut egui::Ui, tail_x: f32, closable: bool, content: impl FnOnce(
     painter.line_segment([edge(right), tip], egui::Stroke::new(1.5, INK));
     let height = response.rect.height() + TAIL + 2.0;
     if !closable {
-        return Framed { height, cross: egui::Rect::NOTHING, closed: false };
+        return Framed { height, cross: egui::Rect::NOTHING, closed: false, back: egui::Rect::NOTHING, went_back: false };
     }
-    let cross = egui::Rect::from_center_size(egui::pos2(response.rect.right() - 20.0, response.rect.top() + 19.0), egui::vec2(22.0, 22.0));
+    let cross = egui::Rect::from_center_size(egui::pos2(response.rect.right() - CROSS_INSET, response.rect.top() + CROSS_DROP), egui::vec2(22.0, 22.0));
     let clicked = ui.interact(cross, ui.scope_id().with("close"), egui::Sense::click());
     let painter = ui.painter();
-    if clicked.hovered() {
-        painter.circle_filled(cross.center(), 11.0, egui::Color32::from_gray(232));
-    }
+    painter.circle_filled(cross.center(), 11.0, if clicked.hovered() { PILL_HOVER } else { PILL });
     let (arm, color) = (4.5, if clicked.hovered() { INK } else { MUTED });
     let center = cross.center();
     painter.line_segment([center + egui::vec2(-arm, -arm), center + egui::vec2(arm, arm)], egui::Stroke::new(1.8, color));
     painter.line_segment([center + egui::vec2(-arm, arm), center + egui::vec2(arm, -arm)], egui::Stroke::new(1.8, color));
-    Framed { height, cross, closed: clicked.clicked() }
+    let (back, went_back) = match back {
+        Some(chevron) => {
+            let spot = egui::Rect::from_center_size(egui::pos2(response.rect.left() + CROSS_INSET, response.rect.top() + CROSS_DROP), egui::vec2(22.0, 22.0));
+            let pressed = ui.interact(spot, ui.scope_id().with("back"), egui::Sense::click());
+            let painter = ui.painter();
+            painter.circle_filled(spot.center(), 11.0, if pressed.hovered() { PILL_HOVER } else { PILL });
+            draw_icon(painter, chevron, spot.center(), 15.0, if pressed.hovered() { INK } else { MUTED });
+            (spot, pressed.clicked())
+        }
+        None => (egui::Rect::NOTHING, false),
+    };
+    Framed { height, cross, closed: clicked.clicked(), back, went_back }
 }
 
-fn pill(ui: &mut egui::Ui, label: &str) -> egui::Response {
+fn pill(ui: &mut egui::Ui, label: &str, check: egui::TextureId) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(12.0), INK);
     let size = egui::vec2(galley.size().x + 32.0, 22.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let painter = ui.painter();
     painter.rect_filled(rect, 11.0, if response.hovered() { PILL_HOVER } else { PILL });
-    painter.galley(egui::pos2(rect.left() + 9.0, rect.center().y - galley.size().y / 2.0), galley, INK);
-    let center = egui::pos2(rect.right() - 12.0, rect.center().y);
-    let arm = 3.0;
-    painter.line_segment([center + egui::vec2(-arm, -arm), center + egui::vec2(arm, arm)], egui::Stroke::new(1.4, MUTED));
-    painter.line_segment([center + egui::vec2(-arm, arm), center + egui::vec2(arm, -arm)], egui::Stroke::new(1.4, MUTED));
+    draw_icon(painter, check, egui::pos2(rect.left() + 13.0, rect.center().y), 15.0, INK);
+    painter.galley(egui::pos2(rect.left() + 23.0, rect.center().y - galley.size().y / 2.0), galley, INK);
     response
 }
 
@@ -2558,17 +2573,17 @@ fn card(ui: &mut egui::Ui, bubble: &Bubble, decision: &Decision, texts: &Texts, 
     });
 }
 
-fn speech(ui: &mut egui::Ui, bubble: &Bubble, tail_x: f32, texts: &Texts) -> Outcome {
+fn speech(ui: &mut egui::Ui, bubble: &Bubble, tail_x: f32, texts: &Texts, icons: &PanelIcons) -> Outcome {
     let mut outcome = Outcome::default();
     let (now, pressed_now) = ui.input(|input| (input.time, input.pointer.primary_pressed().then_some(input.time)));
     outcome.bubble_pressed = pressed_now;
     let ready = armed(bubble.armed_since, now);
     let pressed_in_time = accepts(pressed_now.or(bubble.pressed_at), bubble.armed_since);
-    let framed = balloon(ui, tail_x, !bubble.actions, |ui| {
+    let framed = balloon(ui, tail_x, !bubble.actions, None, |ui| {
         if bubble.actions {
             let seen = texts.get("bubble.seen");
             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 22.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let response = pill(ui, &seen);
+                let response = pill(ui, &seen, icons.check);
                 outcome.controls.push((seen.clone(), response.rect));
                 if response.clicked_by(egui::PointerButton::Primary) {
                     outcome.actions.push(match &bubble.session {
@@ -2664,11 +2679,126 @@ fn speech(ui: &mut egui::Ui, bubble: &Bubble, tail_x: f32, texts: &Texts) -> Out
     outcome
 }
 
-fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, yarn_allowed: bool, texts: &Texts) -> Outcome {
+#[derive(Debug, Clone, Copy)]
+struct PanelIcons {
+    laser: egui::TextureId,
+    ball: egui::TextureId,
+    corner: egui::TextureId,
+    seen: egui::TextureId,
+    settings: egui::TextureId,
+    quit: egui::TextureId,
+    check: egui::TextureId,
+    back: egui::TextureId,
+}
+
+fn panel_icons(ctx: &egui::Context, scale: f32) -> Option<(Vec<egui::TextureHandle>, PanelIcons)> {
+    let handles: Vec<egui::TextureHandle> = render_groups(builtin::ICONS, &ICON_IDS, scale)
+        .ok()?
+        .into_iter()
+        .zip(ICON_IDS)
+        .map(|(pixmap, id)| {
+            let image = egui::ColorImage::from_rgba_premultiplied([pixmap.width() as usize, pixmap.height() as usize], pixmap.data());
+            ctx.load_texture(id, image, egui::TextureOptions::LINEAR)
+        })
+        .collect();
+    let id = |index: usize| handles.get(index).map(|handle| handle.id());
+    let icons = PanelIcons { laser: id(0)?, ball: id(1)?, corner: id(2)?, seen: id(3)?, settings: id(4)?, quit: id(5)?, check: id(6)?, back: id(7)? };
+    Some((handles, icons))
+}
+
+fn icon_scale(ppp: f32) -> f32 {
+    2.0 * ppp * 18.0 / 24.0
+}
+
+fn tile_tips(texts: &Texts, yarn_allowed: bool, moved: bool) -> [String; 3] {
+    [
+        format!("{} · {}", texts.get("table.play"), texts.get("table.middleClick")),
+        texts.get(if yarn_allowed { "table.yarn" } else { "table.bubbleWaits" }),
+        texts.get(if moved { "table.home" } else { "table.atHome" }),
+    ]
+}
+
+const CROSS_INSET: f32 = 20.0;
+const CROSS_DROP: f32 = 25.5;
+const CROSS_ROOM: f32 = 21.0;
+const TILE_HEIGHT: f32 = 34.0;
+const ROUND: f32 = 28.0;
+const FADED: f32 = 0.38;
+
+fn draw_icon(painter: &egui::Painter, texture: egui::TextureId, center: egui::Pos2, size: f32, tint: egui::Color32) {
+    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    painter.image(texture, egui::Rect::from_center_size(center, egui::vec2(size, size)), uv, tint);
+}
+
+fn seen_pill(ui: &mut egui::Ui, label: &str, icon: egui::TextureId) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(12.0), INK).size().x + 36.0, 22.0), egui::Sense::click());
+    let hovered = response.hovered();
+    let galley = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(12.0), if hovered { INK } else { MUTED });
+    let painter = ui.painter();
+    painter.rect_filled(rect, 11.0, if hovered { PILL_HOVER } else { PILL });
+    draw_icon(painter, icon, egui::pos2(rect.left() + 14.0, rect.center().y), 15.0, if hovered { INK } else { MUTED });
+    painter.galley(egui::pos2(rect.left() + 25.0, rect.center().y - galley.size().y / 2.0), galley, if hovered { INK } else { MUTED });
+    response
+}
+
+fn small_pill(ui: &mut egui::Ui, label: &str, check: egui::TextureId) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(11.5), INK);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(galley.size().x + 24.0, 18.0), egui::Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 9.0, if response.hovered() { PILL_HOVER } else { PILL });
+    draw_icon(painter, check, egui::pos2(rect.left() + 10.0, rect.center().y), 12.0, INK);
+    painter.galley(egui::pos2(rect.left() + 18.0, rect.center().y - galley.size().y / 2.0), galley, INK);
+    response
+}
+
+fn tile(ui: &mut egui::Ui, width: f32, label: &str, icon: egui::TextureId, enabled: bool, tip: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, TILE_HEIGHT), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    let painter = ui.painter();
+    let hovered = enabled && response.hovered();
+    let fade = |color: egui::Color32| if enabled { color } else { color.gamma_multiply(FADED) };
+    painter.rect_filled(rect, 10.0, fade(if hovered { PILL_HOVER } else { CARD_FILL }));
+    painter.rect_stroke(rect, 10.0, egui::Stroke::new(1.0, fade(CARD_EDGE)), egui::StrokeKind::Inside);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(12.0), fade(INK));
+    let start = rect.center().x - (18.0 + 6.0 + galley.size().x) / 2.0;
+    draw_icon(painter, icon, egui::pos2(start + 9.0, rect.center().y), 18.0, fade(egui::Color32::WHITE));
+    painter.galley(egui::pos2(start + 24.0, rect.center().y - galley.size().y / 2.0), galley, fade(INK));
+    response.on_hover_text(tip)
+}
+
+fn round_button(ui: &mut egui::Ui, icon: egui::TextureId, warn: bool, tip: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ROUND, ROUND), egui::Sense::click());
+    let painter = ui.painter();
+    let hovered = response.hovered();
+    let (fill, tint) = match (hovered, warn) {
+        (false, _) => (PAPER, MUTED),
+        (true, false) => (PILL, INK),
+        (true, true) => (QUIT_FILL, QUIT),
+    };
+    painter.circle_filled(rect.center(), ROUND / 2.0, fill);
+    painter.circle_stroke(rect.center(), ROUND / 2.0 - 0.5, egui::Stroke::new(1.0, CARD_EDGE));
+    draw_icon(painter, icon, rect.center(), 17.0, tint);
+    response.on_hover_text(tip)
+}
+
+fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, yarn_allowed: bool, texts: &Texts, icons: &PanelIcons) -> Outcome {
     let mut outcome = Outcome::default();
-    let framed = balloon(ui, tail_x, true, |ui| {
-        ui.label(egui::RichText::new(texts.get("table.title")).size(12.5).color(MUTED));
+    let framed = balloon(ui, tail_x, true, None, |ui| {
         let sessions = state["sessions"].as_array().cloned().unwrap_or_default();
+        let unseen = |session: &Value| session["seen"] == false && matches!(session["state"].as_str(), Some("permission" | "question" | "failed" | "done"));
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.label(egui::RichText::new(texts.get("table.title")).size(12.5).color(MUTED));
+            if sessions.iter().any(unseen) {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(CROSS_ROOM);
+                    let label = texts.get("table.allSeen");
+                    let response = seen_pill(ui, &label, icons.seen);
+                    outcome.controls.push((label, response.rect));
+                    if response.clicked() {
+                        outcome.actions.push(json!({"type": "seenAll"}));
+                    }
+                });
+            }
+        });
         if sessions.is_empty() {
             ui.label(egui::RichText::new(texts.get("table.empty")).size(14.0).color(INK));
         }
@@ -2690,8 +2820,7 @@ fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, yarn_allowe
                 ui.add_space(21.0);
                 let label = format!("{} · {}", session["label"].as_str().unwrap_or(""), session["sinceText"].as_str().unwrap_or(""));
                 ui.label(egui::RichText::new(label).size(12.0).color(MUTED));
-                let unseen = session["seen"] == false && matches!(session["state"].as_str(), Some("permission" | "question" | "failed" | "done"));
-                if unseen && ui.small_button(texts.get("bubble.seen")).clicked() {
+                if unseen(session) && small_pill(ui, &texts.get("bubble.seen"), icons.check).clicked() {
                     outcome.actions.push(json!({"type": "seen", "sessionId": session["id"]}));
                 }
             });
@@ -2703,56 +2832,52 @@ fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, yarn_allowe
         if let Some(line) = quota_line(texts, state["quota"]["fiveHour"]["pct"].as_f64(), state["quota"]["sevenDay"]["pct"].as_f64()) {
             ui.label(egui::RichText::new(line).size(12.0).color(MUTED));
         }
-        ui.separator();
+        let (rule, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 9.0), egui::Sense::hover());
+        ui.painter().hline(rule.x_range(), rule.center().y, egui::Stroke::new(1.0, CARD_EDGE));
         ui.horizontal(|ui| {
-            let label = texts.get("table.play");
-            let button = ui.button(egui::RichText::new(&label).size(12.5));
-            outcome.controls.push((label, button.rect));
-            if button.clicked() {
-                outcome.actions.push(json!({"type": "play"}));
-                outcome.close_menu = true;
-            }
-            let label = texts.get("table.yarn");
-            let button = ui.add_enabled(yarn_allowed, egui::Button::new(egui::RichText::new(&label).size(12.5)));
-            outcome.controls.push((label, button.rect));
-            if button.clicked() {
-                outcome.actions.push(json!({"type": "yarn"}));
-                outcome.close_menu = true;
-            }
-        });
-        ui.horizontal(|ui| {
-            let label = texts.get("table.allSeen");
-            let button = ui.button(egui::RichText::new(&label).size(12.5));
-            outcome.controls.push((label, button.rect));
-            if button.clicked() {
-                outcome.actions.push(json!({"type": "seenAll"}));
-            }
-            if moved {
-                let label = texts.get("table.home");
-                let button = ui.button(egui::RichText::new(&label).size(12.5));
-                outcome.controls.push((label, button.rect));
-                if button.clicked() {
-                    outcome.actions.push(json!({"type": "resetHome"}));
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let width = (ui.available_width() - 12.0) / 3.0;
+            let [laser_tip, yarn_tip, corner_tip] = tile_tips(texts, yarn_allowed, moved);
+            let tiles = [
+                (texts.get("table.laser"), icons.laser, true, laser_tip, json!({"type": "play"}), true),
+                (texts.get("table.ball"), icons.ball, yarn_allowed, yarn_tip, json!({"type": "yarn"}), true),
+                (texts.get("table.corner"), icons.corner, moved, corner_tip, json!({"type": "resetHome"}), false),
+            ];
+            for (label, icon, enabled, tip, action, closes) in tiles {
+                let response = tile(ui, width, &label, icon, enabled, &tip);
+                outcome.controls.push((label, response.rect));
+                if enabled && response.clicked() {
+                    outcome.actions.push(action);
+                    outcome.close_menu |= closes;
                 }
             }
         });
+        ui.add_space(2.0);
         ui.horizontal(|ui| {
-            let label = texts.get("table.settings");
-            let button = ui.button(egui::RichText::new(&label).size(12.5));
-            outcome.controls.push((label, button.rect));
-            if button.clicked() {
-                outcome.settings = true;
+            if let Some(health) = state["health"].as_str() {
+                ui.vertical(|ui| {
+                    ui.set_max_width(ui.available_width() - 2.0 * ROUND - 6.0 - 8.0);
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    for line in health.split(" · ") {
+                        ui.label(egui::RichText::new(line).size(10.5).color(MUTED));
+                    }
+                });
             }
-            let label = texts.get("table.quit");
-            let button = ui.add(egui::Button::new(egui::RichText::new(&label).size(12.5).color(QUIT)).fill(QUIT_FILL));
-            outcome.controls.push((label, button.rect));
-            if button.clicked() {
-                outcome.quit = true;
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let (settings_label, quit_label) = (texts.get("table.settings"), texts.get("table.quit"));
+                let quit = round_button(ui, icons.quit, true, &quit_label);
+                let settings = round_button(ui, icons.settings, false, &settings_label);
+                outcome.controls.push((settings_label, settings.rect));
+                outcome.controls.push((quit_label, quit.rect));
+                if settings.clicked() {
+                    outcome.settings = true;
+                }
+                if quit.clicked() {
+                    outcome.quit = true;
+                }
+            });
         });
-        if let Some(health) = state["health"].as_str() {
-            ui.label(egui::RichText::new(health).size(10.5).color(MUTED));
-        }
     });
     outcome.height = framed.height;
     outcome.controls.push((texts.get("common.close"), framed.cross));
@@ -2947,11 +3072,14 @@ fn rule(ui: &mut egui::Ui) {
     ui.painter().rect_filled(rect, 0.0, RULE);
 }
 
-fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> Outcome {
+fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts, icons: &PanelIcons) -> Outcome {
     let mut outcome = Outcome::default();
     let text = |label: &str| egui::RichText::new(label).size(12.5).color(INK);
-    let framed = balloon(ui, tail_x, true, |ui| {
-        ui.label(egui::RichText::new(texts.get("settings.title")).size(14.5).strong().color(INK));
+    let framed = balloon(ui, tail_x, true, Some(icons.back), |ui| {
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.add_space(22.0);
+            ui.label(egui::RichText::new(texts.get("settings.title")).size(14.5).strong().color(INK));
+        });
         ui.add_space(2.0);
         egui::Frame::new().fill(GROUP).corner_radius(10).inner_margin(egui::Margin::symmetric(10, 0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -3090,20 +3218,16 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
         ui.add_space(2.0);
         let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
         ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let label = texts.get("settings.back");
-            let response = ui.button(text(&label));
-            outcome.controls.push((label, response.rect));
-            if response.clicked() {
-                outcome.back = true;
-            }
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                let label = egui::RichText::new(format!("Pacha {}", view.version)).size(10.5).italics().color(MUTED);
-                let response = ui.label(label);
-                outcome.controls.push((format!("version {}", view.version), response.rect));
-            });
+            let label = egui::RichText::new(format!("Pacha {}", view.version)).size(10.5).italics().color(MUTED);
+            let response = ui.label(label);
+            outcome.controls.push((format!("version {}", view.version), response.rect));
         });
     });
     outcome.height = framed.height;
+    outcome.controls.push((texts.get("settings.back"), framed.back));
+    if framed.went_back {
+        outcome.back = true;
+    }
     outcome.controls.push((texts.get("common.close"), framed.cross));
     if framed.closed {
         outcome.close_menu = true;
@@ -3113,7 +3237,7 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts) -> O
 
 #[cfg(test)]
 mod tests {
-    use super::{Bubble, CardLine, PageView, Tone, PANEL_WIDTH, table, accepts, allow_enabled, close_step, header_widths, settings, answer_fits, armed, card_view, decision, speech, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, TAIL, TILT_DOWN, TILT_UP, mascot_pixmap, tail_base, tail_points, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, leaning, offer_refused, quota_line, reserved, stalled, startup_note, tilt_toward, wall_placement, work_screen, yarn_look, badge_square, ends_the_yarn_game, TOP, RIGHT};
+    use super::{Bubble, CardLine, PageView, Tone, PANEL_WIDTH, panel_icons, icon_scale, tile_tips, table, accepts, allow_enabled, close_step, header_widths, settings, answer_fits, armed, card_view, decision, speech, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, TAIL, TILT_DOWN, TILT_UP, mascot_pixmap, tail_base, tail_points, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, leaning, offer_refused, quota_line, reserved, stalled, startup_note, tilt_toward, wall_placement, work_screen, yarn_look, badge_square, ends_the_yarn_game, TOP, RIGHT};
     use pacha_lib::texts::Texts;
     use eframe::egui;
 
@@ -3139,8 +3263,9 @@ mod tests {
         let ctx = egui::Context::default();
         let mut labels = Vec::new();
         let mut height = 0.0;
+        let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let outcome = speech(ui, bubble, 150.0, &texts);
+            let outcome = speech(ui, bubble, 150.0, &texts, &icons);
             labels = outcome.controls.iter().map(|(label, _)| label.clone()).collect();
             height = outcome.height;
         });
@@ -3163,14 +3288,19 @@ mod tests {
     }
 
     fn page_controls(view: &PageView) -> Vec<String> {
+        page_rects(view).into_iter().map(|(label, _)| label).collect()
+    }
+
+    fn page_rects(view: &PageView) -> Vec<(String, egui::Rect)> {
         let texts = Texts::new("fr");
         let ctx = egui::Context::default();
-        let mut labels = Vec::new();
+        let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+        let mut rects = Vec::new();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            labels = settings(ui, view, 150.0, &texts).controls.into_iter().map(|(label, _)| label).collect();
+            rects = settings(ui, view, 150.0, &texts, &icons).controls;
         });
         output.textures_delta.clear();
-        labels
+        rects
     }
 
     #[test]
@@ -3189,13 +3319,14 @@ mod tests {
         assert!(Prefs::from(&json!({"outdated": true}), &coats).outdated);
     }
 
-    fn board(language: &str, yarn_allowed: bool, click: Option<&str>) -> (Vec<(String, egui::Rect)>, Vec<serde_json::Value>) {
+    fn board(language: &str, yarn_allowed: bool, moved: bool, sessions: serde_json::Value, click: Option<&str>) -> (Vec<(String, egui::Rect)>, Vec<serde_json::Value>) {
         let texts = Texts::new(language);
         let ctx = egui::Context::default();
-        let state = serde_json::json!({"sessions": []});
+        let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+        let state = serde_json::json!({"sessions": sessions});
         let mut controls = Vec::new();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            controls = table(ui, &state, 150.0, true, yarn_allowed, &texts).controls;
+            controls = table(ui, &state, 150.0, moved, yarn_allowed, &texts, &icons).controls;
         });
         output.textures_delta.clear();
         let mut actions = Vec::new();
@@ -3207,7 +3338,7 @@ mod tests {
                     egui::Event::PointerButton { pos: center, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::default() },
                 ];
                 let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
-                    actions.extend(table(ui, &state, 150.0, true, yarn_allowed, &texts).actions);
+                    actions.extend(table(ui, &state, 150.0, moved, yarn_allowed, &texts, &icons).actions);
                 });
                 output.textures_delta.clear();
             }
@@ -3215,27 +3346,184 @@ mod tests {
         (controls, actions)
     }
 
+    fn waiting() -> serde_json::Value {
+        serde_json::json!([{"id": "s1", "name": "Billing API", "state": "permission", "seen": false, "label": "Permission", "sinceText": "12 s"}])
+    }
+
+    fn board_shapes(state: serde_json::Value, yarn_allowed: bool, moved: bool) -> (Vec<(String, egui::Rect)>, f32, Vec<egui::epaint::TextShape>) {
+        let texts = Texts::new("fr");
+        let ctx = egui::Context::default();
+        let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+        let mut controls = Vec::new();
+        let mut height = 0.0;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let outcome = table(ui, &state, 150.0, moved, yarn_allowed, &texts, &icons);
+            controls = outcome.controls;
+            height = outcome.height;
+        });
+        output.textures_delta.clear();
+        let texts = output.shapes.into_iter().filter_map(|clipped| match clipped.shape {
+            egui::epaint::Shape::Text(text) => Some(text),
+            _ => None,
+        }).collect();
+        (controls, height, texts)
+    }
+
+    fn text_color(shapes: &[egui::epaint::TextShape], text: &str) -> egui::Color32 {
+        let shape = shapes.iter().find(|shape| shape.galley.text() == text).unwrap_or_else(|| panic!("{text} drawn"));
+        shape.galley.job.sections[0].format.color
+    }
+
+    #[test]
+    fn a_faded_tile_fades_its_label_too() {
+        let (_, _, shapes) = board_shapes(json!({"sessions": []}), false, false);
+        for label in ["Pelote", "Son coin"] {
+            assert!(text_color(&shapes, label).a() < 128, "{label}: {:?}", text_color(&shapes, label));
+        }
+        assert_eq!(text_color(&shapes, "Laser").a(), 255);
+    }
+
+    #[test]
+    fn the_health_line_never_runs_under_the_round_buttons() {
+        let state = json!({"sessions": [], "health": "des événements ont été perdus pendant l'arrêt · aucune erreur"});
+        let (controls, _, shapes) = board_shapes(state, true, true);
+        let settings = controls.iter().find(|(label, _)| label == "Réglages").expect("settings").1;
+        for shape in shapes.iter().filter(|shape| shape.galley.text().contains("perdus") || shape.galley.text().contains("arrêt")) {
+            assert!(shape.visual_bounding_rect().right() <= settings.left() - 4.0, "{:?} runs under {settings:?}", shape.visual_bounding_rect());
+        }
+    }
+
+    #[test]
+    fn seeing_a_session_does_not_change_the_board_height() {
+        let seen = json!({"sessions": [{"id": "s1", "name": "Billing API", "state": "done", "seen": true, "label": "Fini", "sinceText": "12 s"}]});
+        let unseen = json!({"sessions": [{"id": "s1", "name": "Billing API", "state": "done", "seen": false, "label": "Fini", "sinceText": "12 s"}]});
+        let (_, quiet, _) = board_shapes(seen, true, true);
+        let (_, waiting, _) = board_shapes(unseen, true, true);
+        assert!((quiet - waiting).abs() < 0.5, "{quiet} without « Tout vu », {waiting} with it");
+    }
+
+    #[test]
+    fn the_panel_icons_are_rendered_at_twice_their_drawn_size() {
+        let ctx = egui::Context::default();
+        let (handles, _) = panel_icons(&ctx, icon_scale(1.0)).expect("panel icons");
+        assert!(handles.iter().all(|handle| handle.size() == [36, 36]), "{:?}", handles.iter().map(|handle| handle.size()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_tiles_say_what_they_do_or_why_they_cannot() {
+        let texts = Texts::new("fr");
+        assert_eq!(tile_tips(&texts, true, true), ["Jouer au laser · clic molette", "Jouer à la pelote", "Ramener dans son coin"]);
+        assert_eq!(tile_tips(&texts, false, false), ["Jouer au laser · clic molette", "Une bulle attend", "Il est déjà dans son coin"]);
+    }
+
+    fn shapes_of(mut run: impl FnMut(&mut egui::Ui, &super::PanelIcons) -> Vec<(String, egui::Rect)>) -> (Vec<(String, egui::Rect)>, Vec<egui::epaint::Shape>, super::PanelIcons) {
+        let ctx = egui::Context::default();
+        let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+        let mut controls = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            controls = run(ui, &icons);
+        });
+        output.textures_delta.clear();
+        (controls, output.shapes.into_iter().map(|clipped| clipped.shape).collect(), icons)
+    }
+
+    fn uses_texture(shapes: &[egui::epaint::Shape], texture: egui::TextureId) -> bool {
+        shapes.iter().any(|shape| matches!(shape, egui::epaint::Shape::Mesh(mesh) if mesh.texture_id == texture))
+    }
+
+    #[test]
+    fn the_seen_pills_carry_the_check() {
+        let texts = Texts::new("fr");
+        let bubble = decision_bubble(1, false);
+        let (controls, shapes, icons) = shapes_of(|ui, icons| speech(ui, &bubble, 150.0, &texts, icons).controls);
+        assert!(uses_texture(&shapes, icons.check), "the bubble's « Vu » shows the check");
+        let seen = controls.iter().find(|(label, _)| label == "Vu").expect("Vu").1;
+        let crossed = shapes.iter().any(|shape| matches!(shape, egui::epaint::Shape::LineSegment { points, .. } if points.iter().all(|point| seen.contains(*point))));
+        assert!(!crossed, "no cross inside the « Vu » pill");
+        let state = json!({"sessions": waiting()});
+        let (_, shapes, icons) = shapes_of(|ui, icons| table(ui, &state, 150.0, true, true, &texts, icons).controls);
+        assert!(uses_texture(&shapes, icons.check), "the session's « Vu » shows the check");
+    }
+
+    #[test]
+    fn the_version_sits_at_the_bottom_right() {
+        let rects = page_rects(&page(json!({"hooked": true})));
+        let version = rects.iter().find(|(label, _)| label == "version 0.7.0").map(|(_, rect)| *rect).expect("version");
+        let lowest = rects.iter().filter(|(label, _)| label != "version 0.7.0").map(|(_, rect)| rect.bottom()).fold(0.0, f32::max);
+        assert!(version.top() >= lowest - 1.0, "{version:?} below every control ({lowest})");
+        assert!(version.right() > PANEL_WIDTH - 30.0 && version.left() > PANEL_WIDTH / 2.0, "{version:?} on the right");
+    }
+
+    #[test]
+    fn the_back_button_mirrors_the_cross() {
+        let rects = page_rects(&page(json!({"hooked": true})));
+        let find = |label: &str| rects.iter().find(|(known, _)| known == label).map(|(_, rect)| *rect).unwrap_or_else(|| panic!("{label} in {rects:?}"));
+        let (back, close) = (find("Retour"), find("Fermer"));
+        assert!((back.width() - 22.0).abs() < 0.5 && (back.height() - 22.0).abs() < 0.5, "{back:?}");
+        assert!((back.center().x - 20.0).abs() < 0.5, "{back:?}");
+        assert!((back.center().y - close.center().y).abs() < 0.5, "{back:?} on the line of {close:?}");
+    }
+
     #[test]
     fn the_board_offers_both_games() {
-        let (controls, _) = board("fr", true, None);
-        for label in ["Jouer au laser", "Jouer à la pelote"] {
+        let (controls, _) = board("fr", true, true, json!([]), None);
+        for label in ["Laser", "Pelote"] {
             assert!(controls.iter().any(|(known, _)| known == label), "{label} in {controls:?}");
         }
     }
 
     #[test]
     fn the_yarn_entry_does_nothing_while_a_bubble_waits() {
-        let (_, allowed) = board("fr", true, Some("Jouer à la pelote"));
+        let (_, allowed) = board("fr", true, true, json!([]), Some("Pelote"));
         assert!(allowed.iter().any(|action| action["type"] == "yarn"), "{allowed:?}");
-        let (_, refused) = board("fr", false, Some("Jouer à la pelote"));
+        let (_, refused) = board("fr", false, true, json!([]), Some("Pelote"));
         assert!(!refused.iter().any(|action| action["type"] == "yarn"), "{refused:?}");
+    }
+
+    #[test]
+    fn every_tile_does_what_it_says() {
+        let (_, laser) = board("fr", true, true, json!([]), Some("Laser"));
+        assert!(laser.iter().any(|action| action["type"] == "play"), "{laser:?}");
+        let (_, corner) = board("fr", true, true, json!([]), Some("Son coin"));
+        assert!(corner.iter().any(|action| action["type"] == "resetHome"), "{corner:?}");
+    }
+
+    #[test]
+    fn its_corner_does_nothing_when_the_cat_is_home() {
+        let (controls, home) = board("fr", true, false, json!([]), Some("Son coin"));
+        assert!(controls.iter().any(|(known, _)| known == "Son coin"), "the tile stays: {controls:?}");
+        assert!(!home.iter().any(|action| action["type"] == "resetHome"), "{home:?}");
+    }
+
+    #[test]
+    fn all_seen_sits_in_the_header_only_when_something_is_unseen() {
+        let (quiet, _) = board("fr", true, true, json!([]), None);
+        assert!(!quiet.iter().any(|(known, _)| known == "Tout vu"), "{quiet:?}");
+        let (controls, actions) = board("fr", true, true, waiting(), Some("Tout vu"));
+        let find = |label: &str| controls.iter().find(|(known, _)| known == label).map(|(_, rect)| *rect).unwrap_or_else(|| panic!("{label} in {controls:?}"));
+        let (pill, close) = (find("Tout vu"), find("Fermer"));
+        assert!(pill.right() < close.left(), "{pill:?} left of {close:?}");
+        assert!((pill.center().y - close.center().y).abs() < 1.0, "{pill:?} on the line of {close:?}");
+        assert!(actions.iter().any(|action| action["type"] == "seenAll"), "{actions:?}");
+    }
+
+    #[test]
+    fn settings_and_quit_close_the_board_row() {
+        let (controls, _) = board("fr", true, true, waiting(), None);
+        let tail: Vec<&str> = controls.iter().rev().take(3).map(|(label, _)| label.as_str()).collect();
+        assert_eq!(tail, ["Fermer", "Quitter", "Réglages"], "{controls:?}");
+        let (settings, quit) = (controls[controls.len() - 3].1, controls[controls.len() - 2].1);
+        for rect in [settings, quit] {
+            assert!((rect.width() - 28.0).abs() < 0.5 && (rect.height() - 28.0).abs() < 0.5, "{rect:?}");
+        }
+        assert!((settings.center().y - quit.center().y).abs() < 0.5 && settings.right() < quit.left(), "{settings:?} {quit:?}");
     }
 
     #[test]
     fn the_board_fits_its_width_in_every_language() {
         for language in ["fr", "en", "ja"] {
-            let (controls, _) = board(language, true, None);
-            assert!(controls.len() >= 6, "{language}: {controls:?}");
+            let (controls, _) = board(language, true, true, waiting(), None);
+            assert!(controls.len() >= 7, "{language}: {controls:?}");
             for (label, rect) in &controls {
                 assert!(rect.right() <= PANEL_WIDTH, "{language}: {label} ends at {}", rect.right());
             }

@@ -127,18 +127,28 @@ impl Painter {
     }
 }
 
-pub fn yarn_layers(svg: &str, scale: f32) -> Result<[Pixmap; 3], String> {
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).map_err(|error| format!("unreadable ball: {error}"))?;
+pub const ICON_IDS: [&str; 8] = ["icon-laser", "icon-ball", "icon-corner", "icon-seen", "icon-settings", "icon-quit", "icon-check", "icon-back"];
+
+pub fn render_groups(svg: &str, ids: &[&str], scale: f32) -> Result<Vec<Pixmap>, String> {
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).map_err(|error| format!("unreadable drawing: {error}"))?;
     let side = (tree.size().width() * scale).ceil().max(1.0) as u32;
-    let layer = |name: &str| -> Result<Pixmap, String> {
-        let node = tree.node_by_id(name).ok_or_else(|| format!("the ball has no group \"{name}\""))?;
-        let mut pixmap = Pixmap::new(side, side).ok_or_else(|| "a ball of no size".to_string())?;
-        if let Some(bounds) = node.abs_layer_bounding_box() {
-            resvg::render_node(node, Transform::from_scale(scale, scale).pre_translate(bounds.x(), bounds.y()), &mut pixmap.as_mut());
-        }
-        Ok(pixmap)
-    };
-    Ok([layer("yarn-under")?, layer("yarn-strands")?, layer("yarn-over")?])
+    ids.iter()
+        .map(|id| {
+            let node = tree.node_by_id(id).ok_or_else(|| format!("the drawing has no group \"{id}\""))?;
+            let mut pixmap = Pixmap::new(side, side).ok_or_else(|| "a drawing of no size".to_string())?;
+            if let Some(bounds) = node.abs_layer_bounding_box() {
+                resvg::render_node(node, Transform::from_scale(scale, scale).pre_translate(bounds.x(), bounds.y()), &mut pixmap.as_mut());
+            }
+            Ok(pixmap)
+        })
+        .collect()
+}
+
+pub fn yarn_layers(svg: &str, scale: f32) -> Result<[Pixmap; 3], String> {
+    let [under, strands, over]: [Pixmap; 3] = render_groups(svg, &["yarn-under", "yarn-strands", "yarn-over"], scale)?
+        .try_into()
+        .map_err(|_| "three layers expected".to_string())?;
+    Ok([under, strands, over])
 }
 
 pub fn assemble(model: &Model, values: &[Values], view: &View, sprites: &Sprites) -> Vec<Quad> {

@@ -53,7 +53,7 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
 
 ### The cat's drawing
 
-A puppet of 19 parts (head, ears, eyes, mouths, body, legs, three tail segments), each with its pivot. `tools/draw.py` is the source of the drawing (parts, patterns, coats), `skins/polite/moves.json`, written by hand, describes poses and animations. The program replays them as they are, and its tests compare its computations with the mock-up's. On screen, the parts' layers are painted once then assembled by the graphics card (`native/lib/src/paint.rs`, `Sprites` and `assemble`), and a test checks that the assembly looks like the vector drawing, pose by pose. The ball of yarn is drawn the same way: `tools/draw.py` writes `skins/polite/yarn.svg` in three layers (under, strands, over), painted once, and only the strands turn.
+A puppet of 19 parts (head, ears, eyes, mouths, body, legs, three tail segments), each with its pivot. `tools/draw.py` is the source of the drawing (parts, patterns, coats), `skins/polite/moves.json`, written by hand, describes poses and animations. The program replays them as they are, and its tests compare its computations with the mock-up's. On screen, the parts' layers are painted once then assembled by the graphics card (`native/lib/src/paint.rs`, `Sprites` and `assemble`), and a test checks that the assembly looks like the vector drawing, pose by pose. The ball of yarn is drawn the same way: `tools/draw.py` writes `skins/polite/yarn.svg` in three layers (under, strands, over), painted once, and only the strands turn. So are the board's icons (`skins/polite/icons.svg`: laser, ball, basket, all seen, settings, quit; the last three are white and tinted when drawn).
 
 ```bash
 python3 tools/draw.py write                       # after touching up the drawing
@@ -122,7 +122,7 @@ tests/run-all.sh                  # everything, lightest first (--no-shell to st
 gjs -m tests/core/run.js          # shared core (497 tests, on gjs then on node), languages included
 node tests/core/run.js
 
-tools/cargo-capped.sh test        # the program: window, bubble, settings, screens, floor, font, veil, voice, yarn (93), the hook waiting
+tools/cargo-capped.sh test        # the program: window, bubble, settings, screens, floor, font, veil, voice, yarn, board (105), the hook waiting
                                   #   for an answer (6), desk (21), puppet (33), startup (10), installer and hookup (34),
                                   #   answers from the bubble (9), brain (26), languages and flags (9),
                                   #   coats (6), sounds (11), and the core's 497 tests replayed in QuickJS

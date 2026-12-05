@@ -105,7 +105,7 @@ export async function run() {
     const monitors = Main.layoutManager.monitors.map(monitor => ({x: monitor.x, y: monitor.y, width: monitor.width, height: monitor.height}));
     note('screens', monitors);
     GLib.mkdir_with_parents(config(), 0o700);
-    GLib.file_set_contents(`${config()}/settings.json`, JSON.stringify({yarnAwakeMs: 25000}));
+    GLib.file_set_contents(`${config()}/settings.json`, JSON.stringify({yarnAwakeMs: 40000}));
     GLib.file_set_contents(`${config()}/prefs.json`, JSON.stringify({hookupAsked: true, language: 'fr'}));
     GLib.mkdir_with_parents(`${GLib.get_user_runtime_dir()}/pacha`, 0o700);
     await moveTo(5, 5, 200);
@@ -130,7 +130,7 @@ export async function run() {
         const signal = actor.meta_window.connect('size-changed', () => resized++);
 
         await click(start.x + start.width * 0.45, start.y + start.height * 0.7);
-        await clickControl('Jouer à la pelote');
+        await clickControl('Pelote');
         await waitFor(() => count('yarn: started') === 1, 5000, 'yarn game started').catch(() => {});
         check('the yarn game starts from the board', count('yarn: started') === 1, log().split('\n').filter(line => line.includes('yarn')).join(' | '));
         await waitFor(() => ballActor() !== null, 3000, 'ball window').catch(() => {});
@@ -283,7 +283,7 @@ export async function run() {
             refused.code === 1 && refused.out.includes('A bubble is waiting') && count('yarn: started') === base.started + 1, JSON.stringify(refused));
         await click(sitting.x + sitting.width * 0.45, sitting.y + sitting.height * 0.7);
         await sleep(800);
-        await clickControl('Jouer à la pelote');
+        await clickControl('Pelote');
         await sleep(800);
         check('and the board entry starts nothing', count('yarn: offered') === base.offered + 1 && count('yarn: started') === base.started + 1,
             log().split('\n').filter(line => line.includes('yarn')).slice(-4).join(' | '));
@@ -296,7 +296,7 @@ export async function run() {
             await waitFor(() => count('yarn: started') === base.started + 2, 3000, 'third game').catch(() => {});
         }
         const third = count('yarn: started') === base.started + 2;
-        await waitFor(() => /cat: pose loaf at ([\d.]+) s/.test(log().split('yarn: started').slice(-1)[0]), 45000, 'nap').catch(() => {});
+        await waitFor(() => /cat: pose loaf at ([\d.]+) s/.test(log().split('yarn: started').slice(-1)[0]), 60000, 'nap').catch(() => {});
         const napLine = /cat: pose loaf at ([\d.]+) s/.exec(log().split('yarn: started').slice(-1)[0]);
         check('after yarnAwakeMs the cat naps against its ball', third && napLine !== null, log().split('\n').filter(line => /yarn|loaf/.test(line)).slice(-5).join(' | '));
         await sleep(2000);
