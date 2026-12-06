@@ -180,12 +180,13 @@ fn the_conductor_gets_all_its_paths() {
     let paths = located.to_json();
     for key in [
         "runtime", "config", "state", "events", "status", "snapshot", "health", "overflow", "marker", "stop",
-        "prefs", "userSettings", "registry", "data",
+        "prefs", "names", "userSettings", "registry", "data",
     ] {
         assert!(paths[key].as_str().is_some_and(|path| !path.is_empty()), "path {key}");
     }
     assert_eq!(Path::new(paths["events"].as_str().unwrap()), located.runtime.join("events"));
     assert_eq!(Path::new(paths["stop"].as_str().unwrap()), located.config.join("stop"));
+    assert_eq!(Path::new(paths["names"].as_str().unwrap()), located.state.join("names.json"));
     assert_eq!(Path::new(paths["registry"].as_str().unwrap()), Path::new("/home/j").join(".claude").join("sessions"));
 }
 

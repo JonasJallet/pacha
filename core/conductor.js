@@ -17,6 +17,11 @@ const RETRY_MS = 150;
 const SESSION_ID = /^[0-9a-fA-F-]{8,64}$/;
 const PREF_NAME = /^[a-z][a-z-]{0,31}$/;
 const CLOSE_CHOICES = [5000, 10000, 20000, 30000, 60000, 120000, 180000];
+const NAMES_KEPT_MS = 30 * 24 * 3600 * 1000;
+const NICKNAME_MAX = 32;
+const NAMES_VERSION = 1;
+const NAMES_TOUCH_MS = 3600 * 1000;
+const CONTROL = /[\u0000-\u001f\u007f]/;
 const VIEW_PREFS = {coat: null, pattern: null, sound: true, volume: 50, closeMs: 10000, language: 'en'};
 
 export const LANGUAGES = Object.freeze(['fr', 'en', 'ja']);
@@ -50,6 +55,26 @@ function validPref(key, value) {
         return false;
     }
 }
+function validNickname(value) {
+    if (typeof value !== 'string')
+        return null;
+    const clean = value.trim();
+    return [...clean].length <= NICKNAME_MAX && !CONTROL.test(clean) ? clean : null;
+}
+
+function keptNames(saved, now) {
+    const kept = new Map();
+    if (!isObject(saved) || saved.version !== NAMES_VERSION || !isObject(saved.names))
+        return kept;
+    for (const [id, entry] of Object.entries(saved.names)) {
+        const name = isObject(entry) ? validNickname(entry.name) : null;
+        const seenAt = entry?.seenAt;
+        if (SESSION_ID.test(id) && name && typeof seenAt === 'number' && Number.isFinite(seenAt) && now - seenAt <= NAMES_KEPT_MS)
+            kept.set(id, {name, seenAt});
+    }
+    return kept;
+}
+
 function validHome(value) {
     const fraction = number => typeof number === 'number' && Number.isFinite(number) && number >= 0 && number <= 1;
     if (fraction(value))
@@ -85,6 +110,8 @@ export class Conductor {
     constructor(platform) {
         this._platform = platform;
         this._paths = platform.paths;
+        this._names = new Map();
+        this._namesTouchedAt = 0;
         this._files = platform.files;
         this._alive = false;
         this._started = false;
@@ -183,6 +210,7 @@ export class Conductor {
             const files = this._files;
             queued(() => files.remove(marker)).catch(() => {});
             if (this._engine) {
+                this._touchNames(this._engine.view(this._now()).sessions.map(line => line.id), false);
                 this._files.writeText(this._paths.snapshot, JSON.stringify(this._engine.snapshot())).catch(() => {});
                 this._files.writeText(this._paths.health, JSON.stringify(this._healthReport(false))).catch(() => {});
             }
@@ -219,7 +247,7 @@ export class Conductor {
             return;
 
         const platform = this._platform;
-        const [defaults, userSettings, prefs, saved, marker, registryKind, overflow, locale, startLanguage] =
+        const [defaults, userSettings, prefs, saved, marker, registryKind, overflow, locale, startLanguage, names] =
             await Promise.all([
                 this._readJson(`${paths.data}/settings.json`, SMALL_MAX),
                 this._readJson(paths.userSettings, SMALL_MAX),
@@ -230,6 +258,7 @@ export class Conductor {
                 files.kind(paths.overflow, cancel),
                 platform.locale?.(),
                 platform.defaultLanguage?.(),
+                this._readJson(paths.names, SMALL_MAX),
             ]);
         if (!this._alive)
             return;
@@ -260,6 +289,10 @@ export class Conductor {
         this._words = language;
         this._engine = new Engine({settings: this._settings, ...language});
         this._engine.restore(saved, this._now());
+        this._names = keptNames(names, this._now());
+        const namesPruned = names?.version === NAMES_VERSION && isObject(names.names) && Object.keys(names.names).length !== this._names.size;
+        for (const [id, {name}] of this._names)
+            this._engine.setNickname(id, name);
         this._engine.beginReplay();
         this._replaying = true;
         this._manualQuiet = this._prefs.quiet === true;
@@ -292,6 +325,7 @@ export class Conductor {
             return;
         this._replaying = false;
         this._engine.endReplay(this._now());
+        this._touchNames(this._engine.view(this._now()).sessions.map(line => line.id), namesPruned);
         if (this._firstRun && !this._safe)
             this._engine.command('hello', this._now());
         this.pump();
@@ -428,6 +462,9 @@ export class Conductor {
                 if (this._engine) {
                     this._files.writeText(this._paths.snapshot, JSON.stringify(this._engine.snapshot()))
                         .catch(error => this._onError(error));
+                    const now = this._now();
+                    if (now - this._namesTouchedAt >= NAMES_TOUCH_MS)
+                        this._touchNames(this._engine.view(now).sessions.map(line => line.id), false);
                 }
             });
         }
@@ -456,6 +493,7 @@ export class Conductor {
             }
             break;
         case 'forget':
+            this._touchNames([effect.sessionId], false);
             if (SESSION_ID.test(effect.sessionId)) {
                 this._scheduler.clear(`status:${effect.sessionId}`);
                 this._files.remove(`${this._paths.status}/${effect.sessionId}.json`).catch(error => this._onError(error));
@@ -801,6 +839,41 @@ export class Conductor {
         this.pump();
     }
 
+    _touchNames(ids, changed) {
+        const now = this._now();
+        this._namesTouchedAt = now;
+        let dirty = changed;
+        for (const id of ids) {
+            const entry = this._names.get(id);
+            if (entry && entry.seenAt !== now) {
+                entry.seenAt = now;
+                dirty = true;
+            }
+        }
+        if (dirty)
+            this._writeNames();
+    }
+
+    _writeNames() {
+        const names = Object.fromEntries([...this._names].map(([id, entry]) => [id, {name: entry.name, seenAt: entry.seenAt}]));
+        this._files.writeText(this._paths.names, JSON.stringify({version: NAMES_VERSION, names}))
+            .catch(error => this._onError(error));
+    }
+
+    _rename(action, time) {
+        const name = validNickname(action.name);
+        if (typeof action.sessionId !== 'string' || !SESSION_ID.test(action.sessionId) || name === null)
+            return;
+        if (!this._engine.view(time).sessions.some(line => line.id === action.sessionId))
+            return;
+        if (name === '')
+            this._names.delete(action.sessionId);
+        else
+            this._names.set(action.sessionId, {name, seenAt: time});
+        this._engine.setNickname(action.sessionId, name);
+        this._writeNames();
+    }
+
     _setPreference(key, value) {
         this._prefs[key] = value;
         if (key === 'quiet') {
@@ -842,6 +915,9 @@ export class Conductor {
         case 'decide':
         case 'answer':
             this._engine.action(action, time);
+            break;
+        case 'rename':
+            this._rename(action, time);
             break;
         case 'quiet':
             this._setPreference(action.type, action.value);

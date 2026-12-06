@@ -114,6 +114,7 @@ impl Paths {
             "marker": text(self.state.join("starting")),
             "stop": text(self.config.join("stop")),
             "prefs": text(self.config.join("prefs.json")),
+            "names": text(self.state.join("names.json")),
             "userSettings": text(self.config.join("settings.json")),
             "registry": text(self.registry.clone()),
             "data": EMBEDDED,

@@ -962,7 +962,19 @@ def icon_pieces():
     quit = stroked(f'M{side:.2f},{top:.2f} A7,7 0 1 1 {-side:.2f},{top:.2f}') + stroked('M0,-9 L0,-1.5')
     check = stroked('M-4.6,0.2 l3.2,3.2 l5.8,-6.4')
     back = stroked('M2.4,-5 L-2.6,0 L2.4,5', width=1.8)
-    return {'laser': laser, 'ball': ball, 'corner': corner, 'seen': seen, 'settings': settings, 'quit': quit, 'check': check, 'back': back}
+    pencil = pencil_piece(stroked)
+    return {'laser': laser, 'ball': ball, 'corner': corner, 'seen': seen, 'settings': settings, 'quit': quit, 'check': check,
+            'back': back, 'pencil': pencil}
+
+
+def pencil_piece(stroked):
+    axis, side = (1 / math.sqrt(2), -1 / math.sqrt(2)), (1 / math.sqrt(2), 1 / math.sqrt(2))
+    tip = (-4.4, 4.4)
+
+    def point(along, across):
+        return f'{tip[0] + along * axis[0] + across * side[0]:.2f},{tip[1] + along * axis[1] + across * side[1]:.2f}'
+    body = f'M{point(0, 0)} L{point(3.0, 1.6)} L{point(11.8, 1.6)} L{point(11.8, -1.6)} L{point(3.0, -1.6)} Z'
+    return stroked(body, width=1.5) + stroked(f'M{point(9.3, 1.6)} L{point(9.3, -1.6)}', width=1.5)
 
 
 def icons_skin():

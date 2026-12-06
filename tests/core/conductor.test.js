@@ -1061,3 +1061,123 @@ test('conductor: discreet from the settings is saved and shown', async () => {
     assert.equal(conductor.engine.view(platform.time).discreet, true);
     conductor.stop();
 });
+
+const DAY = 24 * 3600 * 1000;
+const named = platform => platform.json(PATHS.names);
+
+test('conductor: a rename shows the nickname and keeps it in names.json', async () => {
+    const {platform, conductor} = await boot(p => p.put(`${PATHS.registry}/101.json`, record(A, 101)));
+    conductor.action({type: 'rename', sessionId: A, name: '  Boutique en ligne  '});
+    await settle();
+    assert.equal(sessionOf(conductor, platform, A).name, 'Boutique en ligne');
+    assert.deepEqual(named(platform), {version: 1, names: {[A]: {name: 'Boutique en ligne', seenAt: platform.time}}});
+    assert.equal(conductor.errors, 0, conductor.lastError ?? '');
+    conductor.stop();
+});
+
+test('conductor: the nicknames come back at the next start', async () => {
+    const {platform, conductor} = await boot(p => {
+        p.put(`${PATHS.registry}/101.json`, record(A, 101));
+        p.put(PATHS.names, {version: 1, names: {
+            [A]: {name: 'Boutique en ligne', seenAt: T0 - 29 * DAY},
+            [B]: {name: 'Vieille session', seenAt: T0 - 31 * DAY},
+        }});
+    });
+    await settle();
+    assert.equal(sessionOf(conductor, platform, A).name, 'Boutique en ligne');
+    assert.deepEqual(named(platform), {version: 1, names: {[A]: {name: 'Boutique en ligne', seenAt: platform.time}}});
+    conductor.stop();
+});
+
+test('conductor: a rename to an empty name removes the nickname', async () => {
+    const {platform, conductor} = await boot(p => p.put(`${PATHS.registry}/101.json`, record(A, 101)));
+    conductor.action({type: 'rename', sessionId: A, name: 'Boutique en ligne'});
+    await settle();
+    conductor.action({type: 'rename', sessionId: A, name: '   '});
+    await settle();
+    assert.equal(sessionOf(conductor, platform, A).name, 'shop');
+    assert.deepEqual(named(platform), {version: 1, names: {}});
+    conductor.stop();
+});
+
+test('conductor: an invalid rename changes nothing', async () => {
+    const {platform, conductor} = await boot(p => p.put(`${PATHS.registry}/101.json`, record(A, 101)));
+    for (const action of [
+        {type: 'rename', sessionId: A, name: 'x'.repeat(33)},
+        {type: 'rename', sessionId: A, name: 'a\u0007b'},
+        {type: 'rename', sessionId: A, name: 42},
+        {type: 'rename', sessionId: A, name: null},
+        {type: 'rename', sessionId: B, name: 'Inconnue'},
+        {type: 'rename', sessionId: '../x', name: 'Mal formée'},
+    ])
+        conductor.action(action);
+    await settle();
+    assert.equal(platform.has(PATHS.names), false);
+    assert.equal(sessionOf(conductor, platform, A).name, 'shop');
+    assert.equal(conductor.errors, 0, conductor.lastError ?? '');
+    conductor.stop();
+});
+
+test('conductor: a nickname may use thirty-two characters, accents included', async () => {
+    const {platform, conductor} = await boot(p => p.put(`${PATHS.registry}/101.json`, record(A, 101)));
+    const name = 'é'.repeat(32);
+    conductor.action({type: 'rename', sessionId: A, name});
+    await settle();
+    assert.equal(sessionOf(conductor, platform, A).name, name);
+    conductor.stop();
+});
+
+test('conductor: a damaged names.json is ignored', async () => {
+    for (const damaged of ['{broken', JSON.stringify({version: 2}), JSON.stringify({version: 1, names: {[A]: {name: 7, seenAt: T0}}})]) {
+        const {platform, conductor} = await boot(p => {
+            p.put(`${PATHS.registry}/101.json`, record(A, 101));
+            p.put(PATHS.names, damaged);
+        });
+        assert.equal(sessionOf(conductor, platform, A).name, 'shop');
+        assert.equal(conductor.errors, 0, conductor.lastError ?? '');
+        conductor.action({type: 'rename', sessionId: A, name: 'Boutique'});
+        await settle();
+        assert.deepEqual(named(platform), {version: 1, names: {[A]: {name: 'Boutique', seenAt: platform.time}}});
+        conductor.stop();
+    }
+});
+
+test('conductor: a names.json from a newer Pacha is left alone', async () => {
+    const newer = {version: 2, names: {[A]: {name: 'Boutique', seenAt: T0, color: 'red'}}};
+    const {platform, conductor} = await boot(p => {
+        p.put(`${PATHS.registry}/101.json`, record(A, 101));
+        p.put(PATHS.names, newer);
+    });
+    await settle();
+    assert.deepEqual(named(platform), newer);
+    conductor.stop();
+});
+
+test('conductor: a renamed session that keeps running keeps its date fresh', async () => {
+    const {platform, conductor} = await boot();
+    platform.drop(PATHS.events, '1.json', hook(A, 'UserPromptSubmit', {prompt: 'x'}));
+    await platform.advance(100);
+    conductor.action({type: 'rename', sessionId: A, name: 'Boutique'});
+    await settle();
+    platform.time += 2 * 3600 * 1000;
+    platform.drop(PATHS.events, '2.json', hook(A, 'Stop', {}));
+    await platform.advance(2500);
+    assert.equal(named(platform).names[A].seenAt >= T0 + 2 * 3600 * 1000, true, JSON.stringify(named(platform)));
+    platform.time += 3 * 24 * 3600 * 1000;
+    conductor.stop();
+    await settle();
+    assert.equal(named(platform).names[A].seenAt, platform.time, JSON.stringify(named(platform)));
+});
+
+test('conductor: the end of a renamed session refreshes its date', async () => {
+    const {platform, conductor} = await boot();
+    platform.drop(PATHS.events, '1.json', hook(A, 'UserPromptSubmit', {prompt: 'x'}));
+    await platform.advance(100);
+    conductor.action({type: 'rename', sessionId: A, name: 'Boutique'});
+    await settle();
+    platform.time += 10 * DAY;
+    platform.drop(PATHS.events, '2.json', hook(A, 'SessionEnd', {reason: 'exit'}));
+    await platform.advance(100);
+    assert.equal(named(platform).names[A].seenAt >= T0 + 10 * DAY, true, JSON.stringify(named(platform)));
+    conductor.stop();
+});

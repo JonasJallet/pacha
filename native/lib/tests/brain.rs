@@ -138,7 +138,7 @@ fn paths() -> Value {
         "events": "/run/cat/events", "status": "/run/cat/status",
         "snapshot": "/run/cat/state.json", "health": "/run/cat/health.json",
         "overflow": "/run/cat/overflow", "marker": "/state/starting", "stop": "/cfg/stop",
-        "prefs": "/cfg/prefs.json", "userSettings": "/cfg/settings.json",
+        "prefs": "/cfg/prefs.json", "names": "/state/names.json", "userSettings": "/cfg/settings.json",
         "registry": "/claude/sessions", "data": "/data",
     })
 }

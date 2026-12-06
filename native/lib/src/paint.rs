@@ -127,7 +127,7 @@ impl Painter {
     }
 }
 
-pub const ICON_IDS: [&str; 8] = ["icon-laser", "icon-ball", "icon-corner", "icon-seen", "icon-settings", "icon-quit", "icon-check", "icon-back"];
+pub const ICON_IDS: [&str; 9] = ["icon-laser", "icon-ball", "icon-corner", "icon-seen", "icon-settings", "icon-quit", "icon-check", "icon-back", "icon-pencil"];
 
 pub fn render_groups(svg: &str, ids: &[&str], scale: f32) -> Result<Vec<Pixmap>, String> {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).map_err(|error| format!("unreadable drawing: {error}"))?;

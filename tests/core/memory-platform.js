@@ -14,6 +14,7 @@ export const PATHS = {
     marker: '/state/pacha/starting',
     stop: '/config/pacha/stop',
     prefs: '/config/pacha/prefs.json',
+    names: '/state/pacha/names.json',
     userSettings: '/config/pacha/settings.json',
     registry: '/home/.claude/sessions',
     data: '/app/data',

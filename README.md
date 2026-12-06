@@ -82,6 +82,7 @@ Bubbles come from the shared engine: permission, question, stop on error, end of
 | Gesture | Command | Effect |
 | :-- | :-- | :-- |
 | Click on the cat | | The board: sessions, their state, since when, the quota, “All seen” at the top next to the cross (when a session is waiting to be seen), three tiles “Laser”, “Yarn” and “Its corner” (greyed when it is already there), and at the bottom two round buttons, settings and quit (their name shows on hover). |
+| The pencil that shows when hovering a session in the board | | Gives the session a nickname, in Pacha only: Enter keeps it, Escape cancels, an empty name gives back the one from Claude Code. Shown in the board and the bubbles (not in discreet mode), kept in `~/.local/state/pacha/names.json` and forgotten 30 days after the session ends. |
 | **Click and hold on the cat** (0.3 s), or press then drag | | **It is picked up**: it dangles by the scruff under a closed hand. Carry it wherever you like, on any screen, let go, it falls to the floor, lands crouched, then sits. Its spot is remembered, screen included. |
 | Rub the cat with the mouse, or scroll on it | `pacha pet` | It purrs. |
 | Middle click, or the “Laser” tile | `pacha play` | A red dot follows the mouse, on every screen. Its eyes follow the dot. The cat runs along the floor, crouches and pounces (one time in three, higher), a higher dot, it jumps, higher still, near an outer edge, it tries to climb, gets up a little, holds on for a moment then slides down to the floor, and tries again later (a cat cannot climb a wall), far from an edge, it watches it and now and then tries a big jump. From one screen to the next, it jumps the step when the floors are not at the same height. A click ends the game, it ends on its own after 30 s without movement or 2 min of play. It stays where the game took it. |
@@ -96,7 +97,7 @@ Bubbles come from the shared engine: permission, question, stop on error, end of
 | | `pacha test` | A fake event: the cat should answer with a bubble. |
 | | `pacha stop` / `start` | Stops it (and keeps it from restarting at login), starts it again, like its icon in the applications menu. |
 
-Over the cat and its badge, the pointer becomes a hand: they are clickable. The cat never takes the keyboard, and steps back behind a fullscreen window. The empty space around it lets clicks through. During a laser game or while carried, its window covers the usable area of all screens (not the system bars): there, the mouse is the red dot, or the hand carrying it. During a yarn game, its window keeps its size and follows it, and the ball has its own small window that lets clicks through.
+Over the cat and its badge, the pointer becomes a hand: they are clickable. The cat takes the keyboard only when you rename a session; its board then keeps it, ignoring every key, until you click another window or the board closes. It steps back behind a fullscreen window. The empty space around it lets clicks through. During a laser game or while carried, its window covers the usable area of all screens (not the system bars): there, the mouse is the red dot, or the hand carrying it. During a yarn game, its window keeps its size and follows it, and the ball has its own small window that lets clicks through.
 
 ### Several screens
 

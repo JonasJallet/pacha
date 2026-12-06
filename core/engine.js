@@ -60,6 +60,7 @@ export class Engine {
         this._journal = [];
         this._stats = {events: 0, registry: 0, bubblesShown: 0, bubblesMuted: 0};
         this._env = {quiet: false, discreet: false, sick: false};
+        this._nicknames = new Map();
         this._quota = {fiveHour: null, sevenDay: null};
         this._quotaBackAt = null;
         this._quotaBackWanted = false;
@@ -480,6 +481,7 @@ export class Engine {
                 id: session.id,
                 pid: session.pid,
                 name: this._name(session),
+                nickname: this._env.discreet ? null : this._nicknames.get(session.id) ?? null,
                 folder: folderOf(session.cwd),
                 state: session.state,
                 label,
@@ -663,7 +665,14 @@ export class Engine {
         const plain = twin && number ? `${folder} ${number}` : folder;
         if (this._env.discreet)
             return truncate(plain, NAME_MAX);
-        return truncate(session.givenName ?? session.title ?? session.aiTitle ?? plain, NAME_MAX);
+        return this._nicknames.get(session.id) ?? truncate(session.givenName ?? session.title ?? session.aiTitle ?? plain, NAME_MAX);
+    }
+
+    setNickname(sessionId, name) {
+        if (typeof name === 'string' && name !== '')
+            this._nicknames.set(sessionId, name);
+        else
+            this._nicknames.delete(sessionId);
     }
 
     sessionTitle(sessionId, title, at) {

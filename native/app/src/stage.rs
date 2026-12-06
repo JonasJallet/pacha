@@ -581,6 +581,7 @@ pub fn run(paths: Paths, version: &'static str) -> Result<(), String> {
                 state: Value::Null,
                 bubble: None,
                 menu: false,
+                renaming: None,
                 panel_height: 120.0,
                 panel_veil: None,
                 panel_seen: None,
@@ -762,6 +763,7 @@ struct Stage {
     state: Value,
     bubble: Option<Bubble>,
     menu: bool,
+    renaming: Option<Renaming>,
     panel_height: f32,
     panel_veil: Option<Veil>,
     panel_seen: Option<u64>,
@@ -890,6 +892,25 @@ struct Outcome {
     bubble_open: Option<bool>,
     bubble_revealed: Option<bool>,
     bubble_pressed: Option<f64>,
+    focus: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Renaming {
+    session: String,
+    draft: String,
+    fresh: bool,
+    held: bool,
+}
+
+fn keep_renaming(renaming: &mut Option<Renaming>, menu: bool, page: bool) {
+    if !menu || page {
+        *renaming = None;
+    }
+}
+
+fn board_holds(hovered: bool, renaming: &Option<Renaming>) -> bool {
+    hovered || renaming.as_ref().is_some_and(|open| open.held)
 }
 
 struct PageView {
@@ -964,7 +985,9 @@ impl Stage {
                     revealed: false,
                 });
                 self.bubble_hover = false;
-                self.menu = false;
+                if !bubble_waits(&self.renaming) {
+                    self.menu = false;
+                }
             }
             "hideBubble" => {
                 if self.bubble.as_ref().is_some_and(|bubble| Some(bubble.id) == data.as_i64()) {
@@ -1951,6 +1974,8 @@ impl Stage {
             mascot: self.mascot.as_ref().map(|(ppp, texture)| (texture.id(), texture.size_vec2() / *ppp)),
         });
         let tail_x = tip.x - left;
+        let mut renaming = self.renaming.take();
+        keep_renaming(&mut renaming, menu, self.page);
         let trace = self.trace;
         let texts = &self.texts;
         let clock = now;
@@ -1962,6 +1987,7 @@ impl Stage {
             if hidden {
                 ui.set_invisible();
             }
+            quiet_keys(ui.ctx(), renaming.is_some());
             if trace {
                 let (hover, pressed, released) = ui.input(|input| (input.pointer.hover_pos(), input.pointer.any_pressed(), input.pointer.any_released()));
                 if pressed || released {
@@ -1974,7 +2000,7 @@ impl Stage {
             let mut outcome = if let (Some(page), Some(icons)) = (&page, icons.as_ref()) {
                 settings(ui, page, tail_x, texts, icons)
             } else if let (true, Some(icons)) = (menu, icons.as_ref()) {
-                table(ui, &state, tail_x, moved, yarn_allowed, texts, icons)
+                table(ui, &state, tail_x, moved, yarn_allowed, texts, icons, &mut renaming)
             } else if let (Some(bubble), Some(icons)) = (&bubble, icons.as_ref()) {
                 speech(ui, bubble, tail_x, texts, icons)
             } else {
@@ -1984,6 +2010,13 @@ impl Stage {
             outcome.hidden = hidden;
             outcome
         });
+        self.renaming = renaming;
+        if outcome.focus {
+            ctx.send_viewport_cmd_to(egui::ViewportId::from_hash_of("pacha-panel"), egui::ViewportCommand::Focus);
+            if trace {
+                note("panel: asks for the keyboard");
+            }
+        }
         if !outcome.hidden && veil.take().is_some() && trace {
             note(&format!("panel: shown at {now:.3} s"));
         }
@@ -2070,7 +2103,7 @@ impl Stage {
             self.menu = false;
         }
         if self.menu {
-            if outcome.hovered {
+            if board_holds(outcome.hovered, &self.renaming) {
                 self.panel_deadline = None;
             } else if self.panel_deadline.is_none() {
                 self.panel_deadline = self.prefs.close_ms.map(|ms| Instant::now() + Duration::from_millis(u64::from(ms)));
@@ -2270,6 +2303,7 @@ impl Stage {
 
         if !self.menu {
             self.panel_deadline = None;
+            self.renaming = None;
         }
         if self.menu || self.bubble.is_some() {
             self.panel(ctx);
@@ -2689,6 +2723,7 @@ struct PanelIcons {
     quit: egui::TextureId,
     check: egui::TextureId,
     back: egui::TextureId,
+    pencil: egui::TextureId,
 }
 
 fn panel_icons(ctx: &egui::Context, scale: f32) -> Option<(Vec<egui::TextureHandle>, PanelIcons)> {
@@ -2702,7 +2737,7 @@ fn panel_icons(ctx: &egui::Context, scale: f32) -> Option<(Vec<egui::TextureHand
         })
         .collect();
     let id = |index: usize| handles.get(index).map(|handle| handle.id());
-    let icons = PanelIcons { laser: id(0)?, ball: id(1)?, corner: id(2)?, seen: id(3)?, settings: id(4)?, quit: id(5)?, check: id(6)?, back: id(7)? };
+    let icons = PanelIcons { laser: id(0)?, ball: id(1)?, corner: id(2)?, seen: id(3)?, settings: id(4)?, quit: id(5)?, check: id(6)?, back: id(7)?, pencil: id(8)? };
     Some((handles, icons))
 }
 
@@ -2780,7 +2815,124 @@ fn round_button(ui: &mut egui::Ui, icon: egui::TextureId, warn: bool, tip: &str)
     response.on_hover_text(tip)
 }
 
-fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, yarn_allowed: bool, texts: &Texts, icons: &PanelIcons) -> Outcome {
+const ROW_HOVER: egui::Color32 = egui::Color32::from_rgb(0xf6, 0xf0, 0xea);
+const SELECTION: egui::Color32 = egui::Color32::from_rgb(0xdd, 0xcb, 0xbd);
+const NAME_ROW: f32 = 22.0;
+const STATE_ROW: f32 = 20.0;
+const NICKNAME_MAX: usize = 32;
+
+#[allow(clippy::too_many_arguments)]
+fn session_row(ui: &mut egui::Ui, session: &Value, discreet: bool, texts: &Texts, icons: &PanelIcons, renaming: &mut Option<Renaming>, outcome: &mut Outcome, unseen: &dyn Fn(&Value) -> bool) {
+    let id = session["id"].as_str().unwrap_or("");
+    let name = session["name"].as_str().unwrap_or("session");
+    let nickname = session["nickname"].as_str();
+    let offered = nickname.unwrap_or_else(|| name.strip_suffix('…').map_or(name, str::trim_end));
+    let editing = renaming.as_ref().is_some_and(|open| open.session == id);
+    let width = ui.available_width();
+    let gap = ui.spacing().item_spacing.y;
+    let row = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, NAME_ROW + gap + STATE_ROW));
+    let hovered = ui.rect_contains_pointer(row);
+    outcome.controls.push((format!("row {name}"), row));
+    if hovered && !editing && !discreet {
+        ui.painter().rect_filled(row.expand2(egui::vec2(4.0, 2.0)), 8.0, ROW_HOVER);
+    }
+    let color = match session["state"].as_str() {
+        Some("permission" | "question" | "failed") => URGENT,
+        Some("done") => INFO,
+        Some("busy") => CALM,
+        _ => MUTED,
+    };
+    let dot = if session["seen"] == true { egui::Color32::from_gray(200) } else { color };
+    ui.allocate_ui_with_layout(egui::vec2(width, NAME_ROW), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        let (spot, _) = ui.allocate_exact_size(egui::vec2(11.0, 16.0), egui::Sense::hover());
+        ui.painter().circle_filled(spot.center(), 4.5, dot);
+        let room = (ui.available_width() - PENCIL - ui.spacing().item_spacing.x).max(10.0);
+        if let Some(open) = renaming.as_mut().filter(|open| open.session == id) {
+            let field = egui::Id::unique(("nickname", id));
+            if open.fresh {
+                let mut edit = egui::text_edit::TextEditState::load(ui.ctx(), field).unwrap_or_default();
+                let length = open.draft.chars().count();
+                edit.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(length))));
+                edit.store(ui.ctx(), field);
+                ui.memory_mut(|memory| memory.request_focus(field));
+                open.fresh = false;
+            }
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(room, NAME_ROW), egui::Sense::hover());
+            ui.painter().rect_filled(rect, NAME_ROW / 2.0, PILL);
+            let mut draft = open.draft.clone();
+            let edit = egui::TextEdit::singleline(&mut draft)
+                .id(field)
+                .frame(egui::Frame::NONE)
+                .font(egui::FontId::proportional(13.5))
+                .text_color(INK)
+                .char_limit(NICKNAME_MAX)
+                .desired_width(room - 18.0);
+            let visuals = ui.visuals_mut();
+            visuals.text_cursor.stroke.color = INK;
+            visuals.selection.bg_fill = SELECTION;
+            visuals.selection.stroke.color = INK;
+            let response = ui.put(rect.shrink2(egui::vec2(9.0, 2.0)), edit);
+            outcome.controls.push((texts.get("table.nickname"), rect));
+            open.draft = draft;
+            let window = ui.input(|input| input.focused);
+            let left = open.held && !window;
+            open.held |= window;
+            let escaped = ui.input(|input| input.key_pressed(egui::Key::Escape));
+            if escaped || left || response.lost_focus() {
+                let wanted = open.draft.chars().map(|letter| if letter.is_control() { ' ' } else { letter }).collect::<String>().trim().to_string();
+                let before = offered;
+                if !escaped && wanted != before && !(wanted.is_empty() && nickname.is_none()) {
+                    outcome.actions.push(json!({"type": "rename", "sessionId": id, "name": wanted}));
+                }
+                *renaming = None;
+            }
+        } else {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(room, NAME_ROW), egui::Sense::hover());
+            ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)))
+                .add(egui::Label::new(egui::RichText::new(name).size(13.5).color(INK)).truncate());
+            let shown = hovered && !discreet && renaming.is_none();
+            let (rect, response) = ui.allocate_exact_size(egui::vec2(PENCIL, PENCIL), if shown { egui::Sense::click() } else { egui::Sense::hover() });
+            if shown {
+                let label = format!("{} {name}", texts.get("table.rename"));
+                let over = response.hovered();
+                ui.painter().circle_filled(rect.center(), PENCIL / 2.0, if over { PILL_HOVER } else { PILL });
+                draw_icon(ui.painter(), icons.pencil, rect.center(), 18.0, if over { INK } else { MUTED });
+                outcome.controls.push((label, rect));
+                if response.on_hover_text(texts.get("table.rename")).clicked() {
+                    *renaming = Some(Renaming { session: id.to_string(), draft: offered.to_string(), fresh: true, held: false });
+                    outcome.focus = true;
+                }
+            }
+        }
+    });
+    ui.allocate_ui_with_layout(egui::vec2(width, STATE_ROW), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.add_space(21.0);
+        if editing && renaming.is_some() {
+            ui.label(egui::RichText::new(texts.get("table.renameHelp")).size(11.5).color(MUTED));
+        } else {
+            let label = format!("{} · {}", session["label"].as_str().unwrap_or(""), session["sinceText"].as_str().unwrap_or(""));
+            ui.label(egui::RichText::new(label).size(12.0).color(MUTED));
+            if unseen(session) && small_pill(ui, &texts.get("bubble.seen"), icons.check).clicked() {
+                outcome.actions.push(json!({"type": "seen", "sessionId": session["id"]}));
+            }
+        }
+    });
+}
+
+const PENCIL: f32 = 22.0;
+
+fn quiet_keys(ctx: &egui::Context, typing: bool) {
+    if !typing {
+        ctx.input_mut(|input| input.events.retain(|event| !matches!(event, egui::Event::Key { .. })));
+    }
+}
+
+fn bubble_waits(renaming: &Option<Renaming>) -> bool {
+    renaming.is_some()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, yarn_allowed: bool, texts: &Texts, icons: &PanelIcons, renaming: &mut Option<Renaming>) -> Outcome {
     let mut outcome = Outcome::default();
     let framed = balloon(ui, tail_x, true, None, |ui| {
         let sessions = state["sessions"].as_array().cloned().unwrap_or_default();
@@ -2802,28 +2954,16 @@ fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, yarn_allowe
         if sessions.is_empty() {
             ui.label(egui::RichText::new(texts.get("table.empty")).size(14.0).color(INK));
         }
-        for session in sessions.iter().take(8) {
-            ui.horizontal(|ui| {
-                let color = match session["state"].as_str() {
-                    Some("permission" | "question" | "failed") => URGENT,
-                    Some("done") => INFO,
-                    Some("busy") => CALM,
-                    _ => MUTED,
-                };
-                let dot = if session["seen"] == true { egui::Color32::from_gray(200) } else { color };
-                let (spot, _) = ui.allocate_exact_size(egui::vec2(11.0, 16.0), egui::Sense::hover());
-                ui.painter().circle_filled(spot.center(), 4.5, dot);
-                let name = session["name"].as_str().unwrap_or("session");
-                ui.add(egui::Label::new(egui::RichText::new(name).size(13.5).color(INK)).truncate());
-            });
-            ui.horizontal(|ui| {
-                ui.add_space(21.0);
-                let label = format!("{} · {}", session["label"].as_str().unwrap_or(""), session["sinceText"].as_str().unwrap_or(""));
-                ui.label(egui::RichText::new(label).size(12.0).color(MUTED));
-                if unseen(session) && small_pill(ui, &texts.get("bubble.seen"), icons.check).clicked() {
-                    outcome.actions.push(json!({"type": "seen", "sessionId": session["id"]}));
-                }
-            });
+        let shown: Vec<&Value> = sessions.iter().take(8).collect();
+        if renaming.as_ref().is_some_and(|open| !shown.iter().any(|session| session["id"].as_str() == Some(open.session.as_str()))) {
+            *renaming = None;
+        }
+        let discreet = state["discreet"] == true;
+        if discreet {
+            *renaming = None;
+        }
+        for session in shown {
+            session_row(ui, session, discreet, texts, icons, renaming, &mut outcome, &unseen);
         }
         if sessions.len() > 8 {
             ui.label(egui::RichText::new(texts.fill("table.more", &[("n", &(sessions.len() - 8).to_string())])).size(12.0).color(MUTED));
@@ -2883,6 +3023,8 @@ fn table(ui: &mut egui::Ui, state: &Value, tail_x: f32, moved: bool, yarn_allowe
     outcome.controls.push((texts.get("common.close"), framed.cross));
     if framed.closed {
         outcome.close_menu = true;
+        outcome.actions.retain(|action| action["type"] != "rename");
+        *renaming = None;
     }
     outcome
 }
@@ -3237,7 +3379,7 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts, icon
 
 #[cfg(test)]
 mod tests {
-    use super::{Bubble, CardLine, PageView, Tone, PANEL_WIDTH, panel_icons, icon_scale, tile_tips, table, accepts, allow_enabled, close_step, header_widths, settings, answer_fits, armed, card_view, decision, speech, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, TAIL, TILT_DOWN, TILT_UP, mascot_pixmap, tail_base, tail_points, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, leaning, offer_refused, quota_line, reserved, stalled, startup_note, tilt_toward, wall_placement, work_screen, yarn_look, badge_square, ends_the_yarn_game, TOP, RIGHT};
+    use super::{Bubble, CardLine, PageView, Renaming, Tone, board_holds, bubble_waits, keep_renaming, quiet_keys, PANEL_WIDTH, panel_icons, icon_scale, tile_tips, table, accepts, allow_enabled, close_step, header_widths, settings, answer_fits, armed, card_view, decision, speech, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, TAIL, TILT_DOWN, TILT_UP, mascot_pixmap, tail_base, tail_points, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, leaning, offer_refused, quota_line, reserved, stalled, startup_note, tilt_toward, wall_placement, work_screen, yarn_look, badge_square, ends_the_yarn_game, TOP, RIGHT};
     use pacha_lib::texts::Texts;
     use eframe::egui;
 
@@ -3326,7 +3468,7 @@ mod tests {
         let state = serde_json::json!({"sessions": sessions});
         let mut controls = Vec::new();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            controls = table(ui, &state, 150.0, moved, yarn_allowed, &texts, &icons).controls;
+            controls = table(ui, &state, 150.0, moved, yarn_allowed, &texts, &icons, &mut None).controls;
         });
         output.textures_delta.clear();
         let mut actions = Vec::new();
@@ -3338,7 +3480,7 @@ mod tests {
                     egui::Event::PointerButton { pos: center, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::default() },
                 ];
                 let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
-                    actions.extend(table(ui, &state, 150.0, moved, yarn_allowed, &texts, &icons).actions);
+                    actions.extend(table(ui, &state, 150.0, moved, yarn_allowed, &texts, &icons, &mut None).actions);
                 });
                 output.textures_delta.clear();
             }
@@ -3357,7 +3499,7 @@ mod tests {
         let mut controls = Vec::new();
         let mut height = 0.0;
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let outcome = table(ui, &state, 150.0, moved, yarn_allowed, &texts, &icons);
+            let outcome = table(ui, &state, 150.0, moved, yarn_allowed, &texts, &icons, &mut None);
             controls = outcome.controls;
             height = outcome.height;
         });
@@ -3402,6 +3544,341 @@ mod tests {
         assert!((quiet - waiting).abs() < 0.5, "{quiet} without « Tout vu », {waiting} with it");
     }
 
+    struct Frame {
+        controls: Vec<(String, egui::Rect)>,
+        actions: Vec<serde_json::Value>,
+        focus: bool,
+        height: f32,
+    }
+
+    fn two() -> serde_json::Value {
+        json!({"sessions": [
+            {"id": "s1", "name": "shop", "nickname": null, "state": "done", "seen": true, "label": "Fini", "sinceText": "12 s"},
+            {"id": "s2", "name": "pacha", "nickname": null, "state": "busy", "seen": true, "label": "Travaille", "sinceText": "3 min"},
+        ]})
+    }
+
+    thread_local! {
+        static BOARDS: std::cell::RefCell<Vec<(String, egui::Context, Vec<egui::TextureHandle>, super::PanelIcons)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn drive(language: &str, state: &serde_json::Value, renaming: &mut Option<Renaming>, frames: Vec<Vec<egui::Event>>) -> Vec<Frame> {
+        let texts = Texts::new(language);
+        let (ctx, icons) = BOARDS.with(|boards| {
+            let mut boards = boards.borrow_mut();
+            if !boards.iter().any(|(known, ..)| known == language) {
+                let ctx = egui::Context::default();
+                let (handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+                boards.push((language.to_string(), ctx, handles, icons));
+            }
+            let (_, ctx, _, icons) = boards.iter().find(|(known, ..)| known == language).expect("board");
+            (ctx.clone(), *icons)
+        });
+        let mut runs = Vec::new();
+        for events in std::iter::once(Vec::new()).chain(frames) {
+            let mut frame = None;
+            let focused = !events.contains(&egui::Event::WindowFocused(false));
+            let mut output = ctx.run_ui(egui::RawInput { events, focused, ..Default::default() }, |ui| {
+                quiet_keys(ui.ctx(), renaming.is_some());
+                let outcome = table(ui, state, 150.0, true, true, &texts, &icons, renaming);
+                frame = Some(Frame { controls: outcome.controls, actions: outcome.actions, focus: outcome.focus, height: outcome.height });
+            });
+            output.textures_delta.clear();
+            runs.push(frame.expect("a frame"));
+        }
+        runs
+    }
+
+    fn at(frame: &Frame, label: &str) -> egui::Pos2 {
+        frame.controls.iter().find(|(known, _)| known == label).unwrap_or_else(|| panic!("{label} in {:?}", frame.controls)).1.center()
+    }
+
+    fn has(frame: &Frame, start: &str) -> bool {
+        frame.controls.iter().any(|(label, _)| label.starts_with(start))
+    }
+
+    fn press(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::default() },
+        ]
+    }
+
+    fn key(key: egui::Key) -> Vec<egui::Event> {
+        vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::default() }]
+    }
+
+    fn open_field(language: &str, state: &serde_json::Value, renaming: &mut Option<Renaming>) -> Vec<Frame> {
+        let first = drive(language, state, renaming, Vec::new());
+        let row = at(&first[0], "row shop");
+        let hovered = drive(language, state, renaming, vec![vec![egui::Event::PointerMoved(row)]]);
+        let pencil = at(&hovered[1], &format!("{} shop", Texts::new(language).get("table.rename")));
+        drive(language, state, renaming, vec![vec![egui::Event::PointerMoved(row)], press(pencil, true), press(pencil, false), Vec::new()])
+    }
+
+    fn renames(frames: &[Frame]) -> Vec<serde_json::Value> {
+        frames.iter().flat_map(|frame| frame.actions.iter().filter(|action| action["type"] == "rename").cloned()).collect()
+    }
+
+    #[test]
+    fn the_pencil_only_shows_while_the_row_is_hovered() {
+        let mut renaming = None;
+        let first = drive("fr", &two(), &mut renaming, Vec::new());
+        assert!(!has(&first[0], "Renommer"), "{:?}", first[0].controls);
+        let row = at(&first[0], "row shop");
+        let hovered = drive("fr", &two(), &mut renaming, vec![vec![egui::Event::PointerMoved(row)]]);
+        let pencil = hovered[1].controls.iter().find(|(label, _)| label == "Renommer shop").expect("pencil").1;
+        assert!(!has(&hovered[1], "Renommer pacha"));
+        assert!(pencil.center().x > row.x && pencil.right() <= PANEL_WIDTH, "{pencil:?}");
+    }
+
+    #[test]
+    fn the_pencil_opens_the_field_and_asks_for_the_keyboard() {
+        let mut renaming = None;
+        let frames = open_field("fr", &two(), &mut renaming);
+        assert_eq!(renaming.as_ref().map(|open| (open.session.as_str(), open.draft.as_str())), Some(("s1", "shop")));
+        assert_eq!(frames.iter().filter(|frame| frame.focus).count(), 1);
+        assert!(has(frames.last().unwrap(), "Surnom"), "{:?}", frames.last().unwrap().controls);
+    }
+
+    #[test]
+    fn enter_sends_the_nickname_and_escape_sends_nothing() {
+        let state = two();
+        let mut renaming = None;
+        open_field("fr", &state, &mut renaming);
+        let typed = drive("fr", &state, &mut renaming, vec![vec![egui::Event::Text("Boutique".into())], key(egui::Key::Enter), Vec::new()]);
+        assert_eq!(renames(&typed), vec![json!({"type": "rename", "sessionId": "s1", "name": "Boutique"})]);
+        assert!(renaming.is_none());
+        open_field("fr", &state, &mut renaming);
+        let cancelled = drive("fr", &state, &mut renaming, vec![vec![egui::Event::Text("Boutique".into())], key(egui::Key::Escape), Vec::new()]);
+        assert!(renames(&cancelled).is_empty(), "{:?}", renames(&cancelled));
+        assert!(renaming.is_none());
+    }
+
+    #[test]
+    fn a_click_elsewhere_in_the_board_keeps_what_was_typed() {
+        let state = two();
+        let mut renaming = None;
+        let opened = open_field("fr", &state, &mut renaming);
+        let elsewhere = at(opened.last().unwrap(), "row pacha");
+        let frames = drive("fr", &state, &mut renaming, vec![vec![egui::Event::Text("Boutique".into())], press(elsewhere, true), press(elsewhere, false), Vec::new()]);
+        assert_eq!(renames(&frames), vec![json!({"type": "rename", "sessionId": "s1", "name": "Boutique"})]);
+        assert!(renaming.is_none());
+    }
+
+    #[test]
+    fn validating_the_name_unchanged_sends_nothing() {
+        let state = two();
+        let mut renaming = None;
+        open_field("fr", &state, &mut renaming);
+        let frames = drive("fr", &state, &mut renaming, vec![key(egui::Key::Enter), Vec::new()]);
+        assert!(renames(&frames).is_empty(), "{:?}", renames(&frames));
+        assert!(renaming.is_none());
+    }
+
+    #[test]
+    fn the_field_is_cut_at_thirty_two_characters() {
+        let state = two();
+        let mut renaming = None;
+        open_field("fr", &state, &mut renaming);
+        let frames = drive("fr", &state, &mut renaming, vec![vec![egui::Event::Text("é".repeat(40))], key(egui::Key::Enter), Vec::new()]);
+        assert_eq!(renames(&frames), vec![json!({"type": "rename", "sessionId": "s1", "name": "é".repeat(32)})]);
+    }
+
+    #[test]
+    fn the_board_keeps_its_height_and_width_while_renaming() {
+        for language in ["fr", "en", "ja"] {
+            let state = two();
+            let mut renaming = None;
+            let before = drive(language, &state, &mut renaming, Vec::new());
+            let during = open_field(language, &state, &mut renaming);
+            let last = during.last().unwrap();
+            assert!((before[0].height - last.height).abs() < 0.5, "{language}: {} then {}", before[0].height, last.height);
+            for (label, rect) in &last.controls {
+                assert!(rect.right() <= PANEL_WIDTH, "{language}: {label} ends at {}", rect.right());
+            }
+        }
+    }
+
+    #[test]
+    fn in_discreet_mode_there_is_no_pencil() {
+        let mut state = two();
+        state["discreet"] = json!(true);
+        let mut renaming = None;
+        let first = drive("fr", &state, &mut renaming, Vec::new());
+        let row = at(&first[0], "row shop");
+        let hovered = drive("fr", &state, &mut renaming, vec![vec![egui::Event::PointerMoved(row)]]);
+        assert!(!has(&hovered[1], "Renommer"), "{:?}", hovered[1].controls);
+    }
+
+    #[test]
+    fn the_field_follows_its_session_not_its_row() {
+        let state = two();
+        let mut renaming = None;
+        open_field("fr", &state, &mut renaming);
+        let swapped = json!({"sessions": [state["sessions"][1].clone(), state["sessions"][0].clone()]});
+        let frames = drive("fr", &swapped, &mut renaming, vec![Vec::new()]);
+        let field = at(frames.last().unwrap(), "Surnom");
+        let other = at(frames.last().unwrap(), "row pacha");
+        assert!(field.y > other.y, "the field stays on the row of s1, now second: {field:?} {other:?}");
+        let gone = json!({"sessions": [state["sessions"][1].clone()]});
+        let frames = drive("fr", &gone, &mut renaming, vec![Vec::new()]);
+        assert!(renaming.is_none());
+        assert!(renames(&frames).is_empty());
+    }
+
+    #[test]
+    fn leaving_for_another_window_keeps_what_was_typed() {
+        let state = two();
+        let mut renaming = None;
+        open_field("fr", &state, &mut renaming);
+        let frames = drive("fr", &state, &mut renaming, vec![vec![egui::Event::Text("Boutique".into())], vec![egui::Event::WindowFocused(false)], Vec::new()]);
+        assert_eq!(renames(&frames), vec![json!({"type": "rename", "sessionId": "s1", "name": "Boutique"})]);
+        assert!(renaming.is_none());
+    }
+
+    #[test]
+    fn the_field_waits_for_the_keyboard_before_leaving_counts() {
+        let state = two();
+        let mut renaming = Some(Renaming { session: "s1".into(), draft: "shop".into(), fresh: true, held: false });
+        let texts = Texts::new("fr");
+        let ctx = egui::Context::default();
+        let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+        let mut actions = Vec::new();
+        for _ in 0..3 {
+            let mut output = ctx.run_ui(egui::RawInput { focused: false, ..Default::default() }, |ui| {
+                actions.extend(table(ui, &state, 150.0, true, true, &texts, &icons, &mut renaming).actions);
+            });
+            output.textures_delta.clear();
+        }
+        assert!(actions.is_empty(), "{actions:?}");
+        assert!(renaming.as_ref().is_some_and(|open| !open.held));
+    }
+
+    #[test]
+    fn the_keyboard_stays_harmless_after_enter() {
+        let state = two();
+        let mut renaming = None;
+        open_field("fr", &state, &mut renaming);
+        drive("fr", &state, &mut renaming, vec![vec![egui::Event::Text("Boutique".into())], key(egui::Key::Enter)]);
+        let frames = drive("fr", &state, &mut renaming, vec![vec![egui::Event::Text("ls -la".into())], key(egui::Key::Enter), Vec::new()]);
+        assert!(frames.iter().all(|frame| frame.actions.is_empty()), "{:?}", frames.iter().map(|frame| &frame.actions).collect::<Vec<_>>());
+        assert!(renaming.is_none());
+    }
+
+    #[test]
+    fn the_cross_cancels_what_was_typed() {
+        let state = two();
+        let mut renaming = None;
+        let opened = open_field("fr", &state, &mut renaming);
+        let cross = at(opened.last().unwrap(), "Fermer");
+        let frames = drive("fr", &state, &mut renaming, vec![vec![egui::Event::Text("Boutique".into())], press(cross, true), press(cross, false), Vec::new()]);
+        assert!(renames(&frames).is_empty(), "{:?}", renames(&frames));
+    }
+
+    #[test]
+    fn tab_and_enter_after_renaming_click_nothing() {
+        let mut state = two();
+        state["sessions"][1]["state"] = json!("permission");
+        state["sessions"][1]["seen"] = json!(false);
+        let mut renaming = None;
+        open_field("fr", &state, &mut renaming);
+        drive("fr", &state, &mut renaming, vec![vec![egui::Event::Text("Boutique".into())], key(egui::Key::Enter), Vec::new()]);
+        let mut keys = Vec::new();
+        for _ in 0..12 {
+            keys.extend([key(egui::Key::Tab), key(egui::Key::Enter), key(egui::Key::Space)]);
+        }
+        let frames = drive("fr", &state, &mut renaming, keys);
+        assert!(frames.iter().all(|frame| frame.actions.is_empty()), "{:?}", frames.iter().map(|frame| &frame.actions).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_bubble_waits_while_a_nickname_is_typed() {
+        assert!(bubble_waits(&Some(Renaming::default())));
+        assert!(!bubble_waits(&None));
+    }
+
+    #[test]
+    fn a_renamed_session_offers_its_nickname_to_edit() {
+        let state = json!({"sessions": [{"id": "s1", "name": "Boutique", "nickname": "Boutique", "state": "done", "seen": true, "label": "Fini", "sinceText": "12 s"},
+            {"id": "s2", "name": "pacha", "nickname": null, "state": "busy", "seen": true, "label": "Travaille", "sinceText": "3 min"}]});
+        let mut renaming = None;
+        let first = drive("fr", &state, &mut renaming, Vec::new());
+        let row = at(&first[0], "row Boutique");
+        let hovered = drive("fr", &state, &mut renaming, vec![vec![egui::Event::PointerMoved(row)]]);
+        let pencil = at(&hovered[1], "Renommer Boutique");
+        drive("fr", &state, &mut renaming, vec![vec![egui::Event::PointerMoved(row)], press(pencil, true), press(pencil, false)]);
+        assert_eq!(renaming.as_ref().map(|open| open.draft.as_str()), Some("Boutique"));
+        let frames = drive("fr", &state, &mut renaming, vec![key(egui::Key::Enter), Vec::new()]);
+        assert!(renames(&frames).is_empty());
+    }
+
+    #[test]
+    fn the_board_stays_open_while_renaming() {
+        let typing = Some(Renaming { held: true, ..Renaming::default() });
+        let waiting = Some(Renaming { held: false, ..Renaming::default() });
+        assert!(board_holds(true, &None));
+        assert!(board_holds(false, &typing));
+        assert!(!board_holds(false, &None));
+        assert!(!board_holds(false, &waiting), "without the keyboard, the board closes as usual");
+    }
+
+    #[test]
+    fn no_other_pencil_shows_while_a_name_is_typed() {
+        let state = two();
+        let mut renaming = None;
+        let opened = open_field("fr", &state, &mut renaming);
+        let other = at(opened.last().unwrap(), "row pacha");
+        let frames = drive("fr", &state, &mut renaming, vec![vec![egui::Event::PointerMoved(other)], Vec::new()]);
+        assert!(!has(frames.last().unwrap(), "Renommer"), "{:?}", frames.last().unwrap().controls);
+    }
+
+    #[test]
+    fn a_cut_claude_name_is_offered_without_its_ellipsis() {
+        let state = json!({"sessions": [{"id": "s1", "name": "Corriger la connexion du…", "nickname": null, "state": "done", "seen": true, "label": "Fini", "sinceText": "12 s"}]});
+        let mut renaming = None;
+        let first = drive("fr", &state, &mut renaming, Vec::new());
+        let row = at(&first[0], "row Corriger la connexion du…");
+        let hovered = drive("fr", &state, &mut renaming, vec![vec![egui::Event::PointerMoved(row)]]);
+        let pencil = at(&hovered[1], "Renommer Corriger la connexion du…");
+        drive("fr", &state, &mut renaming, vec![vec![egui::Event::PointerMoved(row)], press(pencil, true), press(pencil, false)]);
+        assert_eq!(renaming.as_ref().map(|open| open.draft.as_str()), Some("Corriger la connexion du"));
+        let frames = drive("fr", &state, &mut renaming, vec![key(egui::Key::Enter), Vec::new()]);
+        assert!(renames(&frames).is_empty(), "{:?}", renames(&frames));
+    }
+
+    #[test]
+    fn a_pasted_tab_becomes_a_space() {
+        let state = two();
+        let mut renaming = None;
+        open_field("fr", &state, &mut renaming);
+        let frames = drive("fr", &state, &mut renaming, vec![vec![egui::Event::Paste("Bou\ttique".into())], key(egui::Key::Enter), Vec::new()]);
+        assert_eq!(renames(&frames), vec![json!({"type": "rename", "sessionId": "s1", "name": "Bou tique"})]);
+    }
+
+    #[test]
+    fn discreet_mode_closes_the_field() {
+        let state = two();
+        let mut renaming = None;
+        open_field("fr", &state, &mut renaming);
+        let mut discreet = state.clone();
+        discreet["discreet"] = json!(true);
+        let frames = drive("fr", &discreet, &mut renaming, vec![vec![egui::Event::Text("Boutique".into())], key(egui::Key::Enter), Vec::new()]);
+        assert!(renaming.is_none());
+        assert!(!has(frames.last().unwrap(), "Surnom"));
+        assert!(renames(&frames).is_empty(), "{:?}", renames(&frames));
+    }
+
+    #[test]
+    fn closing_the_board_cancels_the_renaming() {
+        let open = || Some(Renaming { session: "s1".into(), draft: "Bout".into(), fresh: false, held: true });
+        for (menu, page, kept) in [(true, false, true), (true, true, false), (false, false, false)] {
+            let mut renaming = open();
+            keep_renaming(&mut renaming, menu, page);
+            assert_eq!(renaming.is_some(), kept, "menu {menu}, page {page}");
+        }
+    }
+
     #[test]
     fn the_panel_icons_are_rendered_at_twice_their_drawn_size() {
         let ctx = egui::Context::default();
@@ -3441,7 +3918,7 @@ mod tests {
         let crossed = shapes.iter().any(|shape| matches!(shape, egui::epaint::Shape::LineSegment { points, .. } if points.iter().all(|point| seen.contains(*point))));
         assert!(!crossed, "no cross inside the « Vu » pill");
         let state = json!({"sessions": waiting()});
-        let (_, shapes, icons) = shapes_of(|ui, icons| table(ui, &state, 150.0, true, true, &texts, icons).controls);
+        let (_, shapes, icons) = shapes_of(|ui, icons| table(ui, &state, 150.0, true, true, &texts, icons, &mut None).controls);
         assert!(uses_texture(&shapes, icons.check), "the session's « Vu » shows the check");
     }
 
