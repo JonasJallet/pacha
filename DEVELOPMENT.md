@@ -123,7 +123,9 @@ tests/run-all.sh                  # everything, lightest first (--no-shell to st
 gjs -m tests/core/run.js          # shared core (523 tests, on gjs then on node), languages included
 node tests/core/run.js
 
-tools/cargo-capped.sh test        # the program: window, bubble, settings, screens, floor, font, veil, voice, yarn, board and nicknames (131), the hook waiting
+tools/cargo-capped.sh test        # the whole workspace: the program, then pacha-core and pacha-oracle (both below, with
+                                  #   the 64,000 random cases); only the program: test -p pacha -p pacha-lib.
+                                  #   The program: window, bubble, settings, screens, floor, font, veil, voice, yarn, board and nicknames (131), the hook waiting
                                   #   for an answer (6), desk (21), puppet (33), startup (10), installer and hookup (34),
                                   #   answers from the bubble (10), brain (26), languages and flags (9),
                                   #   coats (6), sounds (11), and the core's 523 tests replayed in QuickJS

@@ -20,7 +20,7 @@ if [[ ! -x ${CARGO:-$HOME/.cargo/bin/cargo} ]]; then
     echo "══ Program: cargo is missing, series skipped"
     exit $(( failed > 0 ))
 fi
-step "Program: puppet, embedded brain (core under QuickJS), desk, installer" "$root/tools/cargo-capped.sh" test
+step "Workspace: program, Rust core and its oracle against the JavaScript core" "$root/tools/cargo-capped.sh" test
 step "Program: build" "$root/tools/cargo-capped.sh" build -p pacha
 step "Program: commands (fake home folder)" "$root/tests/native/test.sh"
 step ".deb package (unpacked, not installed)" "$root/tests/package/test.sh"
