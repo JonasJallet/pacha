@@ -1,4 +1,5 @@
 mod js;
+mod text;
 
 use pacha_oracle::{Js, agree, same};
 use serde_json::json;
