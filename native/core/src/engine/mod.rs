@@ -1,5 +1,7 @@
 mod model;
 mod output;
+mod states;
+mod view;
 
 pub use model::{
     Action, BubbleClose, Command, EnvironmentChange, HeldRequest, Notice, NoticeKind, QuotaReading,
@@ -9,3 +11,254 @@ pub use output::{
     Badge, BadgeTone, Bubble, BubbleKind, Choice, ChoiceAction, DecisionCard, Effect, Entry,
     LoggedState, Mood, Pose, QuotaLine, QuotaView, ReplyBody, SessionLine, Stats, View,
 };
+
+use crate::settings::{Phrases, Settings};
+use crate::text::Format;
+use crate::time::Millis;
+use std::collections::BTreeMap;
+
+const JOURNAL_MAX: usize = 200;
+
+#[derive(Default)]
+struct Env {
+    quiet: bool,
+    discreet: bool,
+    sick: bool,
+}
+
+#[derive(Default)]
+struct Counters {
+    events: u64,
+    registry: u64,
+    bubbles_shown: u64,
+    bubbles_muted: u64,
+}
+
+#[derive(Default)]
+struct NoticeData {
+    session_id: Option<String>,
+    stage: u32,
+    phrase: Option<BubbleKind>,
+    vars: Vec<(String, String)>,
+}
+
+pub struct Engine {
+    settings: Settings,
+    phrases: Phrases,
+    format: Format,
+    sessions: Vec<Session>,
+    notices: Vec<Notice>,
+    effects: Vec<Effect>,
+    journal: Vec<Entry>,
+    counters: Counters,
+    env: Env,
+    nicknames: BTreeMap<String, String>,
+    ended: Vec<(String, Millis)>,
+    attention_peak: u32,
+    sequence: u64,
+    now: Millis,
+}
+
+impl Engine {
+    pub fn new(settings: Settings, phrases: Phrases, format: Format) -> Engine {
+        Engine {
+            settings,
+            phrases,
+            format,
+            sessions: Vec::new(),
+            notices: Vec::new(),
+            effects: Vec::new(),
+            journal: Vec::new(),
+            counters: Counters::default(),
+            env: Env::default(),
+            nicknames: BTreeMap::new(),
+            ended: Vec::new(),
+            attention_peak: 0,
+            sequence: 0,
+            now: Millis(0),
+        }
+    }
+
+    pub fn configure(
+        &mut self,
+        settings: Option<Settings>,
+        phrases: Option<Phrases>,
+        format: Option<Format>,
+    ) {
+        if let Some(settings) = settings {
+            self.settings = settings;
+        }
+        if let Some(phrases) = phrases {
+            self.phrases = phrases;
+        }
+        if let Some(format) = format {
+            self.format = format;
+        }
+    }
+
+    pub fn action(&mut self, action: &Action, at: Millis) {
+        match action {
+            Action::Seen { session_id } => self.mark_seen(session_id, at),
+            Action::SeenAll => {
+                for id in self.ids() {
+                    self.mark_seen(&id, at);
+                }
+            }
+            Action::Decide { .. }
+            | Action::Answer { .. }
+            | Action::BubbleClosed
+            | Action::Pet
+            | Action::BubbleHover { .. } => {}
+        }
+        self.evaluate(at);
+    }
+
+    pub fn tick(&mut self, at: Millis) {
+        self.evaluate(at);
+    }
+
+    pub fn request_refresh(&mut self, at: Millis) {
+        for session in &self.sessions {
+            if let Some(pid) = session.pid {
+                self.effects.push(Effect::CheckProcess { pid });
+            }
+            self.effects.push(Effect::ReadStatus {
+                session_id: session.id.clone(),
+            });
+        }
+        self.evaluate(at);
+    }
+
+    pub fn drain_effects(&mut self) -> Vec<Effect> {
+        std::mem::take(&mut self.effects)
+    }
+
+    pub fn stats(&self) -> Stats {
+        Stats {
+            events: self.counters.events,
+            registry: self.counters.registry,
+            bubbles_shown: self.counters.bubbles_shown,
+            bubbles_muted: self.counters.bubbles_muted,
+            sessions: self.sessions.len(),
+            notices: self.notices.len(),
+        }
+    }
+
+    pub fn journal(&self) -> &[Entry] {
+        &self.journal
+    }
+
+    fn ids(&self) -> Vec<String> {
+        self.sessions
+            .iter()
+            .map(|session| session.id.clone())
+            .collect()
+    }
+
+    fn evaluate(&mut self, at: Millis) {
+        self.now = at;
+        for id in self.ids() {
+            if let Some(session) = find_mut(&mut self.sessions, &id)
+                && session.state == SessionState::Done
+                && at >= session.since + self.settings.done_rest_ms
+            {
+                session.state = SessionState::Idle;
+                self.drop_notice(&attention_key(&id));
+            }
+            if let Some(session) = find_mut(&mut self.sessions, &id)
+                && session.state == SessionState::Permission
+                && !session.uncertain
+                && !session.wait_confirmed
+                && at >= session.since + self.settings.stale_ms
+            {
+                session.uncertain = true;
+                self.drop_notice(&attention_key(&id));
+                self.log(Entry::State {
+                    at,
+                    session: id.clone(),
+                    state: LoggedState::Uncertain,
+                    why: "unconfirmed wait",
+                });
+            }
+        }
+    }
+
+    fn add_notice(
+        &mut self,
+        key: String,
+        kind: NoticeKind,
+        due_at: Millis,
+        created_at: Millis,
+        data: NoticeData,
+    ) {
+        self.sequence = self.sequence.saturating_add(1);
+        let notice = Notice {
+            key,
+            kind,
+            due_at,
+            created_at,
+            muted: false,
+            priority: kind.priority(),
+            sequence: self.sequence,
+            session_id: data.session_id,
+            stage: data.stage,
+            phrase: data.phrase,
+            vars: data.vars,
+        };
+        put(&mut self.notices, notice, |notice| notice.key.as_str());
+    }
+
+    fn drop_notice(&mut self, key: &str) {
+        self.notices.retain(|notice| notice.key != key);
+    }
+
+    fn log(&mut self, entry: Entry) {
+        self.journal.push(entry);
+        let excess = self.journal.len().saturating_sub(JOURNAL_MAX);
+        self.journal.drain(..excess);
+    }
+}
+
+fn find<'a>(sessions: &'a [Session], id: &str) -> Option<&'a Session> {
+    sessions.iter().find(|session| session.id == id)
+}
+
+fn find_mut<'a>(sessions: &'a mut [Session], id: &str) -> Option<&'a mut Session> {
+    sessions.iter_mut().find(|session| session.id == id)
+}
+
+fn put<T>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> &str) {
+    match list.iter_mut().find(|slot| key(slot) == key(&item)) {
+        Some(slot) => *slot = item,
+        None => list.push(item),
+    }
+}
+
+fn attention_key(id: &str) -> String {
+    format!("attn:{id}")
+}
+
+fn waits(state: SessionState) -> bool {
+    matches!(
+        state,
+        SessionState::Permission | SessionState::Question | SessionState::Failed
+    )
+}
+
+fn announced(state: SessionState) -> Option<NoticeKind> {
+    match state {
+        SessionState::Permission => Some(NoticeKind::Permission),
+        SessionState::Question => Some(NoticeKind::Question),
+        SessionState::Failed => Some(NoticeKind::Failed),
+        SessionState::Done => Some(NoticeKind::Done),
+        SessionState::Busy | SessionState::Idle => None,
+    }
+}
+
+fn attention_mood(shown: u32) -> Mood {
+    match shown {
+        0 | 1 => Mood::Waiting,
+        2 => Mood::Insisting,
+        _ => Mood::Shouting,
+    }
+}

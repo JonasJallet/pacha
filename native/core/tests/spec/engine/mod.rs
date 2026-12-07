@@ -1,6 +1,115 @@
 mod shapes;
+mod states;
 
+use crate::settings::{defaults, phrases};
+use pacha_core::engine::{Effect, Engine, SessionLine};
+use pacha_core::js;
+use pacha_core::reader::{HookEvent, RegistryEntry};
+use pacha_core::settings::{Phrases, Settings};
+use pacha_core::text::Format;
 use pacha_core::time::Millis;
+use serde_json::Value;
 
 pub(super) const T0: Millis = Millis(1_800_000_000_000);
 pub(super) const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+pub(super) const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+pub(super) const C: &str = "cccccccc-0000-4000-8000-000000000003";
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "shipped settings that do not read are a mistake in the test"
+)]
+pub(crate) fn settings(overrides: Value) -> Settings {
+    let mut table = defaults();
+    if let Value::Object(overrides) = overrides {
+        table.extend(overrides);
+    }
+    Settings::read(&table).unwrap()
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "a shipped language file that does not read is a mistake in the test"
+)]
+pub(crate) fn french() -> (Phrases, Format) {
+    let language = js::parse(include_str!("../../../../../data/languages/fr.json")).unwrap();
+    (
+        Phrases::read(&phrases()),
+        Format::read(language.get("format").unwrap()),
+    )
+}
+
+pub(crate) fn new_engine(overrides: Value) -> Engine {
+    let (phrases, format) = french();
+    Engine::new(settings(overrides), phrases, format)
+}
+
+pub(crate) fn hook(session_id: &str, event: &str) -> HookEvent {
+    HookEvent {
+        event: event.to_owned(),
+        session_id: session_id.to_owned(),
+        cwd: Some("/home/x/Dev/test".to_owned()),
+        title: None,
+        source: None,
+        reason: None,
+        notification_type: None,
+        message: None,
+        tool: None,
+        tool_detail: String::new(),
+        last_message: None,
+        background_tasks: 0,
+        background_agents: 0,
+        error: None,
+        error_details: None,
+        partial: false,
+        request_id: None,
+        request: None,
+    }
+}
+
+pub(crate) fn record(session_id: &str, pid: u64) -> RegistryEntry {
+    RegistryEntry {
+        pid,
+        session_id: session_id.to_owned(),
+        cwd: Some("/home/x/Dev/test".to_owned()),
+        name: Some(format!("test-{}", js::tail(&pid.to_string(), 2))),
+        name_source: Some("derived".to_owned()),
+        status: Some("idle".to_owned()),
+        waiting_for: None,
+        status_updated_at: Some(stamp(T0 - Millis(60_000))),
+        proc_start: Some("1000".to_owned()),
+        kind: Some("interactive".to_owned()),
+    }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the times of the tests stay far below 2^53, where a number is exact"
+)]
+pub(crate) fn stamp(at: Millis) -> f64 {
+    at.0 as f64
+}
+
+pub(crate) fn session(engine: &Engine, session_id: &str, at: Millis) -> Option<SessionLine> {
+    engine
+        .view(at)
+        .sessions
+        .into_iter()
+        .find(|line| line.id == session_id)
+}
+
+pub(crate) fn advance(engine: &mut Engine, until: Millis) -> Vec<Effect> {
+    let mut effects = engine.drain_effects();
+    for _ in 0..1000 {
+        match engine.next_deadline() {
+            Some(next) if next <= until => {
+                engine.tick(next);
+                effects.extend(engine.drain_effects());
+            }
+            _ => break,
+        }
+    }
+    engine.tick(until);
+    effects.extend(engine.drain_effects());
+    effects
+}
