@@ -11,7 +11,8 @@ for name in ${1:-windows macos}; do
         exit 2
     fi
     if ! "$rustup" target list --installed 2>/dev/null | grep -qx "$triple"; then
-        echo "══ $name: target $triple not installed (rustup target add $triple), check skipped"
+        echo "══ $name: target $triple not installed, add it with: rustup target add $triple" >&2
+        failed=$((failed + 1))
         continue
     fi
     echo "══ $name ($triple)"

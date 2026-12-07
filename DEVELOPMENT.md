@@ -22,7 +22,7 @@ Without the package, `pacha install` does the hookup by hand: it copies the prog
 
 <br>
 
-The code is written for all three systems. Outside Linux, **it has never been run**. `tools/check-targets.sh` puts it through the compiler's type check for Windows and for macOS, and through the lints with `PACHA_CHECK=clippy`: this proves that each system's own code is well written, not that it behaves well.
+The code is written for all three systems. Outside Linux, **it has never been run**. `tools/check-targets.sh` puts it through the compiler's type check for Windows and for macOS, and through the lints with `PACHA_CHECK=clippy`: this proves that each system's own code is well written, not that it behaves well. It needs both targets once, `rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin` run in the repository, and fails when one is missing.
 
 - The window: transparent, borderless, above the others, out of the taskbar, against the taskbar (Windows) or the Dock (macOS). On macOS, no Dock icon, no menu bar, on every desktop.
 - A single screen, the main one: carrying happens there, and the laser too.
@@ -158,7 +158,7 @@ PACHA_BINARY=native/target/release/pacha tests/shell/run.sh tests/shell/cost.js 
 
 ## Checks
 
-Rust is pinned in `rust-toolchain.toml` (1.100.0, with rustfmt and clippy): rustup installs that version on first use, the same here and on GitHub.
+Rust is pinned in `rust-toolchain.toml` (1.100.0, minimal profile, with rustfmt and clippy): rustup installs that version on first use, the same here and on GitHub.
 
 ```bash
 (cd native && cargo fmt --all --check)    # the format, nothing compiled
