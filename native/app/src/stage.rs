@@ -904,17 +904,20 @@ fn settle(window: &winit::window::Window) {
     #[cfg(target_os = "macos")]
     {
         use objc2_app_kit::{NSView, NSWindowCollectionBehavior};
+        use objc2_foundation::MainThreadMarker;
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        if let Ok(RawWindowHandle::AppKit(handle)) =
-            window.window_handle().map(|handle| handle.as_raw())
-        {
-            // SAFETY: winit gives the NSView of this live window,
-            // which outlives the borrow of window for the whole call.
+        if let (Some(_main), Ok(RawWindowHandle::AppKit(handle))) = (
+            MainThreadMarker::new(),
+            window.window_handle().map(|handle| handle.as_raw()),
+        ) {
+            // SAFETY: winit gives the NSView of this live window, which outlives the borrow
+            // of window for the whole call, and the marker proves this is the main thread.
             let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
             if let Some(native) = view.window() {
                 let everywhere = NSWindowCollectionBehavior::CanJoinAllSpaces
                     | NSWindowCollectionBehavior::Stationary;
-                // SAFETY: settle runs on the main thread, as AppKit requires, with a valid behavior mask.
+                // SAFETY: the marker proves this is the main thread, as AppKit requires,
+                // and the mask holds two valid behaviors.
                 unsafe { native.setCollectionBehavior(everywhere) };
             }
         }
@@ -3649,7 +3652,8 @@ fn big_button(
         fade(text),
     );
     let check = if primary { 13.0 + 6.0 } else { 0.0 };
-    let left = rect.center().x - f32::midpoint(check, galley.size().x);
+    let content = check + galley.size().x;
+    let left = rect.center().x - content / 2.0;
     if primary {
         let y = rect.center().y;
         let points = [

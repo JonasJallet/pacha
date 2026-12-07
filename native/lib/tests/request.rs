@@ -205,7 +205,10 @@ fn a_payload_is_tagged_and_its_long_texts_clipped() {
 fn every_long_text_of_a_payload_is_clipped_not_only_the_first() {
     let long = "x".repeat(20_000);
     let payload = json!({"tool_input": {
-        "edits": [{"old_string": long, "new_string": long}, {"old_string": long, "new_string": "y"}],
+        "edits": [
+            {"old_string": long, "new_string": long},
+            {"old_string": long, "new_string": "y"},
+        ],
         "first": long, "second": long,
     }})
     .to_string();

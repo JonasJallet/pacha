@@ -215,8 +215,10 @@ impl Voice {
             };
             self.memory_stop();
             let buffer = self.buffer.insert(sound::scaled(bytes, self.volume));
-            // SAFETY: the bytes live in self.buffer, which is only replaced or dropped
-            // after memory_stop has stopped the sound that reads them.
+            // SAFETY: the bytes are one of the program's own WAV files, copied whole by
+            // sound::scaled with only its samples changed, so PlaySoundW reads a complete
+            // file. They live in self.buffer, which is only replaced or dropped after
+            // memory_stop has stopped the sound that reads them.
             let done = unsafe {
                 PlaySoundW(
                     buffer.as_ptr().cast(),
