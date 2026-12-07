@@ -1,3 +1,4 @@
+mod bubbles;
 mod model;
 mod output;
 mod states;
@@ -34,6 +35,14 @@ struct Counters {
     bubbles_muted: u64,
 }
 
+struct Shown {
+    id: u64,
+    key: String,
+    session_id: Option<String>,
+    priority: u8,
+    hide_at: Option<Millis>,
+}
+
 #[derive(Default)]
 struct NoticeData {
     session_id: Option<String>,
@@ -54,8 +63,14 @@ pub struct Engine {
     env: Env,
     nicknames: BTreeMap<String, String>,
     ended: Vec<(String, Millis)>,
+    shown: Option<Shown>,
+    hidden_at: Option<Millis>,
     attention_peak: u32,
+    replaying: bool,
+    replay_changed: Vec<String>,
+    phrase_turns: BTreeMap<String, usize>,
     sequence: u64,
+    bubble_id: u64,
     now: Millis,
 }
 
@@ -73,8 +88,14 @@ impl Engine {
             env: Env::default(),
             nicknames: BTreeMap::new(),
             ended: Vec::new(),
+            shown: None,
+            hidden_at: None,
             attention_peak: 0,
+            replaying: false,
+            replay_changed: Vec::new(),
+            phrase_turns: BTreeMap::new(),
             sequence: 0,
+            bubble_id: 0,
             now: Millis(0),
         }
     }
@@ -104,11 +125,9 @@ impl Engine {
                     self.mark_seen(&id, at);
                 }
             }
-            Action::Decide { .. }
-            | Action::Answer { .. }
-            | Action::BubbleClosed
-            | Action::Pet
-            | Action::BubbleHover { .. } => {}
+            Action::BubbleClosed => self.bubble_closed(at),
+            Action::Pet => self.pet(at),
+            Action::Decide { .. } | Action::Answer { .. } | Action::BubbleHover { .. } => {}
         }
         self.evaluate(at);
     }
@@ -164,6 +183,7 @@ impl Engine {
             {
                 session.state = SessionState::Idle;
                 self.drop_notice(&attention_key(&id));
+                self.hide_key(&attention_key(&id), at);
             }
             if let Some(session) = find_mut(&mut self.sessions, &id)
                 && session.state == SessionState::Permission
@@ -173,6 +193,7 @@ impl Engine {
             {
                 session.uncertain = true;
                 self.drop_notice(&attention_key(&id));
+                self.hide_key(&attention_key(&id), at);
                 self.log(Entry::State {
                     at,
                     session: id.clone(),
@@ -181,6 +202,15 @@ impl Engine {
                 });
             }
         }
+        if self
+            .shown
+            .as_ref()
+            .and_then(|shown| shown.hide_at)
+            .is_some_and(|hide_at| at >= hide_at)
+        {
+            self.hide(at);
+        }
+        self.pick(at);
     }
 
     fn add_notice(

@@ -1,14 +1,15 @@
+mod bubbles;
 mod shapes;
 mod states;
 
 use crate::settings::{defaults, phrases};
-use pacha_core::engine::{Effect, Engine, SessionLine};
+use pacha_core::engine::{Bubble, Effect, Engine, SessionLine};
 use pacha_core::js;
 use pacha_core::reader::{HookEvent, RegistryEntry};
 use pacha_core::settings::{Phrases, Settings};
 use pacha_core::text::Format;
 use pacha_core::time::Millis;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub(super) const T0: Millis = Millis(1_800_000_000_000);
 pub(super) const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -37,6 +38,16 @@ pub(crate) fn french() -> (Phrases, Format) {
         Phrases::read(&phrases()),
         Format::read(language.get("format").unwrap()),
     )
+}
+
+pub(crate) fn reminders() -> Value {
+    json!({
+        "remind": {
+            "permission": [120_000, 600_000],
+            "question": [300_000, 1_200_000],
+            "failed": [600_000],
+        }
+    })
 }
 
 pub(crate) fn new_engine(overrides: Value) -> Engine {
@@ -96,6 +107,26 @@ pub(crate) fn session(engine: &Engine, session_id: &str, at: Millis) -> Option<S
         .sessions
         .into_iter()
         .find(|line| line.id == session_id)
+}
+
+pub(crate) fn bubbles(effects: &[Effect]) -> Vec<Bubble> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Bubble(bubble) => Some(bubble.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+pub(crate) fn hidden(effects: &[Effect]) -> Vec<u64> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::HideBubble { id } => Some(*id),
+            _ => None,
+        })
+        .collect()
 }
 
 pub(crate) fn advance(engine: &mut Engine, until: Millis) -> Vec<Effect> {

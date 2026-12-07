@@ -15,9 +15,33 @@ impl Engine {
                 next = Some(time);
             }
         };
-        for notice in &self.notices {
-            if notice.due_at > self.now {
-                consider(notice.due_at);
+        if let Some(shown) = &self.shown
+            && let Some(hide_at) = shown.hide_at
+        {
+            consider(hide_at);
+        }
+        if !self.replaying {
+            for notice in &self.notices {
+                if self.env.quiet && notice.muted {
+                    continue;
+                }
+                if notice.due_at > self.now {
+                    consider(notice.due_at);
+                } else if self.env.quiet {
+                    consider(self.now + Millis(1));
+                } else {
+                    match &self.shown {
+                        Some(shown) => {
+                            if let Some(hide_at) = shown.hide_at {
+                                consider(hide_at);
+                            }
+                        }
+                        None => consider(
+                            self.hidden_at
+                                .map_or(self.now, |hidden_at| hidden_at + settings.gap_ms),
+                        ),
+                    }
+                }
             }
         }
         for session in &self.sessions {

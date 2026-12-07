@@ -254,6 +254,7 @@ impl Engine {
         ] {
             self.drop_notice(&key);
         }
+        self.hide_session(id, at);
         self.effects.push(Effect::Forget {
             session_id: id.to_owned(),
         });
@@ -323,6 +324,7 @@ impl Engine {
         }
         session.seen = true;
         self.drop_notice(&attention_key(id));
+        self.hide_session(id, at);
         if let Some(session) = find_mut(&mut self.sessions, id)
             && session.state == SessionState::Done
         {
@@ -541,7 +543,7 @@ impl Engine {
             return;
         };
         let (state, since) = (session.state, session.since);
-        let ends_turn = idle_ends_turn(session);
+        let ends_turn = self.idle_ends_turn(session, stamp);
         if status == "waiting" {
             if state == SessionState::Permission
                 || (state == SessionState::Question && waiting_as == SessionState::Question)
@@ -586,7 +588,9 @@ impl Engine {
         session.wait_confirmed = true;
         if session.uncertain {
             session.uncertain = false;
-            if !session.seen
+            if self.replaying {
+                put(&mut self.replay_changed, id.to_owned(), String::as_str);
+            } else if !session.seen
                 && let Some(kind) = announced(session.state)
             {
                 let data = NoticeData {
@@ -614,6 +618,7 @@ impl Engine {
         }
         self.release(id);
         self.drop_notice(&attention_key(id));
+        self.hide_key(&attention_key(id), at);
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
         };
@@ -636,17 +641,21 @@ impl Engine {
         });
         let announce_at = change.announce_at.unwrap_or(at);
         if let Some(kind) = announced(state) {
-            let data = NoticeData {
-                session_id: Some(id.to_owned()),
-                ..NoticeData::default()
-            };
-            self.add_notice(
-                attention_key(id),
-                kind,
-                announce_at + self.settings.settle_ms,
-                announce_at,
-                data,
-            );
+            if self.replaying {
+                put(&mut self.replay_changed, id.to_owned(), String::as_str);
+            } else {
+                let data = NoticeData {
+                    session_id: Some(id.to_owned()),
+                    ..NoticeData::default()
+                };
+                self.add_notice(
+                    attention_key(id),
+                    kind,
+                    announce_at + self.settings.settle_ms,
+                    announce_at,
+                    data,
+                );
+            }
         }
         self.count_attention();
     }
@@ -665,13 +674,17 @@ impl Engine {
             self.attention_peak = 0;
         }
     }
-}
 
-fn idle_ends_turn(session: &Session) -> bool {
-    match session.state {
-        SessionState::Busy | SessionState::Permission => true,
-        SessionState::Question => session.wait_confirmed || !session.tracked,
-        SessionState::Done | SessionState::Idle | SessionState::Failed => false,
+    fn idle_ends_turn(&self, session: &Session, stamp: Millis) -> bool {
+        match session.state {
+            SessionState::Busy | SessionState::Permission => true,
+            SessionState::Question => {
+                session.wait_confirmed
+                    || !session.tracked
+                    || (self.replaying && stamp > session.since + REGISTRY_SLACK)
+            }
+            SessionState::Done | SessionState::Idle | SessionState::Failed => false,
+        }
     }
 }
 
