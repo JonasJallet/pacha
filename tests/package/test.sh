@@ -55,7 +55,17 @@ icons="$files/usr/share/icons/hicolor"
 check "the vector icon is there" '[[ -s $icons/scalable/apps/pacha.svg ]]'
 check "and its images at 48, 128 and 256" \
     '[[ -s $icons/48x48/apps/pacha.png && -s $icons/128x128/apps/pacha.png && -s $icons/256x256/apps/pacha.png ]]'
-check "the sound sources are included" '[[ -s $files/usr/share/doc/pacha/copyright ]] && grep -q "CC0" "$files/usr/share/doc/pacha/copyright"'
+copyright="$files/usr/share/doc/pacha/copyright"
+check "the sound sources are included" '[[ -s $copyright ]] && grep -q "CC0" "$copyright"'
+crates=$(cd "$root/native" && "${CARGO:-$HOME/.cargo/bin/cargo}" tree -p pacha -e normal,no-proc-macro --prefix none \
+    --format '{p}' --locked --offline 2>/dev/null | awk '$3 !~ /^\(\// {print $1, substr($2, 2)}' | sort -u)
+unlisted() { while read -r name number; do grep -q "^$name $number: " "$copyright" || echo "$name"; done <<< "$crates"; }
+check "every crate built into the program is listed with its licence" '[[ $(wc -l <<< "$crates") -gt 100 && -z $(unlisted) ]]'
+check "the Apache licence is given whole" \
+    'grep -q "Version 2.0, January 2004" "$copyright" && grep -q "END OF TERMS AND CONDITIONS" "$copyright"'
+check "QuickJS, compiled into the program, comes with its licence" 'grep -q "Fabrice Bellard" "$copyright"'
+check "the fonts drawn by the program come with their licences" \
+    'grep -q "UBUNTU FONT LICENCE Version 1.0" "$copyright" && grep -q "SIL OPEN FONT LICENSE" "$copyright" && grep -q "BITSTREAM VERA LICENSE" "$copyright" && grep -q "Copyright 2013 Google Inc." "$copyright"'
 check "every file belongs to root" '[[ -z $(dpkg-deb -c "$package" | awk "\$2 != \"root/root\"") ]]'
 
 autostart="$files/etc/xdg/autostart/pacha.desktop"

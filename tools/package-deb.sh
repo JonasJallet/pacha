@@ -70,6 +70,8 @@ install -d "$root/usr/share/doc/pacha"
     echo "Pacha: the cat that watches over your Claude Code sessions (package and command: pacha)."
     echo
     cat "$here/data/sounds/SOURCES.md"
+    echo
+    python3 -I "$here/tools/notices.py" "$here"
 } > "$root/usr/share/doc/pacha/copyright"
 chmod 644 "$root"/usr/share/applications/*.desktop "$root"/etc/xdg/autostart/*.desktop "$root"/usr/share/doc/pacha/*
 

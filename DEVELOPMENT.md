@@ -13,7 +13,7 @@ native/target/release/pacha run                   # or in the foreground, to see
 tools/package-deb.sh                              # the package: dist/pacha_<version>_amd64.deb
 ```
 
-`PACHA_MEMORY` (3G by default) and `PACHA_JOBS` (4) change the cap and the number of parallel jobs. The package's build is compiled separately (`native/target/package`), with the paths of your home folder removed from the program. `PACHA_BINARY` packages an already built program instead, `PACHA_PACKAGE_OUT` changes the output folder.
+`PACHA_MEMORY` (3G by default) and `PACHA_JOBS` (4) change the cap and the number of parallel jobs. The package's build is compiled separately (`native/target/package`), with the paths of your home folder removed from the program. `PACHA_BINARY` packages an already built program instead, `PACHA_PACKAGE_OUT` changes the output folder. The package's `copyright` file gives, after the sound sources, the licence of every crate compiled into the program, QuickJS and the fonts egui draws with included: `tools/notices.py` finds them with `cargo tree` and takes the texts each crate ships; a font whose crate leaves out its licence finds it in `data/licenses/`.
 
 Without the package, `pacha install` does the hookup by hand: it copies the program to `~/.local/share/pacha/` and adds it to Claude Code's settings (`--dry-run` shows what would be done, `--autostart` starts it with the session). `pacha uninstall` undoes everything. If your Claude Code settings live elsewhere (`CLAUDE_CONFIG_DIR`), run `install` from a terminal that knows this variable: the folder is remembered for the cat started with the session.
 
@@ -127,7 +127,7 @@ tools/cargo-capped.sh test        # the program: window, bubble, settings, scree
                                   #   answers from the bubble (10), brain (26), languages and flags (9),
                                   #   coats (6), sounds (11), and the core's 523 tests replayed in QuickJS
 tests/native/test.sh              # its commands, without a screen, in a fake home folder (62)
-tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed (29)
+tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed, and the licences it carries (33)
 tools/check-targets.sh            # type check for Windows and macOS
 
 tests/shell/run.sh tests/shell/native.js --x11=pacha              # the program, its idle cost, the Japanese font (27)
