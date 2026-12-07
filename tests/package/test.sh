@@ -57,6 +57,8 @@ check "and its images at 48, 128 and 256" \
     '[[ -s $icons/48x48/apps/pacha.png && -s $icons/128x128/apps/pacha.png && -s $icons/256x256/apps/pacha.png ]]'
 copyright="$files/usr/share/doc/pacha/copyright"
 check "the sound sources are included" '[[ -s $copyright ]] && grep -q "CC0" "$copyright"'
+check "Pacha's own licence comes first, without the look of the cat" \
+    '[[ $(<"$copyright") == *"$(<"$root/LICENSE")"*"not covered by this licence"*CC0* ]]'
 crates=$(cd "$root/native" && "${CARGO:-$HOME/.cargo/bin/cargo}" tree -p pacha -e normal,no-proc-macro --prefix none \
     --format '{p}' --locked --offline 2>/dev/null | awk '$3 !~ /^\(\// {print $1, substr($2, 2)}' | sort -u)
 unlisted() { while read -r name number; do grep -q "^$name $number: " "$copyright" || echo "$name"; done <<< "$crates"; }

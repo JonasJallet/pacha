@@ -51,7 +51,7 @@ That's it. Pacha is in your applications menu, and it starts with your session. 
 - **Starting with the session** is set up for everyone by the package (`/etc/xdg/autostart`). The checkbox in Settings turns it off for you alone (a `~/.config/autostart/pacha.desktop` that masks it), ticking it again restores the default.
 - **Uninstall**, in this order: first `pacha uninstall`, which removes the cat from Claude Code's settings and restores your original status line, then `sudo apt remove pacha`. In the other order, Claude Code would keep calling a program that is gone, and your status line would stay empty. Your settings from before the connection are also kept next to them: `~/.claude/settings.json.before-pacha-*`.
 
-The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (the cat's head), the autostart entry, the sound credits and the licences of everything built into the program (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. 3.3 MB, 8.8 MB once installed.
+The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (the cat's head), the autostart entry, its licence, the sound credits and the licences of everything built into the program (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. 3.3 MB, 8.8 MB once installed.
 
 ## What it shows
 
@@ -158,3 +158,7 @@ What the cat never does: block or slow down a session, act on your behalf (it an
 ## Going further
 
 Building Pacha, how it is made, its sounds, what it costs, its limits, its tests and its checks: [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## Licence
+
+The code is under the [MIT licence](LICENSE), © 2026 Jonas Jallet. The cat is drawn after a meme that belongs to its author: its look is not covered by this licence.
