@@ -5257,7 +5257,7 @@ mod tests {
         armed, badge_square, board_holds, bubble_waits, card_scrolls, card_view, choices,
         cling_support, close_index, close_label, close_step, decision, ends_the_yarn_game, fall,
         grip_after, header_widths, icon_scale, keep_renaming, leaning, mascot_pixmap, more_below,
-        offer_refused, panel_icons, quiet_keys, quota_line, reserved, settings, speech, stalled,
+        offer_refused, panel_icons, quiet_keys, quota_line, settings, speech, stalled,
         startup_note, table, tail_base, tail_points, tile_tips, tilt_toward, wall_placement,
         work_screen, yarn_look,
     };
@@ -6853,7 +6853,9 @@ mod tests {
     }
 
     #[test]
+    #[cfg(all(unix, not(target_os = "macos")))]
     fn gnome_work_areas_are_taken_screen_by_screen() {
+        use super::reserved;
         let announced = [
             (1969, 32, 1871, 1048),
             (3840, 0, 1920, 1200),

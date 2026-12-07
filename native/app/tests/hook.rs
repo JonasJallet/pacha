@@ -6,6 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use pacha_lib::desk::Paths;
 use serde_json::{Value, json};
 
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
@@ -26,8 +27,30 @@ impl Home {
         home
     }
 
+    fn environment(&self) -> [(&'static str, PathBuf); 7] {
+        [
+            ("HOME", self.0.clone()),
+            ("USERPROFILE", self.0.clone()),
+            ("XDG_RUNTIME_DIR", self.0.join("run")),
+            ("XDG_STATE_HOME", self.0.join("state")),
+            ("XDG_CONFIG_HOME", self.0.join("config")),
+            ("XDG_CACHE_HOME", self.0.join("cache")),
+            ("CLAUDE_CONFIG_DIR", self.0.join("claude")),
+        ]
+    }
+
+    fn paths(&self) -> Paths {
+        let environment = self.environment();
+        Paths::from_env(&self.0, |name| {
+            environment
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string_lossy().into_owned())
+        })
+    }
+
     fn runtime(&self) -> PathBuf {
-        self.0.join("run").join("pacha")
+        self.paths().runtime
     }
 
     fn events(&self) -> PathBuf {
@@ -35,7 +58,7 @@ impl Home {
     }
 
     fn state(&self) -> PathBuf {
-        self.0.join("state").join("pacha")
+        self.paths().state
     }
 
     fn hold(&self) -> std::fs::File {
@@ -51,12 +74,7 @@ impl Home {
     fn run(&self, args: &[&str], wait_ms: u64, payload: &Value) -> Child {
         let mut child = Command::new(env!("CARGO_BIN_EXE_pacha"))
             .args(args)
-            .env("HOME", &self.0)
-            .env("XDG_RUNTIME_DIR", self.0.join("run"))
-            .env("XDG_STATE_HOME", self.0.join("state"))
-            .env("XDG_CONFIG_HOME", self.0.join("config"))
-            .env("XDG_CACHE_HOME", self.0.join("cache"))
-            .env("CLAUDE_CONFIG_DIR", self.0.join("claude"))
+            .envs(self.environment())
             .env("PACHA_REQUEST_WAIT_MS", wait_ms.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -208,10 +226,7 @@ fn the_hook_reads_its_input_before_leaving() {
     std::fs::remove_dir_all(home.events()).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_pacha"))
         .args(["hook", "--wait"])
-        .env("HOME", &home.0)
-        .env("XDG_RUNTIME_DIR", home.0.join("run"))
-        .env("XDG_STATE_HOME", home.0.join("state"))
-        .env("XDG_CONFIG_HOME", home.0.join("config"))
+        .envs(home.environment())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
