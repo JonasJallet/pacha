@@ -1,4 +1,5 @@
 mod js;
+mod settings;
 mod text;
 
 use pacha_oracle::{Js, agree, same};
