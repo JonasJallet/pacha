@@ -78,6 +78,25 @@ pub fn round_half_up(x: f64) -> f64 {
     }
 }
 
+fn shortest_digits(x: f64) -> String {
+    let shortest = format!("{x:e}");
+    let (mantissa, _) = shortest.split_once('e').unwrap_or((&shortest, ""));
+    let precision = mantissa
+        .chars()
+        .filter(char::is_ascii_digit)
+        .count()
+        .saturating_sub(1);
+    let closest = format!("{x:.precision$e}");
+    if closest
+        .parse::<f64>()
+        .is_ok_and(|back| back.to_bits() == x.to_bits())
+    {
+        closest
+    } else {
+        shortest
+    }
+}
+
 pub fn number_to_string(x: f64) -> String {
     if x.is_nan() {
         return String::from("NaN");
@@ -89,7 +108,7 @@ pub fn number_to_string(x: f64) -> String {
         return String::from(if x < 0.0 { "-Infinity" } else { "Infinity" });
     }
     let sign = if x < 0.0 { "-" } else { "" };
-    let scientific = format!("{:e}", x.abs());
+    let scientific = shortest_digits(x.abs());
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     let exponent: i32 = exponent.parse().unwrap_or(0);
@@ -500,5 +519,30 @@ mod tests {
         assert_eq!(number_to_string(-1.5e-9), "-1.5e-9");
         assert!(round_half_up(-0.2).is_sign_negative());
         assert_eq!(parse(r#""😀""#), Some(json!("😀")));
+    }
+
+    #[test]
+    fn a_tie_between_shortest_digits_goes_to_the_even_one() {
+        assert_eq!(
+            number_to_string(1_519_179_086_687_577.0 + 0.25),
+            "1519179086687577.2"
+        );
+        assert_eq!(
+            number_to_string(-1_435_067_362_417_653.0 - 0.25),
+            "-1435067362417653.2"
+        );
+    }
+
+    #[test]
+    fn json_numbers_are_read_to_the_nearest_double() {
+        let number = |text: &str| parse(text).and_then(|value| value.as_f64());
+        assert_eq!(
+            number("-95736.8685720213854064431"),
+            Some(-95_736.868_572_021_38)
+        );
+        assert_eq!(
+            number("-999999999999999900000"),
+            Some(-f64::from_bits(1e21_f64.to_bits() - 1))
+        );
     }
 }

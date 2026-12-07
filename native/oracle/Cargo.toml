@@ -1,0 +1,21 @@
+[package]
+name = "pacha-oracle"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "pacha_oracle"
+
+[lints]
+workspace = true
+
+[dependencies]
+pacha-lib = { path = "../lib" }
+rquickjs = { version = "0.14", features = ["loader"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+pacha-core = { path = "../core" }
