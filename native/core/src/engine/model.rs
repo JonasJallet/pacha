@@ -1,0 +1,193 @@
+use crate::js::{serialize_number, serialize_optional_number};
+use crate::reader::{Line, Question, RequestKind};
+use crate::time::Millis;
+use serde::{Serialize, Serializer};
+
+use super::output::BubbleKind;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Seen { session_id: String },
+    SeenAll,
+    Decide { request_id: String, value: Verdict },
+    Answer { request_id: String, label: String },
+    BubbleClosed,
+    Pet,
+    BubbleHover { on: bool },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    Allow,
+    Deny,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Test,
+    Hello,
+    Sick,
+    Hookup,
+    HookupUpdate,
+    HookupLater,
+    HookupDone,
+    HookupFailed,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EnvironmentChange {
+    pub quiet: Option<bool>,
+    pub discreet: Option<bool>,
+    pub sick: Option<bool>,
+    pub close: Option<BubbleClose>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BubbleClose {
+    Auto,
+    Never,
+    After(Millis),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SessionState {
+    Busy,
+    Permission,
+    Question,
+    Done,
+    Idle,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoticeKind {
+    Permission,
+    Question,
+    Failed,
+    Done,
+    Suspended,
+    Forgotten,
+    Hookup,
+    Say,
+    Test,
+    Hello,
+    Quota,
+    QuotaHigh,
+    Context,
+    ContextHigh,
+    QuotaBack,
+}
+
+impl NoticeKind {
+    pub fn priority(self) -> u8 {
+        match self {
+            NoticeKind::Permission => 100,
+            NoticeKind::Test => 95,
+            NoticeKind::Question => 90,
+            NoticeKind::Failed => 80,
+            NoticeKind::QuotaHigh => 70,
+            NoticeKind::ContextHigh => 65,
+            NoticeKind::Quota => 50,
+            NoticeKind::Context => 45,
+            NoticeKind::Done => 40,
+            NoticeKind::QuotaBack => 35,
+            NoticeKind::Suspended => 30,
+            NoticeKind::Forgotten => 25,
+            NoticeKind::Say => 15,
+            NoticeKind::Hookup => 12,
+            NoticeKind::Hello => 10,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the session is saved with these flags as the JavaScript names them"
+)]
+pub struct Session {
+    pub id: String,
+    pub pid: Option<u64>,
+    pub proc_start: Option<String>,
+    pub cwd: Option<String>,
+    pub derived_name: Option<String>,
+    pub given_name: Option<String>,
+    pub title: Option<String>,
+    pub ai_title: Option<String>,
+    pub tracked: bool,
+    pub state: SessionState,
+    pub since: Millis,
+    pub seen: bool,
+    pub uncertain: bool,
+    pub wait_confirmed: bool,
+    pub detail: String,
+    pub background: u32,
+    pub suspended: bool,
+    pub forgotten_announced: bool,
+    #[serde(serialize_with = "serialize_optional_number")]
+    pub context_pct: Option<f64>,
+    #[serde(serialize_with = "serialize_number")]
+    pub context_step: f64,
+    #[serde(serialize_with = "serialize_optional_number")]
+    pub cost: Option<f64>,
+    pub shown: u32,
+    pub last_event_at: Option<Millis>,
+    pub request: Option<HeldRequest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeldRequest {
+    pub id: String,
+    pub kind: RequestKind,
+    pub tool: String,
+    pub lines: Vec<Line>,
+    pub questions: Vec<Question>,
+    pub truncated: bool,
+    pub since: Millis,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notice {
+    pub key: String,
+    pub kind: NoticeKind,
+    pub due_at: Millis,
+    pub created_at: Millis,
+    pub muted: bool,
+    pub priority: u8,
+    pub sequence: u64,
+    pub session_id: Option<String>,
+    pub stage: u32,
+    pub phrase: Option<BubbleKind>,
+    #[serde(serialize_with = "serialize_vars")]
+    pub vars: Vec<(String, String)>,
+}
+
+fn serialize_vars<S: Serializer>(
+    vars: &[(String, String)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(vars.iter().map(|(name, value)| (name, value)))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaReadings {
+    pub five_hour: Option<QuotaReading>,
+    pub seven_day: Option<QuotaReading>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaReading {
+    #[serde(serialize_with = "serialize_number")]
+    pub pct: f64,
+    pub resets_at: Option<Millis>,
+    pub at: Millis,
+    #[serde(serialize_with = "serialize_number")]
+    pub step: f64,
+}
