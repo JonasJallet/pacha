@@ -1,6 +1,6 @@
 # Pacha: development
 
-What the [README](README.md) does not say: building, how it is made, the sounds, what the cat costs, its limits and its tests.
+What the [README](README.md) does not say: building, how it is made, the sounds, what the cat costs, its limits, its tests and its checks.
 
 ## Building it yourself
 
@@ -22,7 +22,7 @@ Without the package, `pacha install` does the hookup by hand: it copies the prog
 
 <br>
 
-The code is written for all three systems. Outside Linux, **it has never been run**. `tools/check-targets.sh` puts it through the compiler's type check for Windows and for macOS: this proves that each system's own code is well written, not that it behaves well.
+The code is written for all three systems. Outside Linux, **it has never been run**. `tools/check-targets.sh` puts it through the compiler's type check for Windows and for macOS, and through the lints with `PACHA_CHECK=clippy`: this proves that each system's own code is well written, not that it behaves well.
 
 - The window: transparent, borderless, above the others, out of the taskbar, against the taskbar (Windows) or the Dock (macOS). On macOS, no Dock icon, no menu bar, on every desktop.
 - A single screen, the main one: carrying happens there, and the laser too.
@@ -30,7 +30,7 @@ The code is written for all three systems. Outside Linux, **it has never been ru
 - Autostart: the registry "Run" key (Windows), `~/Library/LaunchAgents` (macOS).
 - Sounds: `PlaySound` from memory on Windows, `afplay -v` on macOS.
 
-Expected limits: the cat's whole window receives the mouse, clicking it can give it the keyboard, an unsigned executable triggers a warning (SmartScreen, Gatekeeper). `.github/workflows/build.yml` will build and test the program on all three systems once the project is on GitHub.
+Expected limits: the cat's whole window receives the mouse, clicking it can give it the keyboard, an unsigned executable triggers a warning (SmartScreen, Gatekeeper). On GitHub, `.github/workflows/check.yml` lints and tests the program on all three systems at every push, and `build.yml` builds it for each release.
 
 </details>
 
@@ -124,7 +124,7 @@ node tests/core/run.js
 
 tools/cargo-capped.sh test        # the program: window, bubble, settings, screens, floor, font, veil, voice, yarn, board and nicknames (131), the hook waiting
                                   #   for an answer (6), desk (21), puppet (33), startup (10), installer and hookup (34),
-                                  #   answers from the bubble (9), brain (26), languages and flags (9),
+                                  #   answers from the bubble (10), brain (26), languages and flags (9),
                                   #   coats (6), sounds (11), and the core's 523 tests replayed in QuickJS
 tests/native/test.sh              # its commands, without a screen, in a fake home folder (62)
 tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed (29)
@@ -155,3 +155,27 @@ PACHA_BINARY=native/target/release/pacha tests/shell/run.sh tests/shell/cost.js 
 ```
 
 `tests/shell/run.sh` starts a second GNOME Shell, apart from your session (separate bus, settings and folders), capped at 900 MB and in time (`PACHA_TEST_TIMEOUT`, 90 s by default), one at a time. `--screens=…` gives it several virtual screens, `PACHA_TEST_KEEP=1` keeps its working folder. There the cat has a fake sound player that writes the sounds down instead of playing them, and its startup files are only written into the bench's temporary folders: your real settings are never touched.
+
+## Checks
+
+Rust is pinned in `rust-toolchain.toml` (1.100.0, with rustfmt and clippy): rustup installs that version on first use, the same here and on GitHub.
+
+```bash
+(cd native && cargo fmt --all --check)    # the format, nothing compiled
+tools/cargo-capped.sh clippy --workspace --all-targets --locked -- -D warnings
+                                          # the lints, on Linux
+PACHA_CHECK=clippy tools/check-targets.sh "windows macos" -p pacha -p pacha-lib --all-targets --locked -- -D warnings
+                                          # the same lints for Windows and macOS
+(cd native && cargo deny check)           # the dependencies: advisories, licences, sources (cargo install cargo-deny --locked)
+```
+
+`.github/workflows/check.yml` runs all of them at every push, with the tests on Linux, Windows and macOS and the core's tests on node.
+
+The lints are set once for the workspace, in `native/Cargo.toml`: clippy's `pedantic` group, no `unwrap`, `expect`, `panic` or indexing outside the tests, and `unsafe` refused. Where the code does not follow them yet, an `#[expect(…, reason = "…")]` says why; it turns into an error the day it is no longer needed.
+
+- The whole of `pacha-lib` and of `pacha`: indexing, and `expect` in `pacha-lib`, written before the lints and gone when that code is reshaped; casts between integers and floats, the pixel geometry being in `f32`.
+- Each of the 13 `unsafe` blocks (fonts mapped into memory, leaving the terminal, Windows and macOS calls), on its own function, with a `// SAFETY:` line that says why it holds.
+- Single functions, each with its reason: the longest ones of the window, its structures with many switches, the bridge to the JavaScript core.
+- Tests and examples: `unwrap`, `expect` and `panic`, since a failed step fails the test.
+
+The dependencies (`native/deny.toml`): known vulnerabilities and yanked versions refused, permissive licences only (the fonts egui bundles add the OFL and the Ubuntu font licence, for that crate alone), crates.io as the only source.
