@@ -305,7 +305,7 @@ test('an Edit replacing every occurrence says so', () => {
 });
 
 test('an Edit keeps its added lines after many removed ones', () => {
-    const removed = Array.from({length: 150}, (_, index) => `old ${index}`).join('\n');
+    const removed = Array.from({length: 2500}, (_, index) => `old ${index}`).join('\n');
     const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Edit',
         tool_input: {file_path: '/home/x/a.rs', old_string: removed, new_string: 'new line'}}));
     assert.ok(event.request.lines.some(line => line.tone === 'added' && line.text === 'new line'), 'the added line is shown');
@@ -315,9 +315,25 @@ test('an Edit keeps its added lines after many removed ones', () => {
 test('a short command is not marked as cut, a long line is', () => {
     const short = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'git push'}}));
     assert.equal(short.request.truncated, false);
-    const long = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'x'.repeat(600)}}));
+    const long = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: 'x'.repeat(12001)}}));
     assert.equal(long.request.truncated, true);
-    assert.equal(long.request.lines[0].text.length, 500);
+    assert.equal(long.request.lines[0].text.length, 12000);
+});
+
+test('a long command is kept whole, every line and every character', () => {
+    const steps = Array.from({length: 130}, (_, index) => `echo "step ${index + 1} of a long deployment script"`);
+    const wide = `curl ${'a'.repeat(600)}`;
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: [...steps, wide].join('\n')}}));
+    assert.equal(event.request.truncated, false);
+    assert.deepEqual(event.request.lines.map(line => line.text), [...steps, wide]);
+});
+
+test('a long file is kept whole in a Write request', () => {
+    const content = Array.from({length: 400}, (_, index) => `line ${index + 1}`).join('\n');
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: {file_path: '/home/demo/notes.txt', content}}));
+    assert.equal(event.request.truncated, false);
+    assert.equal(event.request.lines.length, 401);
+    assert.equal(event.request.lines[400].text, 'line 400');
 });
 
 test('a request clipped by the hook is marked as cut', () => {
@@ -334,10 +350,10 @@ test('a RequestEnd event keeps its request id', () => {
 
 test('a huge or escaped command stays bounded, its escapes shown', () => {
     const line = '\x1b[31mrm -rf build\x1b[0m\r\n' + 'x'.repeat(600) + '‮\n';
-    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: line.repeat(200)}}));
+    const event = parseHook(hook({hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {command: line.repeat(1500)}}));
     const lines = event.request.lines;
-    assert.ok(lines.length <= 120, `${lines.length} lines`);
-    assert.ok(lines.every(entry => entry.text.length <= 500), 'every line is clipped');
+    assert.ok(lines.length <= 2000, `${lines.length} lines`);
+    assert.ok(lines.every(entry => entry.text.length <= 12000), 'every line is clipped');
     assert.ok(lines.every(entry => !/[\x00-\x08\x0b-\x1f\x7f-\x9f‪-‮⁦-⁩]/.test(entry.text)), 'no raw control character');
     assert.equal(lines[0].text, '\\x1b[31mrm -rf build\\x1b[0m\\x0d');
     assert.equal(event.request.truncated, true);

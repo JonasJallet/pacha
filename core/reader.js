@@ -38,8 +38,8 @@ function describeTool(input) {
     return '';
 }
 
-const MAX_LINES = 120;
-const MAX_LINE = 500;
+const MAX_LINES = 2000;
+const MAX_LINE = 12000;
 const HIDDEN = /[\x00-\x08\x0b-\x1f\x7f-\x9f‪-‮⁦-⁩]/g;
 
 function visible(text) {

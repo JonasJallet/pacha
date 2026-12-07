@@ -390,6 +390,14 @@ fn card_view(rows: usize, open: bool) -> (usize, bool) {
     (rows.min(if open { CARD_OPEN } else { CARD_CLOSED }), rows > CARD_CLOSED)
 }
 
+fn card_scrolls(rows: usize, open: bool) -> bool {
+    rows > if open { CARD_OPEN } else { CARD_CLOSED }
+}
+
+fn more_below(content: f32, offset: f32, height: f32) -> bool {
+    content - offset - height > 1.0
+}
+
 fn armed(since: Option<f64>, now: f64) -> bool {
     since.is_some_and(|since| now - since >= ARM_SECONDS)
 }
@@ -548,6 +556,7 @@ pub fn run(paths: Paths, version: &'static str) -> Result<(), String> {
                 startup_note: None,
                 volume_draft: None,
                 noted: Vec::new(),
+                scroll_noted: None,
                 panel_deadline: None,
                 bubble_hover: false,
                 wakes: 0,
@@ -730,6 +739,7 @@ struct Stage {
     startup_note: Option<String>,
     volume_draft: Option<u8>,
     noted: Vec<(String, [i32; 4])>,
+    scroll_noted: Option<[i32; 6]>,
     panel_deadline: Option<Instant>,
     bubble_hover: bool,
     wakes: u32,
@@ -892,7 +902,15 @@ struct Outcome {
     bubble_open: Option<bool>,
     bubble_revealed: Option<bool>,
     bubble_pressed: Option<f64>,
+    card_scroll: Option<CardScroll>,
     focus: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct CardScroll {
+    area: egui::Rect,
+    offset: f32,
+    room: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -2074,6 +2092,15 @@ impl Stage {
                 }
                 self.noted = controls;
             }
+            let scroll = outcome
+                .card_scroll
+                .map(|scroll| [scroll.area.left(), scroll.area.top(), scroll.area.width(), scroll.area.height(), scroll.offset, scroll.room].map(|value| value.round() as i32));
+            if scroll != self.scroll_noted {
+                if let Some([x, y, width, height, offset, room]) = scroll {
+                    note(&format!("card {x} {y} {width} {height} scrolled {offset} of {room}"));
+                }
+                self.scroll_noted = scroll;
+            }
         }
         if outcome.settings {
             self.page = true;
@@ -2539,7 +2566,7 @@ fn card(ui: &mut egui::Ui, bubble: &Bubble, decision: &Decision, texts: &Texts, 
     job.wrap.max_width = inner;
     job.wrap.break_anywhere = true;
     let mut galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job.clone()));
-    let scrolls = bubble.open && galley.rows.len() > CARD_OPEN;
+    let scrolls = card_scrolls(galley.rows.len(), bubble.open);
     if scrolls {
         job.wrap.max_width = inner - 12.0;
         galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
@@ -2555,9 +2582,10 @@ fn card(ui: &mut egui::Ui, bubble: &Bubble, decision: &Decision, texts: &Texts, 
         .show(ui, |ui| {
             ui.set_width(inner);
             ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
-            egui::ScrollArea::vertical()
+            let area = egui::ScrollArea::vertical()
                 .id_salt(("card", bubble.id))
                 .max_height(visible as f32 * row)
+                .min_scrolled_height(0.0)
                 .auto_shrink([false, true])
                 .scroll_source(if scrolls { egui::scroll_area::ScrollSource::ALL } else { egui::scroll_area::ScrollSource::NONE })
                 .scroll_bar_visibility(if scrolls {
@@ -2568,8 +2596,13 @@ fn card(ui: &mut egui::Ui, bubble: &Bubble, decision: &Decision, texts: &Texts, 
                 .show(ui, |ui| {
                     ui.add(egui::Label::new(galley.clone()).selectable(false));
                 });
+            (area.state.clamped_offset().y, area.content_size.y, area.inner_rect.height())
         });
-    if long && !bubble.open && !hidden {
+    let (offset, content, height) = shown.inner;
+    if scrolls {
+        outcome.card_scroll = Some(CardScroll { area: shown.response.rect, offset, room: (content - height).max(0.0) });
+    }
+    if long && !bubble.open && !hidden && more_below(content, offset, height) {
         let rect = shown.response.rect.shrink(1.0);
         let painter = ui.painter();
         for step in 0..6 {
@@ -3379,7 +3412,7 @@ fn settings(ui: &mut egui::Ui, view: &PageView, tail_x: f32, texts: &Texts, icon
 
 #[cfg(test)]
 mod tests {
-    use super::{Bubble, CardLine, PageView, Renaming, Tone, board_holds, bubble_waits, keep_renaming, quiet_keys, PANEL_WIDTH, panel_icons, icon_scale, tile_tips, table, accepts, allow_enabled, close_step, header_widths, settings, answer_fits, armed, card_view, decision, speech, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, TAIL, TILT_DOWN, TILT_UP, mascot_pixmap, tail_base, tail_points, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, leaning, offer_refused, quota_line, reserved, stalled, startup_note, tilt_toward, wall_placement, work_screen, yarn_look, badge_square, ends_the_yarn_game, TOP, RIGHT};
+    use super::{Bubble, CardLine, CardScroll, CARD_CLOSED, CARD_OPEN, card_scrolls, more_below, PageView, Renaming, Tone, board_holds, bubble_waits, keep_renaming, quiet_keys, PANEL_WIDTH, panel_icons, icon_scale, tile_tips, table, accepts, allow_enabled, close_step, header_widths, settings, answer_fits, armed, card_view, decision, speech, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, TAIL, TILT_DOWN, TILT_UP, mascot_pixmap, tail_base, tail_points, CLOSE_CHOICES, Insets, Motion, Prefs, choices, cling_support, close_index, close_label, fall, grip_after, leaning, offer_refused, quota_line, reserved, stalled, startup_note, tilt_toward, wall_placement, work_screen, yarn_look, badge_square, ends_the_yarn_game, TOP, RIGHT};
     use pacha_lib::texts::Texts;
     use eframe::egui;
 
@@ -4450,5 +4483,68 @@ mod tests {
         let read = choices(&data);
         assert_eq!(read, [("Hook up".to_string(), json!({"type": "hookup"})), ("Later".to_string(), json!({"type": "hookupLater"}))]);
         assert!(choices(&json!({"choices": null})).is_empty());
+    }
+
+    #[test]
+    fn a_card_scrolls_as_soon_as_it_holds_more_than_it_shows() {
+        assert!(!card_scrolls(CARD_CLOSED, false));
+        assert!(card_scrolls(CARD_CLOSED + 1, false));
+        assert!(card_scrolls(CARD_OPEN, false));
+        assert!(!card_scrolls(CARD_OPEN, true));
+        assert!(card_scrolls(CARD_OPEN + 1, true));
+    }
+
+    fn wheeled(bubble: &Bubble, delta: f32) -> Option<CardScroll> {
+        let texts = Texts::new("fr");
+        let ctx = egui::Context::default();
+        let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+        let mut scroll: Option<CardScroll> = None;
+        for step in 0..60 {
+            let events = match (step, scroll) {
+                (1, Some(card)) => vec![egui::Event::PointerMoved(card.area.center())],
+                (2, Some(_)) => vec![egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, delta),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: egui::Modifiers::default(),
+                }],
+                _ => Vec::new(),
+            };
+            let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                scroll = speech(ui, bubble, 150.0, &texts, &icons).card_scroll;
+            });
+            output.textures_delta.clear();
+        }
+        scroll
+    }
+
+    #[test]
+    fn the_wheel_scrolls_a_card_closed_or_open_down_to_its_end() {
+        assert_eq!(wheeled(&decision_bubble(1, false), -40.0), None);
+        let closed = wheeled(&decision_bubble(12, false), -40.0).expect("a closed card that scrolls");
+        assert!(closed.offset > 0.0 && closed.offset < closed.room, "{closed:?}");
+        let end = wheeled(&decision_bubble(12, false), -100_000.0).expect("a closed card that scrolls");
+        assert!(end.room > 0.0 && (end.room - end.offset).abs() < 1.0, "{end:?}");
+        let open = wheeled(&decision_bubble(40, true), -40.0).expect("an open card that scrolls");
+        assert!(open.offset > 0.0 && open.offset < open.room, "{open:?}");
+    }
+
+    #[test]
+    fn a_closed_card_that_scrolls_still_shows_three_rows() {
+        let frame = 16.0;
+        let open = wheeled(&decision_bubble(40, true), 0.0).expect("an open card that scrolls");
+        let closed = wheeled(&decision_bubble(40, false), 0.0).expect("a closed card that scrolls");
+        let row = (open.area.height() - frame) / CARD_OPEN as f32;
+        let expected = CARD_CLOSED as f32 * row + frame;
+        assert!((closed.area.height() - expected).abs() < 1.5, "closed {} px, expected {expected} px", closed.area.height());
+    }
+
+    #[test]
+    fn the_fade_of_a_closed_card_goes_once_its_end_is_reached() {
+        assert!(more_below(160.0, 0.0, 48.0));
+        assert!(more_below(160.0, 60.0, 48.0));
+        assert!(!more_below(160.0, 112.0, 48.0));
+        assert!(!more_below(48.0, 0.0, 48.0));
     }
 }

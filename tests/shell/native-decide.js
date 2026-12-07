@@ -58,6 +58,26 @@ async function clickControl(label, quick = false) {
     await click(panel.x + control.x + control.width / 2, panel.y + control.y + control.height / 2, quick);
 }
 
+function cardScroll() {
+    const found = [...readText(`${OUT}/${LOG}`).matchAll(/card (-?\d+) (-?\d+) (\d+) (\d+) scrolled (\d+) of (\d+)/g)].pop();
+    if (!found)
+        return null;
+    const [x, y, width, height, offset, room] = found.slice(1).map(Number);
+    return {x, y, width, height, offset, room};
+}
+async function wheelOnCard(turns) {
+    const panel = rectOf(panelWindow());
+    const card = cardScroll();
+    device().notify_absolute_motion(GLib.get_monotonic_time(), panel.x + card.x + card.width / 2, panel.y + card.y + card.height / 2);
+    await sleep(150);
+    for (let turn = 0; turn < turns; turn++) {
+        device().notify_discrete_scroll(GLib.get_monotonic_time(), Clutter.ScrollDirection.DOWN, Clutter.ScrollSource.WHEEL);
+        await sleep(25);
+    }
+    await sleep(400);
+    return cardScroll();
+}
+
 async function hold(label, milliseconds) {
     const panel = rectOf(panelWindow());
     const control = controls()[label];
@@ -172,12 +192,23 @@ export async function run() {
         await sleep(900);
         await capture('decision-long');
         const closedHeight = rectOf(panelWindow()).height;
+        const closedStart = cardScroll();
+        const closedScroll = closedStart ? await wheelOnCard(3) : null;
+        check('the wheel scrolls the closed card', closedStart?.offset === 0 && closedScroll?.offset > 0 && closedScroll.offset < closedScroll.room,
+            JSON.stringify({closedStart, closedScroll}));
+        await capture('decision-long-scrolled');
         await clickControl('Tout voir');
         await sleep(600);
         await capture('decision-long-open');
         const openHeight = rectOf(panelWindow()).height;
         note('long card heights', {closedHeight, openHeight});
         check('the long card opens and stays bounded', openHeight > closedHeight && openHeight < 460, JSON.stringify({closedHeight, openHeight}));
+        let openScroll = cardScroll();
+        for (let round = 0; round < 12 && openScroll && openScroll.offset < openScroll.room; round++)
+            openScroll = await wheelOnCard(30);
+        check('the open card scrolls down to the end of the command', openScroll !== null && openScroll.room > 0 && openScroll.offset === openScroll.room,
+            JSON.stringify(openScroll));
+        await capture('decision-long-end');
         await clickControl('Refuser');
         await answered(output);
 

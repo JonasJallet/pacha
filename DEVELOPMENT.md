@@ -119,13 +119,13 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 ```bash
 tests/run-all.sh                  # everything, lightest first (--no-shell to stop before the test Shell)
 
-gjs -m tests/core/run.js          # shared core (521 tests, on gjs then on node), languages included
+gjs -m tests/core/run.js          # shared core (523 tests, on gjs then on node), languages included
 node tests/core/run.js
 
-tools/cargo-capped.sh test        # the program: window, bubble, settings, screens, floor, font, veil, voice, yarn, board and nicknames (127), the hook waiting
+tools/cargo-capped.sh test        # the program: window, bubble, settings, screens, floor, font, veil, voice, yarn, board and nicknames (131), the hook waiting
                                   #   for an answer (6), desk (21), puppet (33), startup (10), installer and hookup (34),
                                   #   answers from the bubble (9), brain (26), languages and flags (9),
-                                  #   coats (6), sounds (11), and the core's 521 tests replayed in QuickJS
+                                  #   coats (6), sounds (11), and the core's 523 tests replayed in QuickJS
 tests/native/test.sh              # its commands, without a screen, in a fake home folder (62)
 tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed (29)
 tools/check-targets.sh            # type check for Windows and macOS
@@ -136,7 +136,7 @@ tests/shell/run.sh tests/shell/native-game.js --x11=pacha         # the laser, c
 tests/shell/run.sh tests/shell/native-clicks.js --x11=pacha --screens=1920x1200
                                   # the board shown whole, the laser started at once (12)
 tests/shell/run.sh tests/shell/native-hookup.js --x11=pacha       # the "Connect" bubble (9)
-tests/shell/run.sh tests/shell/native-decide.js --x11=pacha       # answering from the bubble, end to end, and the settings switches (10)
+tests/shell/run.sh tests/shell/native-decide.js --x11=pacha       # answering from the bubble, end to end, the card scrolled with the wheel, and the settings switches (12)
 tests/shell/run.sh tests/shell/native-rename.js --x11=pacha --x11=Gjs
                                   # a session's nickname: the pencil, the keyboard, Enter, a click in another window, kept after a restart (14)
 tests/shell/run.sh tests/shell/bench-screens.js --screens=1280x720,1024x768
