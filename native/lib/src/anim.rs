@@ -115,10 +115,10 @@ impl Player {
     pub fn prune(&mut self, now: f64) {
         let animations = self.model.animations();
         self.active.retain(|active| {
-            if let Some(stop) = active.stop {
-                if now - stop >= FADE_OUT {
-                    return false;
-                }
+            if let Some(stop) = active.stop
+                && now - stop >= FADE_OUT
+            {
+                return false;
             }
             let animation = &animations[active.animation];
             animation.looping || now - active.start < animation.duration
@@ -190,7 +190,7 @@ impl Player {
                 let value = &mut values[track.part];
                 match track.key {
                     Key::R | Key::X | Key::Y => {
-                        value.set(track.key, value.get(track.key) + sample * weight)
+                        value.set(track.key, value.get(track.key) + sample * weight);
                     }
                     Key::Sx | Key::Sy => {
                         let factor = if track.curve.is_wave() {

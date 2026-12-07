@@ -1,3 +1,14 @@
+#![expect(
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a failed step fails the test"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "the test values are small and whole"
+)]
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -29,6 +40,11 @@ fn text(args: &[Value], index: usize) -> String {
 }
 
 impl Host for Fake {
+    #[expect(
+        clippy::too_many_lines,
+        clippy::match_same_arms,
+        reason = "one arm per operation of the host"
+    )]
     fn call(&mut self, operation: &str, args: &[Value]) -> Result<Value, String> {
         Ok(match operation {
             "now" => json!(self.now),
@@ -764,7 +780,7 @@ fn a_game_without_a_catch_ends_without_a_word() {
     assert!(bubbles(&fake).is_empty(), "{:?}", bubbles(&fake));
     fake.borrow_mut().cat.clear();
     brain.send("pointer", json!([300])).unwrap();
-    assert!(moves(&fake).is_empty());
+    assert_eq!(moves(&fake), [] as [serde_json::Value; 0]);
 }
 
 #[test]

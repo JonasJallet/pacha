@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "a failed step fails the test")]
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -197,4 +199,27 @@ fn a_payload_is_tagged_and_its_long_texts_clipped() {
     assert!(small.get("pacha_clipped").is_none(), "{small}");
     assert_eq!(tag_payload("[1, 2]", "r1-7"), None);
     assert_eq!(tag_payload("not json", "r1-8"), None);
+}
+
+#[test]
+fn every_long_text_of_a_payload_is_clipped_not_only_the_first() {
+    let long = "x".repeat(20_000);
+    let payload = json!({"tool_input": {
+        "edits": [{"old_string": long, "new_string": long}, {"old_string": long, "new_string": "y"}],
+        "first": long, "second": long,
+    }})
+    .to_string();
+    let tagged: Value = serde_json::from_str(&tag_payload(&payload, "r2-1").unwrap()).unwrap();
+    let length = |value: &Value| value.as_str().unwrap().chars().count();
+    let input = &tagged["tool_input"];
+    for text in [
+        &input["edits"][0]["old_string"],
+        &input["edits"][0]["new_string"],
+        &input["edits"][1]["old_string"],
+        &input["first"],
+        &input["second"],
+    ] {
+        assert_eq!(length(text), 12_000);
+    }
+    assert_eq!(input["edits"][1]["new_string"], "y");
 }

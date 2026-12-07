@@ -245,15 +245,12 @@ fn world(model: &Model, values: &[Values]) -> (Vec<Transform>, Vec<f32>) {
     let mut opacity: Vec<f32> = Vec::with_capacity(count);
     for (index, part) in model.parts.iter().enumerate() {
         let local = local_transform(part.pivot, &values[index]);
-        match part.parent {
-            Some(parent) => {
-                world.push(world[parent].pre_concat(local));
-                opacity.push(opacity[parent] * values[index].o);
-            }
-            None => {
-                world.push(local);
-                opacity.push(values[index].o);
-            }
+        if let Some(parent) = part.parent {
+            world.push(world[parent].pre_concat(local));
+            opacity.push(opacity[parent] * values[index].o);
+        } else {
+            world.push(local);
+            opacity.push(values[index].o);
         }
     }
     (world, opacity)
@@ -318,6 +315,10 @@ pub fn locate(model: &Model, values: &[Values], part: usize, point: (f32, f32)) 
     (mapped.x, mapped.y)
 }
 
+#[expect(
+    clippy::many_single_char_names,
+    reason = "the affine matrix keeps its usual names, a to f"
+)]
 fn local_transform(pivot: (f32, f32), value: &Values) -> Transform {
     let (px, py) = pivot;
     let (sin, cos) = value.r.to_radians().sin_cos();

@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Area {
+pub(crate) struct Area {
     pub name: String,
     pub left: f32,
     pub top: f32,
@@ -11,17 +11,17 @@ pub struct Area {
 }
 
 impl Area {
-    pub fn right(&self) -> f32 {
+    pub(crate) fn right(&self) -> f32 {
         self.left + self.width
     }
 
-    pub fn bottom(&self) -> f32 {
+    pub(crate) fn bottom(&self) -> f32 {
         self.top + self.height
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Floor {
+pub(crate) struct Floor {
     pub name: String,
     pub left: f32,
     pub right: f32,
@@ -29,11 +29,11 @@ pub struct Floor {
     pub top: f32,
 }
 
-pub fn lowest_bottom(areas: &[Area]) -> f32 {
+pub(crate) fn lowest_bottom(areas: &[Area]) -> f32 {
     areas.iter().map(Area::bottom).fold(0.0, f32::max)
 }
 
-pub fn floors(areas: &[Area]) -> Vec<Floor> {
+pub(crate) fn floors(areas: &[Area]) -> Vec<Floor> {
     let lowest = lowest_bottom(areas);
     let mut cuts: Vec<f32> = areas
         .iter()
@@ -44,7 +44,7 @@ pub fn floors(areas: &[Area]) -> Vec<Floor> {
     let mut out: Vec<Floor> = Vec::new();
     for pair in cuts.windows(2) {
         let (from, to) = (pair[0], pair[1]);
-        let middle = (from + to) / 2.0;
+        let middle = f32::midpoint(from, to);
         let Some(best) = areas
             .iter()
             .filter(|area| area.left <= middle && middle < area.right())
@@ -54,7 +54,7 @@ pub fn floors(areas: &[Area]) -> Vec<Floor> {
         };
         match out.last_mut() {
             Some(last) if last.name == best.name && (last.right - from).abs() < 0.5 => {
-                last.right = to
+                last.right = to;
             }
             _ => out.push(Floor {
                 name: best.name.clone(),
@@ -72,7 +72,7 @@ pub fn floors(areas: &[Area]) -> Vec<Floor> {
     out
 }
 
-pub fn floor_at(floors: &[Floor], x: f32) -> Option<&Floor> {
+pub(crate) fn floor_at(floors: &[Floor], x: f32) -> Option<&Floor> {
     floors
         .iter()
         .find(|floor| x < floor.right)
@@ -80,7 +80,7 @@ pub fn floor_at(floors: &[Floor], x: f32) -> Option<&Floor> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Terrain {
+pub(crate) struct Terrain {
     pub left: f32,
     pub top: f32,
     pub width: f32,
@@ -89,7 +89,7 @@ pub struct Terrain {
     pub floors: Vec<Floor>,
 }
 
-pub fn terrain(areas: &[Area]) -> Option<Terrain> {
+pub(crate) fn terrain(areas: &[Area]) -> Option<Terrain> {
     let left = areas.iter().map(|area| area.left).reduce(f32::min)?;
     let top = areas.iter().map(|area| area.top).reduce(f32::min)?;
     let right = areas.iter().map(Area::right).reduce(f32::max)?;
@@ -112,7 +112,7 @@ pub fn terrain(areas: &[Area]) -> Option<Terrain> {
     })
 }
 
-pub fn home_after(
+pub(crate) fn home_after(
     terrain: &Terrain,
     areas: &[Area],
     x: f32,
@@ -130,13 +130,13 @@ pub fn home_after(
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Home {
+pub(crate) struct Home {
     pub screen: Option<String>,
     pub fraction: f32,
 }
 
 impl Home {
-    pub fn from(value: &Value) -> Option<Home> {
+    pub(crate) fn from(value: &Value) -> Option<Home> {
         let fraction = |number: &Value| {
             number
                 .as_f64()
@@ -166,7 +166,10 @@ impl Home {
     }
 }
 
-pub fn home_area<'a>(areas: &'a [Area], home: Option<&Home>) -> Option<(&'a Area, Option<f32>)> {
+pub(crate) fn home_area<'a>(
+    areas: &'a [Area],
+    home: Option<&Home>,
+) -> Option<(&'a Area, Option<f32>)> {
     let primary = areas.iter().find(|area| area.primary).or(areas.first())?;
     Some(match home {
         None => (primary, None),

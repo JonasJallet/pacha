@@ -7,12 +7,14 @@ use x11rb::rust_connection::RustConnection;
 const BAND: u32 = 6;
 const MARGIN: i32 = 4;
 
-pub struct Shaper {
+pub(crate) struct Shaper {
     connection: RustConnection,
+    #[expect(clippy::type_complexity, reason = "the size and the outline last sent")]
     last: Option<((u32, u32), Vec<(i16, i16, u16, u16)>)>,
     cleared: Vec<u32>,
 }
 
+#[expect(clippy::type_complexity, reason = "the size and the outline last sent")]
 fn stale(
     last: Option<&((u32, u32), Vec<(i16, i16, u16, u16)>)>,
     size: (u32, u32),
@@ -22,7 +24,7 @@ fn stale(
 }
 
 impl Shaper {
-    pub fn new() -> Option<Shaper> {
+    pub(crate) fn new() -> Option<Shaper> {
         if std::env::var("PACHA_SHAPE").is_ok_and(|value| value == "off") {
             return None;
         }
@@ -34,7 +36,13 @@ impl Shaper {
         })
     }
 
-    pub fn apply(&mut self, window: u32, size: (u32, u32), pixmap: &Pixmap, extra: &[Rectangle]) {
+    pub(crate) fn apply(
+        &mut self,
+        window: u32,
+        size: (u32, u32),
+        pixmap: &Pixmap,
+        extra: &[Rectangle],
+    ) {
         let mut rectangles = silhouette(pixmap);
         rectangles.extend_from_slice(extra);
         let outline: Vec<(i16, i16, u16, u16)> = rectangles
@@ -62,7 +70,7 @@ impl Shaper {
 }
 
 impl Shaper {
-    pub fn clear_backgrounds(&mut self) -> Vec<u32> {
+    pub(crate) fn clear_backgrounds(&mut self) -> Vec<u32> {
         use x11rb::protocol::xproto::{AtomEnum, ChangeWindowAttributesAux, ConnectionExt};
         let Some(root) = self
             .connection
@@ -136,7 +144,7 @@ impl Shaper {
         done
     }
 
-    pub fn work_areas(&self) -> Vec<(i32, i32, u32, u32)> {
+    pub(crate) fn work_areas(&self) -> Vec<(i32, i32, u32, u32)> {
         use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
         let Some(root) = self
             .connection
@@ -173,7 +181,9 @@ impl Shaper {
             .unwrap_or(0);
         let quads = |values: &[u32]| -> Vec<(i32, i32, u32, u32)> {
             values
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .filter(|quad| quad[2] > 0 && quad[3] > 0)
                 .map(|quad| (quad[0] as i32, quad[1] as i32, quad[2], quad[3]))
                 .collect()
@@ -188,7 +198,7 @@ impl Shaper {
         areas
     }
 
-    pub fn cover(&mut self, window: u32, size: (u32, u32), rects: &[(i16, i16, u16, u16)]) {
+    pub(crate) fn cover(&mut self, window: u32, size: (u32, u32), rects: &[(i16, i16, u16, u16)]) {
         if !stale(self.last.as_ref(), size, rects) {
             return;
         }

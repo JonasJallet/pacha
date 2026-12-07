@@ -6,7 +6,7 @@ use x11rb::protocol::randr::{self, ConnectionExt as _, NotifyMask};
 use x11rb::rust_connection::RustConnection;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Monitor {
+pub(crate) struct Monitor {
     pub name: String,
     pub x: i32,
     pub y: i32,
@@ -16,7 +16,7 @@ pub struct Monitor {
 }
 
 #[derive(Debug, Clone)]
-pub struct Crtc {
+pub(crate) struct Crtc {
     pub x: i16,
     pub y: i16,
     pub width: u16,
@@ -24,7 +24,7 @@ pub struct Crtc {
     pub output: Option<(u32, String)>,
 }
 
-pub fn lit(crtcs: Vec<Crtc>, primary: u32) -> Vec<Monitor> {
+pub(crate) fn lit(crtcs: Vec<Crtc>, primary: u32) -> Vec<Monitor> {
     let mut monitors: Vec<Monitor> = crtcs
         .into_iter()
         .filter(|crtc| crtc.width > 0 && crtc.height > 0)
@@ -32,10 +32,10 @@ pub fn lit(crtcs: Vec<Crtc>, primary: u32) -> Vec<Monitor> {
             let (output, name) = crtc.output?;
             Some(Monitor {
                 name,
-                x: crtc.x as i32,
-                y: crtc.y as i32,
-                width: crtc.width as u32,
-                height: crtc.height as u32,
+                x: i32::from(crtc.x),
+                y: i32::from(crtc.y),
+                width: u32::from(crtc.width),
+                height: u32::from(crtc.height),
                 primary: output == primary,
             })
         })
@@ -48,14 +48,14 @@ pub fn lit(crtcs: Vec<Crtc>, primary: u32) -> Vec<Monitor> {
     monitors
 }
 
-pub struct Monitors {
+pub(crate) struct Monitors {
     connection: RustConnection,
     root: u32,
     changed: Arc<AtomicBool>,
 }
 
 impl Monitors {
-    pub fn new(wake: impl Fn() + Send + 'static) -> Option<Monitors> {
+    pub(crate) fn new(wake: impl Fn() + Send + 'static) -> Option<Monitors> {
         let (connection, root) = open()?;
         let (watch, watch_root) = open()?;
         watch
@@ -83,11 +83,11 @@ impl Monitors {
         })
     }
 
-    pub fn changed(&self) -> bool {
+    pub(crate) fn changed(&self) -> bool {
         self.changed.swap(false, Ordering::AcqRel)
     }
 
-    pub fn read(&self) -> Option<Vec<Monitor>> {
+    pub(crate) fn read(&self) -> Option<Vec<Monitor>> {
         let connection = &self.connection;
         let resources = connection
             .randr_get_screen_resources_current(self.root)

@@ -1,3 +1,5 @@
+#![expect(clippy::expect_used, reason = "a failed step fails the test")]
+
 use std::sync::Arc;
 
 use pacha_lib::builtin;

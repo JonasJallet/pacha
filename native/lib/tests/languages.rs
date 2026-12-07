@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "a failed step fails the test")]
+
 use pacha_lib::texts::{Texts, languages};
 
 #[test]

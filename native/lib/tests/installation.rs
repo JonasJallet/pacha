@@ -1,3 +1,9 @@
+#![expect(
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "a failed step fails the test"
+)]
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -101,16 +107,13 @@ const EXISTING: &str = r#"{
 "#;
 
 fn ours(settings: &Value, event: &str) -> usize {
-    settings["hooks"][event]
-        .as_array()
-        .map(|groups| {
-            groups
-                .iter()
-                .flat_map(|group| group["hooks"].as_array().cloned().unwrap_or_default())
-                .filter(is_ours)
-                .count()
-        })
-        .unwrap_or(0)
+    settings["hooks"][event].as_array().map_or(0, |groups| {
+        groups
+            .iter()
+            .flat_map(|group| group["hooks"].as_array().cloned().unwrap_or_default())
+            .filter(is_ours)
+            .count()
+    })
 }
 
 #[test]
@@ -263,12 +266,12 @@ fn unreadable_settings_are_not_touched() {
         let home = Home::new();
         home.write(broken);
         let error = install(&home.setup(), false).unwrap_err();
-        assert!(!error.is_empty());
+        assert_ne!(error, "");
         assert_eq!(
             std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(),
             broken
         );
-        assert!(home.backups("before-pacha").is_empty());
+        assert_eq!(home.backups("before-pacha"), [] as [std::path::PathBuf; 0]);
         assert!(!home.0.join(".config/pacha/statusline-original").exists());
     }
 }
@@ -308,12 +311,12 @@ fn a_dry_run_changes_nothing() {
     let home = Home::new();
     home.write(EXISTING);
     let report = install(&home.setup(), true).unwrap();
-    assert!(!report.is_empty());
+    assert_ne!(report, [] as [String; 0]);
     assert_eq!(
         std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(),
         EXISTING
     );
-    assert!(home.backups("before-pacha").is_empty());
+    assert_eq!(home.backups("before-pacha"), [] as [std::path::PathBuf; 0]);
     assert!(!home.0.join(".config/pacha").exists());
 }
 
@@ -424,7 +427,7 @@ fn uninstall_leaves_no_empty_list() {
     assert!(
         settings["hooks"]
             .as_object()
-            .is_none_or(|hooks| hooks.is_empty()),
+            .is_none_or(serde_json::Map::is_empty),
         "{settings}"
     );
 }
@@ -475,7 +478,7 @@ fn hooks_of_an_unexpected_shape_abort_without_overwriting_anything() {
             odd,
             "nothing is overwritten"
         );
-        assert!(home.backups("before-pacha").is_empty());
+        assert_eq!(home.backups("before-pacha"), [] as [std::path::PathBuf; 0]);
     }
 }
 
@@ -559,9 +562,7 @@ fn a_failed_copy_leaves_nothing_behind() {
     assert!(error.contains("absent"), "{error}");
     assert!(!target.exists());
     assert_eq!(
-        std::fs::read_dir(target.parent().unwrap())
-            .map(|entries| entries.count())
-            .unwrap_or(0),
+        std::fs::read_dir(target.parent().unwrap()).map_or(0, std::iter::Iterator::count),
         0,
         "no temporary file"
     );
@@ -691,14 +692,14 @@ fn hooking_up_with_unreadable_settings_touches_nothing() {
         &home.0.join(".config/pacha"),
     )
     .unwrap_err();
-    assert!(!error.is_empty());
+    assert_ne!(error, "");
     assert_eq!(
         std::fs::read_to_string(&settings).unwrap(),
         "{broken",
         "nothing is written"
     );
     assert!(!installed.exists(), "nor the program copied");
-    assert!(home.backups("before-pacha").is_empty());
+    assert_eq!(home.backups("before-pacha"), [] as [std::path::PathBuf; 0]);
 }
 
 #[test]

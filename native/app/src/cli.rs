@@ -15,7 +15,7 @@ use pacha_lib::setup::{self, EVENTS, Setup, is_ours};
 use pacha_lib::startup::{Startup, hidden};
 use serde_json::Value;
 
-pub const USAGE: &str = "\
+pub(crate) const USAGE: &str = "\
 Usage: pacha [COMMAND]
 
   (none)            starts the cat (from a terminal, it detaches and gives the prompt back)
@@ -61,7 +61,7 @@ fn show(title: &str, lines: Result<Vec<String>, String>) -> bool {
     }
 }
 
-pub fn install(paths: &Paths, args: &[String]) -> i32 {
+pub(crate) fn install(paths: &Paths, args: &[String]) -> i32 {
     let dry = args.iter().any(|arg| arg == "--dry-run");
     let target = Startup::from_env().installed_exe();
     let copied = (|| -> Result<Vec<String>, String> {
@@ -112,7 +112,7 @@ pub fn install(paths: &Paths, args: &[String]) -> i32 {
     0
 }
 
-pub fn uninstall(paths: &Paths) -> i32 {
+pub(crate) fn uninstall(paths: &Paths) -> i32 {
     let target = Startup::from_env().installed_exe();
     let setup = setup_for(paths, target.clone());
     let ok = show("Claude Code settings", setup::uninstall(&setup));
@@ -144,10 +144,10 @@ pub fn uninstall(paths: &Paths) -> i32 {
         "\nUninstallation complete. Preferences are kept in {}.",
         paths.config.display()
     );
-    if ok { 0 } else { 1 }
+    i32::from(!ok)
 }
 
-pub fn statusline(paths: &Paths) -> i32 {
+pub(crate) fn statusline(paths: &Paths) -> i32 {
     let mut input = String::new();
     let _ = std::io::stdin().take(1_048_576).read_to_string(&mut input);
     if let Ok(status) = serde_json::from_str::<Value>(&input) {
@@ -358,8 +358,7 @@ fn status(paths: &Paths, version: &str) -> i32 {
             report["errors"],
             report["lastError"]
                 .as_str()
-                .map(|error| format!(" (last: {error})"))
-                .unwrap_or_default()
+                .map_or_default(|error| format!(" (last: {error})"))
         );
         println!("  events received:      {}", report["events"]);
         let sessions = report["view"]["sessions"]
@@ -379,7 +378,7 @@ fn status(paths: &Paths, version: &str) -> i32 {
     0
 }
 
-pub fn gesture(paths: &Paths, version: &str, command: &str, args: &[String]) -> Option<i32> {
+pub(crate) fn gesture(paths: &Paths, version: &str, command: &str, args: &[String]) -> Option<i32> {
     Some(match command {
         "status" => status(paths, version),
         "test" => send(paths, "test", ""),

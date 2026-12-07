@@ -1,3 +1,16 @@
+#![expect(
+    clippy::indexing_slicing,
+    clippy::expect_used,
+    reason = "written before the workspace lints, removed when the crate is reshaped"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "pixel geometry in f32"
+)]
+
 pub mod anim;
 pub mod brain;
 pub mod cat;

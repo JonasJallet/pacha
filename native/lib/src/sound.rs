@@ -108,7 +108,7 @@ pub fn scaled(wav: &[u8], volume: u8) -> Vec<u8> {
         .into_iter()
         .find(|(name, _, _)| *name == b"data")
     {
-        for pair in out[start..end].chunks_exact_mut(2) {
+        for pair in out[start..end].as_chunks_mut::<2>().0 {
             let sample = i32::from(i16::from_le_bytes([pair[0], pair[1]]));
             pair.copy_from_slice(&((sample * volume / 100) as i16).to_le_bytes());
         }

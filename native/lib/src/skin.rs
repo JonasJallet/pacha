@@ -291,22 +291,11 @@ enum CurveFile {
 }
 
 impl Model {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the rig and the moves are read in one pass"
+    )]
     pub fn parse(rig: &str, moves: &str) -> Result<Model, String> {
-        let rig: RigFile =
-            serde_json::from_str(rig).map_err(|error| format!("unreadable rig.json: {error}"))?;
-        let moves: MovesFile = serde_json::from_str(moves)
-            .map_err(|error| format!("unreadable moves.json: {error}"))?;
-
-        let by_name: HashMap<&str, &PartFile> = rig
-            .parts
-            .iter()
-            .map(|part| (part.id.as_str(), part))
-            .collect();
-        if by_name.len() != rig.parts.len() {
-            return Err("rig.json: two parts have the same name".into());
-        }
-        let mut ordered: Vec<&PartFile> = Vec::with_capacity(rig.parts.len());
-        let mut placed: HashMap<&str, usize> = HashMap::new();
         fn place<'a>(
             part: &'a PartFile,
             by_name: &HashMap<&'a str, &'a PartFile>,
@@ -333,6 +322,22 @@ impl Model {
             ordered.push(part);
             Ok(())
         }
+
+        let rig: RigFile =
+            serde_json::from_str(rig).map_err(|error| format!("unreadable rig.json: {error}"))?;
+        let moves: MovesFile = serde_json::from_str(moves)
+            .map_err(|error| format!("unreadable moves.json: {error}"))?;
+
+        let by_name: HashMap<&str, &PartFile> = rig
+            .parts
+            .iter()
+            .map(|part| (part.id.as_str(), part))
+            .collect();
+        if by_name.len() != rig.parts.len() {
+            return Err("rig.json: two parts have the same name".into());
+        }
+        let mut ordered: Vec<&PartFile> = Vec::with_capacity(rig.parts.len());
+        let mut placed: HashMap<&str, usize> = HashMap::new();
         for part in &rig.parts {
             place(part, &by_name, &mut placed, &mut ordered, 0)?;
         }
@@ -393,10 +398,10 @@ impl Model {
                     .ok_or_else(|| format!("animation \"{name}\": unknown ease \"{ease}\""))?,
                 None => Ease::Sine,
             };
-            if let Some(pose) = &file.pose {
-                if !poses.contains_key(pose) {
-                    return Err(format!("animation \"{name}\": unknown pose \"{pose}\""));
-                }
+            if let Some(pose) = &file.pose
+                && !poses.contains_key(pose)
+            {
+                return Err(format!("animation \"{name}\": unknown pose \"{pose}\""));
             }
             let mut track_names: Vec<&String> = file.tracks.keys().collect();
             track_names.sort();
@@ -500,7 +505,7 @@ impl Model {
 
     pub fn pose_names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.poses.keys().map(String::as_str).collect();
-        names.sort();
+        names.sort_unstable();
         names
     }
 
@@ -518,17 +523,6 @@ impl Model {
 }
 
 fn draw_order(parts: &[Part]) -> Vec<(Layer, usize)> {
-    let mut children: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
-    let mut roots = Vec::new();
-    for (index, part) in parts.iter().enumerate() {
-        match part.parent {
-            Some(parent) => children[parent].push(index),
-            None => roots.push(index),
-        }
-    }
-    for kids in &mut children {
-        kids.sort_by(|a, b| parts[*a].z.total_cmp(&parts[*b].z));
-    }
     fn visit(index: usize, parts: &[Part], children: &[Vec<usize>], out: &mut Vec<usize>) {
         for &kid in &children[index] {
             if parts[kid].z < 0.0 {
@@ -542,6 +536,7 @@ fn draw_order(parts: &[Part]) -> Vec<(Layer, usize)> {
             }
         }
     }
+
     fn chain(index: usize, parts: &[Part], children: &[Vec<usize>], out: &mut Vec<usize>) {
         out.push(index);
         for &kid in &children[index] {
@@ -549,6 +544,18 @@ fn draw_order(parts: &[Part]) -> Vec<(Layer, usize)> {
                 chain(kid, parts, children, out);
             }
         }
+    }
+
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
+    let mut roots = Vec::new();
+    for (index, part) in parts.iter().enumerate() {
+        match part.parent {
+            Some(parent) => children[parent].push(index),
+            None => roots.push(index),
+        }
+    }
+    for kids in &mut children {
+        kids.sort_by(|a, b| parts[*a].z.total_cmp(&parts[*b].z));
     }
     let mut order = Vec::with_capacity(parts.len());
     for root in roots {

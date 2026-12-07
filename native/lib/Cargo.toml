@@ -2,10 +2,14 @@
 name = "pacha-lib"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lib]
 name = "pacha_lib"
+
+[lints]
+workspace = true
 
 [dependencies]
 resvg = { version = "0.50", default-features = false }

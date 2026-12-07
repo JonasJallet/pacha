@@ -28,8 +28,7 @@ pub const LOCK: &str = "pacha.lock";
 pub fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs_f64() * 1000.0)
-        .unwrap_or(0.0)
+        .map_or(0.0, |elapsed| elapsed.as_secs_f64() * 1000.0)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,10 +44,8 @@ impl Paths {
     pub fn from_env(home: &Path, variable: impl Fn(&str) -> Option<String>) -> Paths {
         let declared = variable("CLAUDE_CONFIG_DIR").is_some_and(|value| !value.is_empty());
         let mut paths = Paths::locate(home, &variable, XDG);
-        if !declared {
-            if let Some(folder) = paths.remembered_claude() {
-                paths.registry = folder.join("sessions");
-            }
+        if !declared && let Some(folder) = paths.remembered_claude() {
+            paths.registry = folder.join("sessions");
         }
         paths
     }
@@ -94,8 +91,7 @@ impl Paths {
     pub fn claude(&self) -> PathBuf {
         self.registry
             .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| self.registry.clone())
+            .map_or_else(|| self.registry.clone(), Path::to_path_buf)
     }
 
     fn remembered_claude(&self) -> Option<PathBuf> {
@@ -109,12 +105,12 @@ impl Paths {
         match folder {
             Some(folder) => {
                 std::fs::create_dir_all(&self.config)
-                    .map_err(|error| failure(&self.config.to_string_lossy(), error))?;
+                    .map_err(|error| failure(&self.config.to_string_lossy(), &error))?;
                 write_text(&memo.to_string_lossy(), &format!("{}\n", folder.display()))
             }
             None => match std::fs::remove_file(&memo) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    Err(failure(&memo.to_string_lossy(), error))
+                    Err(failure(&memo.to_string_lossy(), &error))
                 }
                 _ => Ok(()),
             },
@@ -278,7 +274,7 @@ impl Desk {
                     .map(|(id, watch)| (*id, watch.settles))
                     .collect();
                 for (id, settles) in inside {
-                    match classify(&event.kind) {
+                    match classify(event.kind) {
                         Seen::Written => {
                             self.settling.remove(&(id, name.clone()));
                             changes.push(Change {
@@ -455,12 +451,13 @@ enum Seen {
     Nothing,
 }
 
-fn classify(kind: &EventKind) -> Seen {
+fn classify(kind: EventKind) -> Seen {
     match kind {
-        EventKind::Access(AccessKind::Close(AccessMode::Write)) => Seen::Written,
-        EventKind::Modify(ModifyKind::Name(RenameMode::To)) => Seen::Written,
-        EventKind::Modify(ModifyKind::Name(RenameMode::From)) => Seen::Deleted,
-        EventKind::Remove(_) => Seen::Deleted,
+        EventKind::Access(AccessKind::Close(AccessMode::Write))
+        | EventKind::Modify(ModifyKind::Name(RenameMode::To)) => Seen::Written,
+        EventKind::Modify(ModifyKind::Name(RenameMode::From)) | EventKind::Remove(_) => {
+            Seen::Deleted
+        }
         EventKind::Create(_) | EventKind::Modify(_) | EventKind::Any => Seen::Touched,
         _ => Seen::Nothing,
     }
@@ -478,7 +475,7 @@ fn number(args: &[Value], index: usize) -> Result<f64, String> {
         .ok_or_else(|| format!("argument {index}: number expected"))
 }
 
-fn failure(path: &str, error: std::io::Error) -> String {
+fn failure(path: &str, error: &std::io::Error) -> String {
     format!("{path}: {error}")
 }
 
@@ -487,16 +484,19 @@ fn read_tail(path: &str, max: u64) -> Result<Option<String>, String> {
     let mut file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(failure(path, error)),
+        Err(error) => return Err(failure(path, &error)),
     };
-    let length = file.metadata().map_err(|error| failure(path, error))?.len();
+    let length = file
+        .metadata()
+        .map_err(|error| failure(path, &error))?
+        .len();
     file.seek(SeekFrom::Start(length.saturating_sub(max)))
-        .map_err(|error| failure(path, error))?;
+        .map_err(|error| failure(path, &error))?;
     let mut bytes = Vec::new();
     match file.take(max).read_to_end(&mut bytes) {
         Ok(_) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
         Err(error) if error.kind() == std::io::ErrorKind::IsADirectory => Ok(None),
-        Err(error) => Err(failure(path, error)),
+        Err(error) => Err(failure(path, &error)),
     }
 }
 
@@ -528,13 +528,13 @@ fn read_bounded(path: &str, max: u64) -> Result<Option<String>, String> {
     let file = match retrying(cfg!(windows), || std::fs::File::open(path)) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(failure(path, error)),
+        Err(error) => return Err(failure(path, &error)),
     };
     let mut bytes = Vec::new();
     match file.take(max).read_to_end(&mut bytes) {
         Ok(_) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
         Err(error) if error.kind() == std::io::ErrorKind::IsADirectory => Ok(None),
-        Err(error) => Err(failure(path, error)),
+        Err(error) => Err(failure(path, &error)),
     }
 }
 
@@ -565,7 +565,7 @@ pub fn write_text(path: &str, content: &str) -> Result<(), String> {
         .and_then(|()| replace())
         .map_err(|error| {
             let _ = std::fs::remove_file(&temporary);
-            failure(path, error)
+            failure(path, &error)
         })
 }
 
@@ -573,7 +573,7 @@ fn list(path: &str) -> Result<Value, String> {
     let entries = match std::fs::read_dir(path) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(json!([])),
-        Err(error) => return Err(failure(path, error)),
+        Err(error) => return Err(failure(path, &error)),
     };
     let mut listed = Vec::new();
     for entry in entries.flatten() {
@@ -584,8 +584,7 @@ fn list(path: &str) -> Result<Value, String> {
             .modified()
             .ok()
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|elapsed| (elapsed.as_secs_f64() * 1000.0).floor())
-            .unwrap_or(0.0);
+            .map_or(0.0, |elapsed| (elapsed.as_secs_f64() * 1000.0).floor());
         listed.push(json!({"name": entry.file_name().to_string_lossy(), "mtime": mtime, "size": metadata.len()}));
     }
     Ok(Value::Array(listed))
@@ -634,6 +633,10 @@ pub fn process_info_by_ps(pid: u64) -> Value {
 }
 
 #[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "the process is asked through the Win32 C interface"
+)]
 fn process_info_by_handle(pid: u64) -> Value {
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, STILL_ACTIVE,
@@ -644,6 +647,8 @@ fn process_info_by_handle(pid: u64) -> Value {
     let Ok(pid) = u32::try_from(pid) else {
         return gone();
     };
+    // SAFETY: the handle is checked for null before use and closed exactly once,
+    // and code is a live local the call writes into.
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() {
@@ -654,7 +659,7 @@ fn process_info_by_handle(pid: u64) -> Value {
             };
         }
         let mut code = 0u32;
-        let known = GetExitCodeProcess(handle, &mut code) != 0;
+        let known = GetExitCodeProcess(handle, &raw mut code) != 0;
         CloseHandle(handle);
         if !known {
             return Value::Null;
@@ -690,6 +695,10 @@ fn process_info_by_proc(pid: u64) -> Value {
 }
 
 impl Host for Desk {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per operation of the JavaScript host"
+    )]
     fn call(&mut self, operation: &str, args: &[Value]) -> Result<Value, String> {
         Ok(match operation {
             "now" => json!(now()),
@@ -711,12 +720,12 @@ impl Host for Desk {
                     Ok(metadata) if metadata.is_dir() => json!("folder"),
                     Ok(_) => json!("file"),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => Value::Null,
-                    Err(error) => return Err(failure(path, error)),
+                    Err(error) => return Err(failure(path, &error)),
                 }
             }
             "ensureFolder" => {
                 let path = text(args, 0)?;
-                std::fs::create_dir_all(path).map_err(|error| failure(path, error))?;
+                std::fs::create_dir_all(path).map_err(|error| failure(path, &error))?;
                 Value::Null
             }
             "readBounded" => {
@@ -738,7 +747,7 @@ impl Host for Desk {
                 match retrying(cfg!(windows), || std::fs::remove_file(path)) {
                     Ok(()) => Value::Null,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => Value::Null,
-                    Err(error) => return Err(failure(path, error)),
+                    Err(error) => return Err(failure(path, &error)),
                 }
             }
             "list" => list(text(args, 0)?)?,

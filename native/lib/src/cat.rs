@@ -78,6 +78,10 @@ impl Cat {
         !desk.views.is_empty() || !desk.cat.is_empty()
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the bridge to the JavaScript core goes when the core moves to Rust"
+    )]
     pub fn action(&self, gesture: Value) -> Result<(), String> {
         self.brain.send("action", json!([gesture])).map(|_| ())
     }
@@ -86,11 +90,19 @@ impl Cat {
         self.brain.send("gesture", json!([kind])).map(|_| ())
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the bridge to the JavaScript core goes when the core moves to Rust"
+    )]
     pub fn play(&self, field: Option<Value>) -> Result<(), String> {
         let on = field.is_some();
         self.brain.send("play", json!([on, field])).map(|_| ())
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the bridge to the JavaScript core goes when the core moves to Rust"
+    )]
     pub fn yarn(&self, field: Option<Value>) -> Result<(), String> {
         let on = field.is_some();
         self.brain.send("yarn", json!([on, field])).map(|_| ())

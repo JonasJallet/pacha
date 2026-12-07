@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 const MAX_CHARS: usize = 250_000;
 const MAX_PENDING: usize = 300;
 
-pub fn run(paths: &Paths, wait: bool) {
+pub(crate) fn run(paths: &Paths, wait: bool) {
     let mut bytes = Vec::new();
     let read = std::io::stdin()
         .take(4 * MAX_CHARS as u64)
@@ -21,14 +21,12 @@ pub fn run(paths: &Paths, wait: bool) {
     if !paths.volatile && !paths.running() {
         return;
     }
-    let pending = std::fs::read_dir(&events)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|entry| entry.file_name().to_string_lossy().ends_with(".json"))
-                .count()
-        })
-        .unwrap_or(0);
+    let pending = std::fs::read_dir(&events).map_or(0, |entries| {
+        entries
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".json"))
+            .count()
+    });
     if pending >= MAX_PENDING {
         let _ = std::fs::File::create(paths.runtime.join("overflow"));
         return;
@@ -71,8 +69,7 @@ fn deposit(events: &Path, text: &str) {
     let payload: String = text.chars().take(MAX_CHARS).collect();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |elapsed| elapsed.as_nanos());
     let name = events.join(format!("{}-{stamp}.json", std::process::id()));
     let _ = write_text(&name.to_string_lossy(), &payload);
 }

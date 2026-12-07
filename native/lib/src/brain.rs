@@ -56,6 +56,7 @@ impl Modules {
         }
     }
 
+    #[must_use]
     pub fn with_alias(mut self, name: &str, file: &str) -> Modules {
         self.aliases.push((name.to_string(), file.to_string()));
         self
@@ -183,6 +184,10 @@ impl Brain {
         Ok(brain)
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the bridge to the JavaScript core goes when the core moves to Rust"
+    )]
     pub fn send(&self, name: &str, args: Value) -> Result<Value, String> {
         let answer = self.context.with(|ctx| -> Result<String, String> {
             let namespace = self

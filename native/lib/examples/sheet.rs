@@ -1,3 +1,12 @@
+#![expect(clippy::expect_used, reason = "a failed step stops the example")]
+#![expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "pixel geometry in f32"
+)]
+#![expect(clippy::print_stdout, reason = "the example reports its timing")]
+
 use std::time::Instant;
 
 use pacha_lib::anim::Player;

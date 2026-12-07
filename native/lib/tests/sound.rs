@@ -1,3 +1,8 @@
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "the test values are small and whole"
+)]
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 

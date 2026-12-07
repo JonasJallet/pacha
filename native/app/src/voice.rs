@@ -44,7 +44,7 @@ impl Playing {
     }
 }
 
-pub struct Voice {
+pub(crate) struct Voice {
     folder: PathBuf,
     mouth: Option<Mouth>,
     on: bool,
@@ -60,7 +60,7 @@ pub struct Voice {
 }
 
 impl Voice {
-    pub fn new(folder: PathBuf, reader: Option<Reader>) -> Voice {
+    pub(crate) fn new(folder: PathBuf, reader: Option<Reader>) -> Voice {
         let mouth = match reader {
             Some(reader) => Some(Mouth::Reader(reader)),
             None if cfg!(windows) => Some(Mouth::Memory),
@@ -82,7 +82,7 @@ impl Voice {
         }
     }
 
-    pub fn set(&mut self, on: bool, volume: u8) {
+    pub(crate) fn set(&mut self, on: bool, volume: u8) {
         self.on = on;
         self.volume = volume.min(100);
         if !on {
@@ -90,7 +90,7 @@ impl Voice {
         }
     }
 
-    pub fn play(&mut self, name: &str) -> Result<(), String> {
+    pub(crate) fn play(&mut self, name: &str) -> Result<(), String> {
         if !self.on {
             return Ok(());
         }
@@ -100,7 +100,7 @@ impl Voice {
         Ok(())
     }
 
-    pub fn purr(&mut self) {
+    pub(crate) fn purr(&mut self) {
         if !self.on {
             return;
         }
@@ -110,11 +110,11 @@ impl Voice {
         }
     }
 
-    pub fn hush(&mut self) {
+    pub(crate) fn hush(&mut self) {
         self.purring = false;
     }
 
-    pub fn tick(&mut self) -> Option<Duration> {
+    pub(crate) fn tick(&mut self) -> Option<Duration> {
         self.reap();
         if let Some(breath) = self.breath.as_mut() {
             match breath.finished() {
@@ -138,11 +138,11 @@ impl Voice {
         (self.breath.is_some() || !self.playing.is_empty()).then_some(CHECK)
     }
 
-    pub fn status(&self) -> (usize, bool, bool) {
+    pub(crate) fn status(&self) -> (usize, bool, bool) {
         (self.playing.len(), self.breath.is_some(), self.purring)
     }
 
-    pub fn stop_all(&mut self) {
+    pub(crate) fn stop_all(&mut self) {
         self.purring = false;
         for mut playing in self.playing.drain(..).chain(self.breath.take()) {
             playing.stop();
@@ -187,11 +187,22 @@ impl Voice {
                     how: How::Process(child),
                 })
             }
-            Some(Mouth::Memory) => self.from_memory(name),
+            Some(Mouth::Memory) => self.play_memory(name),
         }
     }
 
-    fn from_memory(&mut self, name: &str) -> Result<Playing, String> {
+    #[cfg_attr(
+        not(any(windows, test)),
+        expect(clippy::unused_self, reason = "only Windows plays a sound from memory")
+    )]
+    #[cfg_attr(
+        windows,
+        expect(
+            unsafe_code,
+            reason = "Windows plays a sound from memory through its C interface"
+        )
+    )]
+    fn play_memory(&mut self, name: &str) -> Result<Playing, String> {
         let (_, bytes) = pacha_lib::builtin::SOUNDS
             .iter()
             .find(|(known, _)| *known == name)
@@ -204,6 +215,8 @@ impl Voice {
             };
             self.memory_stop();
             let buffer = self.buffer.insert(sound::scaled(bytes, self.volume));
+            // SAFETY: the bytes live in self.buffer, which is only replaced or dropped
+            // after memory_stop has stopped the sound that reads them.
             let done = unsafe {
                 PlaySoundW(
                     buffer.as_ptr().cast(),
@@ -225,26 +238,28 @@ impl Voice {
     }
 
     #[cfg(windows)]
+    #[expect(unsafe_code, reason = "Windows stops a sound through its C interface")]
     fn memory_stop(&mut self) {
         use windows_sys::Win32::Media::Audio::PlaySoundW;
+        // SAFETY: a null sound with no flags only stops the sound playing, it reads no memory.
         unsafe { PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0) };
         self.buffer = None;
     }
 
-    #[cfg(test)]
-    pub fn in_memory(folder: PathBuf) -> Voice {
+    #[cfg(all(test, unix, not(target_os = "macos")))]
+    pub(crate) fn in_memory(folder: PathBuf) -> Voice {
         let mut voice = Voice::new(folder, None);
         voice.mouth = Some(Mouth::Memory);
         voice
     }
 
-    #[cfg(test)]
-    pub fn heard(&self) -> &[String] {
+    #[cfg(all(test, unix, not(target_os = "macos")))]
+    pub(crate) fn heard(&self) -> &[String] {
         &self.heard
     }
 
-    #[cfg(test)]
-    pub fn set_limit(&mut self, limit: Duration) {
+    #[cfg(all(test, unix, not(target_os = "macos")))]
+    pub(crate) fn set_limit(&mut self, limit: Duration) {
         self.limit = limit;
     }
 }
@@ -255,10 +270,12 @@ impl Drop for Voice {
     }
 }
 
-#[cfg(all(test, unix, not(target_os = "macos")))]
+#[cfg(test)]
+#[cfg(all(unix, not(target_os = "macos")))]
 mod tests {
     use super::Voice;
     use pacha_lib::sound::Reader;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
@@ -273,7 +290,6 @@ mod tests {
             ),
         )
         .unwrap();
-        use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         (Reader::Custom(script), log)
     }
@@ -283,7 +299,7 @@ mod tests {
     fn serial() -> std::sync::MutexGuard<'static, ()> {
         SERIAL
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn breath() -> Duration {
@@ -402,7 +418,6 @@ mod tests {
             ),
         )
         .unwrap();
-        use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         (Reader::Custom(script), log)
     }
@@ -442,7 +457,6 @@ mod tests {
             ),
         )
         .unwrap();
-        use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut voice = Voice::new(folder.join("sounds"), Some(Reader::Custom(script)));
         voice.set_limit(Duration::from_millis(300));

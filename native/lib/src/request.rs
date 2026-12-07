@@ -16,8 +16,7 @@ const DENIED: &str = "Denied from the Pacha bubble.";
 pub fn new_id() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |elapsed| elapsed.as_nanos());
     format!("r{}-{nanos}", std::process::id())
 }
 
@@ -46,14 +45,20 @@ fn clip_texts(value: &mut Value) -> bool {
             *text = text.chars().take(MAX_TEXT).collect();
             true
         }
-        Value::Array(items) => items
-            .iter_mut()
-            .map(clip_texts)
-            .fold(false, |any, clipped| any || clipped),
-        Value::Object(fields) => fields
-            .values_mut()
-            .map(clip_texts)
-            .fold(false, |any, clipped| any || clipped),
+        Value::Array(items) => {
+            let mut clipped = false;
+            for item in items {
+                clipped |= clip_texts(item);
+            }
+            clipped
+        }
+        Value::Object(fields) => {
+            let mut clipped = false;
+            for value in fields.values_mut() {
+                clipped |= clip_texts(value);
+            }
+            clipped
+        }
         _ => false,
     }
 }
@@ -139,6 +144,5 @@ pub fn wait_limit() -> Duration {
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|milliseconds| *milliseconds > 0)
-        .map(Duration::from_millis)
-        .unwrap_or(WAIT)
+        .map_or(WAIT, Duration::from_millis)
 }

@@ -1,22 +1,22 @@
-pub const SETTLE: u32 = 1;
-pub const LIMIT: f64 = 0.6;
+pub(crate) const SETTLE: u32 = 1;
+pub(crate) const LIMIT: f64 = 0.6;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Veil {
+pub(crate) struct Veil {
     pub size: (f32, f32),
     settled: u32,
     since: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum After {
+pub(crate) enum After {
     Hidden,
     Lifted,
     Gave,
 }
 
 impl Veil {
-    pub fn new(size: (f32, f32), at: f64) -> Veil {
+    pub(crate) fn new(size: (f32, f32), at: f64) -> Veil {
         Veil {
             size,
             settled: 0,
@@ -24,7 +24,7 @@ impl Veil {
         }
     }
 
-    pub fn retarget(&mut self, size: (f32, f32)) -> bool {
+    pub(crate) fn retarget(&mut self, size: (f32, f32)) -> bool {
         if size == self.size {
             return false;
         }
@@ -33,7 +33,7 @@ impl Veil {
         true
     }
 
-    pub fn after(&mut self, in_place: bool, at: f64) -> After {
+    pub(crate) fn after(&mut self, in_place: bool, at: f64) -> After {
         if in_place && at > self.since {
             if self.settled >= SETTLE {
                 return After::Lifted;

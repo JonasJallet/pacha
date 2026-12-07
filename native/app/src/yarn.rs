@@ -8,23 +8,23 @@ use serde_json::{Value, json};
 
 use crate::floor::{Area, Terrain};
 
-pub const BALL_RADIUS: f32 = 30.0;
-pub const BALL_PAD: f32 = 8.0;
-pub const HALO: f32 = 1.19;
-pub const ZONE_WIDE: f32 = 3.0;
-pub const ZONE_HIGH: f32 = 4.0;
-pub const RELAX: f32 = 0.5;
+pub(crate) const BALL_RADIUS: f32 = 30.0;
+pub(crate) const BALL_PAD: f32 = 8.0;
+pub(crate) const HALO: f32 = 1.19;
+pub(crate) const ZONE_WIDE: f32 = 3.0;
+pub(crate) const ZONE_HIGH: f32 = 4.0;
+pub(crate) const RELAX: f32 = 0.5;
 const LAYER_HALF: f32 = 40.0 / 30.0;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Ball {
+pub(crate) struct Ball {
     start: f64,
     path: Vec<(f64, f32, f32)>,
     turned: f32,
 }
 
 impl Ball {
-    pub fn resting(x: f32, y: f32) -> Ball {
+    pub(crate) fn resting(x: f32, y: f32) -> Ball {
         Ball {
             start: 0.0,
             path: vec![(0.0, x, y)],
@@ -32,7 +32,7 @@ impl Ball {
         }
     }
 
-    pub fn follow(&mut self, at: f64, path: Vec<(f64, f32, f32)>) {
+    pub(crate) fn follow(&mut self, at: f64, path: Vec<(f64, f32, f32)>) {
         let path: Vec<(f64, f32, f32)> = path
             .into_iter()
             .filter(|(ms, x, y)| ms.is_finite() && x.is_finite() && y.is_finite())
@@ -46,7 +46,7 @@ impl Ball {
         self.path = path;
     }
 
-    pub fn at(&self, at: f64) -> (f32, f32) {
+    pub(crate) fn at(&self, at: f64) -> (f32, f32) {
         let local = at - self.start;
         let Some(&(_, x, y)) = self.path.first() else {
             return (0.0, 0.0);
@@ -69,11 +69,11 @@ impl Ball {
         (x, y)
     }
 
-    pub fn moving(&self, at: f64) -> bool {
+    pub(crate) fn moving(&self, at: f64) -> bool {
         at - self.start < self.path.last().map_or(0.0, |&(time, _, _)| time)
     }
 
-    pub fn span(&self) -> (f32, f32, f32, f32) {
+    pub(crate) fn span(&self) -> (f32, f32, f32, f32) {
         self.path.iter().fold(
             (
                 f32::INFINITY,
@@ -87,7 +87,7 @@ impl Ball {
         )
     }
 
-    pub fn travel(&self, at: f64) -> f32 {
+    pub(crate) fn travel(&self, at: f64) -> f32 {
         let local = at - self.start;
         let mut total = self.turned;
         for pair in self.path.windows(2) {
@@ -105,20 +105,20 @@ impl Ball {
     }
 }
 
-pub fn capped_turn(shown: f32, mark: Option<f32>, target: f32, cap: f32) -> f32 {
+pub(crate) fn capped_turn(shown: f32, mark: Option<f32>, target: f32, cap: f32) -> f32 {
     mark.map_or(shown, |mark| shown + (target - mark).clamp(-cap, cap))
 }
 
 const PAW_REACH: f32 = 84.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct YarnPoints {
+pub(crate) struct YarnPoints {
     pub near: (f32, f32),
     pub far: (f32, f32),
     pub belly: (f32, f32),
 }
 
-pub fn yarn_points(model: &Arc<Model>) -> Option<YarnPoints> {
+pub(crate) fn yarn_points(model: &Arc<Model>) -> Option<YarnPoints> {
     let root = model.part("cat")?;
     let (middle, ground) = model.parts[root].pivot;
     let tip = |player: &Player, part: &str, at: f64| {
@@ -152,16 +152,16 @@ pub fn yarn_points(model: &Arc<Model>) -> Option<YarnPoints> {
     })
 }
 
-pub fn yarn_field(points: &YarnPoints, scale: f32) -> Value {
+pub(crate) fn yarn_field(points: &YarnPoints, scale: f32) -> Value {
     let scaled = |(x, y): (f32, f32)| json!([x * scale, y * scale]);
     json!({"near": scaled(points.near), "far": scaled(points.far), "belly": scaled(points.belly)})
 }
 
-pub fn spin(travel: f32, radius: f32) -> f32 {
+pub(crate) fn spin(travel: f32, radius: f32) -> f32 {
     if radius > 0.0 { travel / radius } else { 0.0 }
 }
 
-pub fn on_screens(rect: egui::Rect, areas: &[Area]) -> egui::Rect {
+pub(crate) fn on_screens(rect: egui::Rect, areas: &[Area]) -> egui::Rect {
     let center = rect.center();
     let inside = |area: &Area| {
         area.left <= center.x
@@ -198,25 +198,35 @@ pub fn on_screens(rect: egui::Rect, areas: &[Area]) -> egui::Rect {
     rect.translate(moved - center)
 }
 
-pub fn cat_window(terrain: &Terrain, x: f32, y: f32, middle: f32, size: egui::Vec2) -> egui::Pos2 {
+pub(crate) fn cat_window(
+    terrain: &Terrain,
+    x: f32,
+    y: f32,
+    middle: f32,
+    size: egui::Vec2,
+) -> egui::Pos2 {
     egui::pos2(
         terrain.left + x - middle,
         terrain.top + terrain.base - y - size.y,
     )
 }
 
-pub fn ball_size(radius: f32) -> egui::Vec2 {
+pub(crate) fn ball_size(radius: f32) -> egui::Vec2 {
     let edge = 2.0 * (HALO * radius + BALL_PAD);
     egui::vec2(edge + ZONE_WIDE * radius, edge + ZONE_HIGH * radius)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BallView {
+pub(crate) struct BallView {
     pub window: egui::Pos2,
     pub offset: egui::Vec2,
 }
 
-pub fn ball_view(
+#[expect(
+    clippy::similar_names,
+    reason = "left is the edge of the ball, lift raises the whole scene"
+)]
+pub(crate) fn ball_view(
     previous: Option<BallView>,
     terrain: &Terrain,
     ball: &Ball,
@@ -263,19 +273,19 @@ pub fn ball_view(
     }
 }
 
-pub fn ball_rect(view: BallView, radius: f32, areas: &[Area]) -> (egui::Rect, egui::Pos2) {
+pub(crate) fn ball_rect(view: BallView, radius: f32, areas: &[Area]) -> (egui::Rect, egui::Pos2) {
     let rect = egui::Rect::from_center_size(view.window, ball_size(radius));
     let placed = on_screens(rect, areas);
     (placed, placed.center() + view.offset)
 }
 
-pub fn turned_square(center: egui::Pos2, half: f32, angle: f32) -> [egui::Pos2; 4] {
+pub(crate) fn turned_square(center: egui::Pos2, half: f32, angle: f32) -> [egui::Pos2; 4] {
     let (cos, sin) = (angle.cos(), angle.sin());
     [(-half, -half), (half, -half), (half, half), (-half, half)]
         .map(|(x, y)| center + egui::vec2(x * cos - y * sin, x * sin + y * cos))
 }
 
-pub fn paint_ball(
+pub(crate) fn paint_ball(
     painter: &egui::Painter,
     center: egui::Pos2,
     radius: f32,
@@ -349,6 +359,7 @@ mod tests {
             .collect()
     }
 
+    #[expect(clippy::type_complexity, reason = "test data")]
     fn a_bout() -> Vec<(f64, Vec<(f64, f32, f32)>, &'static str)> {
         let (near, far, hop) = ((461.7, 23.7), (465.5, 26.0), 18.2);
         let mut juggle = Vec::new();
@@ -360,7 +371,7 @@ mod tests {
             };
             for (ms, x, y) in path(from, to, 300.0, hop) {
                 if ms > 0.0 || beat == 0 {
-                    juggle.push((beat as f64 * 300.0 + ms, x, y));
+                    juggle.push((f64::from(beat) * 300.0 + ms, x, y));
                 }
             }
         }
@@ -383,7 +394,7 @@ mod tests {
         let mut phases = a_bout().into_iter().peekable();
         let (mut view, mut phase, mut frames) = (None, "rest", Vec::new());
         for frame in 0..330 {
-            let at = frame as f64 / 60.0;
+            let at = f64::from(frame) / 60.0;
             while phases.peek().is_some_and(|(start, _, _)| *start <= at) {
                 let (start, steps, name) = phases.next().unwrap();
                 ball.follow(start, steps);
@@ -636,6 +647,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::float_cmp, reason = "the window lands on whole pixels")]
     fn a_window_past_an_edge_or_in_the_gap_comes_back_on_a_screen() {
         let areas = screens();
         let size = egui::vec2(52.0, 52.0);

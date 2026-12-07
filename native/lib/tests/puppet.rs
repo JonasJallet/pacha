@@ -1,3 +1,17 @@
+#![expect(
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a failed step fails the test"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "pixel geometry in f32"
+)]
+
 use std::sync::Arc;
 
 use pacha_lib::anim::{FADE_OUT, Player};
@@ -324,7 +338,8 @@ fn the_sitting_cat_is_drawn_where_expected() {
 fn the_head_outline_has_no_light_seam_under_the_dark_patch() {
     let model = model();
     let painter = Painter::new(builtin::ART, &model).expect("drawing");
-    let lum = |p: (u8, u8, u8, u8)| 0.3 * p.0 as f32 + 0.59 * p.1 as f32 + 0.11 * p.2 as f32;
+    let lum =
+        |p: (u8, u8, u8, u8)| 0.3 * f32::from(p.0) + 0.59 * f32::from(p.1) + 0.11 * f32::from(p.2);
     for scale in [0.42f32, 0.5, 0.84, 1.0, 1.6] {
         let side = (400.0 * scale).ceil() as u32;
         let mut pixmap = Pixmap::new(side, side).unwrap();
@@ -374,7 +389,7 @@ fn flipped_the_cat_is_its_mirror_image() {
     let (plain, flipped) = (render("sit", false), render("sit", true));
     for (x, y) in [(73, 69), (92, 55), (135, 64), (30, 120), (160, 170)] {
         let (a, b) = (pixel(&plain, x, y), pixel(&flipped, 199 - x, y));
-        let near = |p: u8, q: u8| (p as i32 - q as i32).abs() <= 40;
+        let near = |p: u8, q: u8| (i32::from(p) - i32::from(q)).abs() <= 40;
         assert!(
             near(a.0, b.0) && near(a.1, b.1) && near(a.2, b.2) && near(a.3, b.3),
             "({x},{y}): {a:?} and {b:?}"
@@ -437,7 +452,7 @@ fn rendering_a_frame_stays_cheap() {
         pixmap.fill(resvg::tiny_skia::Color::TRANSPARENT);
         painter.paint(
             &model,
-            &player.values(frame as f64 / 60.0),
+            &player.values(f64::from(frame) / 60.0),
             &View {
                 scale,
                 dx: 0.0,
@@ -448,7 +463,7 @@ fn rendering_a_frame_stays_cheap() {
             &mut pixmap,
         );
     }
-    let each = started.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+    let each = started.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
     println!("one walk frame: {each:.2} ms");
     assert!(each < 25.0, "rendering a frame takes {each:.1} ms");
 }
@@ -1047,7 +1062,7 @@ fn while_it_juggles_both_eyes_stay_in_place_on_the_face() {
     for (side, dx) in [("left", -33.0), ("right", 33.0)] {
         let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
         for step in 0..120 {
-            let values = player.values(1.0 + step as f64 * 0.005);
+            let values = player.values(1.0 + f64::from(step) * 0.005);
             let eye = locate(&model, &values, eyes, (ex + dx, ey));
             let face = locate(&model, &values, mouth, mouth_pivot);
             low = low.min(eye.1 - face.1);

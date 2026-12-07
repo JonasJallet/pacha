@@ -215,6 +215,12 @@ fn note(text: &str) {
     let _ = writeln!(std::io::stderr(), "[pacha] {text}");
 }
 
+fn report(result: Result<(), String>) {
+    if let Err(error) = result {
+        note(&error);
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Look {
     height: f32,
@@ -267,7 +273,7 @@ struct Insets {
 }
 
 fn work_screen(origin: (i32, i32), area: (u32, u32), insets: Insets, scale: f64) -> Screen {
-    let points = |pixels: i32| (pixels as f64 / scale) as f32;
+    let points = |pixels: i32| (f64::from(pixels) / scale) as f32;
     Screen {
         left: points(origin.0 + insets.left),
         top: points(origin.1 + insets.top),
@@ -310,7 +316,7 @@ impl Motion {
         if self.fall {
             return (x, self.from.1 - (self.from.1 - self.to.1) * t * t);
         }
-        let lift = self.from.1.max(self.to.1) + self.peak - (self.from.1 + self.to.1) / 2.0;
+        let lift = self.from.1.max(self.to.1) + self.peak - f32::midpoint(self.from.1, self.to.1);
         let y = self.from.1
             + (self.to.1 - self.from.1) * t
             + if self.peak > 0.0 {
@@ -326,6 +332,10 @@ impl Motion {
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "split when the stage is reshaped"
+)]
 struct Game {
     terrain: Terrain,
     areas: Vec<Area>,
@@ -336,6 +346,10 @@ struct Game {
     right: bool,
     dot: Option<egui::Pos2>,
     sent: f64,
+    #[expect(
+        clippy::option_option,
+        reason = "None: nothing to send, Some(None): the dot is gone, Some(Some(at)): it moved"
+    )]
     unsent: Option<Option<(f32, f32)>>,
     over: bool,
     carried: Option<(f32, f32)>,
@@ -353,7 +367,7 @@ struct Yarn {
     ball: Ball,
 }
 
-const BALL_TURN: f32 = 0.5236;
+const BALL_TURN: f32 = std::f32::consts::FRAC_PI_6;
 
 fn stalled(playing: bool, wide: bool, veiled: bool) -> bool {
     playing && !wide && !veiled
@@ -437,35 +451,29 @@ fn decision(data: &Value) -> Option<Decision> {
         .as_str()
         .filter(|id| !id.is_empty())?
         .to_string();
-    let lines = value["lines"]
-        .as_array()
-        .map(|lines| {
-            lines
-                .iter()
-                .filter_map(|line| {
-                    let tone = match line["tone"].as_str() {
-                        Some("muted") => Tone::Muted,
-                        Some("removed") => Tone::Removed,
-                        Some("added") => Tone::Added,
-                        _ => Tone::Plain,
-                    };
-                    Some(CardLine {
-                        text: line["text"].as_str()?.to_string(),
-                        tone,
-                    })
+    let lines = value["lines"].as_array().map_or_default(|lines| {
+        lines
+            .iter()
+            .filter_map(|line| {
+                let tone = match line["tone"].as_str() {
+                    Some("muted") => Tone::Muted,
+                    Some("removed") => Tone::Removed,
+                    Some("added") => Tone::Added,
+                    _ => Tone::Plain,
+                };
+                Some(CardLine {
+                    text: line["text"].as_str()?.to_string(),
+                    tone,
                 })
-                .collect()
-        })
-        .unwrap_or_default();
-    let choices = value["choices"]
-        .as_array()
-        .map(|labels| {
-            labels
-                .iter()
-                .filter_map(|label| label.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
+            })
+            .collect()
+    });
+    let choices = value["choices"].as_array().map_or_default(|labels| {
+        labels
+            .iter()
+            .filter_map(|label| label.as_str().map(String::from))
+            .collect()
+    });
     Some(Decision {
         request_id,
         kind: text("kind"),
@@ -526,22 +534,19 @@ fn answer_fits(labels: &[String]) -> bool {
 }
 
 fn choices(data: &Value) -> Vec<(String, Value)> {
-    data["choices"]
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .filter_map(|choice| {
-                    Some((
-                        choice["label"].as_str()?.to_string(),
-                        choice
-                            .get("action")
-                            .filter(|action| action.is_object())?
-                            .clone(),
-                    ))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    data["choices"].as_array().map_or_default(|list| {
+        list.iter()
+            .filter_map(|choice| {
+                Some((
+                    choice["label"].as_str()?.to_string(),
+                    choice
+                        .get("action")
+                        .filter(|action| action.is_object())?
+                        .clone(),
+                ))
+            })
+            .collect()
+    })
 }
 
 #[derive(Default)]
@@ -555,6 +560,10 @@ struct Rub {
 }
 
 impl Rub {
+    #[expect(
+        clippy::float_cmp,
+        reason = "a direction is -1, 0 or 1, as signum gives it"
+    )]
     fn track(&mut self, x: Option<f32>, at: f64) -> bool {
         let Some(x) = x else {
             self.last_x = None;
@@ -589,21 +598,23 @@ impl Rub {
     }
 }
 
-pub fn run(paths: Paths, version: &'static str) -> Result<(), String> {
+#[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
+pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
     if paths.config.join("stop").exists() {
         note("the cat is stopped: \"pacha start\" to restart it");
         return Ok(());
     }
     std::fs::create_dir_all(&paths.state)
         .map_err(|error| format!("{}: {error}", paths.state.display()))?;
-    let lock = std::fs::File::create(paths.state.join(LOCK)).map_err(|error| error.to_string())?;
-    let mut held = lock.try_lock().is_ok();
+    let instance =
+        std::fs::File::create(paths.state.join(LOCK)).map_err(|error| error.to_string())?;
+    let mut held = instance.try_lock().is_ok();
     for _ in 0..10 {
         if held {
             break;
         }
         std::thread::sleep(Duration::from_millis(30));
-        held = lock.try_lock().is_ok();
+        held = instance.try_lock().is_ok();
     }
     if !held {
         return Err("the cat is already running (only one at a time)".into());
@@ -655,7 +666,7 @@ pub fn run(paths: Paths, version: &'static str) -> Result<(), String> {
             cat.start(&paths, version)?;
             let painter = Painter::new(builtin::ART, &model)?;
             Ok(Box::new(Stage {
-                _lock: lock,
+                _lock: instance,
                 version,
                 cat,
                 player: Player::new(model.clone()),
@@ -773,8 +784,17 @@ fn overlay(title: &str) -> egui::ViewportBuilder {
     }
 }
 
-#[allow(unused_variables)]
-#[allow(unused_variables)]
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(unused_variables, reason = "only macOS converts points with the scale")
+)]
+#[cfg_attr(
+    windows,
+    expect(
+        unsafe_code,
+        reason = "Windows gives its work area through its C interface"
+    )
+)]
 fn reserved(
     origin: (i32, i32),
     area: (u32, u32),
@@ -806,6 +826,7 @@ fn reserved(
             right: 0,
             bottom: 0,
         };
+        // SAFETY: work is a live RECT that the call fills, as SPI_GETWORKAREA expects.
         let known =
             unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut work).cast(), 0) } != 0;
         if let Some(insets) = known
@@ -862,7 +883,17 @@ fn reserved(
         .unwrap_or_default()
 }
 
-#[allow(unused_variables)]
+#[cfg_attr(
+    not(any(windows, target_os = "macos")),
+    expect(unused_variables, reason = "Linux needs nothing more from the window")
+)]
+#[cfg_attr(
+    target_os = "macos",
+    expect(
+        unsafe_code,
+        reason = "AppKit is reached through the raw view winit hands out"
+    )
+)]
 fn settle(window: &winit::window::Window) {
     #[cfg(windows)]
     {
@@ -877,16 +908,23 @@ fn settle(window: &winit::window::Window) {
         if let Ok(RawWindowHandle::AppKit(handle)) =
             window.window_handle().map(|handle| handle.as_raw())
         {
+            // SAFETY: winit gives the NSView of this live window,
+            // which outlives the borrow of window for the whole call.
             let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
             if let Some(native) = view.window() {
                 let everywhere = NSWindowCollectionBehavior::CanJoinAllSpaces
                     | NSWindowCollectionBehavior::Stationary;
+                // SAFETY: settle runs on the main thread, as AppKit requires, with a valid behavior mask.
                 unsafe { native.setCollectionBehavior(everywhere) };
             }
         }
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "split when the stage is reshaped"
+)]
 struct Stage {
     _lock: std::fs::File,
     version: &'static str,
@@ -915,6 +953,7 @@ struct Stage {
     drawn: (u32, Duration),
     framed: (u32, Duration),
     area_reads: u32,
+    #[expect(clippy::type_complexity, reason = "split when the stage is reshaped")]
     work_cache: Option<(String, f64, Vec<(i32, i32, u32, u32)>)>,
     asked: [u32; 3],
     look: Look,
@@ -977,12 +1016,12 @@ struct Stage {
 
 const CLOSE_CHOICES: [Option<u32>; 8] = [
     Some(5000),
-    Some(10000),
-    Some(20000),
-    Some(30000),
-    Some(60000),
-    Some(120000),
-    Some(180000),
+    Some(10_000),
+    Some(20_000),
+    Some(30_000),
+    Some(60_000),
+    Some(120_000),
+    Some(180_000),
     None,
 ];
 
@@ -1027,7 +1066,7 @@ impl Default for Prefs {
             pattern: DEFAULT_PATTERN.into(),
             sound: true,
             volume: 50,
-            close_ms: Some(10000),
+            close_ms: Some(10_000),
             hooked: None,
             outdated: false,
             discreet: false,
@@ -1084,6 +1123,10 @@ impl Prefs {
 }
 
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "split when the stage is reshaped"
+)]
 struct Outcome {
     actions: Vec<Value>,
     close_menu: bool,
@@ -1125,8 +1168,8 @@ fn keep_renaming(renaming: &mut Option<Renaming>, menu: bool, page: bool) {
     }
 }
 
-fn board_holds(hovered: bool, renaming: &Option<Renaming>) -> bool {
-    hovered || renaming.as_ref().is_some_and(|open| open.held)
+fn board_holds(hovered: bool, renaming: Option<&Renaming>) -> bool {
+    hovered || renaming.is_some_and(|open| open.held)
 }
 
 struct PageView {
@@ -1145,12 +1188,7 @@ impl Stage {
         self.epoch.elapsed().as_secs_f64()
     }
 
-    fn report(&self, result: Result<(), String>) {
-        if let Err(error) = result {
-            note(&error);
-        }
-    }
-
+    #[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
     fn apply_view(&mut self, method: &str, data: &Value, ctx: &egui::Context) {
         if self.trace && method != "update" {
             note(&format!(
@@ -1177,10 +1215,10 @@ impl Stage {
                     self.dirty = true;
                     let running = self.game.as_ref().is_some_and(|game| !game.over);
                     if running || self.offered.is_some() {
-                        self.report(self.cat.play(None));
+                        report(self.cat.play(None));
                     }
                     if self.yarn.is_some() || self.yarn_offered.is_some() {
-                        self.report(self.cat.yarn(None));
+                        report(self.cat.yarn(None));
                     }
                     if !running {
                         self.resize(ctx, look.window(&self.model));
@@ -1195,15 +1233,12 @@ impl Stage {
                 self.bubble = Some(Bubble {
                     id: data["id"].as_i64().unwrap_or(0),
                     session: data["sessionId"].as_str().map(String::from),
-                    lines: data["lines"]
-                        .as_array()
-                        .map(|lines| {
-                            lines
-                                .iter()
-                                .filter_map(|line| line.as_str().map(String::from))
-                                .collect()
-                        })
-                        .unwrap_or_default(),
+                    lines: data["lines"].as_array().map_or_default(|lines| {
+                        lines
+                            .iter()
+                            .filter_map(|line| line.as_str().map(String::from))
+                            .collect()
+                    }),
                     actions: data["actions"].as_bool().unwrap_or(false),
                     choices: choices(data),
                     decision: decision(data),
@@ -1213,7 +1248,7 @@ impl Stage {
                     revealed: false,
                 });
                 self.bubble_hover = false;
-                if !bubble_waits(&self.renaming) {
+                if !bubble_waits(self.renaming.as_ref()) {
                     self.menu = false;
                 }
             }
@@ -1297,6 +1332,7 @@ impl Stage {
         self.prefs = prefs;
     }
 
+    #[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
     fn apply_command(&mut self, command: &Value, at: f64, ctx: &egui::Context) {
         let name = command["name"].as_str().unwrap_or_default();
         if self.trace && matches!(command["type"].as_str(), Some("pose" | "play" | "stop")) {
@@ -1331,23 +1367,23 @@ impl Stage {
             }
             Some("ball") => {
                 let trace = self.trace;
-                if let Some(yarn) = self.yarn.as_mut() {
-                    if let Some(points) = command["path"].as_array() {
-                        let path: Vec<(f64, f32, f32)> = points
-                            .iter()
-                            .filter_map(|point| {
-                                Some((
-                                    point[0].as_f64()?,
-                                    point[1].as_f64()? as f32,
-                                    point[2].as_f64()? as f32,
-                                ))
-                            })
-                            .collect();
-                        let seconds = path.last().map_or(0.0, |point| point.0 / 1000.0);
-                        yarn.ball.follow(at, path);
-                        if trace {
-                            note(&format!("ball: rolls for {seconds:.2} s"));
-                        }
+                if let Some(yarn) = self.yarn.as_mut()
+                    && let Some(points) = command["path"].as_array()
+                {
+                    let path: Vec<(f64, f32, f32)> = points
+                        .iter()
+                        .filter_map(|point| {
+                            Some((
+                                point[0].as_f64()?,
+                                point[1].as_f64()? as f32,
+                                point[2].as_f64()? as f32,
+                            ))
+                        })
+                        .collect();
+                    let seconds = path.last().map_or(0.0, |point| point.0 / 1000.0);
+                    yarn.ball.follow(at, path);
+                    if trace {
+                        note(&format!("ball: rolls for {seconds:.2} s"));
                     }
                 }
             }
@@ -1367,7 +1403,7 @@ impl Stage {
                         })
                         .flatten()
                     {
-                        self.report(self.cat.action(json!({"type": "home", "screen": home.screen, "fraction": home.fraction})));
+                        report(self.cat.action(json!({"type": "home", "screen": home.screen, "fraction": home.fraction})));
                         self.home = Some(home);
                     }
                     self.placed_for = None;
@@ -1420,8 +1456,7 @@ impl Stage {
                         command[key].as_f64().map_or(default, |value| value as f32)
                     };
                     let to = match kind {
-                        "move" => (number("x", from.0), number("y", 0.0).max(0.0)),
-                        "leap" => (number("x", from.0), number("y", 0.0).max(0.0)),
+                        "move" | "leap" => (number("x", from.0), number("y", 0.0).max(0.0)),
                         _ => (from.0, number("y", from.1).max(0.0)),
                     };
                     let peak = if kind == "leap" {
@@ -1520,7 +1555,7 @@ impl Stage {
                         })
                         .flatten()
                     {
-                        self.report(self.cat.action(json!({"type": "home", "screen": home.screen, "fraction": home.fraction})));
+                        report(self.cat.action(json!({"type": "home", "screen": home.screen, "fraction": home.fraction})));
                         self.home = Some(home);
                     }
                     self.resize(ctx, size);
@@ -1556,10 +1591,7 @@ impl Stage {
                 if self.trace {
                     note(&format!(
                         "sound: {name}{}",
-                        result
-                            .err()
-                            .map(|error| format!(" ({error})"))
-                            .unwrap_or_default()
+                        result.err().map_or_default(|error| format!(" ({error})"))
                     ));
                 }
             }
@@ -1577,6 +1609,7 @@ impl Stage {
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
+    #[expect(clippy::type_complexity, reason = "split when the stage is reshaped")]
     fn read_monitors(&mut self, now: f64) -> Option<Vec<(String, i32, i32, u32, u32, bool)>> {
         let monitors = self.monitors.as_ref()?;
         if monitors.changed()
@@ -1612,10 +1645,16 @@ impl Stage {
     }
 
     #[cfg(not(all(unix, not(target_os = "macos"))))]
+    #[expect(
+        clippy::unused_self,
+        clippy::type_complexity,
+        reason = "only Linux reads the screens itself"
+    )]
     fn read_monitors(&mut self, _now: f64) -> Option<Vec<(String, i32, i32, u32, u32, bool)>> {
         None
     }
 
+    #[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
     fn place(&mut self, frame: &eframe::Frame) {
         let Some(window) = frame.winit_window() else {
             return;
@@ -1631,9 +1670,8 @@ impl Stage {
             winit::dpi::PhysicalPosition<i32>,
             winit::dpi::PhysicalSize<u32>,
             bool,
-        )> = match self.read_monitors(now) {
-            Some(list) => list
-                .into_iter()
+        )> = if let Some(list) = self.read_monitors(now) {
+            list.into_iter()
                 .map(|(name, x, y, width, height, primary)| {
                     (
                         name,
@@ -1642,30 +1680,29 @@ impl Stage {
                         primary,
                     )
                 })
-                .collect(),
-            None => {
-                let primary = window
-                    .primary_monitor()
-                    .or_else(|| window.current_monitor());
-                let handles: Vec<winit::monitor::MonitorHandle> = if cfg!(target_os = "linux") {
-                    window.available_monitors().collect()
-                } else {
-                    primary.clone().into_iter().collect()
-                };
-                handles
-                    .iter()
-                    .map(|monitor| {
-                        let (origin, area) = (monitor.position(), monitor.size());
-                        let name = monitor
-                            .name()
-                            .filter(|name| !name.is_empty())
-                            .unwrap_or_else(|| {
-                                format!("{}x{}+{}+{}", area.width, area.height, origin.x, origin.y)
-                            });
-                        (name, origin, area, primary.as_ref() == Some(monitor))
-                    })
-                    .collect()
-            }
+                .collect()
+        } else {
+            let primary = window
+                .primary_monitor()
+                .or_else(|| window.current_monitor());
+            let handles: Vec<winit::monitor::MonitorHandle> = if cfg!(target_os = "linux") {
+                window.available_monitors().collect()
+            } else {
+                primary.clone().into_iter().collect()
+            };
+            handles
+                .iter()
+                .map(|monitor| {
+                    let (origin, area) = (monitor.position(), monitor.size());
+                    let name = monitor
+                        .name()
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or_else(|| {
+                            format!("{}x{}+{}+{}", area.width, area.height, origin.x, origin.y)
+                        });
+                    (name, origin, area, primary.as_ref() == Some(monitor))
+                })
+                .collect()
         };
         let geometry = format!(
             "{scale} {}",
@@ -1684,8 +1721,7 @@ impl Stage {
             let read = self
                 .shaper
                 .as_ref()
-                .map(|shaper| shaper.work_areas())
-                .unwrap_or_default();
+                .map_or_default(super::shape::Shaper::work_areas);
             #[cfg(not(all(unix, not(target_os = "macos"))))]
             let read: Vec<(i32, i32, u32, u32)> = Vec::new();
             self.work_cache = Some((geometry, now, read));
@@ -1694,8 +1730,7 @@ impl Stage {
         let announced = self
             .work_cache
             .as_ref()
-            .map(|(_, _, areas)| areas.clone())
-            .unwrap_or_default();
+            .map_or_default(|(_, _, areas)| areas.clone());
         let mut found = Vec::new();
         for (name, origin, area, primary) in monitors {
             let insets = reserved(
@@ -1775,7 +1810,7 @@ impl Stage {
             .as_ref()
             .is_some_and(|yarn| yarn.areas != self.areas)
         {
-            self.report(self.cat.yarn(None));
+            report(self.cat.yarn(None));
             self.yarn = None;
             self.yarn_offered = None;
             if self.trace {
@@ -1787,7 +1822,7 @@ impl Stage {
             .as_ref()
             .is_some_and(|game| !game.over && game.areas != self.areas)
         {
-            self.report(self.cat.play(None));
+            report(self.cat.play(None));
             if let Some(game) = self
                 .game
                 .as_mut()
@@ -1802,28 +1837,31 @@ impl Stage {
         }
         let strip = self.game.as_ref().filter(|game| {
             game.fills(
-                (size.width as f64 / scale) as f32,
-                (size.height as f64 / scale) as f32,
+                (f64::from(size.width) / scale) as f32,
+                (f64::from(size.height) / scale) as f32,
             )
         });
         let left = origin.x + insets.left;
         let (x, y) = if let Some(game) = strip {
             (
-                (game.terrain.left as f64 * scale).round() as i32,
-                (game.terrain.top as f64 * scale).round() as i32,
+                (f64::from(game.terrain.left) * scale).round() as i32,
+                (f64::from(game.terrain.top) * scale).round() as i32,
             )
         } else {
             let x = if let Some(fraction) = fraction {
-                left + (fraction as f64 * (usable - size.width as i32).max(0) as f64).round() as i32
+                left + (f64::from(fraction) * f64::from((usable - size.width as i32).max(0)))
+                    .round() as i32
             } else {
-                left + usable - size.width as i32 - (self.look.margin_right as f64 * scale) as i32
+                left + usable
+                    - size.width as i32
+                    - (f64::from(self.look.margin_right) * scale) as i32
             };
             (
                 x,
                 origin.y + monitor_size.height as i32
                     - insets.bottom
                     - size.height as i32
-                    - (self.look.margin_bottom as f64 * scale) as i32,
+                    - (f64::from(self.look.margin_bottom) * scale) as i32,
             )
         };
         window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
@@ -1939,7 +1977,7 @@ impl Stage {
             right: false,
             ball: Ball::resting(here, ground),
         });
-        self.report(self.cat.yarn(Some(field)));
+        report(self.cat.yarn(Some(field)));
         if self.trace {
             note("yarn: offered to the brain");
         }
@@ -1981,12 +2019,16 @@ impl Stage {
             hand: egui::Pos2::ZERO,
             abandoned: false,
         });
-        self.report(self.cat.play(Some(field)));
+        report(self.cat.play(Some(field)));
         if self.trace {
             note("game: offered to the brain");
         }
     }
 
+    #[cfg_attr(
+        not(all(unix, not(target_os = "macos"))),
+        expect(clippy::unused_self, reason = "only Linux shapes the input")
+    )]
     fn input_shaped(&self) -> bool {
         #[cfg(all(unix, not(target_os = "macos")))]
         {
@@ -2091,7 +2133,7 @@ impl Stage {
         let Some(layers) = self
             .ball_layers
             .as_ref()
-            .map(|(_, layers)| layers.each_ref().map(|layer| layer.id()))
+            .map(|(_, layers)| layers.each_ref().map(eframe::egui::TextureHandle::id))
         else {
             return;
         };
@@ -2370,7 +2412,7 @@ impl Stage {
             }
         }
         if let Some(place) = send {
-            self.report(self.cat.pointer(place));
+            report(self.cat.pointer(place));
         }
         let pressed = ctx.input(|input| input.pointer.any_pressed());
         if self.trace {
@@ -2392,18 +2434,17 @@ impl Stage {
             if self.trace {
                 note("game: click, the game stops");
             }
-            self.report(self.cat.play(None));
+            report(self.cat.play(None));
         }
     }
 
     fn resize(&mut self, ctx: &egui::Context, size: egui::Vec2) {
         let at = self.time();
-        let send = match self.veil.as_mut() {
-            Some(veil) => veil.retarget((size.x, size.y)),
-            None => {
-                self.veil = Some(Veil::new((size.x, size.y), at));
-                true
-            }
+        let send = if let Some(veil) = self.veil.as_mut() {
+            veil.retarget((size.x, size.y))
+        } else {
+            self.veil = Some(Veil::new((size.x, size.y), at));
+            true
         };
         if send {
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
@@ -2425,16 +2466,15 @@ impl Stage {
             let scale = window.scale_factor();
             let size = window.inner_size();
             let wanted = (
-                (veil.size.0 as f64 * scale).round() as i64,
-                (veil.size.1 as f64 * scale).round() as i64,
+                (f64::from(veil.size.0) * scale).round() as i64,
+                (f64::from(veil.size.1) * scale).round() as i64,
             );
             let sized = (i64::from(size.width) - wanted.0).abs() <= 1
                 && (i64::from(size.height) - wanted.1).abs() <= 1;
             let placed = self.placed_at.is_none_or(|placed| {
                 window
                     .inner_position()
-                    .ok()
-                    .is_some_and(|position| (position.x, position.y) == placed)
+                    .is_ok_and(|position| (position.x, position.y) == placed)
             });
             sized && placed
         });
@@ -2496,13 +2536,14 @@ impl Stage {
         self.menu = false;
         self.page = false;
         self.dirty = true;
-        self.report(self.cat.carry(true));
+        report(self.cat.carry(true));
         if self.trace {
             note(&format!("carry: picked up from ({x:.0}, {ground:.0})"));
             note("cursor: grabbing");
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
     fn carry_input(&mut self, ctx: &egui::Context, whole: egui::Rect, at: f64) {
         let corner = self.anchor.map_or(whole.min, |anchor| anchor.min);
         let (latest, down, moved) = ctx.input(|input| {
@@ -2597,17 +2638,18 @@ impl Stage {
             .flatten();
         self.resize(ctx, size);
         self.dirty = true;
-        self.report(self.cat.carry(false));
+        report(self.cat.carry(false));
         if trace {
             note(&format!(
                 "carry: landed{}",
-                home.as_ref()
-                    .map(|home| format!(", screen {}", home.screen.as_deref().unwrap_or("?")))
-                    .unwrap_or_default()
+                home.as_ref().map_or_default(|home| format!(
+                    ", screen {}",
+                    home.screen.as_deref().unwrap_or("?")
+                ))
             ));
         }
         if let Some(home) = home {
-            self.report(
+            report(
                 self.cat.action(
                     json!({"type": "home", "screen": home.screen, "fraction": home.fraction}),
                 ),
@@ -2689,6 +2731,7 @@ impl Stage {
         );
     }
 
+    #[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
     fn panel(&mut self, ctx: &egui::Context) {
         let Some(anchor) = self.anchor else { return };
         let scale = self.look.scale(&self.model);
@@ -2899,7 +2942,7 @@ impl Stage {
             if action["type"] == "bubbleClosed" {
                 self.bubble = None;
             }
-            self.report(self.cat.action(action));
+            report(self.cat.action(action));
         }
         if self.trace {
             let controls: Vec<(String, [i32; 4])> = outcome
@@ -2962,10 +3005,7 @@ impl Stage {
             if self.trace {
                 note(&format!(
                     "sound: mrrp at volume {volume}{}",
-                    result
-                        .err()
-                        .map(|error| format!(" ({error})"))
-                        .unwrap_or_default()
+                    result.err().map_or_default(|error| format!(" ({error})"))
                 ));
             }
         }
@@ -2973,7 +3013,7 @@ impl Stage {
             self.menu = false;
         }
         if self.menu {
-            if board_holds(outcome.hovered, &self.renaming) {
+            if board_holds(outcome.hovered, self.renaming.as_ref()) {
                 self.panel_deadline = None;
             } else if self.panel_deadline.is_none() {
                 self.panel_deadline = self
@@ -2999,7 +3039,7 @@ impl Stage {
         }
         if !self.menu && self.bubble.is_some() && outcome.hovered != self.bubble_hover {
             self.bubble_hover = outcome.hovered;
-            self.report(
+            report(
                 self.cat
                     .action(json!({"type": "bubbleHover", "on": outcome.hovered})),
             );
@@ -3085,8 +3125,7 @@ impl Stage {
             let cleared = self
                 .shaper
                 .as_mut()
-                .map(|shaper| shaper.clear_backgrounds())
-                .unwrap_or_default();
+                .map_or_default(super::shape::Shaper::clear_backgrounds);
             if self.trace {
                 for id in cleared {
                     note(&format!("transparent background: window {id:#x}"));
@@ -3126,7 +3165,11 @@ impl Stage {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        clippy::too_many_lines,
+        reason = "split when the stage is reshaped"
+    )]
     fn interact(
         &mut self,
         ctx: &egui::Context,
@@ -3164,7 +3207,7 @@ impl Stage {
                     game.terrain.width,
                     game.terrain.height
                 ));
-                self.report(self.cat.play(None));
+                report(self.cat.play(None));
             }
             return;
         }
@@ -3173,7 +3216,7 @@ impl Stage {
             .hover_pos()
             .filter(|position| self.on_cat(ctx, rect, *position));
         if pointer.is_some() && !self.over {
-            self.report(self.cat.gesture("hover"));
+            report(self.cat.gesture("hover"));
         }
         self.over = pointer.is_some();
         let scrolled =
@@ -3208,7 +3251,7 @@ impl Stage {
             && self.rub.track(pointer.map(|position| position.x), at);
         if rubbed || (scrolled && at - self.rub.last_pet > 0.4) {
             self.rub.last_pet = at;
-            self.report(self.cat.gesture("pet"));
+            report(self.cat.gesture("pet"));
         }
         if self.trace && (response.clicked() || response.secondary_clicked()) {
             note(&format!(
@@ -3243,18 +3286,18 @@ impl Stage {
                 if self.trace {
                     note("yarn: click, the game stops");
                 }
-                self.report(self.cat.yarn(None));
+                report(self.cat.yarn(None));
             }
         } else {
             if clicked && (self.over || on_badge) {
                 self.menu = !self.menu;
                 self.page = false;
                 if self.menu {
-                    self.report(self.cat.action(json!({"type": "menuOpened"})));
+                    report(self.cat.action(json!({"type": "menuOpened"})));
                 }
             }
             if response.middle_clicked() && self.over {
-                self.report(self.cat.action(json!({"type": "play"})));
+                report(self.cat.action(json!({"type": "play"})));
             }
         }
 
@@ -3308,7 +3351,7 @@ impl eframe::App for Stage {
                 self.wakes_since = now;
             }
         }
-        self.report(self.cat.pump());
+        report(self.cat.pump());
         for (method, data) in self.cat.take_views() {
             self.apply_view(&method, &data, ctx);
         }
@@ -3385,7 +3428,7 @@ impl eframe::App for Stage {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.voice.stop_all();
-        self.report(self.cat.stop());
+        report(self.cat.stop());
     }
 }
 
@@ -3606,7 +3649,7 @@ fn big_button(
         fade(text),
     );
     let check = if primary { 13.0 + 6.0 } else { 0.0 };
-    let left = rect.center().x - (check + galley.size().x) / 2.0;
+    let left = rect.center().x - f32::midpoint(check, galley.size().x);
     if primary {
         let y = rect.center().y;
         let points = [
@@ -3627,6 +3670,7 @@ fn big_button(
     response
 }
 
+#[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
 fn card(
     ui: &mut egui::Ui,
     bubble: &Bubble,
@@ -3794,6 +3838,7 @@ fn card(
     );
 }
 
+#[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
 fn speech(
     ui: &mut egui::Ui,
     bubble: &Bubble,
@@ -4001,7 +4046,7 @@ fn panel_icons(ctx: &egui::Context, scale: f32) -> Option<(Vec<egui::TextureHand
             ctx.load_texture(id, image, egui::TextureOptions::LINEAR)
         })
         .collect();
-    let id = |index: usize| handles.get(index).map(|handle| handle.id());
+    let id = |index: usize| handles.get(index).map(eframe::egui::TextureHandle::id);
     let icons = PanelIcons {
         laser: id(0)?,
         ball: id(1)?,
@@ -4205,7 +4250,11 @@ const NAME_ROW: f32 = 22.0;
 const STATE_ROW: f32 = 20.0;
 const NICKNAME_MAX: usize = 32;
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "split when the stage is reshaped"
+)]
 fn session_row(
     ui: &mut egui::Ui,
     session: &Value,
@@ -4388,16 +4437,20 @@ fn quiet_keys(ctx: &egui::Context, typing: bool) {
         ctx.input_mut(|input| {
             input
                 .events
-                .retain(|event| !matches!(event, egui::Event::Key { .. }))
+                .retain(|event| !matches!(event, egui::Event::Key { .. }));
         });
     }
 }
 
-fn bubble_waits(renaming: &Option<Renaming>) -> bool {
+fn bubble_waits(renaming: Option<&Renaming>) -> bool {
     renaming.is_some()
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "split when the stage is reshaped"
+)]
 fn table(
     ui: &mut egui::Ui,
     state: &Value,
@@ -4705,7 +4758,7 @@ enum Icon {
 }
 
 fn close_step(index: usize, delta: i32) -> usize {
-    (index as i64 + delta as i64).clamp(0, CLOSE_CHOICES.len() as i64 - 1) as usize
+    (index as i64 + i64::from(delta)).clamp(0, CLOSE_CHOICES.len() as i64 - 1) as usize
 }
 
 fn arc(center: egui::Pos2, radius: f32, from: f32, to: f32) -> Vec<egui::Pos2> {
@@ -4920,6 +4973,7 @@ fn rule(ui: &mut egui::Ui) {
     ui.painter().rect_filled(rect, 0.0, RULE);
 }
 
+#[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
 fn settings(
     ui: &mut egui::Ui,
     view: &PageView,
@@ -5246,11 +5300,11 @@ mod tests {
         (labels, height)
     }
 
-    fn page(prefs: serde_json::Value) -> PageView {
+    fn page(prefs: &serde_json::Value) -> PageView {
         let coats = Coats::parse(builtin::COATS).unwrap();
         PageView {
             coats: Vec::new(),
-            prefs: Prefs::from(&prefs, &coats),
+            prefs: Prefs::from(prefs, &coats),
             volume: 50,
             startup_on: false,
             startup_note: None,
@@ -5302,7 +5356,7 @@ mod tests {
         language: &str,
         yarn_allowed: bool,
         moved: bool,
-        sessions: serde_json::Value,
+        sessions: &serde_json::Value,
         click: Option<&str>,
     ) -> (Vec<(String, egui::Rect)>, Vec<serde_json::Value>) {
         let texts = Texts::new(language);
@@ -5374,7 +5428,7 @@ mod tests {
     }
 
     fn board_shapes(
-        state: serde_json::Value,
+        state: &serde_json::Value,
         yarn_allowed: bool,
         moved: bool,
     ) -> (Vec<(String, egui::Rect)>, f32, Vec<egui::epaint::TextShape>) {
@@ -5386,7 +5440,7 @@ mod tests {
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let outcome = table(
                 ui,
-                &state,
+                state,
                 150.0,
                 moved,
                 yarn_allowed,
@@ -5419,7 +5473,7 @@ mod tests {
 
     #[test]
     fn a_faded_tile_fades_its_label_too() {
-        let (_, _, shapes) = board_shapes(json!({"sessions": []}), false, false);
+        let (_, _, shapes) = board_shapes(&json!({"sessions": []}), false, false);
         for label in ["Pelote", "Son coin"] {
             assert!(
                 text_color(&shapes, label).a() < 128,
@@ -5433,7 +5487,7 @@ mod tests {
     #[test]
     fn the_health_line_never_runs_under_the_round_buttons() {
         let state = json!({"sessions": [], "health": "des événements ont été perdus pendant l'arrêt · aucune erreur"});
-        let (controls, _, shapes) = board_shapes(state, true, true);
+        let (controls, _, shapes) = board_shapes(&state, true, true);
         let settings = controls
             .iter()
             .find(|(label, _)| label == "Réglages")
@@ -5454,8 +5508,8 @@ mod tests {
     fn seeing_a_session_does_not_change_the_board_height() {
         let seen = json!({"sessions": [{"id": "s1", "name": "Billing API", "state": "done", "seen": true, "label": "Fini", "sinceText": "12 s"}]});
         let unseen = json!({"sessions": [{"id": "s1", "name": "Billing API", "state": "done", "seen": false, "label": "Fini", "sinceText": "12 s"}]});
-        let (_, quiet, _) = board_shapes(seen, true, true);
-        let (_, waiting, _) = board_shapes(unseen, true, true);
+        let (_, quiet, _) = board_shapes(&seen, true, true);
+        let (_, waiting, _) = board_shapes(&unseen, true, true);
         assert!(
             (quiet - waiting).abs() < 0.5,
             "{quiet} without « Tout vu », {waiting} with it"
@@ -5477,6 +5531,7 @@ mod tests {
     }
 
     thread_local! {
+        #[expect(clippy::type_complexity, reason = "test cache")]
         static BOARDS: std::cell::RefCell<Vec<(String, egui::Context, Vec<egui::TextureHandle>, super::PanelIcons)>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
@@ -5804,7 +5859,7 @@ mod tests {
         let gone = json!({"sessions": [state["sessions"][1].clone()]});
         let frames = drive("fr", &gone, &mut renaming, vec![Vec::new()]);
         assert!(renaming.is_none());
-        assert!(renames(&frames).is_empty());
+        assert_eq!(renames(&frames), [] as [serde_json::Value; 0]);
     }
 
     #[test]
@@ -5953,8 +6008,8 @@ mod tests {
 
     #[test]
     fn a_bubble_waits_while_a_nickname_is_typed() {
-        assert!(bubble_waits(&Some(Renaming::default())));
-        assert!(!bubble_waits(&None));
+        assert!(bubble_waits(Some(&Renaming::default())));
+        assert!(!bubble_waits(None));
     }
 
     #[test]
@@ -5991,7 +6046,7 @@ mod tests {
             &mut renaming,
             vec![key(egui::Key::Enter), Vec::new()],
         );
-        assert!(renames(&frames).is_empty());
+        assert_eq!(renames(&frames), [] as [serde_json::Value; 0]);
     }
 
     #[test]
@@ -6004,11 +6059,11 @@ mod tests {
             held: false,
             ..Renaming::default()
         });
-        assert!(board_holds(true, &None));
-        assert!(board_holds(false, &typing));
-        assert!(!board_holds(false, &None));
+        assert!(board_holds(true, None));
+        assert!(board_holds(false, typing.as_ref()));
+        assert!(!board_holds(false, None));
         assert!(
-            !board_holds(false, &waiting),
+            !board_holds(false, waiting.as_ref()),
             "without the keyboard, the board closes as usual"
         );
     }
@@ -6141,7 +6196,7 @@ mod tests {
             "{:?}",
             handles
                 .iter()
-                .map(|handle| handle.size())
+                .map(eframe::egui::TextureHandle::size)
                 .collect::<Vec<_>>()
         );
     }
@@ -6227,7 +6282,7 @@ mod tests {
 
     #[test]
     fn the_version_sits_at_the_bottom_right() {
-        let rects = page_rects(&page(json!({"hooked": true})));
+        let rects = page_rects(&page(&json!({"hooked": true})));
         let version = rects
             .iter()
             .find(|(label, _)| label == "version 0.7.0")
@@ -6250,13 +6305,12 @@ mod tests {
 
     #[test]
     fn the_back_button_mirrors_the_cross() {
-        let rects = page_rects(&page(json!({"hooked": true})));
+        let rects = page_rects(&page(&json!({"hooked": true})));
         let find = |label: &str| {
             rects
                 .iter()
                 .find(|(known, _)| known == label)
-                .map(|(_, rect)| *rect)
-                .unwrap_or_else(|| panic!("{label} in {rects:?}"))
+                .map_or_else(|| panic!("{label} in {rects:?}"), |(_, rect)| *rect)
         };
         let (back, close) = (find("Retour"), find("Fermer"));
         assert!(
@@ -6272,7 +6326,7 @@ mod tests {
 
     #[test]
     fn the_board_offers_both_games() {
-        let (controls, _) = board("fr", true, true, json!([]), None);
+        let (controls, _) = board("fr", true, true, &json!([]), None);
         for label in ["Laser", "Pelote"] {
             assert!(
                 controls.iter().any(|(known, _)| known == label),
@@ -6283,12 +6337,12 @@ mod tests {
 
     #[test]
     fn the_yarn_entry_does_nothing_while_a_bubble_waits() {
-        let (_, allowed) = board("fr", true, true, json!([]), Some("Pelote"));
+        let (_, allowed) = board("fr", true, true, &json!([]), Some("Pelote"));
         assert!(
             allowed.iter().any(|action| action["type"] == "yarn"),
             "{allowed:?}"
         );
-        let (_, refused) = board("fr", false, true, json!([]), Some("Pelote"));
+        let (_, refused) = board("fr", false, true, &json!([]), Some("Pelote"));
         assert!(
             !refused.iter().any(|action| action["type"] == "yarn"),
             "{refused:?}"
@@ -6297,12 +6351,12 @@ mod tests {
 
     #[test]
     fn every_tile_does_what_it_says() {
-        let (_, laser) = board("fr", true, true, json!([]), Some("Laser"));
+        let (_, laser) = board("fr", true, true, &json!([]), Some("Laser"));
         assert!(
             laser.iter().any(|action| action["type"] == "play"),
             "{laser:?}"
         );
-        let (_, corner) = board("fr", true, true, json!([]), Some("Son coin"));
+        let (_, corner) = board("fr", true, true, &json!([]), Some("Son coin"));
         assert!(
             corner.iter().any(|action| action["type"] == "resetHome"),
             "{corner:?}"
@@ -6311,7 +6365,7 @@ mod tests {
 
     #[test]
     fn its_corner_does_nothing_when_the_cat_is_home() {
-        let (controls, home) = board("fr", true, false, json!([]), Some("Son coin"));
+        let (controls, home) = board("fr", true, false, &json!([]), Some("Son coin"));
         assert!(
             controls.iter().any(|(known, _)| known == "Son coin"),
             "the tile stays: {controls:?}"
@@ -6324,18 +6378,17 @@ mod tests {
 
     #[test]
     fn all_seen_sits_in_the_header_only_when_something_is_unseen() {
-        let (quiet, _) = board("fr", true, true, json!([]), None);
+        let (quiet, _) = board("fr", true, true, &json!([]), None);
         assert!(
             !quiet.iter().any(|(known, _)| known == "Tout vu"),
             "{quiet:?}"
         );
-        let (controls, actions) = board("fr", true, true, waiting(), Some("Tout vu"));
+        let (controls, actions) = board("fr", true, true, &waiting(), Some("Tout vu"));
         let find = |label: &str| {
             controls
                 .iter()
                 .find(|(known, _)| known == label)
-                .map(|(_, rect)| *rect)
-                .unwrap_or_else(|| panic!("{label} in {controls:?}"))
+                .map_or_else(|| panic!("{label} in {controls:?}"), |(_, rect)| *rect)
         };
         let (pill, close) = (find("Tout vu"), find("Fermer"));
         assert!(pill.right() < close.left(), "{pill:?} left of {close:?}");
@@ -6351,7 +6404,7 @@ mod tests {
 
     #[test]
     fn settings_and_quit_close_the_board_row() {
-        let (controls, _) = board("fr", true, true, waiting(), None);
+        let (controls, _) = board("fr", true, true, &waiting(), None);
         let tail: Vec<&str> = controls
             .iter()
             .rev()
@@ -6378,7 +6431,7 @@ mod tests {
     #[test]
     fn the_board_fits_its_width_in_every_language() {
         for language in ["fr", "en", "ja"] {
-            let (controls, _) = board(language, true, true, waiting(), None);
+            let (controls, _) = board(language, true, true, &waiting(), None);
             assert!(controls.len() >= 7, "{language}: {controls:?}");
             for (label, rect) in &controls {
                 assert!(
@@ -6392,7 +6445,7 @@ mod tests {
 
     #[test]
     fn the_settings_register_every_control() {
-        let labels = page_controls(&page(json!({"hooked": true})));
+        let labels = page_controls(&page(&json!({"hooked": true})));
         for label in [
             "Lancer à l'ouverture de session",
             "Mode discret",
@@ -6416,7 +6469,7 @@ mod tests {
 
     #[test]
     fn an_outdated_wiring_shows_the_update_button() {
-        let labels = page_controls(&page(json!({"hooked": true, "outdated": true})));
+        let labels = page_controls(&page(&json!({"hooked": true, "outdated": true})));
         assert!(
             labels.iter().any(|known| known == "Mettre à jour"),
             "{labels:?}"
@@ -6478,7 +6531,7 @@ mod tests {
     fn long_or_numerous_answers_fall_back_to_seen() {
         let labels = |list: &[&str]| {
             list.iter()
-                .map(|label| label.to_string())
+                .map(std::string::ToString::to_string)
                 .collect::<Vec<_>>()
         };
         assert!(answer_fits(&labels(&["Oui", "Non"])));
@@ -6522,7 +6575,7 @@ mod tests {
                 tone: Tone::Muted
             }
         );
-        assert!(read.choices.is_empty());
+        assert_eq!(read.choices, [] as [String; 0]);
         assert!(!read.truncated);
         let cut = decision(&json!({"decision": {"requestId": "r3", "kind": "command", "lines": [], "truncated": true}})).unwrap();
         assert!(cut.truncated, "a cut card is known to the bubble");
@@ -6594,7 +6647,7 @@ mod tests {
         assert!(!tilt.right, "the left wall");
         assert_eq!(tilt.weight(2.0), 1.0, "it starts against the wall");
         assert_eq!(tilt.weight(2.0 + TILT_DOWN), 0.0, "then standing");
-        assert!(TILT_DOWN <= 0.25);
+        const { assert!(TILT_DOWN <= 0.25) };
     }
 
     #[test]
@@ -6918,15 +6971,15 @@ mod tests {
         assert_eq!(
             [
                 close_label(&fr, Some(5000)),
-                close_label(&fr, Some(60000)),
+                close_label(&fr, Some(60_000)),
                 close_label(&fr, None)
             ],
             ["5 s", "1 min", "Jamais"]
         );
         assert_eq!(
             [
-                close_label(&en, Some(30000)),
-                close_label(&en, Some(180000)),
+                close_label(&en, Some(30_000)),
+                close_label(&en, Some(180_000)),
                 close_label(&en, None)
             ],
             ["30 s", "3 min", "Never"]
@@ -6934,14 +6987,14 @@ mod tests {
         assert_eq!(
             [
                 close_label(&ja, Some(5000)),
-                close_label(&ja, Some(120000)),
+                close_label(&ja, Some(120_000)),
                 close_label(&ja, None)
             ],
             ["5秒", "2分", "しない"]
         );
-        assert_eq!(close_index(Some(10000)), 1);
+        assert_eq!(close_index(Some(10_000)), 1);
         assert_eq!(close_index(None), 7);
-        assert_eq!(close_index(Some(12345)), 1, "a value off the steps: 10 s");
+        assert_eq!(close_index(Some(12_345)), 1, "a value off the steps: 10 s");
     }
 
     #[test]
@@ -6953,11 +7006,11 @@ mod tests {
         );
         assert_eq!(
             Prefs::from(&serde_json::json!({"closeMs": 60000}), &coats).close_ms,
-            Some(60000)
+            Some(60_000)
         );
         assert_eq!(
             Prefs::from(&serde_json::json!({}), &coats).close_ms,
-            Some(10000)
+            Some(10_000)
         );
     }
 
@@ -7185,7 +7238,10 @@ mod tests {
                 ("Later".to_string(), json!({"type": "hookupLater"}))
             ]
         );
-        assert!(choices(&json!({"choices": null})).is_empty());
+        assert_eq!(
+            choices(&json!({"choices": null})),
+            [] as [(String, serde_json::Value); 0]
+        );
     }
 
     #[test]

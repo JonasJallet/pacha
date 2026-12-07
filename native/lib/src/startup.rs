@@ -56,8 +56,7 @@ impl Startup {
     pub fn installed_exe(&self) -> PathBuf {
         if cfg!(windows) {
             let base = std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| self.home.join("AppData").join("Local"));
+                .map_or_else(|| self.home.join("AppData").join("Local"), PathBuf::from);
             base.join("pacha").join("pacha.exe")
         } else {
             let base = self.data_home.clone().filter(|_| XDG);

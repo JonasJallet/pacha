@@ -16,7 +16,7 @@ for name in ${1:-windows macos}; do
     fi
     echo "══ $name ($triple)"
     variable=${triple//-/_}
-    env "CC_$variable=$here/cross-compile.sh" "AR_$variable=ar" "$here/cargo-capped.sh" check --target "$triple" "${@:2}" \
+    env "CC_$variable=$here/cross-compile.sh" "AR_$variable=ar" "$here/cargo-capped.sh" "${PACHA_CHECK:-check}" --target "$triple" "${@:2}" \
         2> >(grep -v '^ *\(Compiling\|Checking\|Downloaded\|Downloading\) ' >&2) || failed=$((failed + 1))
 done
 exit $(( failed > 0 ))

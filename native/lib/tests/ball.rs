@@ -1,3 +1,9 @@
+#![expect(clippy::unwrap_used, reason = "a failed step fails the test")]
+#![expect(
+    clippy::cast_precision_loss,
+    reason = "the test values are small and whole"
+)]
+
 use pacha_lib::builtin;
 use pacha_lib::paint::yarn_layers;
 use pacha_lib::tiny_skia::Pixmap;

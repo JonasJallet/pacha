@@ -1,3 +1,10 @@
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a failed step fails the test"
+)]
+
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
@@ -6,6 +13,10 @@ use pacha_lib::brain::{Modules, describe};
 use rquickjs::prelude::Func;
 use rquickjs::{CatchResultExt, Context, Function, Runtime};
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the host of the JavaScript tests in one place"
+)]
 fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
     let runtime = Runtime::new().expect("interpreter");
     runtime.set_max_stack_size(1024 * 1024);
@@ -53,7 +64,7 @@ fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
             .unwrap();
         globals.set("__file", file).unwrap();
         ctx.eval::<(), _>(
-            r#"
+            r"
             globalThis.__pachaTestHost = {
                 engine: 'embedded QuickJS', args: [__file],
                 readText: __readText, list: __list, out: __out, exit: __exit,
@@ -71,7 +82,7 @@ fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
                 __out(`FAIL  launch: ${error}\n${error?.stack ?? ''}`);
                 __exit(2);
             });
-            "#,
+            ",
         )
         .catch(&ctx)
         .map_err(describe)

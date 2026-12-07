@@ -156,8 +156,7 @@ pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(),
 fn stamp() -> String {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
-        .unwrap_or(0) as i64;
+        .map_or(0, |elapsed| elapsed.as_secs()) as i64;
     let (days, rest) = (seconds.div_euclid(86400), seconds.rem_euclid(86400));
     let shifted = days + 719_468;
     let era = shifted.div_euclid(146_097);
@@ -220,6 +219,10 @@ fn original_from_backups(path: &Path) -> Option<String> {
         })
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one step after the other, split when the setup is reshaped"
+)]
 pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
     let mut report = Vec::new();
     let path = &setup.settings;

@@ -1,3 +1,14 @@
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a failed step fails the test"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "the test values are small and whole"
+)]
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,7 +25,7 @@ static WATCHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn alone() -> std::sync::MutexGuard<'static, ()> {
     WATCHING
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 struct Scratch(PathBuf);
@@ -364,7 +375,7 @@ fn alarms_ring_on_time_and_in_order() {
     desk.call("arm", &[json!(2), json!(20)]).unwrap();
     desk.call("arm", &[json!(3), json!(100_000)]).unwrap();
     let clock = desk.clock();
-    assert!(desk.due_alarms(clock).is_empty());
+    assert_eq!(desk.due_alarms(clock), [] as [u32; 0]);
     let next = desk.next_wake().unwrap();
     assert!(
         (next - clock - 20.0).abs() < 5.0,
@@ -595,7 +606,7 @@ fn a_process_state_is_read() {
 #[test]
 fn a_process_state_can_also_be_asked_from_ps() {
     use pacha_lib::desk::process_info_by_ps;
-    let own = process_info_by_ps(std::process::id() as u64);
+    let own = process_info_by_ps(u64::from(std::process::id()));
     assert_eq!(own["state"], "running", "{own}");
     assert!(
         own["ppid"].as_u64().is_some_and(|parent| parent > 0),
@@ -622,16 +633,16 @@ fn a_process_state_can_also_be_asked_from_ps() {
     };
     assert!(signal("-STOP"));
     let started = Instant::now();
-    let mut state = process_info_by_ps(child.id() as u64);
+    let mut state = process_info_by_ps(u64::from(child.id()));
     while state["state"] != "stopped" && started.elapsed() < Duration::from_secs(2) {
         std::thread::sleep(Duration::from_millis(20));
-        state = process_info_by_ps(child.id() as u64);
+        state = process_info_by_ps(u64::from(child.id()));
     }
     let _ = child.kill();
     let _ = child.wait();
     assert_eq!(state["state"], "stopped", "{state}");
     assert_eq!(
-        process_info_by_ps(child.id() as u64)["state"],
+        process_info_by_ps(u64::from(child.id()))["state"],
         "missing",
         "ended and reaped: missing"
     );
