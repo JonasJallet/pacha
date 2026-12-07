@@ -13,9 +13,20 @@ pub struct Texts {
 }
 
 fn labels(file: &str) -> HashMap<String, String> {
-    let Ok(Value::Object(language)) = serde_json::from_str::<Value>(file) else { return HashMap::new() };
-    let Some(Value::Object(ui)) = language.get("ui") else { return HashMap::new() };
-    ui.iter().filter_map(|(key, value)| value.as_str().filter(|text| !text.is_empty()).map(|text| (key.clone(), text.to_string()))).collect()
+    let Ok(Value::Object(language)) = serde_json::from_str::<Value>(file) else {
+        return HashMap::new();
+    };
+    let Some(Value::Object(ui)) = language.get("ui") else {
+        return HashMap::new();
+    };
+    ui.iter()
+        .filter_map(|(key, value)| {
+            value
+                .as_str()
+                .filter(|text| !text.is_empty())
+                .map(|text| (key.clone(), text.to_string()))
+        })
+        .collect()
 }
 
 fn shipped(code: &str) -> Option<(&'static str, &'static str)> {
@@ -24,14 +35,20 @@ fn shipped(code: &str) -> Option<(&'static str, &'static str)> {
 
 impl Texts {
     pub fn new(code: &str) -> Texts {
-        let (code, file) = shipped(code).or_else(|| shipped(SOURCE)).expect("French is shipped");
+        let (code, file) = shipped(code)
+            .or_else(|| shipped(SOURCE))
+            .expect("French is shipped");
         Texts::from_file(code, file)
     }
 
     pub fn from_file(code: &str, file: &str) -> Texts {
         let code = shipped(code).map_or(SOURCE, |(known, _)| known);
         let source = labels(shipped(SOURCE).map_or("", |(_, file)| file));
-        Texts { code, ui: labels(file), source }
+        Texts {
+            code,
+            ui: labels(file),
+            source,
+        }
     }
 
     pub fn code(&self) -> &str {
@@ -43,7 +60,11 @@ impl Texts {
     }
 
     pub fn get(&self, key: &str) -> String {
-        self.ui.get(key).or_else(|| self.source.get(key)).cloned().unwrap_or_else(|| key.to_string())
+        self.ui
+            .get(key)
+            .or_else(|| self.source.get(key))
+            .cloned()
+            .unwrap_or_else(|| key.to_string())
     }
 
     pub fn fill(&self, key: &str, vars: &[(&str, &str)]) -> String {
@@ -59,7 +80,9 @@ pub fn languages() -> Vec<(&'static str, String)> {
     LANGUAGES
         .iter()
         .map(|(code, file)| {
-            let name = serde_json::from_str::<Value>(file).ok().and_then(|language| language["language"].as_str().map(String::from));
+            let name = serde_json::from_str::<Value>(file)
+                .ok()
+                .and_then(|language| language["language"].as_str().map(String::from));
             (*code, name.unwrap_or_else(|| code.to_string()))
         })
         .collect()

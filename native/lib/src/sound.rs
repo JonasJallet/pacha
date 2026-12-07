@@ -42,7 +42,8 @@ pub fn pick(custom: Option<PathBuf>, has: impl Fn(&str) -> bool) -> Option<Reade
 }
 
 pub fn on_path(name: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join(name).is_file()))
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join(name).is_file()))
 }
 
 pub fn command(reader: &Reader, file: &Path, volume: u8) -> (OsString, Vec<OsString>) {
@@ -50,8 +51,17 @@ pub fn command(reader: &Reader, file: &Path, volume: u8) -> (OsString, Vec<OsStr
     let fraction = format!("{:.2}", f64::from(volume) / 100.0);
     let file = file.as_os_str().to_os_string();
     match reader {
-        Reader::PwPlay => ("pw-play".into(), vec![format!("--volume={fraction}").into(), file]),
-        Reader::Paplay => ("paplay".into(), vec![format!("--volume={}", u32::from(volume) * 65536 / 100).into(), file]),
+        Reader::PwPlay => (
+            "pw-play".into(),
+            vec![format!("--volume={fraction}").into(), file],
+        ),
+        Reader::Paplay => (
+            "paplay".into(),
+            vec![
+                format!("--volume={}", u32::from(volume) * 65536 / 100).into(),
+                file,
+            ],
+        ),
         Reader::Afplay => ("afplay".into(), vec!["-v".into(), fraction.into(), file]),
         Reader::Custom(path) => (path.clone().into_os_string(), vec![file, fraction.into()]),
     }
@@ -64,9 +74,14 @@ fn chunks(wav: &[u8]) -> Vec<(&[u8], usize, usize)> {
     }
     let mut at = 12;
     while at + 8 <= wav.len() {
-        let size = u32::from_le_bytes([wav[at + 4], wav[at + 5], wav[at + 6], wav[at + 7]]) as usize;
+        let size =
+            u32::from_le_bytes([wav[at + 4], wav[at + 5], wav[at + 6], wav[at + 7]]) as usize;
         let start = at + 8;
-        found.push((&wav[at..at + 4], start, start.saturating_add(size).min(wav.len())));
+        found.push((
+            &wav[at..at + 4],
+            start,
+            start.saturating_add(size).min(wav.len()),
+        ));
         at = start.saturating_add(size).saturating_add(size & 1);
     }
     found
@@ -89,7 +104,10 @@ pub fn scaled(wav: &[u8], volume: u8) -> Vec<u8> {
     if volume == 100 {
         return out;
     }
-    if let Some((_, start, end)) = chunks(wav).into_iter().find(|(name, _, _)| *name == b"data") {
+    if let Some((_, start, end)) = chunks(wav)
+        .into_iter()
+        .find(|(name, _, _)| *name == b"data")
+    {
         for pair in out[start..end].chunks_exact_mut(2) {
             let sample = i32::from(i16::from_le_bytes([pair[0], pair[1]]));
             pair.copy_from_slice(&((sample * volume / 100) as i16).to_le_bytes());

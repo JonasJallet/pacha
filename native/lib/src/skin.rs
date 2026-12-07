@@ -13,7 +13,14 @@ pub struct Values {
 }
 
 impl Values {
-    pub const REST: Values = Values { r: 0.0, x: 0.0, y: 0.0, sx: 1.0, sy: 1.0, o: 1.0 };
+    pub const REST: Values = Values {
+        r: 0.0,
+        x: 0.0,
+        y: 0.0,
+        sx: 1.0,
+        sy: 1.0,
+        o: 1.0,
+    };
 
     pub fn get(&self, key: Key) -> f32 {
         match key {
@@ -126,8 +133,17 @@ pub enum Layer {
 
 #[derive(Debug, Clone)]
 pub enum Curve {
-    Keys { values: Vec<f32>, times: Vec<f32>, ease: Ease },
-    Wave { amplitude: f32, phase: f32, cycles: f32, bias: f32 },
+    Keys {
+        values: Vec<f32>,
+        times: Vec<f32>,
+        ease: Ease,
+    },
+    Wave {
+        amplitude: f32,
+        phase: f32,
+        cycles: f32,
+        bias: f32,
+    },
 }
 
 impl Curve {
@@ -137,18 +153,30 @@ impl Curve {
 
     pub fn sample(&self, at: f32) -> f32 {
         match self {
-            Curve::Wave { amplitude, phase, cycles, bias } => {
-                bias + amplitude * (2.0 * std::f32::consts::PI * (cycles * at - phase)).sin()
-            }
-            Curve::Keys { values, times, ease } => {
+            Curve::Wave {
+                amplitude,
+                phase,
+                cycles,
+                bias,
+            } => bias + amplitude * (2.0 * std::f32::consts::PI * (cycles * at - phase)).sin(),
+            Curve::Keys {
+                values,
+                times,
+                ease,
+            } => {
                 if at <= times[0] {
                     return values[0];
                 }
                 for index in 1..values.len() {
                     if at <= times[index] {
                         let span = times[index] - times[index - 1];
-                        let local = if span <= 0.0 { 0.0 } else { (at - times[index - 1]) / span };
-                        return values[index - 1] + (values[index] - values[index - 1]) * ease.at(local);
+                        let local = if span <= 0.0 {
+                            0.0
+                        } else {
+                            (at - times[index - 1]) / span
+                        };
+                        return values[index - 1]
+                            + (values[index] - values[index - 1]) * ease.at(local);
                     }
                 }
                 values[values.len() - 1]
@@ -264,11 +292,16 @@ enum CurveFile {
 
 impl Model {
     pub fn parse(rig: &str, moves: &str) -> Result<Model, String> {
-        let rig: RigFile = serde_json::from_str(rig).map_err(|error| format!("unreadable rig.json: {error}"))?;
-        let moves: MovesFile =
-            serde_json::from_str(moves).map_err(|error| format!("unreadable moves.json: {error}"))?;
+        let rig: RigFile =
+            serde_json::from_str(rig).map_err(|error| format!("unreadable rig.json: {error}"))?;
+        let moves: MovesFile = serde_json::from_str(moves)
+            .map_err(|error| format!("unreadable moves.json: {error}"))?;
 
-        let by_name: HashMap<&str, &PartFile> = rig.parts.iter().map(|part| (part.id.as_str(), part)).collect();
+        let by_name: HashMap<&str, &PartFile> = rig
+            .parts
+            .iter()
+            .map(|part| (part.id.as_str(), part))
+            .collect();
         if by_name.len() != rig.parts.len() {
             return Err("rig.json: two parts have the same name".into());
         }
@@ -285,12 +318,15 @@ impl Model {
                 return Ok(());
             }
             if depth > by_name.len() {
-                return Err(format!("rig.json: part \"{}\" is its own ancestor", part.id));
+                return Err(format!(
+                    "rig.json: part \"{}\" is its own ancestor",
+                    part.id
+                ));
             }
             if let Some(parent) = &part.parent {
-                let parent = by_name
-                    .get(parent.as_str())
-                    .ok_or_else(|| format!("rig.json: unknown parent \"{parent}\" for \"{}\"", part.id))?;
+                let parent = by_name.get(parent.as_str()).ok_or_else(|| {
+                    format!("rig.json: unknown parent \"{parent}\" for \"{}\"", part.id)
+                })?;
                 place(parent, by_name, placed, ordered, depth + 1)?;
             }
             placed.insert(part.id.as_str(), ordered.len());
@@ -307,19 +343,28 @@ impl Model {
                 parent: part.parent.as_ref().map(|parent| placed[parent.as_str()]),
                 pivot: (part.pivot[0], part.pivot[1]),
                 z: part.z,
-                rest: Values { o: part.o.unwrap_or(1.0), ..Values::REST },
+                rest: Values {
+                    o: part.o.unwrap_or(1.0),
+                    ..Values::REST
+                },
                 art: part.art.clone(),
                 ink: part.ink.clone(),
                 contour: part.contour.clone(),
             })
             .collect();
-        let index: HashMap<&str, usize> = parts.iter().enumerate().map(|(i, part)| (part.id.as_str(), i)).collect();
+        let index: HashMap<&str, usize> = parts
+            .iter()
+            .enumerate()
+            .map(|(i, part)| (part.id.as_str(), i))
+            .collect();
 
         let mut poses = HashMap::new();
         for (name, pose) in &moves.poses {
             let mut values: Vec<Values> = parts.iter().map(|part| part.rest).collect();
             for (part, given) in pose {
-                let at = *index.get(part.as_str()).ok_or_else(|| format!("pose \"{name}\": unknown part \"{part}\""))?;
+                let at = *index
+                    .get(part.as_str())
+                    .ok_or_else(|| format!("pose \"{name}\": unknown part \"{part}\""))?;
                 let value = &mut values[at];
                 value.r = given.r.unwrap_or(value.r);
                 value.x = given.x.unwrap_or(value.x);
@@ -332,7 +377,9 @@ impl Model {
         }
         let rest_pose = moves.rest.clone().unwrap_or_else(|| "sit".to_string());
         if !poses.contains_key(&rest_pose) {
-            return Err(format!("moves.json: rest pose \"{rest_pose}\" does not exist"));
+            return Err(format!(
+                "moves.json: rest pose \"{rest_pose}\" does not exist"
+            ));
         }
 
         let mut names: Vec<&String> = moves.animations.keys().collect();
@@ -342,7 +389,8 @@ impl Model {
         for name in names {
             let file = &moves.animations[name];
             let default_ease = match &file.ease {
-                Some(ease) => Ease::parse(ease).ok_or_else(|| format!("animation \"{name}\": unknown ease \"{ease}\""))?,
+                Some(ease) => Ease::parse(ease)
+                    .ok_or_else(|| format!("animation \"{name}\": unknown ease \"{ease}\""))?,
                 None => Ease::Sine,
             };
             if let Some(pose) = &file.pose {
@@ -359,9 +407,8 @@ impl Model {
                     .get(part.as_str())
                     .ok_or_else(|| format!("animation \"{name}\": unknown part \"{part}\""))?;
                 let ease = match &track.ease {
-                    Some(ease) => {
-                        Ease::parse(ease).ok_or_else(|| format!("animation \"{name}\": unknown ease \"{ease}\""))?
-                    }
+                    Some(ease) => Ease::parse(ease)
+                        .ok_or_else(|| format!("animation \"{name}\": unknown ease \"{ease}\""))?,
                     None => default_ease,
                 };
                 let curves = [
@@ -377,7 +424,9 @@ impl Model {
                     let curve = match curve {
                         CurveFile::Wave { wave, bias } => {
                             if wave.is_empty() {
-                                return Err(format!("animation \"{name}\", \"{part}\": wave without amplitude"));
+                                return Err(format!(
+                                    "animation \"{name}\", \"{part}\": wave without amplitude"
+                                ));
                             }
                             Curve::Wave {
                                 amplitude: wave[0],
@@ -388,18 +437,34 @@ impl Model {
                         }
                         CurveFile::Keys(values) => {
                             if values.is_empty() {
-                                return Err(format!("animation \"{name}\", \"{part}\": empty track"));
+                                return Err(format!(
+                                    "animation \"{name}\", \"{part}\": empty track"
+                                ));
                             }
                             let times = match &track.at {
                                 Some(times) if times.len() == values.len() => times.clone(),
                                 _ => (0..values.len())
-                                    .map(|i| if values.len() > 1 { i as f32 / (values.len() - 1) as f32 } else { 0.0 })
+                                    .map(|i| {
+                                        if values.len() > 1 {
+                                            i as f32 / (values.len() - 1) as f32
+                                        } else {
+                                            0.0
+                                        }
+                                    })
                                     .collect(),
                             };
-                            Curve::Keys { values: values.clone(), times, ease }
+                            Curve::Keys {
+                                values: values.clone(),
+                                times,
+                                ease,
+                            }
                         }
                     };
-                    tracks.push(Track { part: at, key, curve });
+                    tracks.push(Track {
+                        part: at,
+                        key,
+                        curve,
+                    });
                 }
             }
             animation_index.insert(name.clone(), animations.len());
@@ -407,7 +472,10 @@ impl Model {
                 name: name.clone(),
                 duration: (file.duration.unwrap_or(400.0) / 1000.0).max(0.001),
                 looping: file.looping,
-                fps: file.fps.filter(|fps| fps.is_finite() && *fps >= 1.0).map(|fps| fps.min(60.0)),
+                fps: file
+                    .fps
+                    .filter(|fps| fps.is_finite() && *fps >= 1.0)
+                    .map(|fps| fps.min(60.0)),
                 pose: file.pose.clone(),
                 tracks,
             });
@@ -494,7 +562,9 @@ fn draw_order(parts: &[Part]) -> Vec<(Layer, usize)> {
     }
     for &index in &order {
         let part = &parts[index];
-        let parent_inked = part.parent.is_some_and(|parent| parts[parent].ink.is_some());
+        let parent_inked = part
+            .parent
+            .is_some_and(|parent| parts[parent].ink.is_some());
         if part.ink.is_some() && !parent_inked {
             let mut members = Vec::new();
             chain(index, parts, &children, &mut members);

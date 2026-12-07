@@ -16,7 +16,13 @@ pub struct View {
 
 impl View {
     pub fn framed(scale: f32, top: f32, spare: f32, flip: bool) -> View {
-        View { scale, dx: if flip { spare * scale } else { 0.0 }, dy: top * scale, flip, turn: 0.0 }
+        View {
+            scale,
+            dx: if flip { spare * scale } else { 0.0 },
+            dy: top * scale,
+            flip,
+            turn: 0.0,
+        }
     }
 
     pub fn x(&self, model: &Model, x: f32) -> f32 {
@@ -89,13 +95,28 @@ impl Painter {
         let pad = SPRITE_PAD as f32;
         let mut items = Vec::new();
         for &(layer, index) in &model.draw {
-            let Some(node) = self.node(model, layer, index) else { continue };
-            let Some(bounds) = node.abs_layer_bounding_box() else { continue };
+            let Some(node) = self.node(model, layer, index) else {
+                continue;
+            };
+            let Some(bounds) = node.abs_layer_bounding_box() else {
+                continue;
+            };
             let width = (bounds.width() * scale).ceil() as u32 + 2 * SPRITE_PAD;
             let height = (bounds.height() * scale).ceil() as u32 + 2 * SPRITE_PAD;
-            let Some(mut pixmap) = Pixmap::new(width.max(1), height.max(1)) else { continue };
-            resvg::render_node(node, Transform::from_translate(pad, pad).pre_scale(scale, scale), &mut pixmap.as_mut());
-            items.push(Sprite { layer, part: index, bounds: (bounds.x(), bounds.y(), bounds.width(), bounds.height()), pixmap });
+            let Some(mut pixmap) = Pixmap::new(width.max(1), height.max(1)) else {
+                continue;
+            };
+            resvg::render_node(
+                node,
+                Transform::from_translate(pad, pad).pre_scale(scale, scale),
+                &mut pixmap.as_mut(),
+            );
+            items.push(Sprite {
+                layer,
+                part: index,
+                bounds: (bounds.x(), bounds.y(), bounds.width(), bounds.height()),
+                pixmap,
+            });
         }
         Sprites { scale, items }
     }
@@ -109,9 +130,15 @@ impl Painter {
             if alpha <= 0.004 {
                 continue;
             }
-            let Some(node) = self.node(model, layer, index) else { continue };
-            let Some(bounds) = node.abs_layer_bounding_box() else { continue };
-            let transform = root.pre_concat(world[index]).pre_translate(bounds.x(), bounds.y());
+            let Some(node) = self.node(model, layer, index) else {
+                continue;
+            };
+            let Some(bounds) = node.abs_layer_bounding_box() else {
+                continue;
+            };
+            let transform = root
+                .pre_concat(world[index])
+                .pre_translate(bounds.x(), bounds.y());
             if alpha >= 0.996 {
                 resvg::render_node(node, transform, &mut pixmap.as_mut());
             } else {
@@ -120,24 +147,45 @@ impl Painter {
                 });
                 scratch.fill(resvg::tiny_skia::Color::TRANSPARENT);
                 resvg::render_node(node, transform, &mut scratch.as_mut());
-                let paint = PixmapPaint { opacity: alpha.min(1.0), ..PixmapPaint::default() };
+                let paint = PixmapPaint {
+                    opacity: alpha.min(1.0),
+                    ..PixmapPaint::default()
+                };
                 pixmap.draw_pixmap(0, 0, scratch.as_ref(), &paint, Transform::identity(), None);
             }
         }
     }
 }
 
-pub const ICON_IDS: [&str; 9] = ["icon-laser", "icon-ball", "icon-corner", "icon-seen", "icon-settings", "icon-quit", "icon-check", "icon-back", "icon-pencil"];
+pub const ICON_IDS: [&str; 9] = [
+    "icon-laser",
+    "icon-ball",
+    "icon-corner",
+    "icon-seen",
+    "icon-settings",
+    "icon-quit",
+    "icon-check",
+    "icon-back",
+    "icon-pencil",
+];
 
 pub fn render_groups(svg: &str, ids: &[&str], scale: f32) -> Result<Vec<Pixmap>, String> {
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).map_err(|error| format!("unreadable drawing: {error}"))?;
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default())
+        .map_err(|error| format!("unreadable drawing: {error}"))?;
     let side = (tree.size().width() * scale).ceil().max(1.0) as u32;
     ids.iter()
         .map(|id| {
-            let node = tree.node_by_id(id).ok_or_else(|| format!("the drawing has no group \"{id}\""))?;
-            let mut pixmap = Pixmap::new(side, side).ok_or_else(|| "a drawing of no size".to_string())?;
+            let node = tree
+                .node_by_id(id)
+                .ok_or_else(|| format!("the drawing has no group \"{id}\""))?;
+            let mut pixmap =
+                Pixmap::new(side, side).ok_or_else(|| "a drawing of no size".to_string())?;
             if let Some(bounds) = node.abs_layer_bounding_box() {
-                resvg::render_node(node, Transform::from_scale(scale, scale).pre_translate(bounds.x(), bounds.y()), &mut pixmap.as_mut());
+                resvg::render_node(
+                    node,
+                    Transform::from_scale(scale, scale).pre_translate(bounds.x(), bounds.y()),
+                    &mut pixmap.as_mut(),
+                );
             }
             Ok(pixmap)
         })
@@ -145,9 +193,10 @@ pub fn render_groups(svg: &str, ids: &[&str], scale: f32) -> Result<Vec<Pixmap>,
 }
 
 pub fn yarn_layers(svg: &str, scale: f32) -> Result<[Pixmap; 3], String> {
-    let [under, strands, over]: [Pixmap; 3] = render_groups(svg, &["yarn-under", "yarn-strands", "yarn-over"], scale)?
-        .try_into()
-        .map_err(|_| "three layers expected".to_string())?;
+    let [under, strands, over]: [Pixmap; 3] =
+        render_groups(svg, &["yarn-under", "yarn-strands", "yarn-over"], scale)?
+            .try_into()
+            .map_err(|_| "three layers expected".to_string())?;
     Ok([under, strands, over])
 }
 
@@ -174,8 +223,19 @@ pub fn assemble(model: &Model, values: &[Values], view: &View, sprites: &Sprites
 
 pub fn draw_quads(quads: &[Quad], sprites: &Sprites, pixmap: &mut Pixmap) {
     for quad in quads {
-        let paint = PixmapPaint { opacity: quad.alpha, quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
-        pixmap.draw_pixmap(0, 0, sprites.items[quad.sprite].pixmap.as_ref(), &paint, quad.transform, None);
+        let paint = PixmapPaint {
+            opacity: quad.alpha,
+            quality: FilterQuality::Bilinear,
+            ..PixmapPaint::default()
+        };
+        pixmap.draw_pixmap(
+            0,
+            0,
+            sprites.items[quad.sprite].pixmap.as_ref(),
+            &paint,
+            quad.transform,
+            None,
+        );
     }
 }
 
@@ -202,7 +262,11 @@ fn world(model: &Model, values: &[Values]) -> (Vec<Transform>, Vec<f32>) {
 fn root(model: &Model, view: &View) -> Transform {
     let mut root = Transform::from_translate(view.dx, view.dy).pre_scale(view.scale, view.scale);
     if view.turn != 0.0 {
-        root = root.pre_concat(Transform::from_rotate_at(view.turn, model.canvas.0 / 2.0, model.ground));
+        root = root.pre_concat(Transform::from_rotate_at(
+            view.turn,
+            model.canvas.0 / 2.0,
+            model.ground,
+        ));
     }
     if view.flip {
         root = root.pre_translate(model.canvas.0, 0.0).pre_scale(-1.0, 1.0);
@@ -212,13 +276,21 @@ fn root(model: &Model, view: &View) -> Transform {
 
 pub const GAZE_FULL: f32 = 60.0;
 
-pub fn gaze(model: &Model, view: &View, eye: (f32, f32), target: (f32, f32), reach: (f32, f32)) -> (f32, f32) {
+pub fn gaze(
+    model: &Model,
+    view: &View,
+    eye: (f32, f32),
+    target: (f32, f32),
+    reach: (f32, f32),
+) -> (f32, f32) {
     let root = root(model, view);
     let mut at = resvg::tiny_skia::Point::from_xy(eye.0, eye.1);
     root.map_point(&mut at);
     let (dx, dy) = (target.0 - at.x, target.1 - at.y);
     let distance = (dx * dx + dy * dy).sqrt();
-    let Some(inverse) = root.invert().filter(|_| distance >= 0.5) else { return (0.0, 0.0) };
+    let Some(inverse) = root.invert().filter(|_| distance >= 0.5) else {
+        return (0.0, 0.0);
+    };
     let mut from = at;
     let mut to = resvg::tiny_skia::Point::from_xy(at.x + dx / distance, at.y + dy / distance);
     inverse.map_point(&mut from);
@@ -226,7 +298,10 @@ pub fn gaze(model: &Model, view: &View, eye: (f32, f32), target: (f32, f32), rea
     let (ux, uy) = (to.x - from.x, to.y - from.y);
     let length = (ux * ux + uy * uy).sqrt().max(1e-6);
     let strength = (distance / GAZE_FULL).min(1.0);
-    (ux / length * reach.0 * strength, uy / length * reach.1 * strength)
+    (
+        ux / length * reach.0 * strength,
+        uy / length * reach.1 * strength,
+    )
 }
 
 pub fn locate(model: &Model, values: &[Values], part: usize, point: (f32, f32)) -> (f32, f32) {
@@ -246,7 +321,12 @@ pub fn locate(model: &Model, values: &[Values], part: usize, point: (f32, f32)) 
 fn local_transform(pivot: (f32, f32), value: &Values) -> Transform {
     let (px, py) = pivot;
     let (sin, cos) = value.r.to_radians().sin_cos();
-    let (a, b, c, d) = (cos * value.sx, sin * value.sx, -sin * value.sy, cos * value.sy);
+    let (a, b, c, d) = (
+        cos * value.sx,
+        sin * value.sx,
+        -sin * value.sy,
+        cos * value.sy,
+    );
     let e = px + value.x - (a * px + c * py);
     let f = py + value.y - (b * px + d * py);
     Transform::from_row(a, b, c, d, e, f)

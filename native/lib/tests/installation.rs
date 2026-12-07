@@ -1,7 +1,10 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use pacha_lib::setup::{EVENTS, Setup, Wiring, hookup, install, is_ours, packaged, place_program, remove_program, uninstall, wiring, write_back};
+use pacha_lib::setup::{
+    EVENTS, Setup, Wiring, hookup, install, is_ours, packaged, place_program, remove_program,
+    uninstall, wiring, write_back,
+};
 use serde_json::{Value, json};
 
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
@@ -10,7 +13,11 @@ struct Home(PathBuf);
 
 impl Home {
     fn new() -> Home {
-        let folder = std::env::temp_dir().join(format!("pacha-install-{}-{}", std::process::id(), SERIAL.fetch_add(1, Ordering::SeqCst)));
+        let folder = std::env::temp_dir().join(format!(
+            "pacha-install-{}-{}",
+            std::process::id(),
+            SERIAL.fetch_add(1, Ordering::SeqCst)
+        ));
         std::fs::create_dir_all(folder.join(".claude")).unwrap();
         Home(folder)
     }
@@ -29,14 +36,22 @@ impl Home {
     }
 
     fn read(&self) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(self.0.join(".claude/settings.json")).unwrap()).unwrap()
+        serde_json::from_str(
+            &std::fs::read_to_string(self.0.join(".claude/settings.json")).unwrap(),
+        )
+        .unwrap()
     }
 
     fn backups(&self, label: &str) -> Vec<PathBuf> {
         let mut found: Vec<PathBuf> = std::fs::read_dir(self.0.join(".claude"))
             .unwrap()
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| path.file_name().unwrap().to_string_lossy().starts_with(&format!("settings.json.{label}-")))
+            .filter(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with(&format!("settings.json.{label}-"))
+            })
             .collect();
         found.sort();
         found
@@ -88,7 +103,13 @@ const EXISTING: &str = r#"{
 fn ours(settings: &Value, event: &str) -> usize {
     settings["hooks"][event]
         .as_array()
-        .map(|groups| groups.iter().flat_map(|group| group["hooks"].as_array().cloned().unwrap_or_default()).filter(is_ours).count())
+        .map(|groups| {
+            groups
+                .iter()
+                .flat_map(|group| group["hooks"].as_array().cloned().unwrap_or_default())
+                .filter(is_ours)
+                .count()
+        })
         .unwrap_or(0)
 }
 
@@ -97,15 +118,25 @@ fn install_adds_the_scripts_without_losing_anything() {
     let home = Home::new();
     home.write(EXISTING);
     let report = install(&home.setup(), false).expect("installation");
-    assert!(report.iter().any(|line| line.contains("backup")), "{report:?}");
+    assert!(
+        report.iter().any(|line| line.contains("backup")),
+        "{report:?}"
+    );
 
     let settings = home.read();
     for event in EVENTS {
         assert_eq!(ours(&settings, event), 1, "one script for {event}");
     }
-    assert_eq!(settings["hooks"]["Stop"][0]["hooks"][0]["command"], "notify-send done");
+    assert_eq!(
+        settings["hooks"]["Stop"][0]["hooks"][0]["command"],
+        "notify-send done"
+    );
     assert_eq!(settings["hooks"]["PreToolUse"][0]["matcher"], "Bash");
-    assert_eq!(ours(&settings, "PreToolUse"), 0, "nothing added outside our events");
+    assert_eq!(
+        ours(&settings, "PreToolUse"),
+        0,
+        "nothing added outside our events"
+    );
     assert_eq!(settings["model"], "opus");
     assert_eq!(settings["env"]["RÉSUMÉ"], "résumé");
 
@@ -115,8 +146,15 @@ fn install_adds_the_scripts_without_losing_anything() {
     assert!(hook.to_string().contains("/opt/my tools/pacha"), "{hook}");
 
     let text = std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap();
-    let position = |key: &str| text.find(&format!("\"{key}\"")).unwrap_or_else(|| panic!("key {key}"));
-    assert!(position("model") < position("statusLine") && position("statusLine") < position("hooks") && position("hooks") < position("env"));
+    let position = |key: &str| {
+        text.find(&format!("\"{key}\""))
+            .unwrap_or_else(|| panic!("key {key}"))
+    };
+    assert!(
+        position("model") < position("statusLine")
+            && position("statusLine") < position("hooks")
+            && position("hooks") < position("env")
+    );
     assert!(text.contains("\"RÉSUMÉ\": \"résumé\"") && text.ends_with("}\n"));
 }
 
@@ -127,10 +165,20 @@ fn the_status_line_is_wrapped_and_the_original_kept() {
     install(&home.setup(), false).unwrap();
     let settings = home.read();
     let command = settings["statusLine"]["command"].as_str().unwrap();
-    assert!(command.contains("pacha") && command.contains("statusline"), "{command}");
-    assert_eq!(settings["statusLine"]["refreshInterval"], 30, "the rest of the status line is kept");
-    let original = std::fs::read_to_string(home.0.join(".config/pacha/statusline-original")).unwrap();
-    assert_eq!(original, "'/usr/bin/node' '/home/j/.claude/hud.mjs'; printf '\\n'");
+    assert!(
+        command.contains("pacha") && command.contains("statusline"),
+        "{command}"
+    );
+    assert_eq!(
+        settings["statusLine"]["refreshInterval"], 30,
+        "the rest of the status line is kept"
+    );
+    let original =
+        std::fs::read_to_string(home.0.join(".config/pacha/statusline-original")).unwrap();
+    assert_eq!(
+        original,
+        "'/usr/bin/node' '/home/j/.claude/hud.mjs'; printf '\\n'"
+    );
 }
 
 #[test]
@@ -150,15 +198,30 @@ fn reinstalling_doubles_nothing_and_overwrites_no_backup() {
     install(&home.setup(), false).unwrap();
     let first = std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap();
     let report = install(&home.setup(), false).unwrap();
-    assert!(report.iter().any(|line| line.contains("already wrapped")), "{report:?}");
+    assert!(
+        report.iter().any(|line| line.contains("already wrapped")),
+        "{report:?}"
+    );
     let settings = home.read();
     for event in EVENTS {
         assert_eq!(ours(&settings, event), 1, "{event}");
     }
-    assert_eq!(std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(), first, "same result");
-    assert_eq!(home.backups("before-pacha").len(), 2, "two distinct backups");
-    let original = std::fs::read_to_string(home.0.join(".config/pacha/statusline-original")).unwrap();
-    assert!(original.contains("hud.mjs"), "the original command is not replaced by the wrapper");
+    assert_eq!(
+        std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(),
+        first,
+        "same result"
+    );
+    assert_eq!(
+        home.backups("before-pacha").len(),
+        2,
+        "two distinct backups"
+    );
+    let original =
+        std::fs::read_to_string(home.0.join(".config/pacha/statusline-original")).unwrap();
+    assert!(
+        original.contains("hud.mjs"),
+        "the original command is not replaced by the wrapper"
+    );
 }
 
 #[test]
@@ -167,12 +230,19 @@ fn an_empty_or_missing_file_just_gets_the_scripts() {
     home.write("");
     install(&home.setup(), false).unwrap();
     assert_eq!(ours(&home.read(), "Stop"), 1);
-    assert_eq!(home.read().get("statusLine"), None, "no invented status line");
+    assert_eq!(
+        home.read().get("statusLine"),
+        None,
+        "no invented status line"
+    );
 
     let home = Home::new();
     let report = install(&home.setup(), false).unwrap();
     assert_eq!(ours(&home.read(), "SessionEnd"), 1, "{report:?}");
-    assert!(home.backups("before-pacha").is_empty(), "nothing to back up");
+    assert!(
+        home.backups("before-pacha").is_empty(),
+        "nothing to back up"
+    );
 }
 
 #[test]
@@ -180,7 +250,10 @@ fn without_a_claude_code_folder_nothing_is_created() {
     let home = Home::new();
     std::fs::remove_dir_all(home.0.join(".claude")).unwrap();
     let report = install(&home.setup(), false).unwrap();
-    assert!(report.iter().any(|line| line.contains("not found")), "{report:?}");
+    assert!(
+        report.iter().any(|line| line.contains("not found")),
+        "{report:?}"
+    );
     assert!(!home.0.join(".claude").exists());
 }
 
@@ -191,7 +264,10 @@ fn unreadable_settings_are_not_touched() {
         home.write(broken);
         let error = install(&home.setup(), false).unwrap_err();
         assert!(!error.is_empty());
-        assert_eq!(std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(), broken);
+        assert_eq!(
+            std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(),
+            broken
+        );
         assert!(home.backups("before-pacha").is_empty());
         assert!(!home.0.join(".config/pacha/statusline-original").exists());
     }
@@ -215,8 +291,16 @@ fn what_has_an_unexpected_shape_is_kept_as_is() {
     assert_eq!(settings["hooks"]["Stop"][0], "odd");
     assert_eq!(settings["hooks"]["Stop"][1]["hooks"], "not a list");
     assert_eq!(ours(&settings, "Stop"), 1);
-    assert_eq!(settings["statusLine"], "text", "a status line of an unknown shape is not touched");
-    assert!(report.iter().any(|line| line.contains("neither quota nor context")), "{report:?}");
+    assert_eq!(
+        settings["statusLine"], "text",
+        "a status line of an unknown shape is not touched"
+    );
+    assert!(
+        report
+            .iter()
+            .any(|line| line.contains("neither quota nor context")),
+        "{report:?}"
+    );
 }
 
 #[test]
@@ -225,7 +309,10 @@ fn a_dry_run_changes_nothing() {
     home.write(EXISTING);
     let report = install(&home.setup(), true).unwrap();
     assert!(!report.is_empty());
-    assert_eq!(std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(), EXISTING);
+    assert_eq!(
+        std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(),
+        EXISTING
+    );
     assert!(home.backups("before-pacha").is_empty());
     assert!(!home.0.join(".config/pacha").exists());
 }
@@ -240,8 +327,19 @@ fn permissions_and_symlink_are_kept() {
     std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
     std::os::unix::fs::symlink(&real, home.0.join(".claude/settings.json")).unwrap();
     install(&home.setup(), false).unwrap();
-    assert!(home.0.join(".claude/settings.json").symlink_metadata().unwrap().file_type().is_symlink(), "the link stays a link");
-    assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(
+        home.0
+            .join(".claude/settings.json")
+            .symlink_metadata()
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the link stays a link"
+    );
+    assert_eq!(
+        std::fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     let written: Value = serde_json::from_str(&std::fs::read_to_string(&real).unwrap()).unwrap();
     assert_eq!(ours(&written, "Stop"), 1);
 }
@@ -265,7 +363,10 @@ fn on_windows_the_script_runs_without_a_shell() {
     setup.exe = PathBuf::from(r"C:\Users\Some User\AppData\Local\pacha\pacha.exe");
     install(&setup, false).unwrap();
     let hook = &home.read()["hooks"]["Stop"][0]["hooks"][0];
-    assert_eq!(hook["command"], r"C:\Users\Some User\AppData\Local\pacha\pacha.exe");
+    assert_eq!(
+        hook["command"],
+        r"C:\Users\Some User\AppData\Local\pacha\pacha.exe"
+    );
     assert_eq!(hook["args"], json!(["hook"]));
     assert!(is_ours(hook));
 }
@@ -276,13 +377,25 @@ fn uninstall_restores_everything_as_before() {
     home.write(EXISTING);
     install(&home.setup(), false).unwrap();
     let report = uninstall(&home.setup()).expect("uninstall");
-    assert!(report.iter().any(|line| line.contains("original command restored")), "{report:?}");
+    assert!(
+        report
+            .iter()
+            .any(|line| line.contains("original command restored")),
+        "{report:?}"
+    );
     let settings = home.read();
-    assert_eq!(settings, serde_json::from_str::<Value>(EXISTING).unwrap(), "the settings are the previous ones");
+    assert_eq!(
+        settings,
+        serde_json::from_str::<Value>(EXISTING).unwrap(),
+        "the settings are the previous ones"
+    );
     assert!(!home.0.join(".config/pacha/statusline-original").exists());
     assert_eq!(home.backups("before-removal-pacha").len(), 1);
     let again = uninstall(&home.setup()).unwrap();
-    assert!(again.iter().any(|line| line.contains("nothing to remove")), "{again:?}");
+    assert!(
+        again.iter().any(|line| line.contains("nothing to remove")),
+        "{again:?}"
+    );
     assert_eq!(home.backups("before-removal-pacha").len(), 1);
 }
 
@@ -293,7 +406,12 @@ fn uninstall_without_the_original_command_takes_it_from_a_backup() {
     install(&home.setup(), false).unwrap();
     std::fs::remove_file(home.0.join(".config/pacha/statusline-original")).unwrap();
     uninstall(&home.setup()).unwrap();
-    assert!(home.read()["statusLine"]["command"].as_str().unwrap().contains("hud.mjs"));
+    assert!(
+        home.read()["statusLine"]["command"]
+            .as_str()
+            .unwrap()
+            .contains("hud.mjs")
+    );
 }
 
 #[test]
@@ -303,19 +421,42 @@ fn uninstall_leaves_no_empty_list() {
     install(&home.setup(), false).unwrap();
     uninstall(&home.setup()).unwrap();
     let settings = home.read();
-    assert!(settings["hooks"].as_object().is_none_or(|hooks| hooks.is_empty()), "{settings}");
+    assert!(
+        settings["hooks"]
+            .as_object()
+            .is_none_or(|hooks| hooks.is_empty()),
+        "{settings}"
+    );
 }
 
 #[test]
 fn a_lost_original_command_is_taken_from_the_latest_backup() {
     let home = Home::new();
     let claude = home.0.join(".claude");
-    std::fs::write(claude.join("settings.json.before-pacha-20261101-000000"), r#"{"statusLine": {"type": "command", "command": "bar-A"}}"#).unwrap();
-    std::fs::write(claude.join("settings.json.before-pacha-20261120-000000"), r#"{"statusLine": {"type": "command", "command": "bar-B"}}"#).unwrap();
-    std::fs::write(claude.join("settings.json.before-pacha-20261124-000000"), r#"{"statusLine": {"type": "command", "command": "'/x/pacha' statusline"}}"#).unwrap();
-    home.write(r#"{"statusLine": {"type": "command", "command": "'/opt/my tools/pacha' statusline"}}"#);
+    std::fs::write(
+        claude.join("settings.json.before-pacha-20261101-000000"),
+        r#"{"statusLine": {"type": "command", "command": "bar-A"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        claude.join("settings.json.before-pacha-20261120-000000"),
+        r#"{"statusLine": {"type": "command", "command": "bar-B"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        claude.join("settings.json.before-pacha-20261124-000000"),
+        r#"{"statusLine": {"type": "command", "command": "'/x/pacha' statusline"}}"#,
+    )
+    .unwrap();
+    home.write(
+        r#"{"statusLine": {"type": "command", "command": "'/opt/my tools/pacha' statusline"}}"#,
+    );
     uninstall(&home.setup()).unwrap();
-    assert_eq!(home.read()["statusLine"]["command"], "bar-B", "the user's latest status line, not the first");
+    assert_eq!(
+        home.read()["statusLine"]["command"],
+        "bar-B",
+        "the user's latest status line, not the first"
+    );
 }
 
 #[test]
@@ -329,7 +470,11 @@ fn hooks_of_an_unexpected_shape_abort_without_overwriting_anything() {
         home.write(odd);
         let error = install(&home.setup(), false).unwrap_err();
         assert!(error.contains("unexpected"), "{error}");
-        assert_eq!(std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(), odd, "nothing is overwritten");
+        assert_eq!(
+            std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(),
+            odd,
+            "nothing is overwritten"
+        );
         assert!(home.backups("before-pacha").is_empty());
     }
 }
@@ -346,7 +491,10 @@ fn the_temporary_file_is_never_more_readable_than_the_settings() {
     std::fs::write(&leftover, "old").unwrap();
     std::fs::set_permissions(&leftover, std::fs::Permissions::from_mode(0o644)).unwrap();
     install(&home.setup(), false).unwrap();
-    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     assert!(!leftover.exists(), "no temporary file is left");
 }
 
@@ -373,7 +521,10 @@ fn the_program_is_copied_into_place_and_replaces_the_old_one() {
             .collect();
         if windows {
             assert_eq!(left, ["pacha.old.exe"], "windows: {left:?}");
-            assert_eq!(std::fs::read_to_string(target.with_file_name("pacha.old.exe")).unwrap(), "version 2");
+            assert_eq!(
+                std::fs::read_to_string(target.with_file_name("pacha.old.exe")).unwrap(),
+                "version 2"
+            );
         } else {
             assert!(left.is_empty(), "{left:?}");
         }
@@ -394,7 +545,10 @@ fn the_copied_program_stays_executable() {
     std::fs::set_permissions(&fresh, std::fs::Permissions::from_mode(0o755)).unwrap();
     let target = home.0.join("share").join("pacha").join("pacha");
     place_program(&fresh, &target, false).unwrap();
-    assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o111, 0o111);
+    assert_eq!(
+        std::fs::metadata(&target).unwrap().permissions().mode() & 0o111,
+        0o111
+    );
 }
 
 #[test]
@@ -404,7 +558,13 @@ fn a_failed_copy_leaves_nothing_behind() {
     let error = place_program(&home.0.join("absent"), &target, false).unwrap_err();
     assert!(error.contains("absent"), "{error}");
     assert!(!target.exists());
-    assert_eq!(std::fs::read_dir(target.parent().unwrap()).map(|entries| entries.count()).unwrap_or(0), 0, "no temporary file");
+    assert_eq!(
+        std::fs::read_dir(target.parent().unwrap())
+            .map(|entries| entries.count())
+            .unwrap_or(0),
+        0,
+        "no temporary file"
+    );
 }
 
 #[test]
@@ -417,7 +577,10 @@ fn the_program_is_removed_with_what_it_set_aside() {
     std::fs::write(target.with_file_name("pacha.old.exe"), "x").unwrap();
     assert_eq!(remove_program(&target), Ok(true));
     assert!(!target.exists());
-    assert!(!target.with_file_name("pacha.old.exe").exists(), "the old program set aside goes too");
+    assert!(
+        !target.with_file_name("pacha.old.exe").exists(),
+        "the old program set aside goes too"
+    );
 }
 
 #[test]
@@ -434,21 +597,35 @@ fn a_program_that_cannot_be_removed_is_reported() {
 fn the_hookup_state_is_read() {
     let home = Home::new();
     let settings = home.0.join(".claude/settings.json");
-    assert_eq!(wiring(&settings), Wiring::Unhooked, "no settings: not hooked up");
+    assert_eq!(
+        wiring(&settings),
+        Wiring::Unhooked,
+        "no settings: not hooked up"
+    );
     home.write("{broken");
-    assert_eq!(wiring(&settings), Wiring::Unhooked, "unreadable: not hooked up (hooking up will say why)");
+    assert_eq!(
+        wiring(&settings),
+        Wiring::Unhooked,
+        "unreadable: not hooked up (hooking up will say why)"
+    );
     home.write("{}");
     install(&home.setup(), false).unwrap();
     assert_eq!(wiring(&settings), Wiring::Hooked);
     let empty = std::env::temp_dir().join(format!("pacha-no-claude-{}", std::process::id()));
     std::fs::create_dir_all(&empty).unwrap();
-    assert_eq!(wiring(&empty.join(".claude/settings.json")), Wiring::Absent, "no Claude Code");
+    assert_eq!(
+        wiring(&empty.join(".claude/settings.json")),
+        Wiring::Absent,
+        "no Claude Code"
+    );
 }
 
 #[test]
 fn the_packaged_program_is_recognized() {
     assert_eq!(packaged(std::path::Path::new("/usr/bin/pacha")), cfg!(unix));
-    assert!(!packaged(std::path::Path::new("/home/x/.local/share/pacha/pacha")));
+    assert!(!packaged(std::path::Path::new(
+        "/home/x/.local/share/pacha/pacha"
+    )));
     assert!(!packaged(std::path::Path::new("/tmp/pacha")));
 }
 
@@ -459,7 +636,13 @@ fn hooking_up_from_the_package_copies_nothing() {
     home.write("{}");
     let installed = home.0.join(".local/share/pacha/pacha");
     let settings = home.0.join(".claude/settings.json");
-    hookup(std::path::Path::new("/usr/bin/pacha"), &installed, &settings, &home.0.join(".config/pacha")).expect("hooked up");
+    hookup(
+        std::path::Path::new("/usr/bin/pacha"),
+        &installed,
+        &settings,
+        &home.0.join(".config/pacha"),
+    )
+    .expect("hooked up");
     assert!(!installed.exists(), "the packaged program is used as is");
     let text = std::fs::read_to_string(&settings).unwrap();
     assert!(text.contains("'/usr/bin/pacha' hook"), "{text}");
@@ -475,10 +658,19 @@ fn hooking_up_outside_the_package_copies_the_program() {
     std::fs::write(&current, b"program").unwrap();
     let installed = home.0.join(".local/share/pacha/pacha");
     let settings = home.0.join(".claude/settings.json");
-    hookup(&current, &installed, &settings, &home.0.join(".config/pacha")).expect("hooked up");
+    hookup(
+        &current,
+        &installed,
+        &settings,
+        &home.0.join(".config/pacha"),
+    )
+    .expect("hooked up");
     assert_eq!(std::fs::read(&installed).unwrap(), b"program");
-    let written: Value = serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
-    let command = written["hooks"]["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
+    let written: Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+    let command = written["hooks"]["Stop"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap();
     assert!(command.contains(&*installed.to_string_lossy()), "{command}");
     assert_eq!(wiring(&settings), Wiring::Hooked);
 }
@@ -492,9 +684,19 @@ fn hooking_up_with_unreadable_settings_touches_nothing() {
     std::fs::write(&current, b"program").unwrap();
     let installed = home.0.join(".local/share/pacha/pacha");
     let settings = home.0.join(".claude/settings.json");
-    let error = hookup(&current, &installed, &settings, &home.0.join(".config/pacha")).unwrap_err();
+    let error = hookup(
+        &current,
+        &installed,
+        &settings,
+        &home.0.join(".config/pacha"),
+    )
+    .unwrap_err();
     assert!(!error.is_empty());
-    assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{broken", "nothing is written");
+    assert_eq!(
+        std::fs::read_to_string(&settings).unwrap(),
+        "{broken",
+        "nothing is written"
+    );
     assert!(!installed.exists(), "nor the program copied");
     assert!(home.backups("before-pacha").is_empty());
 }
@@ -503,7 +705,13 @@ fn hooking_up_with_unreadable_settings_touches_nothing() {
 fn hooking_up_without_claude_code_says_so() {
     let empty = std::env::temp_dir().join(format!("pacha-hookup-no-claude-{}", std::process::id()));
     std::fs::create_dir_all(&empty).unwrap();
-    let error = hookup(std::path::Path::new("/usr/bin/pacha"), &empty.join("x"), &empty.join(".claude/settings.json"), &empty.join("config")).unwrap_err();
+    let error = hookup(
+        std::path::Path::new("/usr/bin/pacha"),
+        &empty.join("x"),
+        &empty.join(".claude/settings.json"),
+        &empty.join("config"),
+    )
+    .unwrap_err();
     let created = empty.join(".claude").exists();
     let _ = std::fs::remove_dir_all(&empty);
     assert!(error.contains("Claude Code"), "{error}");
@@ -516,7 +724,10 @@ fn old_wiring() -> String {
     for event in EVENTS {
         hooks.insert(event.to_string(), json!([{"hooks": [old.clone()]}]));
     }
-    hooks["PermissionRequest"].as_array_mut().unwrap().insert(0, json!({"hooks": [{"type": "command", "command": "notify-send ask"}]}));
+    hooks["PermissionRequest"].as_array_mut().unwrap().insert(
+        0,
+        json!({"hooks": [{"type": "command", "command": "notify-send ask"}]}),
+    );
     json!({"hooks": hooks}).to_string()
 }
 
@@ -529,10 +740,19 @@ fn install_makes_the_permission_hook_wait() {
     let permission = &settings["hooks"]["PermissionRequest"][0]["hooks"][0];
     assert!(permission.get("async").is_none(), "{permission}");
     assert_eq!(permission["timeout"], 600);
-    assert!(permission["command"].as_str().unwrap().ends_with("pacha' hook --wait"), "{permission}");
+    assert!(
+        permission["command"]
+            .as_str()
+            .unwrap()
+            .ends_with("pacha' hook --wait"),
+        "{permission}"
+    );
     assert!(is_ours(permission));
     for event in EVENTS.iter().filter(|event| **event != "PermissionRequest") {
-        assert_eq!(settings["hooks"][*event][0]["hooks"][0]["async"], true, "{event}");
+        assert_eq!(
+            settings["hooks"][*event][0]["hooks"][0]["async"], true,
+            "{event}"
+        );
     }
 }
 
@@ -570,5 +790,8 @@ fn installing_over_an_old_wiring_replaces_our_entries() {
     for event in EVENTS {
         assert_eq!(ours(&settings, event), 1, "one script for {event}");
     }
-    assert_eq!(settings["hooks"]["PermissionRequest"][0]["hooks"][0]["command"], "notify-send ask", "the others are kept");
+    assert_eq!(
+        settings["hooks"]["PermissionRequest"][0]["hooks"][0]["command"], "notify-send ask",
+        "the others are kept"
+    );
 }

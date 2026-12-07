@@ -6,7 +6,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use notify::event::{AccessKind, AccessMode, ModifyKind, RenameMode};
-use notify::{Config, EventKind, EventKindMask, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{
+    Config, EventKind, EventKindMask, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher,
+};
 use serde_json::{Value, json};
 
 use crate::brain::Host;
@@ -24,7 +26,10 @@ pub const NAME: &str = "pacha";
 pub const LOCK: &str = "pacha.lock";
 
 pub fn now() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs_f64() * 1000.0).unwrap_or(0.0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs_f64() * 1000.0)
+        .unwrap_or(0.0)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,21 +57,45 @@ impl Paths {
         Paths::locate_named(home, variable, xdg, NAME)
     }
 
-    pub fn locate_named(home: &Path, variable: impl Fn(&str) -> Option<String>, xdg: bool, name: &str) -> Paths {
-        let set = |name: &str| variable(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    pub fn locate_named(
+        home: &Path,
+        variable: impl Fn(&str) -> Option<String>,
+        xdg: bool,
+        name: &str,
+    ) -> Paths {
+        let set = |name: &str| {
+            variable(name)
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        };
         let system = |name: &str| if xdg { set(name) } else { None };
-        let config = system("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config")).join(name);
-        let state = system("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local").join("state")).join(name);
+        let config = system("XDG_CONFIG_HOME")
+            .unwrap_or_else(|| home.join(".config"))
+            .join(name);
+        let state = system("XDG_STATE_HOME")
+            .unwrap_or_else(|| home.join(".local").join("state"))
+            .join(name);
         let (runtime, volatile) = match system("XDG_RUNTIME_DIR") {
             Some(folder) => (folder.join(name), true),
             None => (home.join(".cache").join(name), false),
         };
-        let registry = set("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home.join(".claude")).join("sessions");
-        Paths { runtime, config, state, registry, volatile }
+        let registry = set("CLAUDE_CONFIG_DIR")
+            .unwrap_or_else(|| home.join(".claude"))
+            .join("sessions");
+        Paths {
+            runtime,
+            config,
+            state,
+            registry,
+            volatile,
+        }
     }
 
     pub fn claude(&self) -> PathBuf {
-        self.registry.parent().map(Path::to_path_buf).unwrap_or_else(|| self.registry.clone())
+        self.registry
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| self.registry.clone())
     }
 
     fn remembered_claude(&self) -> Option<PathBuf> {
@@ -79,11 +108,14 @@ impl Paths {
         let memo = self.config.join(CLAUDE_MEMO);
         match folder {
             Some(folder) => {
-                std::fs::create_dir_all(&self.config).map_err(|error| failure(&self.config.to_string_lossy(), error))?;
+                std::fs::create_dir_all(&self.config)
+                    .map_err(|error| failure(&self.config.to_string_lossy(), error))?;
                 write_text(&memo.to_string_lossy(), &format!("{}\n", folder.display()))
             }
             None => match std::fs::remove_file(&memo) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(failure(&memo.to_string_lossy(), error)),
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    Err(failure(&memo.to_string_lossy(), error))
+                }
                 _ => Ok(()),
             },
         }
@@ -95,7 +127,10 @@ impl Paths {
 
     pub fn held(&self, lock: &str) -> bool {
         match std::fs::File::open(self.state.join(lock)) {
-            Ok(lock) => matches!(lock.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock)),
+            Ok(lock) => matches!(
+                lock.try_lock_shared(),
+                Err(std::fs::TryLockError::WouldBlock)
+            ),
             Err(_) => false,
         }
     }
@@ -182,7 +217,12 @@ impl Desk {
     }
 
     pub fn due_alarms(&mut self, now: f64) -> Vec<u32> {
-        let mut due: Vec<(u32, f64)> = self.alarms.iter().filter(|(_, at)| **at <= now).map(|(id, at)| (*id, *at)).collect();
+        let mut due: Vec<(u32, f64)> = self
+            .alarms
+            .iter()
+            .filter(|(_, at)| **at <= now)
+            .map(|(id, at)| (*id, *at))
+            .collect();
         due.sort_by(|a, b| a.1.total_cmp(&b.1));
         for (id, _) in &due {
             self.alarms.remove(id);
@@ -191,7 +231,11 @@ impl Desk {
     }
 
     pub fn next_wake(&self) -> Option<f64> {
-        self.alarms.values().chain(self.settling.values()).copied().min_by(f64::total_cmp)
+        self.alarms
+            .values()
+            .chain(self.settling.values())
+            .copied()
+            .min_by(f64::total_cmp)
     }
 
     pub fn changes(&mut self, now: f64) -> Vec<Change> {
@@ -205,14 +249,28 @@ impl Desk {
                 }
             };
             for path in &event.paths {
-                let gone: Vec<u32> = self.watches.iter().filter(|(_, watch)| watch.folder == *path).map(|(id, _)| *id).collect();
+                let gone: Vec<u32> = self
+                    .watches
+                    .iter()
+                    .filter(|(_, watch)| watch.folder == *path)
+                    .map(|(id, _)| *id)
+                    .collect();
                 for id in gone {
                     if matches!(event.kind, EventKind::Remove(_)) || !path.exists() {
                         self.forget(id);
-                        changes.push(Change { watch: id, name: String::new(), kind: "gone" });
+                        changes.push(Change {
+                            watch: id,
+                            name: String::new(),
+                            kind: "gone",
+                        });
                     }
                 }
-                let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else { continue };
+                let Some(name) = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                else {
+                    continue;
+                };
                 let inside: Vec<(u32, bool)> = self
                     .watches
                     .iter()
@@ -223,27 +281,48 @@ impl Desk {
                     match classify(&event.kind) {
                         Seen::Written => {
                             self.settling.remove(&(id, name.clone()));
-                            changes.push(Change { watch: id, name: name.clone(), kind: "written" });
+                            changes.push(Change {
+                                watch: id,
+                                name: name.clone(),
+                                kind: "written",
+                            });
                         }
                         Seen::Touched => {
-                            changes.push(Change { watch: id, name: name.clone(), kind: "changed" });
+                            changes.push(Change {
+                                watch: id,
+                                name: name.clone(),
+                                kind: "changed",
+                            });
                             if settles {
                                 self.settling.insert((id, name.clone()), now + SETTLE_MS);
                             }
                         }
                         Seen::Deleted => {
                             self.settling.remove(&(id, name.clone()));
-                            changes.push(Change { watch: id, name: name.clone(), kind: "deleted" });
+                            changes.push(Change {
+                                watch: id,
+                                name: name.clone(),
+                                kind: "deleted",
+                            });
                         }
                         Seen::Nothing => {}
                     }
                 }
             }
         }
-        let settled: Vec<(u32, String)> = self.settling.iter().filter(|(_, at)| **at <= now).map(|(key, _)| key.clone()).collect();
+        let settled: Vec<(u32, String)> = self
+            .settling
+            .iter()
+            .filter(|(_, at)| **at <= now)
+            .map(|(key, _)| key.clone())
+            .collect();
         for key in settled {
             self.settling.remove(&key);
-            changes.push(Change { watch: key.0, name: key.1, kind: "written" });
+            changes.push(Change {
+                watch: key.0,
+                name: key.1,
+                kind: "written",
+            });
         }
         changes
     }
@@ -269,15 +348,32 @@ impl Desk {
         }
         if polled {
             if let Err(error) = self.poll_watch(&path) {
-                let first = if reason.is_empty() { String::new() } else { format!("{reason}, ") };
+                let first = if reason.is_empty() {
+                    String::new()
+                } else {
+                    format!("{reason}, ")
+                };
                 return Err(format!("cannot watch {folder}: {first}{error}"));
             }
             if !reason.is_empty() {
-                self.log("warn", &format!("system watcher refused for {folder} ({reason}): polling every {} s", POLL.as_secs()));
+                self.log(
+                    "warn",
+                    &format!(
+                        "system watcher refused for {folder} ({reason}): polling every {} s",
+                        POLL.as_secs()
+                    ),
+                );
             }
         }
         self.next_watch += 1;
-        self.watches.insert(self.next_watch, Watch { folder: path, settles: polled || !cfg!(target_os = "linux"), polled });
+        self.watches.insert(
+            self.next_watch,
+            Watch {
+                folder: path,
+                settles: polled || !cfg!(target_os = "linux"),
+                polled,
+            },
+        );
         Ok(self.next_watch)
     }
 
@@ -291,26 +387,41 @@ impl Desk {
 
     fn native_watch(&mut self, path: &Path) -> Result<(), String> {
         if self.native.is_none() {
-            let config = Config::default().with_event_kinds(EventKindMask::CORE | EventKindMask::ACCESS_CLOSE);
-            self.native = Some(RecommendedWatcher::new(self.handler(), config).map_err(|error| error.to_string())?);
+            let config = Config::default()
+                .with_event_kinds(EventKindMask::CORE | EventKindMask::ACCESS_CLOSE);
+            self.native = Some(
+                RecommendedWatcher::new(self.handler(), config)
+                    .map_err(|error| error.to_string())?,
+            );
         }
         let watcher = self.native.as_mut().expect("watcher created");
-        watcher.watch(path, RecursiveMode::NonRecursive).map_err(|error| error.to_string())
+        watcher
+            .watch(path, RecursiveMode::NonRecursive)
+            .map_err(|error| error.to_string())
     }
 
     fn poll_watch(&mut self, path: &Path) -> Result<(), String> {
         if self.poller.is_none() {
             let config = Config::default().with_poll_interval(POLL);
-            self.poller = Some(PollWatcher::new(self.handler(), config).map_err(|error| error.to_string())?);
+            self.poller =
+                Some(PollWatcher::new(self.handler(), config).map_err(|error| error.to_string())?);
         }
         let watcher = self.poller.as_mut().expect("watcher created");
-        watcher.watch(path, RecursiveMode::NonRecursive).map_err(|error| error.to_string())
+        watcher
+            .watch(path, RecursiveMode::NonRecursive)
+            .map_err(|error| error.to_string())
     }
 
     fn forget(&mut self, id: u32) {
-        let Some(watch) = self.watches.remove(&id) else { return };
+        let Some(watch) = self.watches.remove(&id) else {
+            return;
+        };
         self.settling.retain(|(owner, _), _| *owner != id);
-        if self.watches.values().any(|other| other.folder == watch.folder && other.polled == watch.polled) {
+        if self
+            .watches
+            .values()
+            .any(|other| other.folder == watch.folder && other.polled == watch.polled)
+        {
             return;
         }
         if watch.polled {
@@ -356,11 +467,15 @@ fn classify(kind: &EventKind) -> Seen {
 }
 
 fn text(args: &[Value], index: usize) -> Result<&str, String> {
-    args.get(index).and_then(Value::as_str).ok_or_else(|| format!("argument {index}: text expected"))
+    args.get(index)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("argument {index}: text expected"))
 }
 
 fn number(args: &[Value], index: usize) -> Result<f64, String> {
-    args.get(index).and_then(Value::as_f64).ok_or_else(|| format!("argument {index}: number expected"))
+    args.get(index)
+        .and_then(Value::as_f64)
+        .ok_or_else(|| format!("argument {index}: number expected"))
 }
 
 fn failure(path: &str, error: std::io::Error) -> String {
@@ -375,7 +490,8 @@ fn read_tail(path: &str, max: u64) -> Result<Option<String>, String> {
         Err(error) => return Err(failure(path, error)),
     };
     let length = file.metadata().map_err(|error| failure(path, error))?.len();
-    file.seek(SeekFrom::Start(length.saturating_sub(max))).map_err(|error| failure(path, error))?;
+    file.seek(SeekFrom::Start(length.saturating_sub(max)))
+        .map_err(|error| failure(path, error))?;
     let mut bytes = Vec::new();
     match file.take(max).read_to_end(&mut bytes) {
         Ok(_) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
@@ -395,10 +511,19 @@ pub fn system_locale() -> String {
 fn read_bounded(path: &str, max: u64) -> Result<Option<String>, String> {
     if let Some(name) = path.strip_prefix(EMBEDDED) {
         let name = name.trim_start_matches('/');
-        if let Some(code) = name.strip_prefix("languages/").and_then(|file| file.strip_suffix(".json")) {
-            return Ok(crate::builtin::LANGUAGES.iter().find(|(known, _)| *known == code).map(|(_, content)| content.to_string()));
+        if let Some(code) = name
+            .strip_prefix("languages/")
+            .and_then(|file| file.strip_suffix(".json"))
+        {
+            return Ok(crate::builtin::LANGUAGES
+                .iter()
+                .find(|(known, _)| *known == code)
+                .map(|(_, content)| content.to_string()));
         }
-        return Ok(DATA.iter().find(|(known, _)| *known == name).map(|(_, content)| content.to_string()));
+        return Ok(DATA
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, content)| content.to_string()));
     }
     let file = match retrying(cfg!(windows), || std::fs::File::open(path)) {
         Ok(file) => file,
@@ -413,8 +538,14 @@ fn read_bounded(path: &str, max: u64) -> Result<Option<String>, String> {
     }
 }
 
-pub fn retrying<T>(patient: bool, mut act: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
-    let busy = |error: &std::io::Error| error.kind() == std::io::ErrorKind::PermissionDenied || matches!(error.raw_os_error(), Some(32 | 33));
+pub fn retrying<T>(
+    patient: bool,
+    mut act: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let busy = |error: &std::io::Error| {
+        error.kind() == std::io::ErrorKind::PermissionDenied
+            || matches!(error.raw_os_error(), Some(32 | 33))
+    };
     let mut tries = 0u64;
     loop {
         match act() {
@@ -430,10 +561,12 @@ pub fn retrying<T>(patient: bool, mut act: impl FnMut() -> std::io::Result<T>) -
 pub fn write_text(path: &str, content: &str) -> Result<(), String> {
     let temporary = format!("{path}.{}.tmp", std::process::id());
     let replace = || retrying(cfg!(windows), || std::fs::rename(&temporary, path));
-    std::fs::write(&temporary, content).and_then(|()| replace()).map_err(|error| {
-        let _ = std::fs::remove_file(&temporary);
-        failure(path, error)
-    })
+    std::fs::write(&temporary, content)
+        .and_then(|()| replace())
+        .map_err(|error| {
+            let _ = std::fs::remove_file(&temporary);
+            failure(path, error)
+        })
 }
 
 fn list(path: &str) -> Result<Value, String> {
@@ -444,7 +577,9 @@ fn list(path: &str) -> Result<Value, String> {
     };
     let mut listed = Vec::new();
     for entry in entries.flatten() {
-        let Ok(metadata) = entry.metadata() else { continue };
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
         let mtime = metadata
             .modified()
             .ok()
@@ -482,10 +617,14 @@ pub fn process_info_by_ps(pid: u64) -> Value {
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output();
-    let Ok(output) = output else { return Value::Null };
+    let Ok(output) = output else {
+        return Value::Null;
+    };
     let text = String::from_utf8_lossy(&output.stdout);
     let mut fields = text.split_whitespace();
-    let Some(state) = fields.next() else { return gone() };
+    let Some(state) = fields.next() else {
+        return gone();
+    };
     let state = match state.chars().next() {
         Some('T' | 't') => "stopped",
         Some('Z' | 'X' | 'x') => "missing",
@@ -496,13 +635,23 @@ pub fn process_info_by_ps(pid: u64) -> Value {
 
 #[cfg(windows)]
 fn process_info_by_handle(pid: u64) -> Value {
-    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, STILL_ACTIVE};
-    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-    let Ok(pid) = u32::try_from(pid) else { return gone() };
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, STILL_ACTIVE,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    let Ok(pid) = u32::try_from(pid) else {
+        return gone();
+    };
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() {
-            return if GetLastError() == ERROR_INVALID_PARAMETER { gone() } else { Value::Null };
+            return if GetLastError() == ERROR_INVALID_PARAMETER {
+                gone()
+            } else {
+                Value::Null
+            };
         }
         let mut code = 0u32;
         let known = GetExitCodeProcess(handle, &mut code) != 0;
@@ -510,7 +659,11 @@ fn process_info_by_handle(pid: u64) -> Value {
         if !known {
             return Value::Null;
         }
-        if code == STILL_ACTIVE as u32 { json!({"state": "running", "startTime": null, "ppid": null}) } else { gone() }
+        if code == STILL_ACTIVE as u32 {
+            json!({"state": "running", "startTime": null, "ppid": null})
+        } else {
+            gone()
+        }
     }
 }
 
@@ -521,7 +674,9 @@ fn process_info_by_proc(pid: u64) -> Value {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return gone(),
         Err(_) => return Value::Null,
     };
-    let Some(end) = stat.rfind(')') else { return Value::Null };
+    let Some(end) = stat.rfind(')') else {
+        return Value::Null;
+    };
     let fields: Vec<&str> = stat[end + 1..].split_whitespace().collect();
     if fields.len() < 20 {
         return Value::Null;
@@ -539,7 +694,10 @@ impl Host for Desk {
         Ok(match operation {
             "now" => json!(now()),
             "locale" => json!(system_locale()),
-            "defaultLanguage" => std::env::var("PACHA_LANGUAGE").ok().filter(|value| !value.is_empty()).map_or(Value::Null, Value::String),
+            "defaultLanguage" => std::env::var("PACHA_LANGUAGE")
+                .ok()
+                .filter(|value| !value.is_empty())
+                .map_or(Value::Null, Value::String),
             "log" => {
                 self.log(text(args, 0)?, text(args, 1)?);
                 Value::Null
@@ -561,10 +719,12 @@ impl Host for Desk {
                 std::fs::create_dir_all(path).map_err(|error| failure(path, error))?;
                 Value::Null
             }
-            "readBounded" => match read_bounded(text(args, 0)?, number(args, 1)?.max(0.0) as u64)? {
-                Some(content) => json!(content),
-                None => Value::Null,
-            },
+            "readBounded" => {
+                match read_bounded(text(args, 0)?, number(args, 1)?.max(0.0) as u64)? {
+                    Some(content) => json!(content),
+                    None => Value::Null,
+                }
+            }
             "readTail" => match read_tail(text(args, 0)?, number(args, 1)?.max(0.0) as u64)? {
                 Some(content) => json!(content),
                 None => Value::Null,
@@ -583,7 +743,10 @@ impl Host for Desk {
             }
             "list" => list(text(args, 0)?)?,
             "arm" => {
-                self.alarms.insert(number(args, 0)? as u32, self.clock() + number(args, 1)?.max(0.0));
+                self.alarms.insert(
+                    number(args, 0)? as u32,
+                    self.clock() + number(args, 1)?.max(0.0),
+                );
                 Value::Null
             }
             "disarm" => {
@@ -603,23 +766,40 @@ impl Host for Desk {
                 Wiring::Absent => "absent",
             }),
             "reply" => {
-                request::write_reply(Path::new(text(args, 0)?), text(args, 1)?, args.get(2).unwrap_or(&Value::Null))?;
+                request::write_reply(
+                    Path::new(text(args, 0)?),
+                    text(args, 1)?,
+                    args.get(2).unwrap_or(&Value::Null),
+                )?;
                 Value::Null
             }
             "hookup" => {
                 let current = std::env::current_exe().map_err(|error| error.to_string())?;
                 let installed = Startup::from_env().installed_exe();
-                match setup::hookup(&current, &installed, Path::new(text(args, 0)?), Path::new(text(args, 1)?)) {
+                match setup::hookup(
+                    &current,
+                    &installed,
+                    Path::new(text(args, 0)?),
+                    Path::new(text(args, 1)?),
+                ) {
                     Ok(message) => json!({"ok": true, "message": message}),
                     Err(message) => json!({"ok": false, "message": message}),
                 }
             }
             "view" => {
-                self.views.push((text(args, 0)?.to_string(), args.get(1).cloned().unwrap_or(Value::Null)));
+                self.views.push((
+                    text(args, 0)?.to_string(),
+                    args.get(1).cloned().unwrap_or(Value::Null),
+                ));
                 Value::Null
             }
             "cat" => {
-                self.cat.extend(args.first().and_then(Value::as_array).cloned().unwrap_or_default());
+                self.cat.extend(
+                    args.first()
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default(),
+                );
                 Value::Null
             }
             "stopped" => {

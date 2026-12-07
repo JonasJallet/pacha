@@ -17,7 +17,11 @@ pub enum After {
 
 impl Veil {
     pub fn new(size: (f32, f32), at: f64) -> Veil {
-        Veil { size, settled: 0, since: at }
+        Veil {
+            size,
+            settled: 0,
+            since: at,
+        }
     }
 
     pub fn retarget(&mut self, size: (f32, f32)) -> bool {
@@ -56,7 +60,11 @@ mod tests {
     fn the_cat_comes_back_one_frame_after_the_window_is_in_place() {
         let mut veil = Veil::new(BIG, 0.0);
         assert_eq!(veil.after(false, 0.016), After::Hidden, "not in place yet");
-        assert_eq!(veil.after(true, 0.033), After::Hidden, "in place: one more empty frame");
+        assert_eq!(
+            veil.after(true, 0.033),
+            After::Hidden,
+            "in place: one more empty frame"
+        );
         assert_eq!(veil.after(true, 0.050), After::Lifted);
     }
 
@@ -82,7 +90,11 @@ mod tests {
         veil.after(false, 0.0);
         veil.after(true, 0.016);
         assert!(veil.retarget(SMALL), "another size: to be sent");
-        assert_eq!(veil.after(true, 0.033), After::Hidden, "in place: an empty frame again");
+        assert_eq!(
+            veil.after(true, 0.033),
+            After::Hidden,
+            "in place: an empty frame again"
+        );
         assert_eq!(veil.after(true, 0.050), After::Lifted);
         assert_eq!(veil.size, SMALL);
     }

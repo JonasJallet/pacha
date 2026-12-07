@@ -5,7 +5,10 @@ use eframe::egui;
 use eframe::epaint::text::Blob;
 
 pub fn is_font(bytes: &[u8]) -> bool {
-    matches!(bytes.get(..4), Some(b"ttcf" | b"\0\x01\0\0" | b"OTTO" | b"true"))
+    matches!(
+        bytes.get(..4),
+        Some(b"ttcf" | b"\0\x01\0\0" | b"OTTO" | b"true")
+    )
 }
 
 pub fn face(bytes: &[u8], index: u32) -> Option<u32> {
@@ -48,12 +51,26 @@ impl Drop for Mapped {
 fn map(path: &Path) -> Option<Blob> {
     use std::os::fd::AsRawFd;
     let file = std::fs::File::open(path).ok()?;
-    let length = usize::try_from(file.metadata().ok()?.len()).ok().filter(|length| *length > 0)?;
-    let pointer = unsafe { libc::mmap(std::ptr::null_mut(), length, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
+    let length = usize::try_from(file.metadata().ok()?.len())
+        .ok()
+        .filter(|length| *length > 0)?;
+    let pointer = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            length,
+            libc::PROT_READ,
+            libc::MAP_PRIVATE,
+            file.as_raw_fd(),
+            0,
+        )
+    };
     if pointer == libc::MAP_FAILED {
         return None;
     }
-    Some(Arc::new(Mapped { pointer: pointer as *const u8, length }))
+    Some(Arc::new(Mapped {
+        pointer: pointer as *const u8,
+        length,
+    }))
 }
 
 #[cfg(not(unix))]
@@ -74,19 +91,34 @@ pub fn from_path(path: &Path, index: u32) -> Option<(Blob, u32)> {
 
 fn candidates() -> Vec<(PathBuf, u32)> {
     if cfg!(target_os = "windows") {
-        let fonts = std::env::var_os("WINDIR").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from).join("Fonts");
-        return ["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"].iter().map(|name| (fonts.join(name), 0)).collect();
-    }
-    if cfg!(target_os = "macos") {
-        return ["/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"]
+        let fonts = std::env::var_os("WINDIR")
+            .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+            .join("Fonts");
+        return ["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"]
             .iter()
-            .map(|path| (PathBuf::from(path), 0))
+            .map(|name| (fonts.join(name), 0))
             .collect();
     }
-    let Ok(output) = std::process::Command::new("fc-match").args(["-f", "%{file}|%{index}|%{lang}", ":lang=ja"]).output() else { return Vec::new() };
+    if cfg!(target_os = "macos") {
+        return [
+            "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+            "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        ]
+        .iter()
+        .map(|path| (PathBuf::from(path), 0))
+        .collect();
+    }
+    let Ok(output) = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}|%{index}|%{lang}", ":lang=ja"])
+        .output()
+    else {
+        return Vec::new();
+    };
     let text = String::from_utf8_lossy(&output.stdout);
     let mut parts = text.splitn(3, '|');
-    let (Some(file), Some(index), Some(langs)) = (parts.next(), parts.next(), parts.next()) else { return Vec::new() };
+    let (Some(file), Some(index), Some(langs)) = (parts.next(), parts.next(), parts.next()) else {
+        return Vec::new();
+    };
     if !langs.split('|').any(|lang| lang == "ja") {
         return Vec::new();
     }
@@ -94,15 +126,24 @@ fn candidates() -> Vec<(PathBuf, u32)> {
 }
 
 pub fn japanese() -> Option<(PathBuf, Blob, u32)> {
-    candidates().into_iter().find_map(|(path, index)| from_path(&path, index).map(|(blob, index)| (path, blob, index)))
+    candidates()
+        .into_iter()
+        .find_map(|(path, index)| from_path(&path, index).map(|(blob, index)| (path, blob, index)))
 }
 
 pub fn install(ctx: &egui::Context) -> Option<PathBuf> {
     let (path, blob, index) = japanese()?;
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert("japanese".into(), Arc::new(egui::FontData::from_blob(blob, index)));
+    fonts.font_data.insert(
+        "japanese".into(),
+        Arc::new(egui::FontData::from_blob(blob, index)),
+    );
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        fonts.families.entry(family).or_default().push("japanese".into());
+        fonts
+            .families
+            .entry(family)
+            .or_default()
+            .push("japanese".into());
     }
     ctx.set_fonts(fonts);
     Some(path)
@@ -120,7 +161,13 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_a_font_is_refused() {
-        assert!(from_path(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")), 0).is_none());
+        assert!(
+            from_path(
+                Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")),
+                0
+            )
+            .is_none()
+        );
         assert!(!is_font(b"[package]"));
         assert!(is_font(b"ttcf\0\x02\0\0"));
         assert!(is_font(b"\0\x01\0\0\0\x10"));
@@ -131,7 +178,11 @@ mod tests {
     fn the_face_index_stays_in_the_file() {
         let collection = b"ttcf\0\x02\0\0\0\0\0\x02rest";
         assert_eq!(face(collection, 1), Some(1));
-        assert_eq!(face(collection, (3 << 16) | 1), Some(1), "the instance of a variable font is ignored");
+        assert_eq!(
+            face(collection, (3 << 16) | 1),
+            Some(1),
+            "the instance of a variable font is ignored"
+        );
         assert_eq!(face(collection, 2), None, "two faces: 0 and 1");
         assert_eq!(face(b"ttcf\0\x02", 0), None, "truncated collection");
         let single = b"\0\x01\0\0rest";
@@ -145,7 +196,11 @@ mod tests {
         if let Some((path, blob, _index)) = japanese() {
             let bytes: &[u8] = (*blob).as_ref();
             assert!(is_font(bytes), "{}", path.display());
-            assert_eq!(bytes.len() as u64, std::fs::metadata(&path).unwrap().len(), "the whole file, no partial copy");
+            assert_eq!(
+                bytes.len() as u64,
+                std::fs::metadata(&path).unwrap().len(),
+                "the whole file, no partial copy"
+            );
         }
     }
 }

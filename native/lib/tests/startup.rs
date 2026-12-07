@@ -11,7 +11,12 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn startup(home: &Path) -> Startup {
-    Startup { home: home.to_path_buf(), config_home: None, data_home: None, system: vec![] }
+    Startup {
+        home: home.to_path_buf(),
+        config_home: None,
+        data_home: None,
+        system: vec![],
+    }
 }
 
 #[test]
@@ -30,7 +35,10 @@ fn enables_reads_back_and_disables() {
     assert_eq!(startup.file(), Some(file.clone()));
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("Exec=\"/opt/cat/pacha\""));
-    assert!(text.contains("Name=Pacha\n"), "the application name: {text}");
+    assert!(
+        text.contains("Name=Pacha\n"),
+        "the application name: {text}"
+    );
     assert!(startup.enabled());
     startup.set(exe, false).expect("disabled");
     assert!(!file.exists());
@@ -41,7 +49,12 @@ fn enables_reads_back_and_disables() {
 fn the_declared_config_folder_wins() {
     let home = scratch("declared");
     let config = home.join("elsewhere");
-    let startup = Startup { home: home.clone(), config_home: Some(config.clone()), data_home: None, system: vec![] };
+    let startup = Startup {
+        home: home.clone(),
+        config_home: Some(config.clone()),
+        data_home: None,
+        system: vec![],
+    };
     startup.set(Path::new("/opt/pacha"), true).unwrap();
     assert!(config.join("autostart/pacha.desktop").exists());
     assert!(!home.join(".config/autostart/pacha.desktop").exists());
@@ -61,8 +74,15 @@ fn the_path_is_escaped() {
 fn installed_target_when_present() {
     let home = scratch("target");
     let startup = startup(&home);
-    assert_eq!(startup.installed_exe(), home.join(".local/share/pacha/pacha"));
-    assert_ne!(startup.target(), startup.installed_exe(), "not installed: the running program");
+    assert_eq!(
+        startup.installed_exe(),
+        home.join(".local/share/pacha/pacha")
+    );
+    assert_ne!(
+        startup.target(),
+        startup.installed_exe(),
+        "not installed: the running program"
+    );
     std::fs::create_dir_all(startup.installed_exe().parent().unwrap()).unwrap();
     std::fs::write(startup.installed_exe(), b"").unwrap();
     assert_eq!(startup.target(), startup.installed_exe());
@@ -76,15 +96,28 @@ fn a_failed_removal_says_so() {
     let error = startup.set(Path::new("/opt/pacha"), false).unwrap_err();
     assert!(error.contains("pacha.desktop"), "{error}");
     let empty = scratch("already-absent");
-    assert!(self::startup(&empty).set(Path::new("/opt/pacha"), false).is_ok());
+    assert!(
+        self::startup(&empty)
+            .set(Path::new("/opt/pacha"), false)
+            .is_ok()
+    );
 }
 
 fn with_package(home: &Path) -> (Startup, PathBuf) {
     let system = home.join("etc-xdg");
     let entry = system.join("autostart/pacha.desktop");
     std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
-    std::fs::write(&entry, "[Desktop Entry]\nType=Application\nName=Pacha\nExec=/usr/bin/pacha\n").unwrap();
-    let startup = Startup { home: home.to_path_buf(), config_home: None, data_home: None, system: vec![home.join("empty"), system] };
+    std::fs::write(
+        &entry,
+        "[Desktop Entry]\nType=Application\nName=Pacha\nExec=/usr/bin/pacha\n",
+    )
+    .unwrap();
+    let startup = Startup {
+        home: home.to_path_buf(),
+        config_home: None,
+        data_home: None,
+        system: vec![home.join("empty"), system],
+    };
     (startup, entry)
 }
 
@@ -93,14 +126,19 @@ fn the_system_entry_means_startup_by_default() {
     let home = scratch("system");
     let (startup, _) = with_package(&home);
     assert!(startup.enabled(), "the package starts the cat at login");
-    assert!(!startup.file().unwrap().exists(), "without writing anything in the home folder");
+    assert!(
+        !startup.file().unwrap().exists(),
+        "without writing anything in the home folder"
+    );
 }
 
 #[test]
 fn unchecking_masks_the_system_entry_for_oneself() {
     let home = scratch("mask");
     let (startup, entry) = with_package(&home);
-    startup.set(Path::new("/usr/bin/pacha"), false).expect("disabled");
+    startup
+        .set(Path::new("/usr/bin/pacha"), false)
+        .expect("disabled");
     let text = std::fs::read_to_string(startup.file().unwrap()).expect("a personal entry masks it");
     assert!(text.contains("Hidden=true"), "{text}");
     assert!(!startup.enabled());
@@ -112,7 +150,9 @@ fn rechecking_removes_the_mask() {
     let home = scratch("recheck");
     let (startup, entry) = with_package(&home);
     startup.set(Path::new("/usr/bin/pacha"), false).unwrap();
-    startup.set(Path::new("/usr/bin/pacha"), true).expect("re-enabled");
+    startup
+        .set(Path::new("/usr/bin/pacha"), true)
+        .expect("re-enabled");
     assert!(!startup.file().unwrap().exists(), "the mask is removed");
     assert!(startup.enabled());
     assert!(entry.exists());
@@ -124,7 +164,10 @@ fn a_personal_entry_disabled_by_gnome_launches_nothing() {
     let startup = startup(&home);
     startup.set(Path::new("/opt/pacha"), true).unwrap();
     let file = startup.file().unwrap();
-    let text = std::fs::read_to_string(&file).unwrap().replace("X-GNOME-Autostart-enabled=true", "X-GNOME-Autostart-enabled=false");
+    let text = std::fs::read_to_string(&file).unwrap().replace(
+        "X-GNOME-Autostart-enabled=true",
+        "X-GNOME-Autostart-enabled=false",
+    );
     std::fs::write(&file, text).unwrap();
     assert!(!startup.enabled());
 }

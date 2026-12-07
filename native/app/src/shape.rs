@@ -13,7 +13,11 @@ pub struct Shaper {
     cleared: Vec<u32>,
 }
 
-fn stale(last: Option<&((u32, u32), Vec<(i16, i16, u16, u16)>)>, size: (u32, u32), outline: &[(i16, i16, u16, u16)]) -> bool {
+fn stale(
+    last: Option<&((u32, u32), Vec<(i16, i16, u16, u16)>)>,
+    size: (u32, u32),
+    outline: &[(i16, i16, u16, u16)],
+) -> bool {
     last.is_none_or(|(known, sent)| *known != size || sent != outline)
 }
 
@@ -23,18 +27,34 @@ impl Shaper {
             return None;
         }
         let (connection, _) = x11rb::connect(None).ok()?;
-        Some(Shaper { connection, last: None, cleared: Vec::new() })
+        Some(Shaper {
+            connection,
+            last: None,
+            cleared: Vec::new(),
+        })
     }
 
     pub fn apply(&mut self, window: u32, size: (u32, u32), pixmap: &Pixmap, extra: &[Rectangle]) {
         let mut rectangles = silhouette(pixmap);
         rectangles.extend_from_slice(extra);
-        let outline: Vec<(i16, i16, u16, u16)> = rectangles.iter().map(|r| (r.x, r.y, r.width, r.height)).collect();
+        let outline: Vec<(i16, i16, u16, u16)> = rectangles
+            .iter()
+            .map(|r| (r.x, r.y, r.width, r.height))
+            .collect();
         if rectangles.is_empty() || !stale(self.last.as_ref(), size, &outline) {
             return;
         }
-        let sent = shape::rectangles(&self.connection, SO::SET, SK::INPUT, ClipOrdering::UNSORTED, window, 0, 0, &rectangles)
-            .is_ok_and(|_| self.connection.flush().is_ok());
+        let sent = shape::rectangles(
+            &self.connection,
+            SO::SET,
+            SK::INPUT,
+            ClipOrdering::UNSORTED,
+            window,
+            0,
+            0,
+            &rectangles,
+        )
+        .is_ok_and(|_| self.connection.flush().is_ok());
         if sent {
             self.last = Some((size, outline));
         }
@@ -44,9 +64,30 @@ impl Shaper {
 impl Shaper {
     pub fn clear_backgrounds(&mut self) -> Vec<u32> {
         use x11rb::protocol::xproto::{AtomEnum, ChangeWindowAttributesAux, ConnectionExt};
-        let Some(root) = self.connection.setup().roots.first().map(|screen| screen.root) else { return Vec::new() };
-        let Some(tree) = self.connection.query_tree(root).ok().and_then(|cookie| cookie.reply().ok()) else { return Vec::new() };
-        let Some(pid_atom) = self.connection.intern_atom(true, b"_NET_WM_PID").ok().and_then(|cookie| cookie.reply().ok()).map(|reply| reply.atom) else {
+        let Some(root) = self
+            .connection
+            .setup()
+            .roots
+            .first()
+            .map(|screen| screen.root)
+        else {
+            return Vec::new();
+        };
+        let Some(tree) = self
+            .connection
+            .query_tree(root)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+        else {
+            return Vec::new();
+        };
+        let Some(pid_atom) = self
+            .connection
+            .intern_atom(true, b"_NET_WM_PID")
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .map(|reply| reply.atom)
+        else {
             return Vec::new();
         };
         self.cleared.retain(|id| tree.children.contains(id));
@@ -55,7 +96,13 @@ impl Shaper {
             .children
             .iter()
             .filter(|id| !self.cleared.contains(id))
-            .map(|&id| (id, self.connection.get_property(false, id, pid_atom, AtomEnum::CARDINAL, 0, 1)))
+            .map(|&id| {
+                (
+                    id,
+                    self.connection
+                        .get_property(false, id, pid_atom, AtomEnum::CARDINAL, 0, 1),
+                )
+            })
             .collect();
         let ours: Vec<u32> = asked
             .into_iter()
@@ -66,9 +113,17 @@ impl Shaper {
             .collect();
         let mut done = Vec::new();
         for id in ours {
-            let depth = self.connection.get_geometry(id).ok().and_then(|cookie| cookie.reply().ok()).map(|geometry| geometry.depth);
+            let depth = self
+                .connection
+                .get_geometry(id)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|geometry| geometry.depth);
             if depth == Some(32)
-                && let Ok(cookie) = self.connection.change_window_attributes(id, &ChangeWindowAttributesAux::new().background_pixel(0))
+                && let Ok(cookie) = self.connection.change_window_attributes(
+                    id,
+                    &ChangeWindowAttributesAux::new().background_pixel(0),
+                )
             {
                 cookie.ignore_error();
                 done.push(id);
@@ -83,9 +138,25 @@ impl Shaper {
 
     pub fn work_areas(&self) -> Vec<(i32, i32, u32, u32)> {
         use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
-        let Some(root) = self.connection.setup().roots.first().map(|screen| screen.root) else { return Vec::new() };
+        let Some(root) = self
+            .connection
+            .setup()
+            .roots
+            .first()
+            .map(|screen| screen.root)
+        else {
+            return Vec::new();
+        };
         let read = |name: &[u8], length: u32| -> Vec<u32> {
-            let Some(atom) = self.connection.intern_atom(true, name).ok().and_then(|cookie| cookie.reply().ok()).map(|reply| reply.atom) else { return Vec::new() };
+            let Some(atom) = self
+                .connection
+                .intern_atom(true, name)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|reply| reply.atom)
+            else {
+                return Vec::new();
+            };
             if atom == 0 {
                 return Vec::new();
             }
@@ -96,13 +167,24 @@ impl Shaper {
                 .and_then(|reply| reply.value32().map(Iterator::collect))
                 .unwrap_or_default()
         };
-        let desktop = read(b"_NET_CURRENT_DESKTOP", 1).first().copied().unwrap_or(0);
+        let desktop = read(b"_NET_CURRENT_DESKTOP", 1)
+            .first()
+            .copied()
+            .unwrap_or(0);
         let quads = |values: &[u32]| -> Vec<(i32, i32, u32, u32)> {
-            values.chunks_exact(4).filter(|quad| quad[2] > 0 && quad[3] > 0).map(|quad| (quad[0] as i32, quad[1] as i32, quad[2], quad[3])).collect()
+            values
+                .chunks_exact(4)
+                .filter(|quad| quad[2] > 0 && quad[3] > 0)
+                .map(|quad| (quad[0] as i32, quad[1] as i32, quad[2], quad[3]))
+                .collect()
         };
         let mut areas = quads(&read(format!("_GTK_WORKAREAS_D{desktop}").as_bytes(), 64));
         let global = read(b"_NET_WORKAREA", 4 * (desktop + 1));
-        areas.extend(quads(global.get(4 * desktop as usize..).unwrap_or_default()).into_iter().take(1));
+        areas.extend(
+            quads(global.get(4 * desktop as usize..).unwrap_or_default())
+                .into_iter()
+                .take(1),
+        );
         areas
     }
 
@@ -110,9 +192,26 @@ impl Shaper {
         if !stale(self.last.as_ref(), size, rects) {
             return;
         }
-        let parts: Vec<Rectangle> = rects.iter().map(|&(x, y, width, height)| Rectangle { x, y, width, height }).collect();
-        let sent = shape::rectangles(&self.connection, SO::SET, SK::INPUT, ClipOrdering::UNSORTED, window, 0, 0, &parts)
-            .is_ok_and(|_| self.connection.flush().is_ok());
+        let parts: Vec<Rectangle> = rects
+            .iter()
+            .map(|&(x, y, width, height)| Rectangle {
+                x,
+                y,
+                width,
+                height,
+            })
+            .collect();
+        let sent = shape::rectangles(
+            &self.connection,
+            SO::SET,
+            SK::INPUT,
+            ClipOrdering::UNSORTED,
+            window,
+            0,
+            0,
+            &parts,
+        )
+        .is_ok_and(|_| self.connection.flush().is_ok());
         if sent {
             self.last = Some((size, rects.to_vec()));
         }
@@ -131,7 +230,10 @@ fn silhouette(pixmap: &Pixmap) -> Vec<Rectangle> {
             let row = &pixels[(y * width) as usize..((y + 1) * width) as usize];
             if let Some(start) = row.iter().position(|pixel| pixel.alpha() > 24) {
                 first = first.min(start as u32);
-                let end = row.iter().rposition(|pixel| pixel.alpha() > 24).unwrap_or(start);
+                let end = row
+                    .iter()
+                    .rposition(|pixel| pixel.alpha() > 24)
+                    .unwrap_or(start);
                 last = last.max(end as u32);
             }
         }
@@ -159,8 +261,14 @@ mod tests {
         let cat = vec![(10, 20, 100, 6)];
         let last = ((167, 173), cat.clone());
         assert!(stale(None, (167, 173), &cat), "never sent");
-        assert!(!stale(Some(&last), (167, 173), &cat), "the same, at the same size");
-        assert!(stale(Some(&last), (167, 173), &[(10, 20, 100, 8)]), "another shape");
+        assert!(
+            !stale(Some(&last), (167, 173), &cat),
+            "the same, at the same size"
+        );
+        assert!(
+            stale(Some(&last), (167, 173), &[(10, 20, 100, 8)]),
+            "another shape"
+        );
         let strip = vec![(0, 0, 1920, 1168)];
         let sent_small = ((167, 173), strip.clone());
         assert!(stale(Some(&sent_small), (1920, 1168), &strip));

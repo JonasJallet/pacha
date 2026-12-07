@@ -23,7 +23,9 @@ impl Cat {
     }
 
     pub fn start(&self, paths: &Paths, version: &str) -> Result<(), String> {
-        self.brain.send("start", json!([paths.to_json(), version])).map(|_| ())
+        self.brain
+            .send("start", json!([paths.to_json(), version]))
+            .map(|_| ())
     }
 
     pub fn stop(&self) -> Result<(), String> {
@@ -37,7 +39,10 @@ impl Cat {
             desk.changes(clock)
         };
         for change in changes {
-            self.brain.send("watchEvent", json!([change.watch, change.name, change.kind]))?;
+            self.brain.send(
+                "watchEvent",
+                json!([change.watch, change.name, change.kind]),
+            )?;
         }
         for _ in 0..50 {
             let due = {

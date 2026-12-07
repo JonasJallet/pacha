@@ -9,8 +9,8 @@ pub mod request;
 pub mod setup;
 pub mod skin;
 pub mod sound;
-pub mod texts;
 pub mod startup;
+pub mod texts;
 
 pub use resvg::tiny_skia;
 
@@ -27,24 +27,60 @@ pub mod builtin {
         ("ja", include_str!("../../../data/languages/ja.json")),
     ];
     pub const PATTERNS: [(&str, &str, &str); 6] = [
-        ("spots", "Spots", include_str!("../../../skins/polite/patterns/spots.svg")),
-        ("plain", "Plain", include_str!("../../../skins/polite/patterns/plain.svg")),
-        ("tabby", "Tabby", include_str!("../../../skins/polite/patterns/tabby.svg")),
-        ("siamese", "Siamese", include_str!("../../../skins/polite/patterns/siamese.svg")),
-        ("tuxedo", "Tuxedo", include_str!("../../../skins/polite/patterns/tuxedo.svg")),
-        ("calico", "Calico", include_str!("../../../skins/polite/patterns/calico.svg")),
+        (
+            "spots",
+            "Spots",
+            include_str!("../../../skins/polite/patterns/spots.svg"),
+        ),
+        (
+            "plain",
+            "Plain",
+            include_str!("../../../skins/polite/patterns/plain.svg"),
+        ),
+        (
+            "tabby",
+            "Tabby",
+            include_str!("../../../skins/polite/patterns/tabby.svg"),
+        ),
+        (
+            "siamese",
+            "Siamese",
+            include_str!("../../../skins/polite/patterns/siamese.svg"),
+        ),
+        (
+            "tuxedo",
+            "Tuxedo",
+            include_str!("../../../skins/polite/patterns/tuxedo.svg"),
+        ),
+        (
+            "calico",
+            "Calico",
+            include_str!("../../../skins/polite/patterns/calico.svg"),
+        ),
     ];
 
     pub const SOUNDS: [(&str, &[u8]); 6] = [
         ("meow", include_bytes!("../../../data/sounds/meow.wav")),
-        ("meowLong", include_bytes!("../../../data/sounds/meowLong.wav")),
-        ("meowDouble", include_bytes!("../../../data/sounds/meowDouble.wav")),
-        ("meowSad", include_bytes!("../../../data/sounds/meowSad.wav")),
+        (
+            "meowLong",
+            include_bytes!("../../../data/sounds/meowLong.wav"),
+        ),
+        (
+            "meowDouble",
+            include_bytes!("../../../data/sounds/meowDouble.wav"),
+        ),
+        (
+            "meowSad",
+            include_bytes!("../../../data/sounds/meowSad.wav"),
+        ),
         ("mrrp", include_bytes!("../../../data/sounds/mrrp.wav")),
         ("purr", include_bytes!("../../../data/sounds/purr.wav")),
     ];
 
     pub fn pattern(id: &str) -> Option<&'static str> {
-        PATTERNS.iter().find(|(known, _, _)| *known == id).map(|(_, _, template)| *template)
+        PATTERNS
+            .iter()
+            .find(|(known, _, _)| *known == id)
+            .map(|(_, _, template)| *template)
     }
 }

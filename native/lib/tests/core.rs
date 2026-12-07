@@ -19,23 +19,38 @@ fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
         let globals = ctx.globals();
         let base = root.to_path_buf();
         let read = move |path: String| -> String {
-            std::fs::read_to_string(base.join(&path)).unwrap_or_else(|error| panic!("{path}: {error}"))
+            std::fs::read_to_string(base.join(&path))
+                .unwrap_or_else(|error| panic!("{path}: {error}"))
         };
         globals.set("__readText", Func::from(read)).unwrap();
         let base = root.to_path_buf();
         let list = move |path: String| -> Vec<String> {
             let mut names: Vec<String> = std::fs::read_dir(base.join(&path))
                 .unwrap_or_else(|error| panic!("{path}: {error}"))
-                .filter_map(|entry| entry.ok().map(|entry| entry.file_name().to_string_lossy().into_owned()))
+                .filter_map(|entry| {
+                    entry
+                        .ok()
+                        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                })
                 .collect();
             names.sort();
             names
         };
         globals.set("__list", Func::from(list)).unwrap();
         let lines = output.clone();
-        globals.set("__out", Func::from(move |line: String| lines.borrow_mut().push(line))).unwrap();
+        globals
+            .set(
+                "__out",
+                Func::from(move |line: String| lines.borrow_mut().push(line)),
+            )
+            .unwrap();
         let exit = code.clone();
-        globals.set("__exit", Func::from(move |value: i32| exit.set(Some(value)))).unwrap();
+        globals
+            .set(
+                "__exit",
+                Func::from(move |value: i32| exit.set(Some(value))),
+            )
+            .unwrap();
         globals.set("__file", file).unwrap();
         ctx.eval::<(), _>(
             r#"
@@ -73,7 +88,11 @@ fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
                     let raised = ctx.catch();
                     match raised.as_exception() {
                         Some(exception) => {
-                            format!("{} {}", exception.message().unwrap_or_default(), exception.stack().unwrap_or_default())
+                            format!(
+                                "{} {}",
+                                exception.message().unwrap_or_default(),
+                                exception.stack().unwrap_or_default()
+                            )
                         }
                         None => format!("{raised:?}"),
                     }
@@ -85,7 +104,10 @@ fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
         }
         let ran: bool = context.with(|ctx| {
             let run: Function = ctx.globals().get("__runDeferred").unwrap();
-            run.call(()).catch(&ctx).map_err(describe).expect("deferred callback")
+            run.call(())
+                .catch(&ctx)
+                .map_err(describe)
+                .expect("deferred callback")
         });
         if !ran && !runtime.is_job_pending() {
             break;
@@ -97,10 +119,15 @@ fn play(root: &Path, file: &str) -> (Option<i32>, Vec<String>, Vec<String>) {
 
 #[test]
 fn the_core_passes_all_its_tests_in_the_embedded_interpreter() {
-    let root = std::path::absolute(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).expect("project root");
+    let root = std::path::absolute(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .expect("project root");
     let mut files: Vec<String> = std::fs::read_dir(root.join("tests/core"))
         .expect("test folder")
-        .filter_map(|entry| entry.ok().map(|entry| entry.file_name().to_string_lossy().into_owned()))
+        .filter_map(|entry| {
+            entry
+                .ok()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        })
         .filter(|name| name.ends_with(".test.js"))
         .collect();
     files.sort();
@@ -112,11 +139,25 @@ fn the_core_passes_all_its_tests_in_the_embedded_interpreter() {
         let started = std::time::Instant::now();
         let (code, lines, job_errors) = play(&root, file);
         let summary = lines.last().cloned().unwrap_or_default();
-        println!("{file}: {summary} ({:.1} s)", started.elapsed().as_secs_f64());
-        let passed: usize = summary.split('/').next().and_then(|count| count.trim().parse().ok()).unwrap_or(0);
+        println!(
+            "{file}: {summary} ({:.1} s)",
+            started.elapsed().as_secs_f64()
+        );
+        let passed: usize = summary
+            .split('/')
+            .next()
+            .and_then(|count| count.trim().parse().ok())
+            .unwrap_or(0);
         total += passed;
-        if code != Some(0) || !job_errors.is_empty() || !summary.contains("tests passed (embedded QuickJS)") {
-            failures.push(format!("{file}: code {code:?}\n{}\n{}", lines.join("\n"), job_errors.join("\n")));
+        if code != Some(0)
+            || !job_errors.is_empty()
+            || !summary.contains("tests passed (embedded QuickJS)")
+        {
+            failures.push(format!(
+                "{file}: code {code:?}\n{}\n{}",
+                lines.join("\n"),
+                job_errors.join("\n")
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));

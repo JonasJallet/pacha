@@ -50,7 +50,9 @@ impl Player {
     }
 
     pub fn set_pose(&mut self, name: &str, now: f64, seconds: f64, ease: Ease) -> bool {
-        let Some(target) = self.model.pose(name) else { return false };
+        let Some(target) = self.model.pose(name) else {
+            return false;
+        };
         let target = target.to_vec();
         self.from = self.base(now);
         self.to = target;
@@ -62,15 +64,25 @@ impl Player {
     }
 
     pub fn play(&mut self, name: &str, now: f64) -> bool {
-        let Some(animation) = self.model.animation(name) else { return false };
+        let Some(animation) = self.model.animation(name) else {
+            return false;
+        };
         if self.model.animations()[animation].looping {
-            if self.active.iter().any(|active| active.animation == animation && active.stop.is_none()) {
+            if self
+                .active
+                .iter()
+                .any(|active| active.animation == animation && active.stop.is_none())
+            {
                 return true;
             }
         } else {
             self.active.retain(|active| active.animation != animation);
         }
-        self.active.push(Active { animation, start: now, stop: None });
+        self.active.push(Active {
+            animation,
+            start: now,
+            stop: None,
+        });
         true
     }
 
@@ -93,9 +105,11 @@ impl Player {
     }
 
     pub fn is_playing(&self, name: &str) -> bool {
-        self.model
-            .animation(name)
-            .is_some_and(|animation| self.active.iter().any(|active| active.animation == animation && active.stop.is_none()))
+        self.model.animation(name).is_some_and(|animation| {
+            self.active
+                .iter()
+                .any(|active| active.animation == animation && active.stop.is_none())
+        })
     }
 
     pub fn prune(&mut self, now: f64) {
@@ -175,10 +189,19 @@ impl Player {
                 let sample = track.curve.sample(at as f32);
                 let value = &mut values[track.part];
                 match track.key {
-                    Key::R | Key::X | Key::Y => value.set(track.key, value.get(track.key) + sample * weight),
+                    Key::R | Key::X | Key::Y => {
+                        value.set(track.key, value.get(track.key) + sample * weight)
+                    }
                     Key::Sx | Key::Sy => {
-                        let factor = if track.curve.is_wave() { 1.0 + sample } else { sample };
-                        value.set(track.key, value.get(track.key) * (1.0 + (factor - 1.0) * weight));
+                        let factor = if track.curve.is_wave() {
+                            1.0 + sample
+                        } else {
+                            sample
+                        };
+                        value.set(
+                            track.key,
+                            value.get(track.key) * (1.0 + (factor - 1.0) * weight),
+                        );
                     }
                     Key::O => value.o += (sample - value.o) * weight,
                 }
@@ -193,5 +216,9 @@ fn share(key: Key, from: f32, to: f32, amount: f32) -> f32 {
         return amount;
     }
     let amount = amount.clamp(0.0, 1.0);
-    if to < from { (amount * 3.0).min(1.0) } else { (amount * 3.0 - 2.0).max(0.0) }
+    if to < from {
+        (amount * 3.0).min(1.0)
+    } else {
+        (amount * 3.0 - 2.0).max(0.0)
+    }
 }

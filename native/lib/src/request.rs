@@ -14,12 +14,19 @@ const MAX_TEXT: usize = 12_000;
 const DENIED: &str = "Denied from the Pacha bubble.";
 
 pub fn new_id() -> String {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_nanos()).unwrap_or(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
     format!("r{}-{nanos}", std::process::id())
 }
 
 pub fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 64 && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 pub fn tag_payload(payload: &str, id: &str) -> Option<String> {
@@ -39,8 +46,14 @@ fn clip_texts(value: &mut Value) -> bool {
             *text = text.chars().take(MAX_TEXT).collect();
             true
         }
-        Value::Array(items) => items.iter_mut().map(clip_texts).fold(false, |any, clipped| any || clipped),
-        Value::Object(fields) => fields.values_mut().map(clip_texts).fold(false, |any, clipped| any || clipped),
+        Value::Array(items) => items
+            .iter_mut()
+            .map(clip_texts)
+            .fold(false, |any, clipped| any || clipped),
+        Value::Object(fields) => fields
+            .values_mut()
+            .map(clip_texts)
+            .fold(false, |any, clipped| any || clipped),
         _ => false,
     }
 }
@@ -50,7 +63,8 @@ fn private_folder(folder: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)).map_err(|error| format!("{}: {error}", folder.display()))?;
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
+            .map_err(|error| format!("{}: {error}", folder.display()))?;
     }
     Ok(())
 }
@@ -61,10 +75,18 @@ pub fn write_reply(runtime: &Path, id: &str, body: &Value) -> Result<(), String>
     }
     let folder = runtime.join(REQUESTS);
     private_folder(&folder)?;
-    write_text(&folder.join(format!("{id}.json")).to_string_lossy(), &body.to_string())
+    write_text(
+        &folder.join(format!("{id}.json")).to_string_lossy(),
+        &body.to_string(),
+    )
 }
 
-pub fn wait_reply(runtime: &Path, id: &str, limit: Duration, alive: impl Fn() -> bool) -> Option<Value> {
+pub fn wait_reply(
+    runtime: &Path,
+    id: &str,
+    limit: Duration,
+    alive: impl Fn() -> bool,
+) -> Option<Value> {
     if !valid_id(id) {
         return None;
     }
@@ -86,7 +108,10 @@ pub fn wait_reply(runtime: &Path, id: &str, limit: Duration, alive: impl Fn() ->
                 return None;
             }
         }
-        std::thread::sleep(POLL.min(limit.saturating_sub(start.elapsed())).max(Duration::from_millis(1)));
+        std::thread::sleep(
+            POLL.min(limit.saturating_sub(start.elapsed()))
+                .max(Duration::from_millis(1)),
+        );
     }
 }
 
@@ -104,7 +129,9 @@ pub fn decision_output(tool_name: &str, tool_input: &Value, reply: &Value) -> Op
         }
         _ => return None,
     };
-    Some(json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}))
+    Some(
+        json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}),
+    )
 }
 
 pub fn wait_limit() -> Duration {

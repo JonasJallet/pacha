@@ -182,21 +182,35 @@ impl Voice {
                     .stderr(Stdio::null())
                     .spawn()
                     .map_err(|error| format!("{}: {error}", reader.name()))?;
-                Ok(Playing { started: Instant::now(), how: How::Process(child) })
+                Ok(Playing {
+                    started: Instant::now(),
+                    how: How::Process(child),
+                })
             }
             Some(Mouth::Memory) => self.from_memory(name),
         }
     }
 
     fn from_memory(&mut self, name: &str) -> Result<Playing, String> {
-        let (_, bytes) = pacha_lib::builtin::SOUNDS.iter().find(|(known, _)| *known == name).ok_or("unknown sound")?;
+        let (_, bytes) = pacha_lib::builtin::SOUNDS
+            .iter()
+            .find(|(known, _)| *known == name)
+            .ok_or("unknown sound")?;
         let length = sound::duration(bytes).ok_or("unreadable sound")?;
         #[cfg(windows)]
         {
-            use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+            use windows_sys::Win32::Media::Audio::{
+                PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT,
+            };
             self.memory_stop();
             let buffer = self.buffer.insert(sound::scaled(bytes, self.volume));
-            let done = unsafe { PlaySoundW(buffer.as_ptr().cast(), std::ptr::null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };
+            let done = unsafe {
+                PlaySoundW(
+                    buffer.as_ptr().cast(),
+                    std::ptr::null_mut(),
+                    SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
+                )
+            };
             if done == 0 {
                 return Err("PlaySound refused the sound".into());
             }
@@ -204,7 +218,10 @@ impl Voice {
         #[cfg(test)]
         self.heard.push(name.to_string());
         let now = Instant::now();
-        Ok(Playing { started: now, how: How::Until(now + length) })
+        Ok(Playing {
+            started: now,
+            how: How::Until(now + length),
+        })
     }
 
     #[cfg(windows)]
@@ -248,7 +265,14 @@ mod tests {
     fn reader(folder: &Path) -> (Reader, PathBuf) {
         let log = folder.join("sounds.log");
         let script = folder.join("player.sh");
-        std::fs::write(&script, format!("#!/bin/sh\necho \"$(basename \"$1\") $2\" >> '{}'\nsleep 0.3\n", log.display())).unwrap();
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho \"$(basename \"$1\") $2\" >> '{}'\nsleep 0.3\n",
+                log.display()
+            ),
+        )
+        .unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         (Reader::Custom(script), log)
@@ -257,23 +281,33 @@ mod tests {
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn serial() -> std::sync::MutexGuard<'static, ()> {
-        SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        SERIAL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn breath() -> Duration {
-        let (_, bytes) = pacha_lib::builtin::SOUNDS.iter().find(|(name, _)| *name == "purr").unwrap();
+        let (_, bytes) = pacha_lib::builtin::SOUNDS
+            .iter()
+            .find(|(name, _)| *name == "purr")
+            .unwrap();
         pacha_lib::sound::duration(bytes).unwrap()
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("pacha-voice-{name}-{}", std::process::id()));
+        let folder =
+            std::env::temp_dir().join(format!("pacha-voice-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         folder
     }
 
     fn lines(log: &Path) -> Vec<String> {
-        std::fs::read_to_string(log).unwrap_or_default().lines().map(String::from).collect()
+        std::fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .map(String::from)
+            .collect()
     }
 
     fn until(voice: &mut Voice, done: impl Fn() -> bool) -> bool {
@@ -324,7 +358,11 @@ mod tests {
         let mut voice = Voice::new(folder.join("sounds"), Some(reader));
         voice.set(true, 50);
         voice.purr();
-        assert!(until(&mut voice, || lines(&log).len() >= 2), "two breaths: {:?}", lines(&log));
+        assert!(
+            until(&mut voice, || lines(&log).len() >= 2),
+            "two breaths: {:?}",
+            lines(&log)
+        );
         assert!(lines(&log).iter().all(|line| line == "purr.wav 0.50"));
         voice.hush();
         let start = Instant::now();
@@ -342,7 +380,10 @@ mod tests {
     fn missing_player_no_panic() {
         let _serial = serial();
         let folder = scratch("absent");
-        let mut voice = Voice::new(folder.join("sounds"), Some(Reader::Custom(PathBuf::from("/nonexistent/player"))));
+        let mut voice = Voice::new(
+            folder.join("sounds"),
+            Some(Reader::Custom(PathBuf::from("/nonexistent/player"))),
+        );
         voice.set(true, 50);
         assert!(voice.play("meow").is_err());
         voice.purr();
@@ -353,7 +394,14 @@ mod tests {
     fn failing(folder: &Path) -> (Reader, PathBuf) {
         let log = folder.join("sounds.log");
         let script = folder.join("failing.sh");
-        std::fs::write(&script, format!("#!/bin/sh\necho \"$(basename \"$1\")\" >> '{}'\nexit 1\n", log.display())).unwrap();
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho \"$(basename \"$1\")\" >> '{}'\nexit 1\n",
+                log.display()
+            ),
+        )
+        .unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         (Reader::Custom(script), log)
@@ -371,7 +419,12 @@ mod tests {
             voice.tick();
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(lines(&log).len(), 1, "a single breath tried: {:?}", lines(&log));
+        assert_eq!(
+            lines(&log).len(),
+            1,
+            "a single breath tried: {:?}",
+            lines(&log)
+        );
         assert_eq!(voice.tick(), None);
     }
 
@@ -381,17 +434,30 @@ mod tests {
         let folder = scratch("stuck");
         let script = folder.join("stuck.sh");
         let pid_file = folder.join("pid");
-        std::fs::write(&script, format!("#!/bin/sh\necho $$ > '{}'\nexec sleep 30\n", pid_file.display())).unwrap();
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho $$ > '{}'\nexec sleep 30\n",
+                pid_file.display()
+            ),
+        )
+        .unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut voice = Voice::new(folder.join("sounds"), Some(Reader::Custom(script)));
         voice.set_limit(Duration::from_millis(300));
         voice.play("meow").unwrap();
         assert!(until(&mut voice, || pid_file.exists()));
-        let pid = std::fs::read_to_string(&pid_file).unwrap().trim().to_string();
+        let pid = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .to_string();
         std::thread::sleep(Duration::from_millis(400));
         assert_eq!(voice.tick(), None, "the stuck player is no longer tracked");
-        assert!(!Path::new(&format!("/proc/{pid}")).exists(), "and it is stopped");
+        assert!(
+            !Path::new(&format!("/proc/{pid}")).exists(),
+            "and it is stopped"
+        );
     }
 
     #[test]
@@ -423,7 +489,11 @@ mod tests {
         assert_eq!(voice.heard(), ["purr", "purr"]);
         voice.set(false, 50);
         std::thread::sleep(breath() + Duration::from_millis(100));
-        assert_eq!(voice.tick(), None, "sounds off: the purr stops at the end of its breath");
+        assert_eq!(
+            voice.tick(),
+            None,
+            "sounds off: the purr stops at the end of its breath"
+        );
     }
 
     #[test]

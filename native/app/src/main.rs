@@ -18,9 +18,9 @@ mod monitors;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod shape;
 mod stage;
-mod yarn;
 mod veil;
 mod voice;
+mod yarn;
 
 use pacha_lib::desk::{Paths, XDG};
 
@@ -58,11 +58,22 @@ fn detach() -> bool {
     if !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal()) {
         return false;
     }
-    let Ok(exe) = std::env::current_exe() else { return false };
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
     let mut command = Command::new(exe);
-    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     unsafe {
-        command.pre_exec(|| if libc::setsid() == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
+        command.pre_exec(|| {
+            if libc::setsid() == -1 {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        });
     }
     command.spawn().is_ok()
 }

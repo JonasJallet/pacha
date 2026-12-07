@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use pacha_lib::request::{decision_output, new_id, tag_payload, valid_id, wait_reply, write_reply, REQUESTS};
+use pacha_lib::request::{
+    REQUESTS, decision_output, new_id, tag_payload, valid_id, wait_reply, write_reply,
+};
 use serde_json::{Value, json};
 
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
@@ -11,7 +13,11 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Scratch {
-        let path = std::env::temp_dir().join(format!("pacha-request-{}-{}", std::process::id(), SERIAL.fetch_add(1, Ordering::SeqCst)));
+        let path = std::env::temp_dir().join(format!(
+            "pacha-request-{}-{}",
+            std::process::id(),
+            SERIAL.fetch_add(1, Ordering::SeqCst)
+        ));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         Scratch(path)
@@ -35,9 +41,15 @@ fn a_reply_round_trip_gives_the_allow_output() {
     assert!(valid_id(&id), "{id}");
     write_reply(&scratch.0, &id, &json!({"decision": "allow"})).unwrap();
     let reply = wait_reply(&scratch.0, &id, Duration::from_secs(2), || true).expect("a reply");
-    assert!(!scratch.0.join(REQUESTS).join(format!("{id}.json")).exists(), "the reply is consumed");
+    assert!(
+        !scratch.0.join(REQUESTS).join(format!("{id}.json")).exists(),
+        "the reply is consumed"
+    );
     let output = decision_output("Bash", &json!({"command": "git push"}), &reply).unwrap();
-    assert_eq!(output, json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}}));
+    assert_eq!(
+        output,
+        json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}})
+    );
 }
 
 #[cfg(unix)]
@@ -46,34 +58,66 @@ fn the_requests_folder_is_private() {
     use std::os::unix::fs::PermissionsExt;
     let scratch = Scratch::new();
     write_reply(&scratch.0, "r1-2", &json!({"decision": "allow"})).unwrap();
-    let mode = std::fs::metadata(scratch.0.join(REQUESTS)).unwrap().permissions().mode() & 0o777;
+    let mode = std::fs::metadata(scratch.0.join(REQUESTS))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
     assert_eq!(mode, 0o700);
 }
 
 #[test]
 fn a_deny_output_interrupts_with_the_message() {
-    let output = decision_output("Bash", &json!({"command": "rm -rf /"}), &json!({"decision": "deny"})).unwrap();
-    assert_eq!(output["hookSpecificOutput"]["decision"],
-        json!({"behavior": "deny", "message": "Denied from the Pacha bubble.", "interrupt": true}));
+    let output = decision_output(
+        "Bash",
+        &json!({"command": "rm -rf /"}),
+        &json!({"decision": "deny"}),
+    )
+    .unwrap();
+    assert_eq!(
+        output["hookSpecificOutput"]["decision"],
+        json!({"behavior": "deny", "message": "Denied from the Pacha bubble.", "interrupt": true})
+    );
 }
 
 #[test]
 fn an_answer_echoes_the_questions_with_the_chosen_label() {
     let input = json!({"questions": questions()});
-    let output = decision_output("AskUserQuestion", &input, &json!({"decision": "answer", "label": "Oui"})).unwrap();
-    assert_eq!(output["hookSpecificOutput"]["decision"], json!({
-        "behavior": "allow",
-        "updatedInput": {"questions": questions(), "answers": {"Je crée salut.txt ?": "Oui"}},
-    }));
-    assert_eq!(decision_output("Bash", &json!({}), &json!({"decision": "answer", "label": "Oui"})), None);
+    let output = decision_output(
+        "AskUserQuestion",
+        &input,
+        &json!({"decision": "answer", "label": "Oui"}),
+    )
+    .unwrap();
+    assert_eq!(
+        output["hookSpecificOutput"]["decision"],
+        json!({
+            "behavior": "allow",
+            "updatedInput": {"questions": questions(), "answers": {"Je crée salut.txt ?": "Oui"}},
+        })
+    );
+    assert_eq!(
+        decision_output(
+            "Bash",
+            &json!({}),
+            &json!({"decision": "answer", "label": "Oui"})
+        ),
+        None
+    );
 }
 
 #[test]
 fn gone_gives_no_output() {
     let scratch = Scratch::new();
     write_reply(&scratch.0, "r1-3", &json!({"decision": "gone"})).unwrap();
-    assert_eq!(wait_reply(&scratch.0, "r1-3", Duration::from_secs(2), || true), None);
-    assert_eq!(decision_output("Bash", &json!({}), &json!({"decision": "gone"})), None);
+    assert_eq!(
+        wait_reply(&scratch.0, "r1-3", Duration::from_secs(2), || true),
+        None
+    );
+    assert_eq!(
+        decision_output("Bash", &json!({}), &json!({"decision": "gone"})),
+        None
+    );
 }
 
 #[test]
@@ -81,7 +125,10 @@ fn an_invalid_id_is_refused() {
     let scratch = Scratch::new();
     for id in ["", "../escape", "R1", "a/b", &"x".repeat(65)] {
         assert!(!valid_id(id), "{id}");
-        assert!(write_reply(&scratch.0, id, &json!({"decision": "allow"})).is_err(), "{id}");
+        assert!(
+            write_reply(&scratch.0, id, &json!({"decision": "allow"})).is_err(),
+            "{id}"
+        );
     }
 }
 
@@ -89,31 +136,64 @@ fn an_invalid_id_is_refused() {
 fn waiting_stops_when_the_cat_is_gone() {
     let scratch = Scratch::new();
     let start = Instant::now();
-    assert_eq!(wait_reply(&scratch.0, "r1-4", Duration::from_secs(30), || false), None);
-    assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    assert_eq!(
+        wait_reply(&scratch.0, "r1-4", Duration::from_secs(30), || false),
+        None
+    );
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        start.elapsed()
+    );
 }
 
 #[test]
 fn waiting_stops_at_the_limit() {
     let scratch = Scratch::new();
     let start = Instant::now();
-    assert_eq!(wait_reply(&scratch.0, "r1-5", Duration::from_millis(300), || true), None);
+    assert_eq!(
+        wait_reply(&scratch.0, "r1-5", Duration::from_millis(300), || true),
+        None
+    );
     let waited = start.elapsed();
-    assert!(waited >= Duration::from_millis(300) && waited < Duration::from_secs(2), "{waited:?}");
+    assert!(
+        waited >= Duration::from_millis(300) && waited < Duration::from_secs(2),
+        "{waited:?}"
+    );
 }
 
 #[test]
 fn a_payload_is_tagged_and_its_long_texts_clipped() {
-    let payload = json!({"session_id": "s", "hook_event_name": "PermissionRequest", "tool_name": "Write",
-        "tool_input": {"file_path": "/tmp/a", "content": "x".repeat(50_000)}}).to_string();
+    let payload =
+        json!({"session_id": "s", "hook_event_name": "PermissionRequest", "tool_name": "Write",
+        "tool_input": {"file_path": "/tmp/a", "content": "x".repeat(50_000)}})
+        .to_string();
     let text = tag_payload(&payload, "r1-6").unwrap();
-    assert!(text.starts_with("{\"pacha_request\":\"r1-6\""), "the id comes first: {}", &text[..40]);
+    assert!(
+        text.starts_with("{\"pacha_request\":\"r1-6\""),
+        "the id comes first: {}",
+        &text[..40]
+    );
     let tagged: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(tagged["pacha_request"], "r1-6");
     assert_eq!(tagged["pacha_clipped"], true);
-    assert_eq!(tagged["tool_input"]["content"].as_str().unwrap().chars().count(), 12_000);
+    assert_eq!(
+        tagged["tool_input"]["content"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count(),
+        12_000
+    );
     assert_eq!(tagged["tool_input"]["file_path"], "/tmp/a");
-    let small: Value = serde_json::from_str(&tag_payload(&json!({"tool_input": {"command": "ls"}}).to_string(), "r1-9").unwrap()).unwrap();
+    let small: Value = serde_json::from_str(
+        &tag_payload(
+            &json!({"tool_input": {"command": "ls"}}).to_string(),
+            "r1-9",
+        )
+        .unwrap(),
+    )
+    .unwrap();
     assert!(small.get("pacha_clipped").is_none(), "{small}");
     assert_eq!(tag_payload("[1, 2]", "r1-7"), None);
     assert_eq!(tag_payload("not json", "r1-8"), None);
