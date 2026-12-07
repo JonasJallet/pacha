@@ -1,5 +1,6 @@
 use pacha_core::js;
-use pacha_core::settings::{merge_phrases, merge_settings};
+use pacha_core::settings::{Phrases, Settings, merge_phrases, merge_settings};
+use pacha_core::time::Millis;
 use serde_json::{Map, Value, json};
 
 #[expect(
@@ -183,4 +184,87 @@ fn a_phrase_group_named_proto_is_never_an_own_key() {
     let base = phrases();
     let merged = merge_phrases(&base, &json!({"__proto__": {"kept": "y"}}));
     assert_eq!(merged, base);
+}
+
+#[test]
+fn the_shipped_settings_read_as_engine_settings() {
+    let settings = Settings::read(&defaults()).unwrap();
+    assert_eq!(settings.tone, "polite");
+    assert_eq!(settings.settle_ms, Millis(700));
+    assert_eq!(settings.bubble_ms_per_char, Millis(45));
+    assert_eq!(settings.forgotten_ms, Millis(21_600_000));
+    assert_eq!(settings.remind.permission, Vec::<Millis>::new());
+    assert_eq!(settings.quota_steps.five_hour, vec![50.0, 75.0, 90.0]);
+    assert_eq!(settings.context_steps, vec![70.0, 85.0, 95.0]);
+}
+
+#[test]
+fn settings_missing_a_duration_do_not_read() {
+    let mut map = defaults();
+    map.remove("settleMs");
+    assert_eq!(Settings::read(&map), None);
+    let mut map = defaults();
+    map.insert("gapMs".to_owned(), json!("1200"));
+    assert_eq!(Settings::read(&map), None);
+}
+
+#[test]
+fn settings_read_decimals_and_missing_lists() {
+    let mut map = defaults();
+    map.insert("settleMs".to_owned(), json!(700.0));
+    map.insert("remind".to_owned(), json!({"permission": [120_000.0]}));
+    map.remove("contextSteps");
+    let settings = Settings::read(&map).unwrap();
+    assert_eq!(settings.settle_ms, Millis(700));
+    assert_eq!(settings.remind.permission, vec![Millis(120_000)]);
+    assert_eq!(settings.remind.question, Vec::<Millis>::new());
+    assert_eq!(settings.context_steps, Vec::<f64>::new());
+}
+
+#[test]
+fn phrases_keep_their_texts_as_lists_without_empty_ones() {
+    let read = Phrases::read(
+        json!({
+            "polite": {"one": "Hello", "many": ["A", "", 3, "B"], "none": [""], "blank": ""},
+            "labels": {"busy": "works", "empty": "", "odd": 3},
+            "reasons": {"unknown": "?"},
+            "buttons": {"later": ""},
+            "broken": "text"
+        })
+        .as_object()
+        .unwrap(),
+    );
+    assert_eq!(read.texts("polite", "one"), Some(&["Hello".to_owned()][..]));
+    assert_eq!(
+        read.texts("polite", "many"),
+        Some(&["A".to_owned(), "B".to_owned()][..])
+    );
+    assert_eq!(read.texts("polite", "none"), None);
+    assert_eq!(read.texts("polite", "blank"), None);
+    assert_eq!(read.texts("broken", "x"), None);
+    assert_eq!(read.label("busy"), Some("works"));
+    assert_eq!(read.label("empty"), Some(""));
+    assert_eq!(read.label("odd"), None);
+    assert_eq!(read.reason("unknown"), Some("?"));
+    assert_eq!(read.button("later"), Some(""));
+}
+
+#[test]
+fn a_plain_group_also_serves_as_a_tone() {
+    let read = Phrases::read(json!({"labels": {"test": "Works."}}).as_object().unwrap());
+    assert_eq!(
+        read.texts("labels", "test"),
+        Some(&["Works.".to_owned()][..])
+    );
+}
+
+#[test]
+fn the_shipped_french_phrases_read() {
+    let read = Phrases::read(&phrases());
+    assert_eq!(read.label("busy"), Some("travaille"));
+    assert!(read.texts("polite", "test").is_some());
+    assert_eq!(
+        read.texts("sober", "test"),
+        Some(&["Essai réussi.".to_owned()][..])
+    );
 }

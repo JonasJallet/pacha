@@ -1,5 +1,26 @@
 use serde_json::{Number, Value};
 
+pub fn present(text: Option<&str>) -> Option<&str> {
+    text.filter(|text| !text.is_empty())
+}
+
+pub fn serialize_number<S: serde::Serializer>(
+    value: &f64,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&number(*value), serializer)
+}
+
+pub fn serialize_optional_number<S: serde::Serializer>(
+    value: &Option<f64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match value {
+        Some(value) => serialize_number(value, serializer),
+        None => serializer.serialize_none(),
+    }
+}
+
 pub fn is_space(c: char) -> bool {
     matches!(
         c,
@@ -551,6 +572,38 @@ mod tests {
         assert_eq!(
             stringify(&json!("\u{8}\u{c}\u{b}\u{0}\u{1f}")),
             "\"\\b\\f\\u000b\\u0000\\u001f\""
+        );
+    }
+
+    #[test]
+    fn present_treats_an_empty_text_as_absent() {
+        assert_eq!(present(Some("a")), Some("a"));
+        assert_eq!(present(Some("")), None);
+        assert_eq!(present(None), None);
+    }
+
+    #[test]
+    fn numbers_are_serialized_like_javascript() {
+        #[derive(serde::Serialize)]
+        struct Probe {
+            #[serde(serialize_with = "serialize_number")]
+            whole: f64,
+            #[serde(serialize_with = "serialize_number")]
+            half: f64,
+            #[serde(serialize_with = "serialize_optional_number")]
+            zero: Option<f64>,
+            #[serde(serialize_with = "serialize_optional_number")]
+            none: Option<f64>,
+        }
+        let probe = Probe {
+            whole: 144.0,
+            half: 1.5,
+            zero: Some(-0.0),
+            none: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&probe).unwrap(),
+            r#"{"whole":144,"half":1.5,"zero":0,"none":null}"#
         );
     }
 }

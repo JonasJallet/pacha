@@ -1,5 +1,7 @@
 use crate::js;
+use crate::time::Millis;
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 const DAY: f64 = 86_400_000.0;
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
@@ -131,4 +133,178 @@ pub fn merge_phrases(base: &Map<String, Value>, user: &Value) -> Map<String, Val
         }
     }
     merged
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Remind {
+    pub permission: Vec<Millis>,
+    pub question: Vec<Millis>,
+    pub failed: Vec<Millis>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuotaSteps {
+    pub five_hour: Vec<f64>,
+    pub seven_day: Vec<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    pub tone: String,
+    pub settle_ms: Millis,
+    pub gap_ms: Millis,
+    pub bubble_ms: Millis,
+    pub bubble_ms_per_char: Millis,
+    pub bubble_max_ms: Millis,
+    pub sticky_max_ms: Millis,
+    pub request_wait_ms: Millis,
+    pub decision_result_ms: Millis,
+    pub stale_ms: Millis,
+    pub done_rest_ms: Millis,
+    pub forgotten_ms: Millis,
+    pub forgotten_gap_ms: Millis,
+    pub remind: Remind,
+    pub quota_steps: QuotaSteps,
+    pub quota_high: f64,
+    pub context_steps: Vec<f64>,
+    pub context_high: f64,
+}
+
+fn number_list(parent: &Map<String, Value>, key: &str) -> Option<Vec<f64>> {
+    match parent.get(key) {
+        None => Some(Vec::new()),
+        Some(value) => value.as_array()?.iter().map(Value::as_f64).collect(),
+    }
+}
+
+fn duration_list(parent: &Map<String, Value>, key: &str) -> Option<Vec<Millis>> {
+    Some(
+        number_list(parent, key)?
+            .into_iter()
+            .map(Millis::from_f64)
+            .collect(),
+    )
+}
+
+fn group<'a>(merged: &'a Map<String, Value>, key: &str) -> Option<&'a Map<String, Value>> {
+    match merged.get(key) {
+        None => Some(empty_map()),
+        Some(value) => value.as_object(),
+    }
+}
+
+fn empty_map() -> &'static Map<String, Value> {
+    static EMPTY: std::sync::OnceLock<Map<String, Value>> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(Map::new)
+}
+
+impl Settings {
+    pub fn read(merged: &Map<String, Value>) -> Option<Settings> {
+        let duration = |key: &str| merged.get(key)?.as_f64().map(Millis::from_f64);
+        let remind = group(merged, "remind")?;
+        let quota_steps = group(merged, "quotaSteps")?;
+        Some(Settings {
+            tone: merged.get("tone")?.as_str()?.to_owned(),
+            settle_ms: duration("settleMs")?,
+            gap_ms: duration("gapMs")?,
+            bubble_ms: duration("bubbleMs")?,
+            bubble_ms_per_char: duration("bubbleMsPerChar")?,
+            bubble_max_ms: duration("bubbleMaxMs")?,
+            sticky_max_ms: duration("stickyMaxMs")?,
+            request_wait_ms: duration("requestWaitMs")?,
+            decision_result_ms: duration("decisionResultMs")?,
+            stale_ms: duration("staleMs")?,
+            done_rest_ms: duration("doneRestMs")?,
+            forgotten_ms: duration("forgottenMs")?,
+            forgotten_gap_ms: duration("forgottenGapMs")?,
+            remind: Remind {
+                permission: duration_list(remind, "permission")?,
+                question: duration_list(remind, "question")?,
+                failed: duration_list(remind, "failed")?,
+            },
+            quota_steps: QuotaSteps {
+                five_hour: number_list(quota_steps, "fiveHour")?,
+                seven_day: number_list(quota_steps, "sevenDay")?,
+            },
+            quota_high: merged.get("quotaHigh")?.as_f64()?,
+            context_steps: number_list(merged, "contextSteps")?,
+            context_high: merged.get("contextHigh")?.as_f64()?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Phrases {
+    groups: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    labels: BTreeMap<String, String>,
+    reasons: BTreeMap<String, String>,
+    buttons: BTreeMap<String, String>,
+}
+
+fn texts_of(value: &Value) -> Vec<String> {
+    match value {
+        Value::String(text) => vec![text.clone()],
+        Value::Array(items) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    }
+    .into_iter()
+    .filter(|text| !text.is_empty())
+    .collect()
+}
+
+fn strings_of(phrases: &Map<String, Value>, group: &str) -> BTreeMap<String, String> {
+    phrases
+        .get(group)
+        .and_then(Value::as_object)
+        .map_or_default(|entries| {
+            entries
+                .iter()
+                .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
+                .collect()
+        })
+}
+
+impl Phrases {
+    pub fn read(phrases: &Map<String, Value>) -> Phrases {
+        let groups = phrases
+            .iter()
+            .filter_map(|(name, entries)| {
+                let entries = entries
+                    .as_object()?
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        let texts = texts_of(value);
+                        (!texts.is_empty()).then(|| (key.clone(), texts))
+                    })
+                    .collect();
+                Some((name.clone(), entries))
+            })
+            .collect();
+        Phrases {
+            groups,
+            labels: strings_of(phrases, "labels"),
+            reasons: strings_of(phrases, "reasons"),
+            buttons: strings_of(phrases, "buttons"),
+        }
+    }
+
+    pub fn texts(&self, group: &str, key: &str) -> Option<&[String]> {
+        self.groups.get(group)?.get(key).map(Vec::as_slice)
+    }
+
+    pub fn label(&self, key: &str) -> Option<&str> {
+        self.labels.get(key).map(String::as_str)
+    }
+
+    pub fn reason(&self, key: &str) -> Option<&str> {
+        self.reasons.get(key).map(String::as_str)
+    }
+
+    pub fn button(&self, key: &str) -> Option<&str> {
+        self.buttons.get(key).map(String::as_str)
+    }
 }
