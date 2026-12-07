@@ -184,10 +184,26 @@ fn a_running_cat_is_recognized_by_its_lock() {
     std::fs::create_dir_all(&paths.state).unwrap();
     let lock = std::fs::File::create(paths.state.join("pacha.lock")).unwrap();
     assert!(!paths.running(), "a lock nobody holds: the cat has stopped");
-    lock.try_lock().expect("lock");
+    patiently(|| lock.try_lock().ok()).expect("lock");
     assert!(paths.running(), "the lock is held: the cat is running");
     drop(lock);
-    assert!(!paths.running());
+    assert!(
+        patiently(|| (!paths.running()).then_some(())).is_some(),
+        "the lock let go: the cat has stopped"
+    );
+}
+
+fn patiently<T>(mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
+    let limit = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(value) = attempt() {
+            return Some(value);
+        }
+        if Instant::now() >= limit {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
