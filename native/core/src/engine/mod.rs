@@ -20,11 +20,11 @@ use std::collections::BTreeMap;
 
 const JOURNAL_MAX: usize = 200;
 
-#[derive(Default)]
 struct Env {
     quiet: bool,
     discreet: bool,
     sick: bool,
+    close: BubbleClose,
 }
 
 #[derive(Default)]
@@ -41,6 +41,8 @@ struct Shown {
     session_id: Option<String>,
     priority: u8,
     hide_at: Option<Millis>,
+    duration: Option<Millis>,
+    hovered: bool,
 }
 
 #[derive(Default)]
@@ -65,6 +67,7 @@ pub struct Engine {
     ended: Vec<(String, Millis)>,
     shown: Option<Shown>,
     hidden_at: Option<Millis>,
+    last_forgotten_at: Option<Millis>,
     attention_peak: u32,
     replaying: bool,
     replay_changed: Vec<String>,
@@ -85,11 +88,17 @@ impl Engine {
             effects: Vec::new(),
             journal: Vec::new(),
             counters: Counters::default(),
-            env: Env::default(),
+            env: Env {
+                quiet: false,
+                discreet: false,
+                sick: false,
+                close: BubbleClose::Auto,
+            },
             nicknames: BTreeMap::new(),
             ended: Vec::new(),
             shown: None,
             hidden_at: None,
+            last_forgotten_at: None,
             attention_peak: 0,
             replaying: false,
             replay_changed: Vec::new(),
@@ -127,7 +136,8 @@ impl Engine {
             }
             Action::BubbleClosed => self.bubble_closed(at),
             Action::Pet => self.pet(at),
-            Action::Decide { .. } | Action::Answer { .. } | Action::BubbleHover { .. } => {}
+            Action::BubbleHover { on } => self.hover(*on, at),
+            Action::Decide { .. } | Action::Answer { .. } => {}
         }
         self.evaluate(at);
     }
@@ -176,6 +186,7 @@ impl Engine {
 
     fn evaluate(&mut self, at: Millis) {
         self.now = at;
+        let mut forgotten = false;
         for id in self.ids() {
             if let Some(session) = find_mut(&mut self.sessions, &id)
                 && session.state == SessionState::Done
@@ -201,6 +212,30 @@ impl Engine {
                     why: "unconfirmed wait",
                 });
             }
+            if let Some(session) = find(&self.sessions, &id)
+                && session.state == SessionState::Idle
+                && !session.forgotten_announced
+                && at >= session.since + self.settings.forgotten_ms
+            {
+                forgotten = true;
+            }
+        }
+        if forgotten
+            && !self.env.quiet
+            && !self.notices.iter().any(|notice| notice.key == "forgotten")
+            && !self.replaying
+        {
+            let soonest = at + self.settings.settle_ms;
+            let due = self.last_forgotten_at.map_or(soonest, |last| {
+                soonest.max(last + self.settings.forgotten_gap_ms)
+            });
+            self.add_notice(
+                "forgotten".to_owned(),
+                NoticeKind::Forgotten,
+                due,
+                at,
+                NoticeData::default(),
+            );
         }
         if self
             .shown

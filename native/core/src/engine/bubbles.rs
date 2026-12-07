@@ -1,7 +1,7 @@
 use super::{
-    Bubble, BubbleKind, Choice, ChoiceAction, Command, Effect, Engine, Entry, EnvironmentChange,
-    Mood, Notice, NoticeData, NoticeKind, SessionState, Shown, announced, attention_key,
-    attention_mood, find, find_mut, waits,
+    Bubble, BubbleClose, BubbleKind, Choice, ChoiceAction, Command, Effect, Engine, Entry,
+    EnvironmentChange, Mood, Notice, NoticeData, NoticeKind, SessionState, Shown, announced,
+    attention_key, attention_mood, find, find_mut, waits,
 };
 use crate::js::{present, utf16_len};
 use crate::settings::Remind;
@@ -99,6 +99,9 @@ impl Engine {
         if let Some(sick) = change.sick {
             self.env.sick = sick;
         }
+        if let Some(close) = change.close {
+            self.env.close = close;
+        }
         if !was_quiet && self.env.quiet {
             for id in self.ids() {
                 self.release(&id);
@@ -170,6 +173,17 @@ impl Engine {
         }
     }
 
+    pub(super) fn hover(&mut self, on: bool, at: Millis) {
+        if let Some(shown) = &mut self.shown {
+            shown.hovered = on;
+            shown.hide_at = if on {
+                None
+            } else {
+                shown.duration.map(|duration| at + duration)
+            };
+        }
+    }
+
     pub(super) fn hide(&mut self, at: Millis) {
         if let Some(shown) = self.shown.take() {
             self.effects.push(Effect::HideBubble { id: shown.id });
@@ -217,7 +231,7 @@ impl Engine {
                 .then(a.sequence.cmp(&b.sequence))
         });
         if let Some(shown) = &self.shown {
-            let yields = shown.hide_at.is_none();
+            let yields = shown.hide_at.is_none() && !shown.hovered;
             let outranked = due
                 .first()
                 .is_some_and(|best| attention(best.kind) && best.priority > shown.priority);
@@ -273,7 +287,7 @@ impl Engine {
             NoticeKind::Failed => self.compose_wait(notice, id?, BubbleKind::Failed, at),
             NoticeKind::Done => self.compose_done(id?),
             NoticeKind::Suspended => self.compose_suspended(id?),
-            NoticeKind::Forgotten => None,
+            NoticeKind::Forgotten => self.compose_forgotten(at),
             NoticeKind::Hookup
             | NoticeKind::Say
             | NoticeKind::Test
@@ -413,6 +427,55 @@ impl Engine {
         })
     }
 
+    fn compose_forgotten(&mut self, at: Millis) -> Option<Content> {
+        let forgotten_ms = self.settings.forgotten_ms;
+        let mut idle = Vec::new();
+        for candidate in &mut self.sessions {
+            if candidate.state == SessionState::Idle
+                && !candidate.forgotten_announced
+                && at >= candidate.since + forgotten_ms
+            {
+                candidate.forgotten_announced = true;
+                idle.push(candidate.id.clone());
+            }
+        }
+        if idle.is_empty() {
+            return None;
+        }
+        self.last_forgotten_at = Some(at);
+        if let [id] = idle.as_slice() {
+            let session = find(&self.sessions, id)?;
+            let name = self.name(session);
+            let duration = format_duration(at - session.since, &self.format);
+            let line = self.phrase("forgotten", &[("name", &name), ("duration", &duration)]);
+            return Some(Content {
+                kind: BubbleKind::Forgotten,
+                stage: 0,
+                session_id: Some(id.clone()),
+                lines: vec![line],
+                mood: Mood::Calm,
+                sticky: false,
+                actions: false,
+                choices: None,
+                merged: None,
+            });
+        }
+        let count = idle.len().to_string();
+        let duration = format_duration(forgotten_ms, &self.format);
+        let line = self.phrase("forgottenMany", &[("n", &count), ("duration", &duration)]);
+        Some(Content {
+            kind: BubbleKind::ForgottenMany,
+            stage: 0,
+            session_id: None,
+            lines: vec![line],
+            mood: Mood::Calm,
+            sticky: false,
+            actions: false,
+            choices: None,
+            merged: None,
+        })
+    }
+
     fn compose_suspended(&mut self, id: &str) -> Option<Content> {
         let session = find(&self.sessions, id)?;
         if !session.suspended {
@@ -463,16 +526,8 @@ impl Engine {
     }
 
     fn show(&mut self, key: &str, priority: u8, content: Content, at: Millis) {
-        let settings = &self.settings;
-        let length = i64::try_from(utf16_len(&content.lines.join(" "))).unwrap_or(i64::MAX);
-        let duration = if content.sticky {
-            settings.sticky_max_ms
-        } else {
-            settings.bubble_max_ms.min(
-                settings.bubble_ms + Millis(settings.bubble_ms_per_char.0.saturating_mul(length)),
-            )
-        };
-        let hide_at = Some(at + duration);
+        let duration = self.duration(&content);
+        let hide_at = duration.map(|duration| at + duration);
         self.bubble_id = self.bubble_id.saturating_add(1);
         let id = self.bubble_id;
         self.effects.push(Effect::Bubble(Bubble {
@@ -494,6 +549,8 @@ impl Engine {
             session_id: content.session_id.clone(),
             priority,
             hide_at,
+            duration,
+            hovered: false,
         });
         self.counters.bubbles_shown = self.counters.bubbles_shown.saturating_add(1);
         self.log(Entry::Bubble {
@@ -510,6 +567,22 @@ impl Engine {
             self.remind_later(key, at);
         } else {
             self.retire(content.merged.unwrap_or_else(|| vec![key.to_owned()]));
+        }
+    }
+
+    fn duration(&self, content: &Content) -> Option<Millis> {
+        let settings = &self.settings;
+        match self.env.close {
+            BubbleClose::Never => None,
+            BubbleClose::After(close) => Some(close),
+            BubbleClose::Auto if content.sticky => Some(settings.sticky_max_ms),
+            BubbleClose::Auto => {
+                let length = i64::try_from(utf16_len(&content.lines.join(" "))).unwrap_or(i64::MAX);
+                Some(settings.bubble_max_ms.min(
+                    settings.bubble_ms
+                        + Millis(settings.bubble_ms_per_char.0.saturating_mul(length)),
+                ))
+            }
         }
     }
 

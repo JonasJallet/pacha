@@ -1,13 +1,17 @@
 use super::{
     A, B, C, T0, advance, bubbles, hidden, hook, new_engine, record, reminders, settings, stamp,
 };
+use crate::settings::phrases;
 use pacha_core::engine::{
-    Action, Bubble, BubbleKind, Command, Entry, EnvironmentChange, NoticeKind,
+    Action, Badge, BadgeTone, Bubble, BubbleClose, BubbleKind, Command, Effect, Engine, Entry,
+    EnvironmentChange, NoticeKind,
 };
 use pacha_core::js;
 use pacha_core::reader::{HookEvent, RegistryEntry};
+use pacha_core::settings::Phrases;
+use pacha_core::text::Format;
 use pacha_core::time::Millis;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn permission(session_id: &str) -> HookEvent {
     HookEvent {
@@ -37,6 +41,49 @@ fn quiet(on: bool) -> EnvironmentChange {
         quiet: Some(on),
         ..EnvironmentChange::default()
     }
+}
+
+fn bash(session_id: &str, command: &str) -> HookEvent {
+    HookEvent {
+        tool: Some("Bash".to_owned()),
+        tool_detail: command.to_owned(),
+        ..hook(session_id, "PermissionRequest")
+    }
+}
+
+fn waiting(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
+    RegistryEntry {
+        status: Some("waiting".to_owned()),
+        waiting_for: Some("dialog open".to_owned()),
+        status_updated_at: Some(stamp(at)),
+        ..record(session_id, pid)
+    }
+}
+
+fn idle(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
+    RegistryEntry {
+        status: Some("idle".to_owned()),
+        status_updated_at: Some(stamp(at)),
+        ..record(session_id, pid)
+    }
+}
+
+fn close(close: BubbleClose) -> EnvironmentChange {
+    EnvironmentChange {
+        close: Some(close),
+        ..EnvironmentChange::default()
+    }
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "an end of turn that shows no bubble is a mistake the test reports"
+)]
+fn shown_done(engine: &mut Engine) -> (Bubble, Millis) {
+    let at = T0 + settings(json!({})).settle_ms;
+    engine.hook_event(&stop(A, "Done."), T0);
+    let bubble = bubbles(&advance(engine, at))[0].clone();
+    (bubble, at)
 }
 
 #[test]
@@ -515,6 +562,403 @@ fn the_counters_follow_the_events_received_and_the_bubbles_shown() {
 }
 
 #[test]
+fn with_nothing_to_do_the_engine_has_no_deadline() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&hook(A, "UserPromptSubmit"), T0);
+    engine.drain_effects();
+    assert_eq!(engine.next_deadline(), None);
+}
+
+#[test]
+fn turning_on_discreet_mode_removes_the_current_bubble_which_quotes_the_session() {
+    let settle = settings(json!({})).settle_ms;
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&permission(A), T0);
+    let bubble = bubbles(&advance(&mut engine, T0 + settle))[0].clone();
+    engine.set_environment(
+        &EnvironmentChange {
+            discreet: Some(true),
+            ..EnvironmentChange::default()
+        },
+        T0 + Millis(2000),
+    );
+    assert_eq!(hidden(&engine.drain_effects()), [bubble.id]);
+}
+
+#[test]
+fn in_quiet_mode_a_session_idle_for_a_long_time_does_not_keep_the_engine_running() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&quiet(true), T0);
+    engine.registry_record(&idle(A, 111, T0 - Millis(8 * 3_600_000)), T0);
+    engine.drain_effects();
+    let mut wakeups = 0;
+    while let Some(next) = engine.next_deadline()
+        && next <= T0 + Millis(3_600_000)
+        && wakeups < 50
+    {
+        engine.tick(next);
+        wakeups += 1;
+    }
+    assert!(wakeups <= 2, "{wakeups} wakeups in one hour");
+}
+
+#[test]
+fn when_quiet_mode_ends_sessions_idle_for_a_long_time_are_reported() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&quiet(true), T0);
+    engine.registry_record(&idle(A, 111, T0 - Millis(8 * 3_600_000)), T0);
+    advance(&mut engine, T0 + Millis(60_000));
+    engine.set_environment(&quiet(false), T0 + Millis(60_000));
+    let kinds: Vec<BubbleKind> = bubbles(&advance(&mut engine, T0 + Millis(70_000)))
+        .iter()
+        .map(|bubble| bubble.kind)
+        .collect();
+    assert_eq!(kinds, [BubbleKind::Forgotten]);
+}
+
+#[test]
+fn a_second_permission_request_in_the_same_turn_is_announced_even_after_seen() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&bash(A, "npm test"), T0);
+    advance(&mut engine, T0 + Millis(2000));
+    engine.action(
+        &Action::Seen {
+            session_id: A.to_owned(),
+        },
+        T0 + Millis(3000),
+    );
+    engine.hook_event(&bash(A, "git push --force"), T0 + Millis(30_000));
+    let shown = bubbles(&advance(&mut engine, T0 + Millis(40_000)));
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].lines[1], "« Bash : git push --force »");
+    assert_eq!(
+        engine.view(T0 + Millis(40_000)).badge,
+        Some(Badge {
+            count: 1,
+            tone: BadgeTone::Urgent
+        })
+    );
+}
+
+#[test]
+fn the_same_permission_request_repeated_later_counts_as_a_new_request() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&permission(A), T0);
+    advance(&mut engine, T0 + Millis(2000));
+    engine.action(
+        &Action::Seen {
+            session_id: A.to_owned(),
+        },
+        T0 + Millis(3000),
+    );
+    engine.hook_event(&permission(A), T0 + Millis(30_000));
+    assert_eq!(bubbles(&advance(&mut engine, T0 + Millis(40_000))).len(), 1);
+}
+
+#[test]
+fn a_second_permission_request_keeps_the_registry_confirmation_for_its_reminders() {
+    let first_reminder = settings(reminders()).remind.permission[0];
+    let mut engine = new_engine(reminders());
+    engine.hook_event(&bash(A, "npm test"), T0);
+    engine.registry_record(&waiting(A, 111, T0 + Millis(10)), T0 + Millis(10));
+    advance(&mut engine, T0 + Millis(2000));
+    engine.hook_event(&bash(A, "git push"), T0 + Millis(30_000));
+    let shown = bubbles(&advance(
+        &mut engine,
+        T0 + Millis(30_000) + first_reminder + Millis(2000),
+    ));
+    let stages: Vec<u32> = shown.iter().map(|bubble| bubble.stage).collect();
+    assert_eq!(stages, [0, 1]);
+}
+
+#[test]
+fn an_event_arriving_after_its_session_ended_does_not_bring_it_back() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&hook(A, "UserPromptSubmit"), T0);
+    engine.hook_event(
+        &HookEvent {
+            reason: Some("other".to_owned()),
+            ..hook(A, "SessionEnd")
+        },
+        T0 + Millis(1000),
+    );
+    engine.hook_event(&stop(A, "Done."), T0 + Millis(1050));
+    assert_eq!(engine.view(T0 + Millis(2000)).sessions.len(), 0);
+    assert_eq!(bubbles(&advance(&mut engine, T0 + Millis(10_000))).len(), 0);
+}
+
+#[test]
+fn a_session_that_goes_away_asks_for_its_files_to_be_forgotten() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&hook(A, "UserPromptSubmit"), T0);
+    engine.drain_effects();
+    engine.hook_event(
+        &HookEvent {
+            reason: Some("other".to_owned()),
+            ..hook(A, "SessionEnd")
+        },
+        T0 + Millis(1000),
+    );
+    assert!(
+        engine
+            .drain_effects()
+            .iter()
+            .any(|effect| matches!(effect, Effect::Forget { session_id } if session_id == A))
+    );
+}
+
+#[test]
+fn a_phrase_given_as_plain_text_is_said_in_full() {
+    let mut table = phrases();
+    table["polite"]["test"] = json!("All is well.");
+    let mut engine = Engine::new(
+        settings(json!({})),
+        Phrases::read(&table),
+        Format::default(),
+    );
+    engine.command(Command::Test, &[], T0);
+    assert_eq!(bubbles(&engine.drain_effects())[0].lines[0], "All is well.");
+}
+
+#[test]
+fn an_empty_list_of_phrases_falls_back_to_the_sober_tone() {
+    let mut table = phrases();
+    table["polite"]["test"] = json!([]);
+    let mut engine = Engine::new(
+        settings(json!({})),
+        Phrases::read(&table),
+        Format::default(),
+    );
+    engine.command(Command::Test, &[], T0);
+    assert_eq!(
+        bubbles(&engine.drain_effects())[0].lines[0],
+        "Essai réussi."
+    );
+}
+
+#[test]
+fn a_refused_permission_gives_no_more_reminders() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&permission(A), T0);
+    engine.registry_record(&waiting(A, 111, T0 + Millis(10)), T0 + Millis(10));
+    advance(&mut engine, T0 + Millis(5000));
+    engine.registry_record(&idle(A, 111, T0 + Millis(20_000)), T0 + Millis(20_000));
+    let later: Vec<BubbleKind> = bubbles(&advance(&mut engine, T0 + Millis(4 * 3_600_000)))
+        .iter()
+        .map(|bubble| bubble.kind)
+        .collect();
+    assert!(!later.contains(&BubbleKind::Permission), "{later:?}");
+}
+
+#[test]
+fn a_permission_requested_while_the_screen_was_locked_and_confirmed_by_the_registry_counts_on_return()
+ {
+    let mut engine = new_engine(json!({}));
+    engine.begin_replay();
+    engine.hook_event(&permission(A), T0 - Millis(3_600_000));
+    engine.registry_record(&idle(B, 222, T0 - Millis(7_200_000)), T0);
+    engine.registry_record(&waiting(A, 111, T0 - Millis(3_600_000) + Millis(50)), T0);
+    engine.end_replay(T0);
+    let shown = bubbles(&advance(&mut engine, T0 + Millis(30_000)));
+    let kinds: Vec<BubbleKind> = shown.iter().map(|bubble| bubble.kind).collect();
+    assert_eq!(kinds, [BubbleKind::Permission]);
+    assert_eq!(
+        engine.view(T0 + Millis(30_000)).badge,
+        Some(Badge {
+            count: 1,
+            tone: BadgeTone::Urgent
+        })
+    );
+}
+
+#[test]
+fn after_a_long_stop_an_old_question_the_user_has_answered_since_is_no_longer_announced() {
+    let mut engine = new_engine(json!({}));
+    engine.begin_replay();
+    engine.hook_event(&stop(A, "Shall we go on?"), T0 - Millis(3 * 3_600_000));
+    engine.registry_record(&idle(A, 111, T0 - Millis(2 * 3_600_000)), T0);
+    engine.end_replay(T0);
+    let shown = bubbles(&advance(&mut engine, T0 + Millis(30_000)));
+    let first_lines: Vec<&str> = shown
+        .iter()
+        .map(|bubble| bubble.lines[0].as_str())
+        .collect();
+    assert!(
+        !shown
+            .iter()
+            .any(|bubble| bubble.lines[0].contains("t'attend")
+                || bubble.kind == BubbleKind::Question),
+        "{}",
+        first_lines.join(" | ")
+    );
+    assert_eq!(engine.view(T0 + Millis(30_000)).badge, None);
+}
+
+#[test]
+fn more_reminders_than_planned_phrases_reuse_the_last_phrase() {
+    let mut engine = new_engine(json!({
+        "remind": {
+            "permission": [60_000, 120_000, 300_000, 600_000],
+            "question": [],
+            "failed": [],
+        }
+    }));
+    engine.hook_event(&permission(A), T0);
+    engine.registry_record(&waiting(A, 111, T0 + Millis(10)), T0 + Millis(10));
+    let shown = bubbles(&advance(&mut engine, T0 + Millis(3_600_000)));
+    let stages: Vec<u32> = shown.iter().map(|bubble| bubble.stage).collect();
+    assert_eq!(stages, [0, 1, 2, 3, 4]);
+    for bubble in &shown {
+        let line = &bubble.lines[0];
+        assert!(
+            !(0..=9).any(|digit| line.contains(&format!("permission.{digit}"))),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_bubble_stays_for_the_set_duration() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&close(BubbleClose::After(Millis(5000))), T0);
+    let (bubble, at) = shown_done(&mut engine);
+    assert_eq!(
+        hidden(&advance(&mut engine, at + Millis(4900))),
+        Vec::<u64>::new()
+    );
+    assert_eq!(
+        hidden(&advance(&mut engine, at + Millis(5100))),
+        [bubble.id]
+    );
+}
+
+#[test]
+fn an_alert_also_follows_the_set_duration_its_badge_stays() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&close(BubbleClose::After(Millis(5000))), T0);
+    engine.hook_event(&permission(A), T0);
+    let at = T0 + settings(json!({})).settle_ms;
+    let bubble = bubbles(&advance(&mut engine, at))[0].clone();
+    assert_eq!(
+        hidden(&advance(&mut engine, at + Millis(5100))),
+        [bubble.id]
+    );
+    assert!(
+        engine.view(at + Millis(5100)).badge.is_some(),
+        "the badge stays"
+    );
+}
+
+#[test]
+fn never_the_bubble_stays() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&close(BubbleClose::Never), T0);
+    let (_, at) = shown_done(&mut engine);
+    assert_eq!(
+        hidden(&advance(&mut engine, at + Millis(600_000))),
+        Vec::<u64>::new()
+    );
+}
+
+#[test]
+fn the_pointer_on_the_bubble_pauses_the_countdown() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&close(BubbleClose::After(Millis(5000))), T0);
+    let (bubble, at) = shown_done(&mut engine);
+    advance(&mut engine, at + Millis(3000));
+    engine.action(&Action::BubbleHover { on: true }, at + Millis(3000));
+    assert_eq!(
+        hidden(&advance(&mut engine, at + Millis(20_000))),
+        Vec::<u64>::new(),
+        "not while under the pointer"
+    );
+    engine.action(&Action::BubbleHover { on: false }, at + Millis(20_000));
+    assert_eq!(
+        hidden(&advance(&mut engine, at + Millis(24_900))),
+        Vec::<u64>::new()
+    );
+    assert_eq!(
+        hidden(&advance(&mut engine, at + Millis(25_100))),
+        [bubble.id],
+        "a full duration after the pointer leaves"
+    );
+}
+
+#[test]
+fn changing_the_duration_keeps_the_deadline_of_the_bubble_shown() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&close(BubbleClose::After(Millis(5000))), T0);
+    let (bubble, at) = shown_done(&mut engine);
+    engine.set_environment(
+        &close(BubbleClose::After(Millis(60_000))),
+        at + Millis(1000),
+    );
+    assert_eq!(
+        hidden(&advance(&mut engine, at + Millis(5100))),
+        [bubble.id]
+    );
+}
+
+#[test]
+fn with_never_the_bubble_sent_to_the_view_stays_valid_json() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&close(BubbleClose::Never), T0);
+    let (bubble, _) = shown_done(&mut engine);
+    assert_eq!(
+        serde_json::to_value(&bubble).unwrap()["hideAt"],
+        Value::Null
+    );
+}
+
+#[test]
+fn never_the_next_bubble_replaces_it_except_under_the_pointer() {
+    let defaults = settings(json!({}));
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&close(BubbleClose::Never), T0);
+    let (bubble, at) = shown_done(&mut engine);
+    engine.action(&Action::BubbleHover { on: true }, at + Millis(1000));
+    engine.hook_event(&stop(B, "Done too."), at + Millis(1000));
+    let effects = advance(&mut engine, at + Millis(30_000));
+    assert_eq!(
+        hidden(&effects),
+        Vec::<u64>::new(),
+        "not while it is being read"
+    );
+    engine.action(&Action::BubbleHover { on: false }, at + Millis(30_000));
+    let effects = advance(
+        &mut engine,
+        at + Millis(30_000) + defaults.gap_ms + defaults.settle_ms + Millis(100),
+    );
+    assert_eq!(hidden(&effects), [bubble.id]);
+    let kinds: Vec<BubbleKind> = bubbles(&effects).iter().map(|next| next.kind).collect();
+    assert_eq!(kinds, [BubbleKind::Done]);
+}
+
+#[test]
+fn by_default_an_alert_is_said_only_once_no_reminder() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&permission(A), T0);
+    engine.registry_record(&waiting(A, 111, T0 + Millis(10)), T0 + Millis(10));
+    engine.hook_event(&stop(B, "Shall we go on?"), T0 + Millis(20));
+    engine.hook_event(
+        &HookEvent {
+            error: Some("server_error".to_owned()),
+            ..hook(C, "StopFailure")
+        },
+        T0 + Millis(30),
+    );
+    let mut shown: Vec<String> = bubbles(&advance(&mut engine, T0 + Millis(3 * 3_600_000)))
+        .iter()
+        .map(|bubble| {
+            let kind = serde_json::to_value(bubble.kind).unwrap();
+            format!("{}.{}", kind.as_str().unwrap(), bubble.stage)
+        })
+        .collect();
+    shown.sort();
+    assert_eq!(shown, ["failed.0", "permission.0", "question.0"]);
+}
+
+#[test]
 fn a_notice_added_again_under_its_key_keeps_its_place() {
     let mut engine = new_engine(json!({}));
     let quiet = EnvironmentChange {
@@ -535,4 +979,27 @@ fn a_notice_added_again_under_its_key_keeps_its_place() {
         })
         .collect();
     assert_eq!(muted, [NoticeKind::Hello, NoticeKind::Hookup]);
+}
+
+#[test]
+fn a_bubble_lasts_by_its_length_in_javascript_units() {
+    let mut engine = new_engine(json!({}));
+    let cats = "🐱".repeat(20);
+    engine.set_nickname(A, &cats);
+    engine.hook_event(
+        &HookEvent {
+            last_message: Some("Done.".to_owned()),
+            ..hook(A, "Stop")
+        },
+        T0,
+    );
+    let shown = bubbles(&advance(&mut engine, T0 + Millis(700)));
+    assert_eq!(
+        shown[0].lines,
+        [
+            format!("{cats} a fini. Merci de ta patience."),
+            "« Done. »".to_owned()
+        ]
+    );
+    assert_eq!(shown[0].hide_at, Some(T0 + Millis(700 + 7000 + 45 * 80)));
 }

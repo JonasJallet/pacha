@@ -315,6 +315,26 @@ impl Engine {
         })
     }
 
+    pub fn set_nickname(&mut self, session_id: &str, name: &str) {
+        if name.is_empty() {
+            self.nicknames.remove(session_id);
+        } else {
+            self.nicknames
+                .insert(session_id.to_owned(), name.to_owned());
+        }
+    }
+
+    pub fn session_title(&mut self, session_id: &str, title: &str, at: Millis) {
+        let Some(session) = find_mut(&mut self.sessions, session_id) else {
+            return;
+        };
+        let clean = one_line(title);
+        if !clean.is_empty() && session.ai_title.as_deref() != Some(clean.as_str()) {
+            session.ai_title = Some(clean);
+            self.evaluate(at);
+        }
+    }
+
     pub(super) fn mark_seen(&mut self, id: &str, at: Millis) {
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
