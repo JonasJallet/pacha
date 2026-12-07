@@ -5,6 +5,9 @@ on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     strategy:
@@ -16,19 +19,24 @@ jobs:
           - { os: macos-latest,   target: aarch64-apple-darwin,     exe: pacha,     tests: true }
           - { os: macos-latest,   target: x86_64-apple-darwin,      exe: pacha,     tests: false }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: native
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Rust
-        run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
       - name: Tests
         if: matrix.tests
-        run: cargo test --locked -p pacha-lib --target ${{ matrix.target }}
+        run: cargo test --workspace --locked --target ${{ matrix.target }}
       - name: Build
         run: cargo build --release --locked -p pacha --target ${{ matrix.target }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: pacha-${{ matrix.target }}
           path: native/target/${{ matrix.target }}/release/${{ matrix.exe }}
