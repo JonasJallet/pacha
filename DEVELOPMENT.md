@@ -30,7 +30,7 @@ The code is written for all three systems. Outside Linux, **it has never been ru
 - Autostart: the registry "Run" key (Windows), `~/Library/LaunchAgents` (macOS).
 - Sounds: `PlaySound` from memory on Windows, `afplay -v` on macOS.
 
-Expected limits: the cat's whole window receives the mouse, clicking it can give it the keyboard, an unsigned executable triggers a warning (SmartScreen, Gatekeeper). On GitHub, `.github/workflows/check.yml` lints and tests the program on all three systems at every push, and `build.yml` builds it for each release.
+Expected limits: the cat's whole window receives the mouse, clicking it can give it the keyboard, an unsigned executable triggers a warning (SmartScreen, Gatekeeper). On GitHub, `.github/workflows/check.yml` lints and tests the program on all three systems, and `build.yml` builds it for each release.
 
 </details>
 
@@ -169,7 +169,7 @@ PACHA_CHECK=clippy tools/check-targets.sh "windows macos" -p pacha -p pacha-lib 
 (cd native && cargo deny check)           # the dependencies: advisories, licences, sources (cargo install cargo-deny --locked)
 ```
 
-`.github/workflows/check.yml` runs all of them at every push, with the tests on Linux, Windows and macOS and the core's tests on node.
+`.github/workflows/check.yml` runs all of them, with the tests on Linux, Windows and macOS and the core's tests on node, at every push to `main` and on every pull request. Another branch is checked on demand: `gh workflow run check.yml --ref <branch>`. Its actions are pinned by commit hash, each step's name giving the version that hash is.
 
 The lints are set once for the workspace, in `native/Cargo.toml`: clippy's `pedantic` group, no `unwrap`, `expect`, `panic` or indexing outside the tests, and `unsafe` refused. Where the code does not follow them yet, an `#[expect(…, reason = "…")]` says why; it turns into an error the day it is no longer needed.
 
