@@ -73,6 +73,263 @@ pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
     out
 }
 
+const SPAN: char = '\u{1}';
+
+fn after_marker(line: &str, headings: bool) -> Option<&str> {
+    let rest = line.trim_start_matches(js::is_space);
+    let after = if headings && rest.starts_with(['#', '>']) {
+        rest.trim_start_matches(['#', '>'])
+    } else if let Some(after) = rest.strip_prefix(['-', '*', '+']) {
+        after
+    } else {
+        let digits = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        if digits.len() == rest.len() {
+            return None;
+        }
+        digits.strip_prefix(['.', ')'])?
+    };
+    let spaced = after.trim_start_matches(js::is_space);
+    (spaced.len() < after.len()).then_some(spaced)
+}
+
+fn is_fence(line: &str) -> bool {
+    let rest = line.trim_start_matches(js::is_space);
+    rest.starts_with("```") || rest.starts_with("~~~")
+}
+
+fn hide_spans(line: &str) -> (String, Vec<&str>) {
+    let mut out = String::with_capacity(line.len());
+    let mut spans = Vec::new();
+    let mut rest = line;
+    while let Some(open) = rest.find('`') {
+        let after = rest.get(open + 1..).unwrap_or_default();
+        let Some(close) = after.find('`') else {
+            break;
+        };
+        if close == 0 {
+            out.push_str(rest.get(..=open).unwrap_or_default());
+            rest = after;
+            continue;
+        }
+        out.push_str(rest.get(..open).unwrap_or_default());
+        out.push(SPAN);
+        out.push_str(&spans.len().to_string());
+        out.push(SPAN);
+        spans.push(after.get(..close).unwrap_or_default());
+        rest = after.get(close + 1..).unwrap_or_default();
+    }
+    out.push_str(rest);
+    (out, spans)
+}
+
+fn is_emphasis(c: char) -> bool {
+    matches!(c, '*' | '_')
+}
+
+fn emphasis_run(chars: &[char], from: usize) -> usize {
+    chars
+        .get(from..)
+        .unwrap_or_default()
+        .iter()
+        .take_while(|c| is_emphasis(**c))
+        .count()
+}
+
+fn opens_after(c: char) -> bool {
+    js::is_space(c) || matches!(c, '(' | '«' | '"' | '\'')
+}
+
+fn opens_onto(next: Option<&char>) -> bool {
+    next.is_some_and(|&c| c.is_alphanumeric() || matches!(c, '«' | '"' | '\'' | '(' | SPAN))
+}
+
+fn closes_after(before: Option<&char>) -> bool {
+    before.is_some_and(|&c| {
+        c.is_alphanumeric() || matches!(c, '?' | '!' | '.' | ':' | ')' | '»' | '"' | '\'' | SPAN)
+    })
+}
+
+fn closes_onto(next: Option<&char>) -> bool {
+    next.is_none_or(|&c| {
+        js::is_space(c)
+            || matches!(
+                c,
+                ')' | '.' | ',' | ';' | ':' | '!' | '?' | '»' | '"' | '\''
+            )
+    })
+}
+
+fn drop_openers(chars: &[char]) -> Vec<char> {
+    let mut out = Vec::with_capacity(chars.len());
+    let mut at = 0;
+    while let Some(&c) = chars.get(at) {
+        let start = if at == 0 && is_emphasis(c) {
+            Some(at)
+        } else if opens_after(c) {
+            Some(at + 1)
+        } else {
+            None
+        };
+        if let Some(start) = start {
+            let run = emphasis_run(chars, start);
+            if (1..=3).contains(&run) && opens_onto(chars.get(start + run)) {
+                if start > at {
+                    out.push(c);
+                }
+                at = start + run;
+                continue;
+            }
+        }
+        out.push(c);
+        at += 1;
+    }
+    out
+}
+
+fn drop_closers(chars: &[char]) -> Vec<char> {
+    let mut out = Vec::with_capacity(chars.len());
+    let mut at = 0;
+    while let Some(&c) = chars.get(at) {
+        let before = at.checked_sub(1).and_then(|index| chars.get(index));
+        if is_emphasis(c) && closes_after(before) {
+            let run = emphasis_run(chars, at);
+            if run <= 3 && closes_onto(chars.get(at + run)) {
+                at += run;
+                continue;
+            }
+        }
+        out.push(c);
+        at += 1;
+    }
+    out
+}
+
+fn span_at<'a>(spans: &[&'a str], digits: &str) -> &'a str {
+    digits
+        .parse::<usize>()
+        .ok()
+        .and_then(|index| spans.get(index).copied())
+        .unwrap_or("undefined")
+}
+
+fn show_spans(chars: &[char], spans: &[&str]) -> String {
+    let mut out = String::with_capacity(chars.len());
+    let mut at = 0;
+    while let Some(&c) = chars.get(at) {
+        if c == SPAN {
+            let digits: String = chars
+                .get(at + 1..)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|d| d.is_ascii_digit())
+                .collect();
+            if !digits.is_empty() && chars.get(at + 1 + digits.len()) == Some(&SPAN) {
+                out.push_str(span_at(spans, &digits));
+                at += digits.len() + 2;
+                continue;
+            }
+        }
+        out.push(c);
+        at += 1;
+    }
+    out
+}
+
+fn strip_markup(line: &str) -> String {
+    let unmarked = after_marker(line, true).unwrap_or(line);
+    let (hidden, spans) = hide_spans(unmarked);
+    let chars: Vec<char> = hidden.chars().filter(|c| *c != '`').collect();
+    let shown = show_spans(&drop_closers(&drop_openers(&chars)), &spans);
+    js::trim(&shown).to_owned()
+}
+
+fn ends_sentence(c: char) -> bool {
+    matches!(c, '.' | '!' | '?' | '…')
+}
+
+fn sentences(line: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    let mut previous = None;
+    for (at, c) in line.char_indices() {
+        if js::is_space(c) && previous.is_some_and(ends_sentence) {
+            let rest = line
+                .get(at..)
+                .unwrap_or_default()
+                .trim_start_matches(js::is_space);
+            if !rest.is_empty() {
+                pieces.push(line.get(start..at).unwrap_or_default());
+                start = line.len() - rest.len();
+            }
+        }
+        previous = Some(c);
+    }
+    pieces.push(line.get(start..).unwrap_or_default());
+    pieces
+}
+
+fn is_marks(piece: &str) -> bool {
+    !piece.is_empty() && piece.chars().all(|c| matches!(c, '?' | '!'))
+}
+
+fn last_sentence_of(line: &str) -> String {
+    match sentences(line).as_slice() {
+        [.., before, last] if is_marks(last) => format!("{before} {last}"),
+        [.., last] => (*last).to_owned(),
+        [] => String::new(),
+    }
+}
+
+pub fn last_sentence(text: &str) -> String {
+    text.split('\n')
+        .rev()
+        .map(strip_markup)
+        .find(|line| !line.is_empty())
+        .map_or_default(|line| last_sentence_of(&line))
+}
+
+fn without_final_parenthesis(line: &str) -> &str {
+    let Some(inner) = js::trim_end(line).strip_suffix(')') else {
+        return line;
+    };
+    match inner.rmatch_indices(['(', ')']).next() {
+        Some((open, "(")) => js::trim_end(inner.get(..open).unwrap_or_default()),
+        _ => line,
+    }
+}
+
+pub fn final_question(text: &str) -> String {
+    let mut fenced = text.split('\n').filter(|raw| is_fence(raw)).count() % 2 == 1;
+    let mut lines = Vec::new();
+    for raw in text.split('\n') {
+        if is_fence(raw) {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        let clean = strip_markup(raw);
+        if !clean.is_empty() {
+            let extra = after_marker(raw, false).is_some() || clean.starts_with(['(', '[']);
+            lines.push((clean, extra));
+        }
+    }
+    let Some((chosen, _)) = lines.iter().rfind(|(_, extra)| !extra).or(lines.last()) else {
+        return String::new();
+    };
+    let sentence = last_sentence_of(without_final_parenthesis(chosen));
+    if js::trim_end(&sentence).ends_with(['?', '？']) {
+        sentence
+    } else {
+        String::new()
+    }
+}
+
+pub fn ends_with_question(text: &str) -> bool {
+    !final_question(text).is_empty()
+}
+
 fn starts_windows_path(path: &str) -> bool {
     let bytes = path.as_bytes();
     let drive = bytes.first().is_some_and(u8::is_ascii_alphabetic)

@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 
 const CASES: usize = 2000;
 
+const MESSAGE_CASES: usize = 3000;
+
 const PATH_PIECES: &[&str] = &[
     "/", "/", "\\", "\\", "C:", "c:", "D:/", "\\\\", "//", "a", "b", "dev", "x y", " ", ".", "..",
     "é", "猫", "1:", ":",
@@ -21,6 +23,133 @@ const FORMAT_KEYS: &[&str] = &[
 
 const EXTRA_KEYS: &[&str] = &["other", "__proto__", "", "Quote", "toString"];
 
+const MARKERS: &[&str] = &[
+    "- ", "* ", "+ ", "1. ", "2) ", "10. ", "# ", "## ", "> ", ">> ", "#> ", "  - ", " 3) ",
+    "\t* ", "-", "*", "1.", "#", "-\t", "1)\u{a0}", "- - ", "1.2. ", "a. ", "-\r",
+];
+
+const FENCES: &[&str] = &[
+    "```",
+    "~~~",
+    "```rust",
+    "  ```",
+    "~~~~",
+    "\t~~~",
+    "``",
+    "~~",
+    "` ``",
+    "\u{3000}```",
+];
+
+const WORDS: &[&str] = &[
+    "it",
+    "is",
+    "done",
+    "Shall",
+    "we",
+    "go",
+    "on",
+    "run",
+    "tests",
+    "x",
+    "42",
+    "app.config.js",
+    "src/*.js",
+    "app_config",
+    "__init__.py",
+    "a_b_",
+    "_x",
+    "x_",
+    "猫",
+    "é",
+    "ー",
+    "e\u{301}",
+    "🐱",
+    "yes/no",
+    "A:",
+    "B:",
+    "Why",
+    "1.",
+    "a.b",
+];
+
+const EMPHASIS: &[&str] = &[
+    "*", "**", "***", "****", "*****", "******", "_", "__", "___", "____", "_____", "*_", "_**",
+    "**_*",
+];
+
+const BEFORE: &[&str] = &[
+    "", "", " ", "(", "«", "\"", "'", "\t", "\u{a0}", "a", "7", "?", "!", ".", ":", ")", "»", "[",
+    "#", "\u{1}", "`",
+];
+
+const AFTER: &[&str] = &[
+    "", "", " ", ")", ".", ",", ";", ":", "!", "?", "»", "\"", "'", "(", "«", "a", "1", "-",
+    "\u{3000}", "\u{1}", "`", "\r",
+];
+
+const SPANS: &[&str] = &[
+    "`code`",
+    "`_boot`",
+    "`**`",
+    "`0`",
+    "`12`",
+    "``",
+    "`",
+    "```",
+    "``x``",
+    "`a`b`",
+    "` `",
+    "`?`",
+    "`a",
+    "`a ``b`",
+    "`**x**`",
+    "`(x)`",
+    "\u{1}0\u{1}",
+    "\u{1}1\u{1}",
+    "\u{1}",
+    "\u{1}00\u{1}",
+    "\u{1}99999999999999999999\u{1}",
+    "`\u{1}0\u{1}`",
+];
+
+const ENDS: &[&str] = &[
+    ".", "!", "?", "…", "？", "?!", "!?", "??", "...", ":", ".)", "?)", "?\"", "?»", "?**", "?*",
+    ".__", "?`", "？*",
+];
+
+const MARKS: &[&str] = &[
+    "?", "!", "?!", "!!", "???", "?!?", "!?", "？", "?.", "?)", "?*", "*?*",
+];
+
+const TAILS: &[&str] = &[
+    " (yes/no)",
+    "(y/n)",
+    " (a (b))",
+    " ()",
+    " (x) ",
+    " (x)\t",
+    ")",
+    "(",
+    " [a]",
+    " (a) (b)",
+    "(?)",
+    " (ok?)",
+    " (a))",
+    " ((a)",
+    "\u{a0}(**b**)\r",
+];
+
+const BLANKS: &[&str] = &[
+    " ", "  ", "\t", "\r", " \r", "\u{a0}", "\u{3000}", "\u{2028}", "\u{feff}", "\u{85}",
+    "\u{202f}",
+];
+
+const ONLY_MARKUP: &[&str] = &[
+    "**", "__", "***", "* * *", "- **", "> ``", "` `", "#", "## ", "- ", "1. ", "`", "*_*", "> ",
+    "_",
+];
+
 fn from_pieces(draw: &mut Draw, pieces: &[&str], longest: u32) -> String {
     let mut out = String::new();
     for _ in 0..draw.below(longest + 1) {
@@ -31,6 +160,111 @@ fn from_pieces(draw: &mut Draw, pieces: &[&str], longest: u32) -> String {
         }
     }
     out
+}
+
+fn glued(draw: &mut Draw) -> String {
+    let mut out = String::from(*draw.pick(BEFORE));
+    out.push_str(draw.pick(EMPHASIS));
+    if draw.chance(25) {
+        out.push_str(draw.pick(SPANS));
+    } else {
+        out.push_str(draw.pick(WORDS));
+    }
+    if draw.chance(25) {
+        out.push_str(draw.pick(ENDS));
+    }
+    if draw.chance(80) {
+        out.push_str(draw.pick(EMPHASIS));
+    }
+    out.push_str(draw.pick(AFTER));
+    out
+}
+
+fn message_piece(draw: &mut Draw, line: &mut String) {
+    match draw.below(15) {
+        0..=3 => {
+            if !line.is_empty() && draw.chance(80) {
+                line.push(' ');
+            }
+            line.push_str(draw.pick(WORDS));
+        }
+        4..=6 => {
+            let glued = glued(draw);
+            line.push_str(&glued);
+        }
+        7 => line.push_str(draw.pick(SPANS)),
+        8 | 9 => {
+            line.push_str(draw.pick(ENDS));
+            if draw.chance(70) {
+                line.push_str(draw.pick(BLANKS));
+            }
+        }
+        10 => line.push_str(draw.pick(BLANKS)),
+        11 => {
+            let noise = draw.text(4);
+            line.push_str(&noise);
+        }
+        12 => line.push_str(draw.pick(EMPHASIS)),
+        13 => line.push_str(draw.pick(TAILS)),
+        _ => line.push_str(draw.pick(MARKS)),
+    }
+}
+
+fn message_line(draw: &mut Draw) -> String {
+    let mut line = String::new();
+    match draw.below(14) {
+        0 | 1 => {
+            line.push_str(draw.pick(FENCES));
+            if draw.chance(30) {
+                message_piece(draw, &mut line);
+            }
+        }
+        2 => {
+            for _ in 0..=draw.below(3) {
+                line.push_str(draw.pick(ONLY_MARKUP));
+            }
+        }
+        3 => {
+            if draw.chance(50) {
+                line.push_str(draw.pick(BLANKS));
+            }
+        }
+        4 => {
+            line.push_str(draw.pick(&["(", "[", " (", "- ("]));
+            for _ in 0..=draw.below(4) {
+                message_piece(draw, &mut line);
+            }
+            line.push_str(draw.pick(&[")", "]", ") ", "?)", ")\r"]));
+        }
+        _ => {
+            if draw.chance(35) {
+                line.push_str(draw.pick(MARKERS));
+            }
+            if draw.chance(10) {
+                line.push_str(draw.pick(BLANKS));
+            }
+            for _ in 0..=draw.below(9) {
+                message_piece(draw, &mut line);
+            }
+            if draw.chance(20) {
+                line.push_str(draw.pick(TAILS));
+            }
+            if draw.chance(20) {
+                line.push(' ');
+                line.push_str(draw.pick(MARKS));
+            }
+            if draw.chance(25) {
+                line.push_str(draw.pick(BLANKS));
+            }
+        }
+    }
+    line
+}
+
+fn message(draw: &mut Draw) -> String {
+    let count = draw.below(6) + 1;
+    let lines: Vec<String> = (0..count).map(|_| message_line(draw)).collect();
+    lines.join("\n")
 }
 
 fn javascript_string(text: &str) -> String {
@@ -272,6 +506,45 @@ fn format_clock_agrees() {
                 Millis(at),
                 i32::try_from(offset).unwrap()
             )),
+        )
+    });
+}
+
+#[test]
+fn last_sentence_agrees() {
+    let js = Js::new();
+    agree("last_sentence", 4010, MESSAGE_CASES, |draw| {
+        let input = message(draw);
+        (
+            json!(input),
+            js.call("text.lastSentence", &[json!(input)]).unwrap(),
+            json!(text::last_sentence(&input)),
+        )
+    });
+}
+
+#[test]
+fn final_question_agrees() {
+    let js = Js::new();
+    agree("final_question", 4011, MESSAGE_CASES, |draw| {
+        let input = message(draw);
+        (
+            json!(input),
+            js.call("text.finalQuestion", &[json!(input)]).unwrap(),
+            json!(text::final_question(&input)),
+        )
+    });
+}
+
+#[test]
+fn ends_with_question_agrees() {
+    let js = Js::new();
+    agree("ends_with_question", 4012, MESSAGE_CASES, |draw| {
+        let input = message(draw);
+        (
+            json!(input),
+            js.call("text.endsWithQuestion", &[json!(input)]).unwrap(),
+            json!(text::ends_with_question(&input)),
         )
     });
 }
