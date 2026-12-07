@@ -161,9 +161,19 @@ fn the_hook_returns_at_once_when_the_cat_is_not_running() {
         "{:?}",
         start.elapsed()
     );
-    let events = home.events_written(1);
-    assert_eq!(events.len(), 1);
-    assert!(events[0].get("pacha_request").is_none(), "{}", events[0]);
+    let kept = usize::from(home.paths().volatile);
+    let events = home.events_written(kept);
+    assert_eq!(
+        events.len(),
+        kept,
+        "a lasting folder keeps nothing while the cat is away: {events:?}"
+    );
+    assert!(
+        events
+            .iter()
+            .all(|event| event.get("pacha_request").is_none()),
+        "{events:?}"
+    );
 }
 
 #[test]
