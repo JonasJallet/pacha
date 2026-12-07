@@ -721,6 +721,52 @@ fn a_huge_or_escaped_command_stays_bounded_its_escapes_shown() {
 }
 
 #[test]
+fn control_and_bidi_characters_are_escaped_and_their_neighbours_are_not() {
+    let cases: &[(char, &str)] = &[
+        ('\u{0}', "a\\x00b"),
+        ('\u{8}', "a\\x08b"),
+        ('\u{9}', "a  b"),
+        ('\u{b}', "a\\x0bb"),
+        ('\u{c}', "a\\x0cb"),
+        ('\u{d}', "a\\x0db"),
+        ('\u{1f}', "a\\x1fb"),
+        ('\u{20}', "a b"),
+        ('\u{7e}', "a~b"),
+        ('\u{7f}', "a\\x7fb"),
+        ('\u{85}', "a\\x85b"),
+        ('\u{9f}', "a\\x9fb"),
+        ('\u{a0}', "a\u{a0}b"),
+        ('\u{2028}', "a\u{2028}b"),
+        ('\u{2029}', "a\u{2029}b"),
+        ('\u{202a}', "a\\u202ab"),
+        ('\u{202b}', "a\\u202bb"),
+        ('\u{202c}', "a\\u202cb"),
+        ('\u{202d}', "a\\u202db"),
+        ('\u{202e}', "a\\u202eb"),
+        ('\u{202f}', "a\u{202f}b"),
+        ('\u{2065}', "a\u{2065}b"),
+        ('\u{2066}', "a\\u2066b"),
+        ('\u{2067}', "a\\u2067b"),
+        ('\u{2068}', "a\\u2068b"),
+        ('\u{2069}', "a\\u2069b"),
+        ('\u{206a}', "a\u{206a}b"),
+    ];
+    for (letter, shown) in cases {
+        let request = request_of(&hook(json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": {"command": format!("a{letter}b")},
+        })));
+        let texts: Vec<&str> = request
+            .lines
+            .iter()
+            .map(|entry| entry.text.as_str())
+            .collect();
+        assert_eq!(texts, [*shown], "U+{:04x}", u32::from(*letter));
+    }
+}
+
+#[test]
 fn a_process_id_must_be_a_whole_number_above_zero() {
     for pid in [json!(0), json!(-4), json!(1.5), json!("12"), json!(null)] {
         let source = json!({"pid": pid, "sessionId": SESSION}).to_string();

@@ -3,7 +3,7 @@ use crate::text::{clip, clip_end, folder_of, one_line};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-const MAX_TITLE_UNITS: usize = 400;
+const MAX_TITLE_REPEATS: usize = 400;
 const QUOTE: u16 = 0x22;
 const COLON: u16 = 0x3a;
 const BACKSLASH: u16 = 0x5c;
@@ -328,7 +328,7 @@ pub fn last_ai_title(text: &str) -> Option<String> {
     let mut found: Option<(usize, usize)> = None;
     let mut at = 0;
     while at < units.len() {
-        if let Some((begin, end)) = quoted_at(&units, at, &key, 1, MAX_TITLE_UNITS) {
+        if let Some((begin, end)) = quoted_at(&units, at, &key, 1, MAX_TITLE_REPEATS) {
             found = Some((begin, end));
             at = end + 1;
         } else {

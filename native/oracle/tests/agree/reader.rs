@@ -11,6 +11,13 @@ const MARKER: char = '\u{e000}';
 
 const LONE_HALVES: &[&str] = &["\\ud83d", "\\udc31", "\\ud800", "\\udfff"];
 
+const EDGE_CHARS: &[char] = &[
+    '\u{0}', '\u{8}', '\u{9}', '\u{b}', '\u{c}', '\u{d}', '\u{1f}', '\u{20}', '\u{7e}', '\u{7f}',
+    '\u{85}', '\u{9f}', '\u{a0}', '\u{2028}', '\u{2029}', '\u{202a}', '\u{202b}', '\u{202c}',
+    '\u{202d}', '\u{202e}', '\u{202f}', '\u{2065}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+    '\u{206a}',
+];
+
 const EXTRA_KEYS: &[&str] = &["extra", "__proto__", "toString", "", "pid "];
 
 const BIG_NUMBERS: &[f64] = &[
@@ -629,7 +636,7 @@ fn many_lines(draw: &mut Draw) -> String {
 }
 
 fn wide_line(draw: &mut Draw) -> String {
-    match draw.below(7) {
+    match draw.below(8) {
         0 => "x".repeat(around(draw, 11_998, 5)),
         1 => {
             let before = "x".repeat(around(draw, 11_997, 4));
@@ -642,15 +649,23 @@ fn wide_line(draw: &mut Draw) -> String {
             let first = draw.text(10);
             format!("{first}\n{}", "é".repeat(around(draw, 11_999, 3)))
         }
-        _ => format!("{}\u{202e}yyy", "x".repeat(around(draw, 11_995, 6))),
+        6 => format!("{}\u{202e}yyy", "x".repeat(around(draw, 11_995, 6))),
+        _ => {
+            let edge = *draw.pick(EDGE_CHARS);
+            format!("{}{edge}yyy", "x".repeat(around(draw, 11_994, 7)))
+        }
     }
 }
 
 fn body(draw: &mut Draw) -> String {
-    match draw.below(40) {
+    match draw.below(44) {
         0 => String::new(),
         1 => many_lines(draw),
         2 => wide_line(draw),
+        40..=43 => {
+            let edge = *draw.pick(EDGE_CHARS);
+            format!("{}{edge}{}", draw.text(4), draw.text(4))
+        }
         3 | 4 => format!("{}{MARKER}{}", draw.text(4), draw.text(4)),
         5..=14 => draw.text(20),
         _ => {
