@@ -3,6 +3,7 @@
   "phrases": {
     "labels": {
       "busy": "working",
+      "busyBackground": "working · {n} in background",
       "permission": "waiting for your permission",
       "question": "waiting for your answer",
       "done": "done",

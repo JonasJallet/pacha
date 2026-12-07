@@ -23,7 +23,7 @@ export function hook(sessionId, event, fields = {}) {
     return {
         event, sessionId, cwd: '/home/x/Dev/test', title: null, source: null, reason: null,
         notificationType: null, message: null, tool: null, toolDetail: '',
-        lastMessage: null, backgroundTasks: 0, error: null, errorDetails: null, partial: false,
+        lastMessage: null, backgroundTasks: 0, backgroundAgents: 0, error: null, errorDetails: null, partial: false,
         ...fields,
     };
 }

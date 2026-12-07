@@ -28,6 +28,76 @@ test('an end of turn with background tasks keeps their number', () => {
     assert.equal(session(engine, A).background, 2);
 });
 
+test('an end of turn while agents still run in the background keeps the session busy', () => {
+    const engine = newEngine();
+    engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Three searches are running.', backgroundAgents: 3, backgroundTasks: 1}), T0 + 60000);
+    const line = session(engine, A, T0 + 60000);
+    assert.equal(line.state, 'busy');
+    assert.equal(line.since, T0);
+    assert.equal(line.background, 3);
+    assert.equal(line.label, 'travaille · 3 en fond');
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Two are left.', backgroundAgents: 2}), T0 + 90000);
+    assert.equal(session(engine, A, T0 + 90000).label, 'travaille · 2 en fond');
+    assert.equal(session(engine, A, T0 + 90000).since, T0);
+});
+
+test('the turn is done once the last background agent has reported', () => {
+    const engine = newEngine();
+    engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'A search is running.', backgroundAgents: 1}), T0 + 60000);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Here is the study. It is complete.', backgroundTasks: 1}), T0 + 120000);
+    const line = session(engine, A, T0 + 120000);
+    assert.equal(line.state, 'done');
+    assert.equal(line.since, T0 + 120000);
+    assert.equal(line.background, 1);
+    assert.equal(line.label, 'a fini');
+});
+
+test('a session first seen at an end of turn with agents running is busy', () => {
+    const engine = newEngine();
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'A search is running.', backgroundAgents: 2}), T0);
+    assert.equal(session(engine, A).state, 'busy');
+    assert.equal(session(engine, A).background, 2);
+});
+
+test('a question at the end of a turn is asked even while agents run', () => {
+    const engine = newEngine();
+    engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'The searches are running.\n\nShall I also check the tests?', backgroundAgents: 2}), T0 + 60000);
+    assert.equal(session(engine, A, T0 + 60000).state, 'question');
+});
+
+test('the registry going idle ends a turn kept busy by background agents', () => {
+    const engine = newEngine();
+    engine.registryRecord(record(A, 111, {status: 'busy', statusUpdatedAt: T0}), T0);
+    engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'A search is running.', backgroundAgents: 1}), T0 + 60000);
+    assert.equal(session(engine, A, T0 + 60000).state, 'busy');
+    engine.registryRecord(record(A, 111, {status: 'idle', statusUpdatedAt: T0 + 90000}), T0 + 90000);
+    assert.equal(session(engine, A, T0 + 90000).state, 'done');
+});
+
+test('a new prompt forgets the background tasks of the turn before', () => {
+    const engine = newEngine();
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Done.', backgroundTasks: 2}), T0);
+    engine.hookEvent(hook(A, 'UserPromptSubmit'), T0 + 1000);
+    assert.equal(session(engine, A, T0 + 1000).label, 'travaille');
+});
+
+test('a new prompt while agents still run goes back to plain working', () => {
+    const engine = newEngine();
+    engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Two searches are running.', backgroundAgents: 2}), T0 + 60000);
+    assert.equal(session(engine, A, T0 + 60000).label, 'travaille · 2 en fond');
+    engine.hookEvent(hook(A, 'UserPromptSubmit'), T0 + 90000);
+    const line = session(engine, A, T0 + 90000);
+    assert.equal(line.state, 'busy');
+    assert.equal(line.label, 'travaille');
+    assert.equal(line.background, 0);
+    assert.equal(line.since, T0);
+});
+
 test('a permission request puts the session on hold, with the tool and the command', () => {
     const engine = newEngine();
     engine.hookEvent(hook(A, 'PermissionRequest', {tool: 'Bash', toolDetail: 'npm run build'}), T0);

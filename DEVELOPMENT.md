@@ -119,13 +119,13 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 ```bash
 tests/run-all.sh                  # everything, lightest first (--no-shell to stop before the test Shell)
 
-gjs -m tests/core/run.js          # shared core (512 tests, on gjs then on node), languages included
+gjs -m tests/core/run.js          # shared core (521 tests, on gjs then on node), languages included
 node tests/core/run.js
 
 tools/cargo-capped.sh test        # the program: window, bubble, settings, screens, floor, font, veil, voice, yarn, board and nicknames (127), the hook waiting
                                   #   for an answer (6), desk (21), puppet (33), startup (10), installer and hookup (34),
                                   #   answers from the bubble (9), brain (26), languages and flags (9),
-                                  #   coats (6), sounds (11), and the core's 512 tests replayed in QuickJS
+                                  #   coats (6), sounds (11), and the core's 521 tests replayed in QuickJS
 tests/native/test.sh              # its commands, without a screen, in a fake home folder (62)
 tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed (29)
 tools/check-targets.sh            # type check for Windows and macOS

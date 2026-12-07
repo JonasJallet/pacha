@@ -95,6 +95,18 @@ test('an end of turn with background tasks says so', () => {
     assert.match(bubble.lines[0], /2 tâche\(s\) de fond/);
 });
 
+test('an end of turn while agents still run in the background shows no bubble, the last one does', () => {
+    const engine = newEngine();
+    engine.hookEvent(hook(A, 'UserPromptSubmit'), T0);
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Three searches are running.', backgroundAgents: 3}), T0 + 60000);
+    assert.deepEqual(bubbles(advance(engine, T0 + 60000 + 10 * SETTINGS.settleMs)), []);
+    const later = T0 + 600000;
+    engine.hookEvent(hook(A, 'Stop', {lastMessage: 'Here is the study. It is complete.'}), later);
+    const [bubble] = bubbles(advance(engine, later + SETTINGS.settleMs));
+    assert.equal(bubble.kind, 'done');
+    assert.equal(bubble.lines[1], '« It is complete. »');
+});
+
 test('a permission confirmed by the registry is reminded twice, no more', () => {
     const engine = newEngine(REMINDERS);
     engine.hookEvent(hook(A, 'PermissionRequest', PERMISSION), T0);

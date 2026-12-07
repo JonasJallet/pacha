@@ -3,6 +3,7 @@
   "phrases": {
     "labels": {
       "busy": "作業中",
+      "busyBackground": "作業中・バックグラウンド{n}件",
       "permission": "許可待ち",
       "question": "返事待ち",
       "done": "完了",

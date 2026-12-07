@@ -124,9 +124,17 @@ function blankEvent() {
     return {
         event: '', sessionId: null, cwd: null, title: null, source: null, reason: null,
         notificationType: null, message: null, tool: null, toolDetail: '',
-        lastMessage: null, backgroundTasks: 0, error: null, errorDetails: null, partial: false,
+        lastMessage: null, backgroundTasks: 0, backgroundAgents: 0, error: null, errorDetails: null, partial: false,
         requestId: null, request: null,
     };
+}
+
+function background(tasks) {
+    const running = (Array.isArray(tasks) ? tasks : [])
+        .filter(task => task !== null && typeof task === 'object' && (task.status === undefined || task.status === 'running'));
+    const agents = running.filter(task => task.type === 'subagent').length;
+    const others = running.filter(task => task.type !== 'subagent' && task.type !== 'monitor').length;
+    return {agents, others};
 }
 
 function field(source, name, max) {
@@ -168,6 +176,7 @@ export function parseHook(source) {
     const sessionId = text(data.session_id, 80);
     if (!sessionId)
         return null;
+    const tasks = background(data.background_tasks);
     return {
         ...blankEvent(),
         event: text(data.hook_event_name, 60) ?? '',
@@ -182,7 +191,8 @@ export function parseHook(source) {
         toolDetail: clip(oneLine(describeTool(data.tool_input)), MAX_FIELD),
         lastMessage: typeof data.last_assistant_message === 'string'
             ? clipEnd(data.last_assistant_message, MAX_MESSAGE) : null,
-        backgroundTasks: Array.isArray(data.background_tasks) ? data.background_tasks.length : 0,
+        backgroundTasks: tasks.others,
+        backgroundAgents: tasks.agents,
         error: text(data.error, 60),
         errorDetails: text(data.error_details),
         requestId: text(data.pacha_request, 64),

@@ -22,6 +22,24 @@ test('parseHook reads an end of turn with its last message and background tasks'
     assert.equal(event.partial, false);
 });
 
+test('parseHook tells running agents from other background tasks and leaves monitors out', () => {
+    const event = parseHook(hook({
+        hook_event_name: 'Stop',
+        last_assistant_message: 'Three searches are running.',
+        background_tasks: [
+            {id: 'm', type: 'monitor', status: 'running', description: 'live updates'},
+            {id: 'a', type: 'subagent', status: 'running', agent_type: 'general-purpose'},
+            {id: 'b', type: 'subagent', status: 'running'},
+            {id: 'c', type: 'subagent', status: 'completed'},
+            {id: 's', type: 'shell', status: 'running', command: 'npm run dev'},
+            {id: 'd', type: 'shell', status: 'killed'},
+            null,
+        ],
+    }));
+    assert.equal(event.backgroundAgents, 2);
+    assert.equal(event.backgroundTasks, 1);
+});
+
 test('parseHook sums up a permission request for a command', () => {
     const event = parseHook(hook({
         hook_event_name: 'PermissionRequest',

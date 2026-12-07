@@ -1,4 +1,4 @@
-import {FALLBACK_FORMAT, cleanFormat, finalQuestion, folderOf, formatClock, formatDuration, lastSentence, oneLine, truncate} from './text.js';
+import {FALLBACK_FORMAT, cleanFormat, fill, finalQuestion, folderOf, formatClock, formatDuration, lastSentence, oneLine, truncate} from './text.js';
 
 const SNAPSHOT_VERSION = 1;
 const STATES = ['busy', 'permission', 'question', 'done', 'idle', 'failed'];
@@ -125,6 +125,7 @@ export class Engine {
         switch (event.event) {
         case 'UserPromptSubmit':
             this._setState(session, 'busy', at, {why: 'prompt submitted'});
+            session.background = 0;
             this._effects.push({type: 'readStatus', sessionId: session.id});
             break;
         case 'PermissionRequest': {
@@ -143,11 +144,17 @@ export class Engine {
             this._notification(session, event, at);
             break;
         case 'Stop': {
-            if (!event.partial)
-                session.background = event.backgroundTasks ?? 0;
             const question = finalQuestion(event.lastMessage);
-            this._setState(session, question ? 'question' : 'done', at,
-                {detail: question || lastSentence(event.lastMessage), why: 'end of turn'});
+            const agents = event.partial ? 0 : event.backgroundAgents ?? 0;
+            if (agents > 0 && !question) {
+                this._setState(session, 'busy', at, {why: 'end of turn, agents still running'});
+                session.background = agents;
+            } else {
+                if (!event.partial)
+                    session.background = event.backgroundTasks ?? 0;
+                this._setState(session, question ? 'question' : 'done', at,
+                    {detail: question || lastSentence(event.lastMessage), why: 'end of turn'});
+            }
             this._effects.push({type: 'readStatus', sessionId: session.id});
             break;
         }
@@ -464,6 +471,8 @@ export class Engine {
                 info++;
             }
             let label = labels[session.state] ?? session.state;
+            if (session.state === 'busy' && session.background > 0 && typeof labels.busyBackground === 'string')
+                label = fill(labels.busyBackground, {n: session.background});
             if (session.uncertain)
                 label = labels.uncertain ?? label;
             if (session.suspended)

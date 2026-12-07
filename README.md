@@ -58,7 +58,7 @@ The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (t
 | You see | It means |
 | :-- | :-- |
 | Curled up as a loaf, eyes closed, breathing | Nothing is running. |
-| Sitting, awake: it blinks, swishes its tail | A session is working. |
+| Sitting, awake: it blinks, swishes its tail | A session is working. A turn that ends while its agents still run in the background is not finished: the board says how many. |
 | Alert, a red badge next to it | A session is waiting for you (the number: how many). Clicking it opens the board. |
 | Paw raised, meowing, a bubble | It is telling you. It insists, then fidgets, if it lasts. |
 | It hops, laughing eyes, blue badge | A session has finished its turn. |
