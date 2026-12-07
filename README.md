@@ -9,7 +9,7 @@
 It tells you which session is waiting for your permission, which one has finished, and where your quota and context stand.<br>
 You can pet it, play laser with it, let it play with a ball of yarn, and pick it up to drop it somewhere else, even on another screen.
 
-`Linux` · `Rust + QuickJS` · `.deb package` · `English, French, Japanese` · `v0.9.1`
+`Linux` · `Rust + QuickJS` · `.deb package` · `English, French, Japanese` · `v0.9.2`
 
 </div>
 
@@ -42,7 +42,7 @@ On Ubuntu or Debian, a package, like any other application. You build it from th
 
 ```bash
 tools/package-deb.sh                              # the package: dist/pacha_<version>_amd64.deb
-sudo apt install ./dist/pacha_0.9.1_amd64.deb
+sudo apt install ./dist/pacha_0.9.2_amd64.deb
 ```
 
 That's it. Pacha is in your applications menu, and it starts with your session. The package, the command and the folders are all called `pacha`.
@@ -51,7 +51,7 @@ That's it. Pacha is in your applications menu, and it starts with your session. 
 - **Starting with the session** is set up for everyone by the package (`/etc/xdg/autostart`). The checkbox in Settings turns it off for you alone (a `~/.config/autostart/pacha.desktop` that masks it), ticking it again restores the default.
 - **Uninstall**, in this order: first `pacha uninstall`, which removes the cat from Claude Code's settings and restores your original status line, then `sudo apt remove pacha`. In the other order, Claude Code would keep calling a program that is gone, and your status line would stay empty. Your settings from before the connection are also kept next to them: `~/.claude/settings.json.before-pacha-*`.
 
-The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (the cat's head), the autostart entry and the sound credits (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. 3.2 MB, 8.4 MB once installed.
+The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (the cat's head), the autostart entry, the sound credits and the licences of everything built into the program (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. 3.3 MB, 8.8 MB once installed.
 
 ## What it shows
 
@@ -157,4 +157,4 @@ What the cat never does: block or slow down a session, act on your behalf (it an
 
 ## Going further
 
-Building Pacha, how it is made, its sounds, what it costs, its limits and its tests: [DEVELOPMENT.md](DEVELOPMENT.md).
+Building Pacha, how it is made, its sounds, what it costs, its limits, its tests and its checks: [DEVELOPMENT.md](DEVELOPMENT.md).
