@@ -59,7 +59,7 @@ jobs:
       - name: Rust
         run: rustup toolchain install
       - name: Tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
   core:
     runs-on: ubuntu-latest
