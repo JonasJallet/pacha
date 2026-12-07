@@ -1,5 +1,6 @@
+use pacha_core::js;
 use pacha_core::reader::{
-    last_ai_title, parse_hook, parse_proc_stat, parse_registry, parse_status,
+    Limit, last_ai_title, parse_hook, parse_proc_stat, parse_registry, parse_status,
 };
 use pacha_oracle::{Draw, Js, agree};
 use serde_json::{Map, Value, json};
@@ -272,11 +273,32 @@ fn parse_status_agrees() {
     agree("parseStatus", 72, CASES, |draw| {
         let source = status_source(draw);
         let javascript = js.call("reader.parseStatus", &[json!(source)]).unwrap();
-        let rust = serde_json::to_value(parse_status(&source)).unwrap();
+        let reset_times = js
+            .eval(&format!(
+                "((source) => {{ const status = reader.parseStatus(source); const shown = (limit) => limit === null ? null : String(limit.resetsAt); return status === null ? null : [shown(status.fiveHour), shown(status.sevenDay)]; }})({})",
+                json!(source)
+            ))
+            .unwrap();
+        let status = parse_status(&source);
+        let shown = |limit: &Option<Limit>| {
+            limit.as_ref().map(|limit| {
+                limit
+                    .resets_at
+                    .map_or("null".to_owned(), js::number_to_string)
+            })
+        };
+        let rust_times = status
+            .as_ref()
+            .map(|status| json!([shown(&status.five_hour), shown(&status.seven_day)]));
+        let rust = serde_json::to_value(&status).unwrap();
         if !javascript.is_null() {
             read += 1;
         }
-        (json!(source), javascript, rust)
+        (
+            json!(source),
+            json!([javascript, reset_times]),
+            json!([rust, rust_times]),
+        )
     });
     assert!(read >= 300, "only {read} readable cases");
 }
@@ -346,11 +368,25 @@ fn parse_proc_stat_agrees() {
     agree("parseProcStat", 73, CASES, |draw| {
         let source = stat_source(draw);
         let javascript = js.call("reader.parseProcStat", &[json!(source)]).unwrap();
-        let rust = serde_json::to_value(parse_proc_stat(&source)).unwrap();
+        let parent = js
+            .eval(&format!(
+                "((source) => {{ const stat = reader.parseProcStat(source); return stat === null ? null : String(stat.ppid); }})({})",
+                json!(source)
+            ))
+            .unwrap();
+        let stat = parse_proc_stat(&source);
+        let rust_parent = stat
+            .as_ref()
+            .map(|stat| stat.ppid.map_or("NaN".to_owned(), js::number_to_string));
+        let rust = serde_json::to_value(&stat).unwrap();
         if !javascript.is_null() {
             read += 1;
         }
-        (json!(source), javascript, rust)
+        (
+            json!(source),
+            json!([javascript, parent]),
+            json!([rust, rust_parent]),
+        )
     });
     assert!(read >= 1500, "only {read} readable cases");
 }
@@ -460,11 +496,7 @@ fn edge_line(draw: &mut Draw) -> String {
                 .saturating_sub(usize::try_from(draw.below(3)).unwrap_or(0))
         };
         let tail = pieces.split_off(at.min(pieces.len()));
-        let emoji = if used + 2 <= target + 1 && draw.chance(50) {
-            "😀"
-        } else {
-            plain
-        };
+        let emoji = if draw.chance(50) { "😀" } else { plain };
         pieces.push(emoji);
         pieces.extend(tail);
     }

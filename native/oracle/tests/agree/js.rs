@@ -17,6 +17,10 @@ const KEYS: &[&str] = &[
     "猫",
 ];
 
+const CONTROLS: &[char] = &[
+    '\u{0}', '\u{8}', '\u{b}', '\u{c}', '\u{1f}', '\u{1}', '\u{7f}',
+];
+
 const BLANKS: &[&str] = &[" ", "\t", "\n", "\r"];
 
 const ODD_ESCAPES: &[&str] = &[
@@ -106,9 +110,20 @@ fn negative_zero(x: f64) -> bool {
     x.to_bits() == (-0.0_f64).to_bits()
 }
 
+fn with_controls(draw: &mut Draw) -> String {
+    let mut text = draw.text(4);
+    for _ in 0..=draw.below(3) {
+        text.push(*draw.pick(CONTROLS));
+        text.push_str(&draw.text(2));
+    }
+    text
+}
+
 fn key(draw: &mut Draw) -> String {
     let key = if draw.chance(50) {
         (*draw.pick(KEYS)).to_owned()
+    } else if draw.chance(15) {
+        with_controls(draw)
     } else {
         draw.text(8)
     };
@@ -133,6 +148,7 @@ fn value(draw: &mut Draw, depth: u32) -> Value {
                 json!(x)
             }
         }
+        2 | 3 if draw.chance(15) => Value::String(with_controls(draw)),
         2 | 3 => Value::String(draw.text(12)),
         4 | 5 => Value::Array((0..draw.below(5)).map(|_| value(draw, depth - 1)).collect()),
         _ => Value::Object(

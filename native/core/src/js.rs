@@ -545,4 +545,12 @@ mod tests {
             Some(-f64::from_bits(1e21_f64.to_bits() - 1))
         );
     }
+
+    #[test]
+    fn stringify_escapes_control_characters_as_javascript_does() {
+        assert_eq!(
+            stringify(&json!("\u{8}\u{c}\u{b}\u{0}\u{1f}")),
+            "\"\\b\\f\\u000b\\u0000\\u001f\""
+        );
+    }
 }
