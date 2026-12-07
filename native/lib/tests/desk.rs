@@ -519,11 +519,16 @@ fn inotify_instances() -> usize {
 }
 
 #[cfg(target_os = "linux")]
+fn settled_instances() -> usize {
+    patiently(|| (inotify_instances() == 0).then_some(0)).unwrap_or_else(inotify_instances)
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn all_folders_share_a_single_system_watcher() {
     let _alone = alone();
     let scratch = Scratch::new();
-    let before = inotify_instances();
+    let before = settled_instances();
     let mut desk = quiet_desk();
     let mut ids = Vec::new();
     for name in ["events", "registry", "config"] {
@@ -553,9 +558,8 @@ fn all_folders_share_a_single_system_watcher() {
         desk.call("unwatch", &[json!(id)]).unwrap();
     }
     assert_eq!(desk.watch_count(), 0);
-    assert_eq!(
-        inotify_instances(),
-        before,
+    assert!(
+        patiently(|| (inotify_instances() == before).then_some(())).is_some(),
         "nothing left to watch: the watcher is given back to the system"
     );
 }
@@ -565,7 +569,7 @@ fn if_the_system_refuses_to_watch_the_cat_polls_the_folder() {
     let _alone = alone();
     let scratch = Scratch::new();
     #[cfg(target_os = "linux")]
-    let before = inotify_instances();
+    let before = settled_instances();
     let mut desk = quiet_desk();
     desk.force_polling = true;
     let folder = scratch.path("events");
