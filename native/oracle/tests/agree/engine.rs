@@ -1,15 +1,19 @@
-use crate::settings::{defaults, phrases};
-use crate::steps::{Move, Step, World, draw_moves};
-use pacha_core::engine::Engine;
-use pacha_core::js;
+use crate::settings::{defaults, format, phrases};
+use crate::steps::{
+    Damage, Library, Move, Plan, Step, Tables, World, draw_moves, draw_wider_moves, draw_world,
+    read_format,
+};
+use pacha_core::engine::{Action, BubbleClose, Engine, Entry};
 use pacha_core::settings::{Phrases, Settings};
-use pacha_core::text::Format;
+use pacha_core::text::{Format, one_line};
 use pacha_core::time::Millis;
 use pacha_oracle::{Draw, Js, Run, difference, replay_hint};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 const SEED: u32 = 111;
+
+const WORLD_SEED: u32 = 121;
 
 const SEQUENCES: usize = 50;
 
@@ -19,9 +23,13 @@ const WAKEUPS: usize = 300;
 
 const RECENT: usize = 10;
 
+const UNTIMED: u32 = 25;
+
 const T0: Millis = Millis(1_800_000_000_000);
 
 const AGREE: &str = "the_engines_agree_on_random_event_sequences";
+
+const WORLDS: &str = "the_engines_agree_on_random_worlds";
 
 const DIFFER: &str = "the_engine_comparison_sees_a_difference";
 
@@ -52,6 +60,95 @@ const FLOORS: &[(&str, u64)] = &[
     ("replays", 159),
     ("stale quota lines", 8300),
     ("silenced quota returns", 10),
+];
+
+const WORLD_FLOORS: &[(&str, u64)] = &[
+    ("bubble permission", 443),
+    ("bubble question", 404),
+    ("bubble failed", 133),
+    ("bubble done", 122),
+    ("bubble doneMany", 69),
+    ("bubble forgotten", 165),
+    ("bubble forgottenMany", 42),
+    ("bubble suspended", 9),
+    ("bubble decided", 48),
+    ("bubble hookup", 11),
+    ("bubble hookupUpdate", 13),
+    ("bubble hookupDone", 12),
+    ("bubble hookupFailed", 9),
+    ("bubble test", 35),
+    ("bubble hello", 9),
+    ("bubble sick", 12),
+    ("bubble quota5h", 6),
+    ("bubble quota5hHigh", 15),
+    ("bubble quota7d", 4),
+    ("bubble quota7dHigh", 13),
+    ("bubble quotaBack", 34),
+    ("bubble context", 12),
+    ("bubble contextHigh", 10),
+    ("reply gone", 264),
+    ("reply allow", 18),
+    ("reply deny", 20),
+    ("reply answer", 9),
+    ("effect readStatus", 1235),
+    ("effect checkProcess", 2311),
+    ("effect forget", 710),
+    ("effect bubble", 1635),
+    ("effect hideBubble", 1518),
+    ("effect reply", 312),
+    ("journal state", 3674),
+    ("journal skipped", 56),
+    ("journal muted", 613),
+    ("journal bubble", 1635),
+    ("journal seen", 49),
+    ("bubble mood calm", 270),
+    ("bubble mood happy", 301),
+    ("bubble mood error", 143),
+    ("bubble mood waiting", 582),
+    ("bubble mood insisting", 135),
+    ("bubble mood shouting", 130),
+    ("bubble mood sick", 12),
+    ("bubble mood quota", 39),
+    ("bubble mood context", 22),
+    ("view mood calm", 2410),
+    ("view mood happy", 1403),
+    ("view mood error", 863),
+    ("view mood waiting", 6296),
+    ("view mood insisting", 680),
+    ("view mood shouting", 1497),
+    ("view mood sick", 3630),
+    ("hovered bubbles", 107),
+    ("never bubbles", 206),
+    ("configures", 36),
+    ("cross restores", 146),
+    ("damaged restores", 198),
+    ("phrase fallbacks", 114),
+    ("bubble removals", 1518),
+    ("replays", 414),
+    ("stale quota lines", 8120),
+    ("silenced quota returns", 12),
+    ("doneMany over three names", 29),
+    ("wakeups", 3702),
+    ("quota time unknown", 18),
+    ("hovered under auto", 49),
+    ("closed bubbles", 27),
+    ("blank titles", 32),
+    ("repeated titles", 25),
+    ("empty buttons", 13),
+    ("decision cards question", 12),
+    ("decision cards command", 26),
+    ("decision cards edit", 33),
+    ("decision cards write", 30),
+    ("decision cards other", 51),
+    ("discreet during a card", 21),
+    ("decide on a question or plan", 33),
+    ("answer on a non-question", 26),
+    ("request end on target", 16),
+    ("request end with a wrong id", 12),
+    ("request end without an id", 10),
+    ("forgotten held by the gap", 36),
+    ("reminder bubbles", 333),
+    ("journal skipped with a kind", 46),
 ];
 
 const DRIVER: &str = r"
@@ -126,6 +223,20 @@ const DRIVER: &str = r"
             case 'tick':
                 engine.tick(op.at);
                 break;
+            case 'nickname':
+                engine.setNickname(op.sessionId, op.name);
+                break;
+            case 'title':
+                engine.sessionTitle(op.sessionId, op.title, op.at);
+                break;
+            case 'configure':
+                engine.configure({settings: op.settings, phrases: op.phrases, format: op.format});
+                kept = {
+                    settings: op.settings || kept.settings,
+                    phrases: op.phrases || kept.phrases,
+                    format: op.format || kept.format,
+                };
+                break;
             case 'restore':
                 engine = new Engine({...kept});
                 engine.restore(op.snapshot, op.at);
@@ -181,75 +292,231 @@ impl Place {
             replay_hint(self.name, self.run, self.sequence)
         )
     }
+
+    #[expect(
+        clippy::panic,
+        reason = "an engine that keeps asking to wake up ends the run with what it takes to replay it"
+    )]
+    fn stuck(self, step: &Value, target: Millis) -> ! {
+        panic!(
+            "the engines woke up more than {WAKEUPS} times before {} in {}\n  step: {step}\n  replay: {}",
+            target.0,
+            self.whereabouts(),
+            replay_hint(self.name, self.run, self.sequence)
+        )
+    }
+}
+
+struct Scene<'a> {
+    at: Millis,
+    phrases: &'a Phrases,
+    settings: &'a Settings,
+    entries: &'a [Entry],
+    keys: &'a [String],
 }
 
 #[derive(Default)]
-struct Tally(BTreeMap<String, u64>);
+struct Tally {
+    counts: BTreeMap<String, u64>,
+    fixed_close: bool,
+    card: bool,
+}
 
 impl Tally {
     fn add(&mut self, name: &str) {
-        let count = self.0.entry(name.to_owned()).or_default();
+        let count = self.counts.entry(name.to_owned()).or_default();
         *count = count.saturating_add(1);
     }
 
     fn count(&self, name: &str) -> u64 {
-        self.0.get(name).copied().unwrap_or(0)
+        self.counts.get(name).copied().unwrap_or(0)
     }
 
     fn merge(&mut self, other: Tally) {
-        for (name, count) in other.0 {
-            let total = self.0.entry(name).or_default();
+        for (name, count) in other.counts {
+            let total = self.counts.entry(name).or_default();
             *total = total.saturating_add(count);
         }
     }
 
-    fn observe(&mut self, before: &Value, after: &Value, at: Millis) {
-        let done = before
-            .pointer("/snapshot/notices")
-            .and_then(Value::as_array)
-            .map_or(0, |notices| {
-                notices
-                    .iter()
-                    .filter(|notice| notice.get("kind").and_then(Value::as_str) == Some("done"))
-                    .count()
-            });
+    fn before(&mut self, step: &Step, before: &Value) {
+        let shown = before.get("bubbleShown") == Some(&Value::Bool(true));
+        match step {
+            Step::Act(Action::BubbleHover { on: true }) if shown => {
+                self.add("hovered bubbles");
+                if !self.fixed_close {
+                    self.add("hovered under auto");
+                }
+            }
+            Step::Act(Action::BubbleClosed) if shown => self.add("closed bubbles"),
+            Step::Act(Action::Decide { request_id, .. }) => {
+                if held(before, request_id).is_some_and(|kind| kind == "question" || kind == "plan")
+                {
+                    self.add("decide on a question or plan");
+                }
+            }
+            Step::Act(Action::Answer { request_id, .. }) => {
+                if held(before, request_id).is_some_and(|kind| kind != "question") {
+                    self.add("answer on a non-question");
+                }
+            }
+            Step::Hook(event) if event.event == "RequestEnd" => {
+                let holding = session(before, &event.session_id)
+                    .and_then(|session| session.pointer("/request/id"))
+                    .and_then(Value::as_str);
+                match (holding, event.request_id.as_deref()) {
+                    (Some(_), None) => self.add("request end without an id"),
+                    (Some(held), Some(ended)) if held != ended => {
+                        self.add("request end with a wrong id");
+                    }
+                    (Some(_), Some(_)) => self.add("request end on target"),
+                    _ => {}
+                }
+            }
+            Step::Title(id, title) => {
+                let clean = one_line(title);
+                let known = session(before, id)
+                    .and_then(|session| session.get("aiTitle"))
+                    .and_then(Value::as_str);
+                if clean.is_empty() {
+                    self.add("blank titles");
+                } else if known == Some(clean.as_str()) {
+                    self.add("repeated titles");
+                }
+            }
+            Step::Environment(change) => {
+                let discreet = before.pointer("/view/discreet").and_then(Value::as_bool);
+                if self.card
+                    && change
+                        .discreet
+                        .is_some_and(|wanted| Some(wanted) != discreet)
+                {
+                    self.add("discreet during a card");
+                }
+                if let Some(close) = change.close {
+                    self.fixed_close = close != BubbleClose::Auto;
+                }
+            }
+            Step::Configure(..) => self.add("configures"),
+            _ => {}
+        }
+    }
+
+    fn observe(&mut self, before: &Value, after: &Value, scene: &Scene) {
+        let mut card = None;
         let effects = after.get("effects").and_then(Value::as_array);
         for effect in effects.into_iter().flatten() {
-            match effect.get("type").and_then(Value::as_str) {
-                Some("bubble") => {
-                    let kind = effect.get("kind").and_then(Value::as_str).unwrap_or("");
-                    self.add(&format!("bubble {kind}"));
-                    if kind == "doneMany" && done >= 4 {
-                        self.add("doneMany over three names");
-                    }
+            let kind = effect.get("type").and_then(Value::as_str).unwrap_or("");
+            self.add(&format!("effect {kind}"));
+            match kind {
+                "bubble" => {
+                    self.bubble(effect, before, scene);
+                    card = Some(effect.get("decision").is_some_and(|card| !card.is_null()));
                 }
-                Some("hideBubble") => self.add("bubble removals"),
+                "hideBubble" => self.add("bubble removals"),
+                "reply" => {
+                    let body = effect.pointer("/body/decision").and_then(Value::as_str);
+                    self.add(&format!("reply {}", body.unwrap_or("")));
+                }
                 _ => {}
             }
         }
+        if after.get("bubbleShown") != Some(&Value::Bool(true)) {
+            self.card = false;
+        } else if let Some(card) = card {
+            self.card = card;
+        }
+        let mood = after.pointer("/view/mood").and_then(Value::as_str);
+        self.add(&format!("view mood {}", mood.unwrap_or("")));
         for line in ["fiveHour", "sevenDay"] {
             if after.pointer(&format!("/view/quota/{line}/stale")) == Some(&Value::Bool(true)) {
                 self.add("stale quota lines");
             }
+            if unknown_time(before, after, line) {
+                self.add("quota time unknown");
+            }
         }
         let back = "/snapshot/quotaBackDoneFor";
-        if before.pointer(back) != after.pointer(back) && week_spent(after, at) {
+        if before.pointer(back) != after.pointer(back) && week_spent(after, scene.at) {
             self.add("silenced quota returns");
         }
+        for entry in scene.entries {
+            self.entry(entry);
+        }
+    }
+
+    fn bubble(&mut self, effect: &Value, before: &Value, scene: &Scene) {
+        let kind = effect.get("kind").and_then(Value::as_str).unwrap_or("");
+        self.add(&format!("bubble {kind}"));
+        if kind == "doneMany" && done_notices(before) >= 4 {
+            self.add("doneMany over three names");
+        }
+        let mood = effect.get("mood").and_then(Value::as_str).unwrap_or("");
+        self.add(&format!("bubble mood {mood}"));
+        if effect.get("hideAt").is_some_and(Value::is_null) {
+            self.add("never bubbles");
+        }
+        if effect.get("stage").and_then(Value::as_u64).unwrap_or(0) >= 1 {
+            self.add("reminder bubbles");
+        }
+        let first = effect.pointer("/lines/0").and_then(Value::as_str);
+        if first.is_some_and(|line| scene.keys.iter().any(|key| key == line)) {
+            self.add("phrase fallbacks");
+        }
+        if let Some(card) = effect.pointer("/decision/kind").and_then(Value::as_str) {
+            self.add(&format!("decision cards {card}"));
+        }
+        let buttons: &[&str] = match kind {
+            "hookup" => &["hookup", "later"],
+            "hookupUpdate" => &["update", "later"],
+            _ => &[],
+        };
+        if buttons
+            .iter()
+            .any(|button| scene.phrases.button(button) == Some(""))
+        {
+            self.add("empty buttons");
+        }
+        let last = before
+            .pointer("/snapshot/lastForgottenAt")
+            .and_then(Value::as_i64);
+        let gap = scene.settings.forgotten_gap_ms;
+        if (kind == "forgotten" || kind == "forgottenMany")
+            && gap > Millis(0)
+            && last.is_some_and(|last| Millis(last) + gap == scene.at)
+        {
+            self.add("forgotten held by the gap");
+        }
+    }
+
+    fn entry(&mut self, entry: &Entry) {
+        let what = match entry {
+            Entry::State { .. } => "state",
+            Entry::Skipped { kind, .. } => {
+                if kind.is_some() {
+                    self.add("journal skipped with a kind");
+                }
+                "skipped"
+            }
+            Entry::Muted { .. } => "muted",
+            Entry::Bubble { .. } => "bubble",
+            Entry::Seen { .. } => "seen",
+        };
+        self.add(&format!("journal {what}"));
     }
 
     #[expect(
         clippy::print_stderr,
         reason = "the counts of the run are read in its output"
     )]
-    fn report(&self) {
-        for (name, count) in &self.0 {
-            eprintln!("{name}: {count}");
+    fn report(&self, name: &str) {
+        for (count_name, count) in &self.counts {
+            eprintln!("{name}: {count_name}: {count}");
         }
     }
 
-    fn check(&self) {
-        let missed: Vec<String> = FLOORS
+    fn check(&self, floors: &[(&str, u64)]) {
+        let missed: Vec<String> = floors
             .iter()
             .filter(|&&(name, floor)| self.count(name) < floor)
             .map(|&(name, floor)| format!("{name} {} < {floor}", self.count(name)))
@@ -260,6 +527,53 @@ impl Tally {
             missed.join(", ")
         );
     }
+}
+
+fn sessions(observation: &Value) -> impl Iterator<Item = &Value> {
+    observation
+        .pointer("/snapshot/sessions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
+fn session<'a>(observation: &'a Value, id: &str) -> Option<&'a Value> {
+    sessions(observation).find(|session| session.get("id").and_then(Value::as_str) == Some(id))
+}
+
+fn held<'a>(observation: &'a Value, request_id: &str) -> Option<&'a str> {
+    sessions(observation)
+        .filter_map(|session| session.get("request"))
+        .find(|request| request.get("id").and_then(Value::as_str) == Some(request_id))
+        .and_then(|request| request.get("kind"))
+        .and_then(Value::as_str)
+}
+
+fn done_notices(observation: &Value) -> usize {
+    observation
+        .pointer("/snapshot/notices")
+        .and_then(Value::as_array)
+        .map_or(0, |notices| {
+            notices
+                .iter()
+                .filter(|notice| notice.get("kind").and_then(Value::as_str) == Some("done"))
+                .count()
+        })
+}
+
+fn unknown_time(before: &Value, after: &Value, line: &str) -> bool {
+    let path = format!("/snapshot/quota/{line}");
+    let (Some(old), Some(new)) = (before.pointer(&path), after.pointer(&path)) else {
+        return false;
+    };
+    let step = |reading: &Value| reading.get("step").and_then(Value::as_f64);
+    let raised = match (step(old), step(new)) {
+        (Some(old), Some(new)) => new > old,
+        _ => false,
+    };
+    raised
+        && old.get("resetsAt").is_some_and(Value::is_null)
+        && new.get("resetsAt").is_some_and(Value::is_null)
 }
 
 fn week_spent(observation: &Value, at: Millis) -> bool {
@@ -273,16 +587,6 @@ fn week_spent(observation: &Value, at: Millis) -> bool {
     pct.is_some_and(|pct| pct >= 100.0) && resets_at.is_some_and(|resets_at| resets_at > at.0)
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "a shipped language file without its format is a mistake in the test"
-)]
-fn format() -> Value {
-    js::parse(include_str!("../../../../data/languages/fr.json"))
-        .and_then(|language| language.get("format").cloned())
-        .expect("the format of the shipped language file")
-}
-
 struct Duel {
     place: Place,
     js: Js,
@@ -293,32 +597,32 @@ struct Duel {
     javascript: Value,
     rust: Value,
     tally: Tally,
+    keys: Vec<String>,
+    journal_seen: usize,
+    journal_last: Option<Entry>,
 }
 
 impl Duel {
     #[expect(
         clippy::expect_used,
-        reason = "shipped settings that do not read are a mistake in the test"
+        reason = "settings merged from the shipped table that do not read are a mistake in the test"
     )]
-    fn start(place: Place) -> Duel {
-        let table = defaults();
-        let phrases = phrases();
-        let format = format();
+    fn start(place: Place, tables: Tables, keys: Vec<String>) -> Duel {
         let js = Js::new();
         if let Err(message) = js.eval(DRIVER) {
             place.threw(&json!({"op": "driver"}), &message);
         }
+        let settings = Settings::read(&tables.settings).expect("the drawn settings to read");
+        let phrases = Phrases::read(&tables.phrases);
+        let format = read_format(&tables.format);
         let values = [
-            Value::Object(table.clone()),
-            Value::Object(phrases.clone()),
-            format.clone(),
+            Value::Object(tables.settings),
+            Value::Object(tables.phrases),
+            Value::Object(tables.format),
         ];
         if let Err(message) = js.call("__drive.start", &values) {
             place.threw(&json!({"op": "start"}), &message);
         }
-        let settings = Settings::read(&table).expect("the shipped settings to read");
-        let phrases = Phrases::read(&phrases);
-        let format = Format::read(&format);
         let engine = Engine::new(settings.clone(), phrases.clone(), format.clone());
         Duel {
             place,
@@ -330,18 +634,46 @@ impl Duel {
             javascript: Value::Null,
             rust: Value::Null,
             tally: Tally::default(),
+            keys,
+            journal_seen: 0,
+            journal_last: None,
         }
     }
 
     fn call(&mut self, at: Millis, step: &Step) {
         let op = step.javascript(at);
-        let javascript = self.step(&op, &op);
+        let brief =
+            matches!(step, Step::Configure(..)).then(|| json!({"op": "configure", "at": at}));
+        let shown = brief.as_ref().unwrap_or(&op);
+        let javascript = self.step(&op, shown);
+        self.tally.before(step, &self.rust);
         step.apply(&mut self.engine, at);
+        if let Step::Configure(settings, phrases, format) = step {
+            self.keep(settings.as_ref(), phrases.as_ref(), format.as_ref());
+        }
         let rust = self.observe(at);
         if matches!(step, Step::BeginReplay) {
             self.tally.add("replays");
         }
-        self.settle(&op, javascript, rust, at);
+        let entries = self.fresh();
+        self.settle(shown, javascript, rust, at, &entries);
+    }
+
+    fn keep(
+        &mut self,
+        settings: Option<&Map<String, Value>>,
+        phrases: Option<&Map<String, Value>>,
+        format: Option<&Map<String, Value>>,
+    ) {
+        if let Some(settings) = settings.and_then(Settings::read) {
+            self.settings = settings;
+        }
+        if let Some(phrases) = phrases {
+            self.phrases = Phrases::read(phrases);
+        }
+        if let Some(format) = format {
+            self.format = read_format(format);
+        }
     }
 
     fn step(&self, op: &Value, shown: &Value) -> Value {
@@ -368,28 +700,71 @@ impl Duel {
         })
     }
 
-    fn settle(&mut self, shown: &Value, javascript: Value, rust: Value, at: Millis) {
+    fn fresh(&mut self) -> Vec<Entry> {
+        let journal = self.engine.journal();
+        let start = if journal.len() > self.journal_seen {
+            self.journal_seen
+        } else {
+            self.journal_last.as_ref().map_or(0, |last| {
+                journal
+                    .iter()
+                    .rposition(|entry| entry == last)
+                    .map_or(0, |index| index + 1)
+            })
+        };
+        let fresh = journal.get(start..).unwrap_or_default().to_vec();
+        self.journal_seen = journal.len();
+        self.journal_last = journal.last().cloned();
+        fresh
+    }
+
+    fn settle(
+        &mut self,
+        shown: &Value,
+        javascript: Value,
+        rust: Value,
+        at: Millis,
+        entries: &[Entry],
+    ) {
         if let Some(path) = difference(&javascript, &rust) {
             self.place.differ(shown, &path);
         }
-        self.tally.observe(&self.rust, &rust, at);
+        let scene = Scene {
+            at,
+            phrases: &self.phrases,
+            settings: &self.settings,
+            entries,
+            keys: &self.keys,
+        };
+        self.tally.observe(&self.rust, &rust, &scene);
         self.javascript = javascript;
         self.rust = rust;
     }
 
     fn advance(&mut self, from: Millis, target: Millis) {
         let mut at = from;
-        for _ in 0..WAKEUPS {
-            match self.engine.next_deadline() {
-                Some(next) if next <= target => {
-                    at = at.max(next);
-                    self.call(at, &Step::Tick);
-                    self.tally.add("wakeups");
-                }
-                _ => break,
+        let mut wakeups = 0;
+        while let Some(next) = self.engine.next_deadline().filter(|next| *next <= target) {
+            if wakeups == WAKEUPS {
+                self.place.stuck(&json!({"op": "tick", "at": next}), target);
             }
+            at = at.max(next);
+            self.call(at, &Step::Tick);
+            self.tally.add("wakeups");
+            wakeups += 1;
         }
         self.call(target, &Step::Tick);
+    }
+
+    fn fresh_engine(&mut self) {
+        self.engine = Engine::new(
+            self.settings.clone(),
+            self.phrases.clone(),
+            self.format.clone(),
+        );
+        self.journal_seen = 0;
+        self.journal_last = None;
+        self.tally.fixed_close = false;
     }
 
     fn restore(&mut self, at: Millis) {
@@ -399,15 +774,29 @@ impl Duel {
         let theirs = self.javascript.get("snapshot").cloned().unwrap_or_default();
         let op = json!({"op": "restore", "at": at, "snapshot": ours});
         let javascript = self.step(&op, &shown);
-        self.engine = Engine::new(
-            self.settings.clone(),
-            self.phrases.clone(),
-            self.format.clone(),
-        );
+        self.fresh_engine();
         self.engine.restore(&theirs, at);
         let rust = self.observe(at);
         self.tally.add("cross restores");
-        self.settle(&shown, javascript, rust, at);
+        self.settle(&shown, javascript, rust, at, &[]);
+    }
+
+    fn damaged(&mut self, at: Millis, damages: &[Damage]) {
+        self.journals();
+        let shown = json!({"op": "restore", "at": at, "damages": format!("{damages:?}")});
+        let mut copy = self.javascript.get("snapshot").cloned().unwrap_or_default();
+        for damage in damages {
+            damage.apply(&mut copy);
+        }
+        let op = json!({"op": "restore", "at": at, "snapshot": copy});
+        let javascript = self.step(&op, &shown);
+        self.fresh_engine();
+        if let Some(copy) = op.get("snapshot") {
+            self.engine.restore(copy, at);
+        }
+        let rust = self.observe(at);
+        self.tally.add("damaged restores");
+        self.settle(&shown, javascript, rust, at, &[]);
     }
 
     fn journals(&self) {
@@ -424,22 +813,34 @@ impl Duel {
     }
 }
 
+fn shipped() -> Tables {
+    Tables {
+        settings: defaults(),
+        phrases: phrases(),
+        format: format(),
+    }
+}
+
 fn start_world() -> World {
     World {
         at: T0,
         quiet: false,
         discreet: false,
         sick: false,
+        close: BubbleClose::Auto,
     }
 }
 
-fn play(place: Place, draw: &mut Draw) -> Tally {
-    let mut duel = Duel::start(place);
+fn play(
+    mut duel: Duel,
+    draw: &mut Draw,
+    mut pick_moves: impl FnMut(&mut Draw, &World) -> (Millis, Vec<Move>),
+) -> Tally {
     let mut world = start_world();
     duel.call(T0, &Step::Tick);
     for round in 0..MOVES {
         duel.place.round = round;
-        let (target, moves) = draw_moves(draw, &world);
+        let (target, moves) = pick_moves(draw, &world);
         duel.advance(world.at, target);
         world.at = target;
         for chosen in moves {
@@ -447,9 +848,14 @@ fn play(place: Place, draw: &mut Draw) -> Tally {
                 Move::Call(at, step) => {
                     duel.call(at, &step);
                     world.follow(&step);
+                    world.at = world.at.max(at);
                 }
                 Move::Restore(at) => {
                     duel.restore(at);
+                    world.at = at;
+                }
+                Move::Damaged(at, damages) => {
+                    duel.damaged(at, &damages);
                     world.at = at;
                 }
             }
@@ -473,9 +879,17 @@ fn some_hook(draw: &mut Draw, world: &World) -> Step {
     }
 }
 
+fn finish(tally: &Tally, name: &str, run: Run, seed: u32, floors: &[(&str, u64)]) {
+    tally.report(name);
+    if run.seed == seed && run.cases >= SEQUENCES {
+        tally.check(floors);
+    }
+}
+
 #[test]
 fn the_engines_agree_on_random_event_sequences() {
     let run = Run::from_environment(SEED, SEQUENCES);
+    let library = Library::shipped();
     let mut draw = Draw::new(run.seed);
     let mut tally = Tally::default();
     for sequence in 0..run.cases {
@@ -485,12 +899,36 @@ fn the_engines_agree_on_random_event_sequences() {
             sequence,
             round: 0,
         };
-        tally.merge(play(place, &mut draw));
+        let duel = Duel::start(place, shipped(), library.keys().to_vec());
+        tally.merge(play(duel, &mut draw, draw_moves));
     }
-    tally.report();
-    if run.cases >= SEQUENCES {
-        tally.check();
+    finish(&tally, AGREE, run, SEED, FLOORS);
+}
+
+#[test]
+fn the_engines_agree_on_random_worlds() {
+    let run = Run::from_environment(WORLD_SEED, SEQUENCES);
+    let library = Library::shipped();
+    let mut draw = Draw::new(run.seed);
+    let mut tally = Tally::default();
+    for sequence in 0..run.cases {
+        let place = Place {
+            name: WORLDS,
+            run,
+            sequence,
+            round: 0,
+        };
+        let tables = draw_world(&mut draw, &library);
+        let plan = Plan {
+            library: &library,
+            untimed: draw.chance(UNTIMED),
+        };
+        let duel = Duel::start(place, tables, library.keys().to_vec());
+        tally.merge(play(duel, &mut draw, |draw, world| {
+            draw_wider_moves(draw, world, &plan)
+        }));
     }
+    finish(&tally, WORLDS, run, WORLD_SEED, WORLD_FLOORS);
 }
 
 #[test]
@@ -500,12 +938,16 @@ fn the_engine_comparison_sees_a_difference() {
         seed: SEED,
         cases: 1,
     };
-    let mut duel = Duel::start(Place {
-        name: DIFFER,
-        run,
-        sequence: 0,
-        round: 0,
-    });
+    let mut duel = Duel::start(
+        Place {
+            name: DIFFER,
+            run,
+            sequence: 0,
+            round: 0,
+        },
+        shipped(),
+        Vec::new(),
+    );
     duel.call(T0, &Step::Tick);
     let extra = some_hook(&mut Draw::new(run.seed), &start_world());
     extra.apply(&mut duel.engine, T0);

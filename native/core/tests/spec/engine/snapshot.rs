@@ -2,7 +2,7 @@ use super::{
     A, T0, advance, bubbles, hook, new_engine, record, reminders, session, settings, stamp, status,
     utc,
 };
-use pacha_core::engine::{BubbleKind, Engine, EnvironmentChange, SessionState};
+use pacha_core::engine::{BubbleKind, Command, Engine, EnvironmentChange, SessionState};
 use pacha_core::reader::{HookEvent, Limit, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
@@ -245,4 +245,28 @@ fn a_snapshot_with_absurd_numbers_restores_without_panicking() {
     advance(&mut engine, T0 + Millis(7_200_000));
     assert_eq!(engine.view(T0 + Millis(7_200_000)).sessions.len(), 1);
     assert!(serde_json::to_value(engine.snapshot()).is_ok());
+}
+
+#[test]
+fn a_quiet_engine_restoring_a_due_notice_wakes_one_millisecond_later() {
+    let mut first = new_engine(json!({}));
+    first.hook_event(
+        &HookEvent {
+            last_message: Some("Shall we go on?".to_owned()),
+            ..hook(A, "Stop")
+        },
+        T0,
+    );
+    let saved = copy(&first);
+    let mut engine = new_engine(json!({}));
+    engine.command(Command::Test, &[], T0);
+    engine.set_environment(
+        &EnvironmentChange {
+            quiet: Some(true),
+            ..EnvironmentChange::default()
+        },
+        T0 + Millis(20_000),
+    );
+    engine.restore(&saved, T0 + Millis(20_000));
+    assert_eq!(engine.next_deadline(), Some(T0 + Millis(20_001)));
 }

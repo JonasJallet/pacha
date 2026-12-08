@@ -47,7 +47,7 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
   - the X11 input shape (`shape.rs`, `PACHA_SHAPE=off` disables it), the Japanese font (`fonts.rs`), the voice (`voice.rs`) and the commands (`cli.rs`, `hook.rs`).
 
   The window decides nothing, and sleeps when nothing moves.
-- **`native/core/`** (`pacha-core`) is the Rust core being ported from `core/`, leaves first: JavaScript's rules, the text helpers, durations and the clock, the settings, and the reading of the registry, the status line, processes and hook events. It is not wired into the program yet. **`native/oracle/`** (`pacha-oracle`, outside the product) compares it with the JavaScript core run in QuickJS, on random inputs.
+- **`native/core/`** (`pacha-core`) is the Rust core being ported from `core/`, leaves first: JavaScript's rules, the text helpers, durations and the clock, the settings, and the reading of the registry, the status line, processes and hook events; then the engine (`engine`: the sessions, the bubbles, the quota, the requests and their answers, the snapshot). It is not wired into the program yet. **`native/oracle/`** (`pacha-oracle`, outside the product) compares it with the JavaScript core run in QuickJS, on random inputs, and drives the JavaScript engine and the Rust engine side by side on random event sequences, comparing what both return after every step.
 - A window must never be entirely off the screens: Xwayland then gives it one frame a second, and since the ball is drawn in the same loop as the cat, the whole program would freeze for about a second (seen on 2026-12-04, past an outer edge and in the gap under a smaller screen). The ball never leaves the screens and rolls on the floor under it, and the program brings back any window whose center would be off every screen.
 - Answering from the bubble: Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook --wait`, no `async`, `timeout` 600 s); a connection made before 0.7.0 calls plain `pacha hook`, which never waits, and the bubble keeps only “Seen”. While the cat runs, `pacha hook --wait` tags the event with a request id (`pacha_request`), drops it in `events/` as usual, then waits up to 590 s for `requests/<id>.json` in the runtime folder (private, 0700). The brain keeps the request with its session and shows a decision bubble; a click becomes a `reply` effect that the host writes to that file, and `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`). The card shows control characters as escapes (`\x1b`) and says when it is cut. A press must begin at least 0.5 s after the bubble is on screen. When the session moves on without it (answer given in the terminal), the brain writes `gone` and the hook leaves quietly; with no answer, the hook drops a `RequestEnd` event and the bubble goes away. `PACHA_REQUEST_WAIT_MS` shortens the wait for the tests.
 - The truth is on disk: the state is rebuilt at each start, what happened during an absence is not retold, only the sessions still waiting get their bubble.
@@ -130,11 +130,19 @@ tools/cargo-capped.sh test        # the whole workspace: the program, then pacha
                                   #   answers from the bubble (10), brain (26), languages and flags (9),
                                   #   coats (6), sounds (11), and the core's 523 tests replayed in QuickJS
 tools/cargo-capped.sh test -p pacha-core
-                                  # the Rust core being ported: the tests of text, settings and reader ported from
-                                  #   tests/core (82) with 10 of its own, and JavaScript's rules it follows (15)
+                                  # the Rust core being ported: text, settings and reader (99, 82 of them ported
+                                  #   from tests/core), JavaScript's rules it follows and the clock (21), and the
+                                  #   engine (207: 195 ported from tests/core, 12 of its own)
 tools/cargo-capped.sh test -p pacha-oracle
                                   # the Rust core against the JavaScript core in QuickJS: 26 comparisons on 64,000
-                                  #   random inputs (2,000 to 5,000 each), and 2 checks of the comparison itself
+                                  #   random inputs (2,000 to 5,000 each), the two engines side by side (50 random
+                                  #   event sequences, then 50 random worlds: settings, phrases, format, requests
+                                  #   and damaged snapshots, 150 moves each), and 7 checks of the oracle itself
+PACHA_ORACLE_SEED=121 PACHA_ORACLE_CASES=2 tools/cargo-capped.sh test -p pacha-oracle -- the_engines_agree_on_random_worlds
+                                  # another seed or another count for every random comparison of the oracle: the
+                                  #   seed replays a run, the count shortens or lengthens it; a difference prints
+                                  #   the line that replays it; the engines' floors are checked only on their
+                                  #   default seed, with at least 50 sequences
 tests/native/test.sh              # its commands, without a screen, in a fake home folder (62)
 tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed, and the licences it carries (34)
 tools/check-targets.sh            # type check for Windows and macOS

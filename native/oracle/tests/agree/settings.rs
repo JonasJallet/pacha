@@ -38,6 +38,16 @@ pub(crate) fn phrases() -> Map<String, Value> {
     parsed["phrases"].as_object().unwrap().clone()
 }
 
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a shipped data file that does not read is a mistake in the test"
+)]
+pub(crate) fn format() -> Map<String, Value> {
+    let parsed = js::parse(include_str!("../../../../data/languages/fr.json")).unwrap();
+    parsed["format"].as_object().unwrap().clone()
+}
+
 fn some_number(draw: &mut Draw) -> Value {
     match draw.below(6) {
         0 => json!(draw.number()),
