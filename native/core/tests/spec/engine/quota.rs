@@ -1,7 +1,7 @@
 use super::{
     A, B, C, T0, advance, bubbles, hook, new_engine, record, settings, stamp, status, utc,
 };
-use pacha_core::engine::{Bubble, BubbleKind};
+use pacha_core::engine::{Bubble, BubbleKind, EnvironmentChange};
 use pacha_core::reader::{HookEvent, Limit, ProcStat, ProcState, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::json;
@@ -618,6 +618,45 @@ fn after_a_quota_stop_the_reset_is_announced_at_the_time_given_by_the_next_readi
             .count(),
         1,
         "{kinds:?}"
+    );
+}
+
+#[test]
+fn a_quota_reset_that_happened_while_the_screen_was_locked_is_announced_on_return() {
+    let mut first = new_engine(json!({}));
+    first.status_info(
+        Some(&Status {
+            five_hour: five_hour(80.0, R1),
+            ..status(A)
+        }),
+        &utc,
+        T0,
+    );
+    first.status_info(
+        Some(&Status {
+            five_hour: five_hour(96.0, R1),
+            ..status(A)
+        }),
+        &utc,
+        T0 + Millis(1000),
+    );
+    advance(&mut first, T0 + Millis(60_000));
+    let saved = serde_json::to_value(first.snapshot()).unwrap();
+    let mut second = new_engine(json!({}));
+    second.restore(&saved, R1 + Millis(900_000));
+    second.begin_replay();
+    second.set_environment(
+        &EnvironmentChange {
+            quiet: Some(false),
+            discreet: Some(false),
+            ..EnvironmentChange::default()
+        },
+        R1 + Millis(900_000),
+    );
+    second.end_replay(R1 + Millis(900_000));
+    assert_eq!(
+        kinds(&bubbles(&advance(&mut second, R1 + Millis(960_000)))),
+        [BubbleKind::QuotaBack]
     );
 }
 

@@ -3,6 +3,7 @@ mod decisions;
 mod names;
 mod quota;
 mod shapes;
+mod snapshot;
 mod states;
 mod view;
 

@@ -3,6 +3,7 @@ mod decisions;
 mod model;
 mod output;
 mod quota;
+mod snapshot;
 mod states;
 mod view;
 
@@ -14,6 +15,7 @@ pub use output::{
     Badge, BadgeTone, Bubble, BubbleKind, Choice, ChoiceAction, DecisionCard, Effect, Entry,
     LoggedState, Mood, Pose, QuotaLine, QuotaView, ReplyBody, SessionLine, Stats, View,
 };
+pub use snapshot::Snapshot;
 
 use crate::settings::{Phrases, Settings};
 use crate::text::Format;
