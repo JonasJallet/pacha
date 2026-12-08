@@ -60,95 +60,100 @@ const FLOORS: &[(&str, u64)] = &[
     ("replays", 159),
     ("stale quota lines", 8300),
     ("silenced quota returns", 10),
+    ("quota resets filled later", 1),
+    ("quota returns during a replay", 12),
 ];
 
 const WORLD_FLOORS: &[(&str, u64)] = &[
-    ("bubble permission", 443),
-    ("bubble question", 404),
-    ("bubble failed", 133),
-    ("bubble done", 122),
-    ("bubble doneMany", 69),
-    ("bubble forgotten", 165),
-    ("bubble forgottenMany", 42),
+    ("bubble permission", 514),
+    ("bubble question", 532),
+    ("bubble failed", 165),
+    ("bubble done", 96),
+    ("bubble doneMany", 82),
+    ("bubble forgotten", 154),
+    ("bubble forgottenMany", 34),
     ("bubble suspended", 9),
-    ("bubble decided", 48),
-    ("bubble hookup", 11),
-    ("bubble hookupUpdate", 13),
-    ("bubble hookupDone", 12),
-    ("bubble hookupFailed", 9),
-    ("bubble test", 35),
-    ("bubble hello", 9),
-    ("bubble sick", 12),
-    ("bubble quota5h", 6),
-    ("bubble quota5hHigh", 15),
-    ("bubble quota7d", 4),
-    ("bubble quota7dHigh", 13),
-    ("bubble quotaBack", 34),
+    ("bubble decided", 60),
+    ("bubble hookup", 14),
+    ("bubble hookupUpdate", 16),
+    ("bubble hookupDone", 16),
+    ("bubble hookupFailed", 12),
+    ("bubble test", 43),
+    ("bubble hello", 10),
+    ("bubble sick", 14),
+    ("bubble quota5h", 14),
+    ("bubble quota5hHigh", 21),
+    ("bubble quota7d", 5),
+    ("bubble quota7dHigh", 17),
+    ("bubble quotaBack", 37),
     ("bubble context", 12),
-    ("bubble contextHigh", 10),
-    ("reply gone", 264),
-    ("reply allow", 18),
-    ("reply deny", 20),
-    ("reply answer", 9),
-    ("effect readStatus", 1235),
-    ("effect checkProcess", 2311),
-    ("effect forget", 710),
-    ("effect bubble", 1635),
-    ("effect hideBubble", 1518),
-    ("effect reply", 312),
-    ("journal state", 3674),
-    ("journal skipped", 56),
-    ("journal muted", 613),
-    ("journal bubble", 1635),
-    ("journal seen", 49),
-    ("bubble mood calm", 270),
-    ("bubble mood happy", 301),
-    ("bubble mood error", 143),
-    ("bubble mood waiting", 582),
-    ("bubble mood insisting", 135),
-    ("bubble mood shouting", 130),
-    ("bubble mood sick", 12),
-    ("bubble mood quota", 39),
-    ("bubble mood context", 22),
-    ("view mood calm", 2410),
-    ("view mood happy", 1403),
-    ("view mood error", 863),
-    ("view mood waiting", 6296),
-    ("view mood insisting", 680),
-    ("view mood shouting", 1497),
-    ("view mood sick", 3630),
-    ("hovered bubbles", 107),
-    ("never bubbles", 206),
-    ("configures", 36),
-    ("cross restores", 146),
-    ("damaged restores", 198),
-    ("phrase fallbacks", 114),
-    ("bubble removals", 1518),
-    ("replays", 414),
-    ("stale quota lines", 8120),
-    ("silenced quota returns", 12),
-    ("doneMany over three names", 29),
-    ("wakeups", 3702),
-    ("quota time unknown", 18),
-    ("hovered under auto", 49),
-    ("closed bubbles", 27),
-    ("blank titles", 32),
-    ("repeated titles", 25),
-    ("empty buttons", 13),
-    ("decision cards question", 12),
-    ("decision cards command", 26),
-    ("decision cards edit", 33),
-    ("decision cards write", 30),
-    ("decision cards other", 51),
-    ("discreet during a card", 21),
-    ("decide on a question or plan", 33),
-    ("answer on a non-question", 26),
-    ("request end on target", 16),
-    ("request end with a wrong id", 12),
-    ("request end without an id", 10),
-    ("forgotten held by the gap", 36),
-    ("reminder bubbles", 333),
-    ("journal skipped with a kind", 46),
+    ("bubble contextHigh", 16),
+    ("reply gone", 227),
+    ("reply allow", 28),
+    ("reply deny", 21),
+    ("reply answer", 11),
+    ("effect readStatus", 1300),
+    ("effect checkProcess", 2441),
+    ("effect forget", 754),
+    ("effect bubble", 1896),
+    ("effect hideBubble", 1748),
+    ("effect reply", 288),
+    ("journal state", 3739),
+    ("journal skipped", 44),
+    ("journal muted", 406),
+    ("journal bubble", 1896),
+    ("journal seen", 46),
+    ("bubble mood calm", 259),
+    ("bubble mood happy", 314),
+    ("bubble mood error", 177),
+    ("bubble mood waiting", 690),
+    ("bubble mood insisting", 159),
+    ("bubble mood shouting", 196),
+    ("bubble mood sick", 14),
+    ("bubble mood quota", 57),
+    ("bubble mood context", 28),
+    ("view mood calm", 2424),
+    ("view mood happy", 1105),
+    ("view mood error", 775),
+    ("view mood waiting", 5210),
+    ("view mood insisting", 807),
+    ("view mood shouting", 1707),
+    ("view mood sick", 4873),
+    ("hovered bubbles", 127),
+    ("never bubbles", 288),
+    ("configures", 34),
+    ("cross restores", 153),
+    ("damaged restores", 193),
+    ("phrase fallbacks", 118),
+    ("bubble removals", 1748),
+    ("replays", 422),
+    ("stale quota lines", 7979),
+    ("silenced quota returns", 15),
+    ("doneMany over three names", 41),
+    ("wakeups", 3734),
+    ("quota time unknown", 12),
+    ("hovered under auto", 56),
+    ("closed bubbles", 43),
+    ("blank titles", 30),
+    ("repeated titles", 27),
+    ("empty buttons", 17),
+    ("decision cards question", 15),
+    ("decision cards command", 32),
+    ("decision cards edit", 41),
+    ("decision cards write", 40),
+    ("decision cards other", 69),
+    ("discreet during a card", 32),
+    ("decide on a question or plan", 38),
+    ("answer on a non-question", 32),
+    ("request end on target", 23),
+    ("request end with a wrong id", 8),
+    ("request end without an id", 13),
+    ("forgotten held by the gap", 21),
+    ("reminder bubbles", 435),
+    ("journal skipped with a kind", 35),
+    ("quota resets filled later", 2),
+    ("quota returns during a replay", 24),
+    ("busy panels with agents", 1706),
 ];
 
 const DRIVER: &str = r"
@@ -309,6 +314,7 @@ impl Place {
 
 struct Scene<'a> {
     at: Millis,
+    stepped: bool,
     phrases: &'a Phrases,
     settings: &'a Settings,
     entries: &'a [Entry],
@@ -320,6 +326,7 @@ struct Tally {
     counts: BTreeMap<String, u64>,
     fixed_close: bool,
     card: bool,
+    replaying: bool,
 }
 
 impl Tally {
@@ -398,6 +405,8 @@ impl Tally {
                 }
             }
             Step::Configure(..) => self.add("configures"),
+            Step::BeginReplay => self.replaying = true,
+            Step::EndReplay => self.replaying = false,
             _ => {}
         }
     }
@@ -436,9 +445,19 @@ impl Tally {
                 self.add("quota time unknown");
             }
         }
+        if scene.stepped && filled_reset(before, after) {
+            self.add("quota resets filled later");
+        }
         let back = "/snapshot/quotaBackDoneFor";
-        if before.pointer(back) != after.pointer(back) && week_spent(after, scene.at) {
+        let returned = before.pointer(back) != after.pointer(back);
+        if returned && week_spent(after, scene.at) {
             self.add("silenced quota returns");
+        }
+        if returned && self.replaying {
+            self.add("quota returns during a replay");
+        }
+        if busy_with_agents(after) {
+            self.add("busy panels with agents");
         }
         for entry in scene.entries {
             self.entry(entry);
@@ -576,6 +595,27 @@ fn unknown_time(before: &Value, after: &Value, line: &str) -> bool {
         && new.get("resetsAt").is_some_and(Value::is_null)
 }
 
+fn filled_reset(before: &Value, after: &Value) -> bool {
+    let path = "/snapshot/quota/fiveHour/resetsAt";
+    before.pointer(path).is_some_and(Value::is_null)
+        && after.pointer(path).is_some_and(Value::is_number)
+}
+
+fn busy_with_agents(observation: &Value) -> bool {
+    observation
+        .pointer("/view/sessions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|line| {
+            line.get("state").and_then(Value::as_str) == Some("busy")
+                && line
+                    .get("background")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|agents| agents > 0)
+        })
+}
+
 fn week_spent(observation: &Value, at: Millis) -> bool {
     let week = observation.pointer("/snapshot/quota/sevenDay");
     let pct = week
@@ -656,7 +696,7 @@ impl Duel {
             self.tally.add("replays");
         }
         let entries = self.fresh();
-        self.settle(shown, javascript, rust, at, &entries);
+        self.settle(shown, javascript, rust, at, &entries, true);
     }
 
     fn keep(
@@ -725,12 +765,14 @@ impl Duel {
         rust: Value,
         at: Millis,
         entries: &[Entry],
+        stepped: bool,
     ) {
         if let Some(path) = difference(&javascript, &rust) {
             self.place.differ(shown, &path);
         }
         let scene = Scene {
             at,
+            stepped,
             phrases: &self.phrases,
             settings: &self.settings,
             entries,
@@ -765,6 +807,7 @@ impl Duel {
         self.journal_seen = 0;
         self.journal_last = None;
         self.tally.fixed_close = false;
+        self.tally.replaying = false;
     }
 
     fn restore(&mut self, at: Millis) {
@@ -778,7 +821,7 @@ impl Duel {
         self.engine.restore(&theirs, at);
         let rust = self.observe(at);
         self.tally.add("cross restores");
-        self.settle(&shown, javascript, rust, at, &[]);
+        self.settle(&shown, javascript, rust, at, &[], false);
     }
 
     fn damaged(&mut self, at: Millis, damages: &[Damage]) {
@@ -796,7 +839,7 @@ impl Duel {
         }
         let rust = self.observe(at);
         self.tally.add("damaged restores");
-        self.settle(&shown, javascript, rust, at, &[]);
+        self.settle(&shown, javascript, rust, at, &[], false);
     }
 
     fn journals(&self) {

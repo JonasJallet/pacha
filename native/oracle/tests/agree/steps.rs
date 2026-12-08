@@ -868,6 +868,7 @@ fn wider_hook(draw: &mut Draw, session: Sample) -> HookEvent {
     let mut hook = hook(draw, session);
     event.clone_into(&mut hook.event);
     hook.tool = draw.pick(&TOOLS).map(str::to_owned);
+    hook.background_agents = draw.below(3);
     if event == "PermissionRequest" {
         hook.request_id = draw
             .chance(75)
