@@ -23,7 +23,7 @@ const EXTRA_PHRASE_KEYS: &[&str] = &["new", "__proto__", "toString", "x", ""];
     clippy::unwrap_used,
     reason = "a shipped data file that does not read is a mistake in the test"
 )]
-fn defaults() -> Map<String, Value> {
+pub(crate) fn defaults() -> Map<String, Value> {
     let parsed = js::parse(include_str!("../../../../data/settings.json")).unwrap();
     parsed.as_object().unwrap().clone()
 }
@@ -33,7 +33,7 @@ fn defaults() -> Map<String, Value> {
     clippy::indexing_slicing,
     reason = "a shipped data file that does not read is a mistake in the test"
 )]
-fn phrases() -> Map<String, Value> {
+pub(crate) fn phrases() -> Map<String, Value> {
     let parsed = js::parse(include_str!("../../../../data/languages/fr.json")).unwrap();
     parsed["phrases"].as_object().unwrap().clone()
 }
