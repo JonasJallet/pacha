@@ -1,5 +1,6 @@
 mod bubbles;
 mod decisions;
+mod fuzz;
 mod names;
 mod quota;
 mod shapes;
