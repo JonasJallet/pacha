@@ -490,12 +490,8 @@ impl Play {
         }
     }
 
-    #[expect(
-        clippy::unwrap_used,
-        reason = "a snapshot that does not serialize is a mistake the test reports"
-    )]
     fn restore(&mut self) {
-        let saved: Value = serde_json::to_value(self.engine.snapshot()).unwrap();
+        let saved = saved(&self.engine);
         self.at = self.at + Millis::from_f64(self.random.next() * 4.0 * 3_600_000.0);
         self.engine = new_engine(json!({}));
         self.shown = None;
@@ -516,6 +512,14 @@ impl Play {
         self.absorb(effects, true);
         self.engine.end_replay(self.at);
     }
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "a snapshot that does not serialize is a mistake the test reports"
+)]
+fn saved(engine: &Engine) -> Value {
+    serde_json::to_value(engine.snapshot()).unwrap()
 }
 
 fn unfilled(line: &str) -> bool {
@@ -541,7 +545,7 @@ fn phrase_key(line: &str) -> bool {
     })
 }
 
-fn play(seed: u32, steps: usize) {
+fn play(seed: u32, steps: usize) -> (u32, Millis) {
     let mut play = Play::new(seed);
     for _ in 0..steps {
         play.step();
@@ -549,6 +553,7 @@ fn play(seed: u32, steps: usize) {
     let forgotten = settings(json!({})).forgotten_ms;
     play.advance(play.at + Millis(2 * forgotten.0));
     play.invariants();
+    (play.random.0, play.at)
 }
 
 #[test]
@@ -556,4 +561,10 @@ fn four_hundred_random_event_sequences_respect_the_engine_rules() {
     for seed in 1..=400 {
         play(seed, 150);
     }
+}
+
+#[test]
+fn seeds_1_and_400_end_on_the_draw_state_and_time_of_the_javascript() {
+    assert_eq!(play(1, 150), (3_160_116_786, Millis(1_800_329_189_044)));
+    assert_eq!(play(400, 150), (1_082_046_038, Millis(1_800_241_279_735)));
 }
