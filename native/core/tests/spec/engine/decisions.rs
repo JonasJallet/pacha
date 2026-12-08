@@ -1,0 +1,520 @@
+use super::{A, B, T0, advance, bubbles, hidden, hook, new_engine, record, settings, stamp};
+use pacha_core::engine::{
+    Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange,
+    ReplyBody, Verdict,
+};
+use pacha_core::reader::{HookEvent, Line, Question, RegistryEntry, Request, RequestKind, Tone};
+use pacha_core::time::Millis;
+use serde_json::json;
+
+fn shown_at() -> Millis {
+    T0 + settings(json!({})).settle_ms
+}
+
+fn command() -> Request {
+    Request {
+        kind: RequestKind::Command,
+        lines: vec![Line {
+            text: "git push".to_owned(),
+            tone: Tone::Plain,
+        }],
+        questions: Vec::new(),
+        truncated: false,
+    }
+}
+
+fn question() -> Request {
+    Request {
+        kind: RequestKind::Question,
+        lines: Vec::new(),
+        questions: vec![Question {
+            question: "Je crée salut.txt ?".to_owned(),
+            labels: vec!["Oui".to_owned(), "Non".to_owned()],
+            multi_select: false,
+        }],
+        truncated: false,
+    }
+}
+
+fn ask(session_id: &str, request_id: &str, request: Request, tool: &str) -> HookEvent {
+    HookEvent {
+        tool: Some(tool.to_owned()),
+        tool_detail: "git push".to_owned(),
+        request_id: Some(request_id.to_owned()),
+        request: Some(request),
+        ..hook(session_id, "PermissionRequest")
+    }
+}
+
+fn replies(effects: &[Effect]) -> Vec<Effect> {
+    effects
+        .iter()
+        .filter(|effect| matches!(effect, Effect::Reply { .. }))
+        .cloned()
+        .collect()
+}
+
+fn reply(request_id: &str, body: ReplyBody) -> Effect {
+    Effect::Reply {
+        request_id: request_id.to_owned(),
+        body,
+    }
+}
+
+fn shown_request(
+    session_id: &str,
+    request_id: &str,
+    request: Request,
+    tool: &str,
+    mut engine: Engine,
+) -> (Engine, Vec<Bubble>) {
+    engine.hook_event(&ask(session_id, request_id, request, tool), T0);
+    let shown = bubbles(&advance(&mut engine, shown_at()));
+    (engine, shown)
+}
+
+fn decide(request_id: &str, value: Verdict) -> Action {
+    Action::Decide {
+        request_id: request_id.to_owned(),
+        value,
+    }
+}
+
+fn answer(request_id: &str, label: &str) -> Action {
+    Action::Answer {
+        request_id: request_id.to_owned(),
+        label: label.to_owned(),
+    }
+}
+
+fn discreet() -> EnvironmentChange {
+    EnvironmentChange {
+        discreet: Some(true),
+        ..EnvironmentChange::default()
+    }
+}
+
+fn close(close: BubbleClose) -> EnvironmentChange {
+    EnvironmentChange {
+        close: Some(close),
+        ..EnvironmentChange::default()
+    }
+}
+
+fn request_ids(shown: &[Bubble]) -> Vec<Option<&str>> {
+    shown
+        .iter()
+        .map(|bubble| {
+            bubble
+                .decision
+                .as_ref()
+                .map(|decision| decision.request_id.as_str())
+        })
+        .collect()
+}
+
+#[test]
+fn a_permission_request_shows_a_decision_bubble_with_its_card() {
+    let (_, shown) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].kind, BubbleKind::Permission);
+    assert_eq!(shown[0].lines, ["Je peux lancer ça ?"]);
+    assert_eq!(
+        shown[0].decision,
+        Some(DecisionCard {
+            request_id: "r1".to_owned(),
+            kind: RequestKind::Command,
+            tool: "Bash".to_owned(),
+            name: "test".to_owned(),
+            lines: vec![Line {
+                text: "git push".to_owned(),
+                tone: Tone::Plain,
+            }],
+            choices: None,
+            masked: false,
+            truncated: false,
+        })
+    );
+}
+
+#[test]
+fn allowing_emits_a_reply_then_a_short_result_bubble() {
+    let defaults = settings(json!({}));
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    engine.action(&decide("r1", Verdict::Allow), shown_at() + Millis(2000));
+    let effects = engine.drain_effects();
+    assert_eq!(replies(&effects), [reply("r1", ReplyBody::Allow)]);
+    let result = bubbles(&effects);
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].kind, BubbleKind::Decided);
+    assert_eq!(result[0].lines, ["Validé · Claude continue"]);
+    assert_eq!(result[0].decision, None);
+    let later = advance(
+        &mut engine,
+        shown_at() + Millis(2000) + defaults.decision_result_ms,
+    );
+    assert!(
+        hidden(&later).contains(&result[0].id),
+        "the result goes away"
+    );
+}
+
+#[test]
+fn denying_emits_a_deny_reply() {
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    engine.action(&decide("r1", Verdict::Deny), shown_at() + Millis(2000));
+    let effects = engine.drain_effects();
+    assert_eq!(replies(&effects), [reply("r1", ReplyBody::Deny)]);
+    assert_eq!(
+        bubbles(&effects)[0].lines,
+        ["Refusé · Claude attend tes instructions"]
+    );
+}
+
+#[test]
+fn answering_a_question_emits_the_chosen_label() {
+    let (mut engine, shown) = shown_request(
+        A,
+        "r1",
+        question(),
+        "AskUserQuestion",
+        new_engine(json!({})),
+    );
+    assert_eq!(shown[0].lines, ["Je crée salut.txt ?"]);
+    let card = shown[0].decision.as_ref().unwrap();
+    assert_eq!(card.choices, Some(vec!["Oui".to_owned(), "Non".to_owned()]));
+    assert_eq!(card.lines, Vec::<Line>::new());
+    engine.action(&answer("r1", "Peut-être"), shown_at() + Millis(1000));
+    assert_eq!(replies(&engine.drain_effects()), Vec::<Effect>::new());
+    engine.action(&answer("r1", "Oui"), shown_at() + Millis(2000));
+    let effects = engine.drain_effects();
+    assert_eq!(
+        replies(&effects),
+        [reply(
+            "r1",
+            ReplyBody::Answer {
+                label: "Oui".to_owned()
+            }
+        )]
+    );
+    assert_eq!(bubbles(&effects)[0].lines, ["« Oui » envoyé à Claude"]);
+}
+
+#[test]
+fn a_reply_for_another_request_id_changes_nothing() {
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    engine.action(&decide("zz", Verdict::Allow), shown_at() + Millis(1000));
+    let effects = engine.drain_effects();
+    assert_eq!(replies(&effects), Vec::<Effect>::new());
+    assert_eq!(hidden(&effects), Vec::<u64>::new());
+}
+
+#[test]
+fn the_session_moving_on_releases_the_request_with_gone() {
+    let gone = [reply("r1", ReplyBody::Gone)];
+    let moves: [fn(&mut Engine); 4] = [
+        |engine| {
+            engine.registry_record(
+                &RegistryEntry {
+                    status: Some("busy".to_owned()),
+                    status_updated_at: Some(stamp(shown_at() + Millis(5000))),
+                    ..record(A, 4242)
+                },
+                shown_at() + Millis(5000),
+            );
+        },
+        |engine| engine.hook_event(&hook(A, "UserPromptSubmit"), shown_at() + Millis(5000)),
+        |engine| {
+            engine.hook_event(
+                &HookEvent {
+                    last_message: Some("Done.".to_owned()),
+                    ..hook(A, "Stop")
+                },
+                shown_at() + Millis(5000),
+            );
+        },
+        |engine| engine.hook_event(&hook(A, "SessionEnd"), shown_at() + Millis(5000)),
+    ];
+    for apply in moves {
+        let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+        apply(&mut engine);
+        assert_eq!(replies(&engine.drain_effects()), gone);
+    }
+}
+
+#[test]
+fn a_permission_prompt_notification_keeps_the_request_open() {
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    engine.hook_event(
+        &HookEvent {
+            notification_type: Some("permission_prompt".to_owned()),
+            message: Some("Claude needs your permission".to_owned()),
+            ..hook(A, "Notification")
+        },
+        shown_at() + Millis(6000),
+    );
+    assert_eq!(replies(&engine.drain_effects()), Vec::<Effect>::new());
+    engine.action(&decide("r1", Verdict::Allow), shown_at() + Millis(7000));
+    assert_eq!(replies(&engine.drain_effects()).len(), 1);
+}
+
+#[test]
+fn a_new_request_in_the_same_session_releases_the_previous_one() {
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    engine.hook_event(&ask(A, "r2", command(), "Bash"), shown_at() + Millis(1000));
+    assert_eq!(
+        replies(&engine.drain_effects()),
+        [reply("r1", ReplyBody::Gone)]
+    );
+    let shown = bubbles(&advance(&mut engine, shown_at() + Millis(10_000)));
+    assert_eq!(
+        shown.last().unwrap().decision.as_ref().unwrap().request_id,
+        "r2"
+    );
+}
+
+#[test]
+fn requestend_closes_the_request_without_a_reply() {
+    let (mut engine, shown) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    engine.hook_event(
+        &HookEvent {
+            request_id: Some("r1".to_owned()),
+            ..hook(A, "RequestEnd")
+        },
+        shown_at() + Millis(1000),
+    );
+    let effects = engine.drain_effects();
+    assert_eq!(replies(&effects), Vec::<Effect>::new());
+    assert!(hidden(&effects).contains(&shown[0].id));
+    engine.action(&decide("r1", Verdict::Allow), shown_at() + Millis(2000));
+    assert_eq!(replies(&engine.drain_effects()), Vec::<Effect>::new());
+}
+
+#[test]
+fn a_plan_or_a_multi_select_menu_shows_no_decision() {
+    let plan = shown_request(
+        A,
+        "r1",
+        Request {
+            kind: RequestKind::Plan,
+            lines: Vec::new(),
+            questions: Vec::new(),
+            truncated: false,
+        },
+        "ExitPlanMode",
+        new_engine(json!({})),
+    )
+    .1[0]
+        .clone();
+    assert_eq!(plan.decision, None);
+    assert!(plan.lines[0].contains("permission"));
+    let several = Request {
+        kind: RequestKind::Question,
+        lines: Vec::new(),
+        questions: vec![Question {
+            question: "Lesquels ?".to_owned(),
+            labels: vec!["A".to_owned(), "B".to_owned()],
+            multi_select: true,
+        }],
+        truncated: false,
+    };
+    assert_eq!(
+        shown_request(A, "r1", several, "AskUserQuestion", new_engine(json!({}))).1[0].decision,
+        None
+    );
+}
+
+#[test]
+fn in_discreet_mode_the_card_is_masked() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&discreet(), T0);
+    let (_, shown) = shown_request(A, "r1", command(), "Bash", engine);
+    assert!(shown[0].decision.as_ref().unwrap().masked);
+    let mut question_engine = new_engine(json!({}));
+    question_engine.set_environment(&discreet(), T0);
+    assert_eq!(
+        shown_request(A, "r1", question(), "AskUserQuestion", question_engine).1[0].decision,
+        None
+    );
+}
+
+#[test]
+fn turning_discreet_on_re_shows_the_decision_masked() {
+    let defaults = settings(json!({}));
+    let (mut engine, shown) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    engine.set_environment(&discreet(), shown_at() + Millis(1000));
+    let effects = advance(&mut engine, shown_at() + Millis(1000) + defaults.gap_ms);
+    assert!(hidden(&effects).contains(&shown[0].id));
+    let again = bubbles(&effects);
+    assert_eq!(again.len(), 1);
+    let card = again[0].decision.as_ref().unwrap();
+    assert_eq!(card.request_id, "r1");
+    assert!(card.masked);
+}
+
+#[test]
+fn in_quiet_mode_a_request_is_released_at_once_with_gone() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(
+        &EnvironmentChange {
+            quiet: Some(true),
+            ..EnvironmentChange::default()
+        },
+        T0,
+    );
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
+    let effects = advance(&mut engine, shown_at());
+    assert_eq!(replies(&effects), [reply("r1", ReplyBody::Gone)]);
+    assert_eq!(bubbles(&effects), Vec::<Bubble>::new());
+}
+
+#[test]
+fn a_request_without_an_id_keeps_the_bubble_of_today() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(
+        &HookEvent {
+            tool: Some("Bash".to_owned()),
+            tool_detail: "npm run build".to_owned(),
+            ..hook(B, "PermissionRequest")
+        },
+        T0,
+    );
+    let shown = bubbles(&advance(&mut engine, shown_at()));
+    assert_eq!(shown[0].decision, None);
+    assert_eq!(shown[0].lines[1], "« Bash : npm run build »");
+}
+
+#[test]
+fn a_decision_bubble_ignores_the_auto_close() {
+    for closing in [BubbleClose::After(Millis(10_000)), BubbleClose::Never] {
+        let mut engine = new_engine(json!({}));
+        engine.set_environment(&close(closing), T0);
+        let (mut engine, shown) = shown_request(A, "r1", command(), "Bash", engine);
+        engine.action(&Action::BubbleHover { on: true }, shown_at() + Millis(1000));
+        engine.action(
+            &Action::BubbleHover { on: false },
+            shown_at() + Millis(2000),
+        );
+        let effects = advance(&mut engine, shown_at() + Millis(60_000));
+        assert!(
+            !hidden(&effects).contains(&shown[0].id),
+            "closeMs {closing:?}"
+        );
+    }
+}
+
+#[test]
+fn a_decision_bubble_is_not_replaced_by_another_notice() {
+    for closing in [BubbleClose::After(Millis(10_000)), BubbleClose::Never] {
+        let mut engine = new_engine(json!({}));
+        engine.set_environment(&close(closing), T0);
+        let (mut engine, shown) = shown_request(A, "r1", command(), "Bash", engine);
+        engine.hook_event(
+            &HookEvent {
+                last_message: Some("Done.".to_owned()),
+                ..hook(B, "Stop")
+            },
+            shown_at() + Millis(1000),
+        );
+        let effects = advance(&mut engine, shown_at() + Millis(30_000));
+        assert_eq!(
+            bubbles(&effects),
+            Vec::<Bubble>::new(),
+            "closeMs {closing:?}"
+        );
+        assert!(!hidden(&effects).contains(&shown[0].id));
+    }
+}
+
+#[test]
+fn two_waiting_requests_show_one_after_the_other_oldest_first() {
+    let defaults = settings(json!({}));
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
+    engine.hook_event(&ask(B, "r2", command(), "Bash"), T0 + Millis(100));
+    let first = bubbles(&advance(&mut engine, shown_at() + Millis(5000)));
+    assert_eq!(request_ids(&first), [Some("r1")]);
+    engine.action(&decide("r1", Verdict::Allow), shown_at() + Millis(6000));
+    let after = advance(
+        &mut engine,
+        shown_at() + Millis(6000) + defaults.decision_result_ms + defaults.gap_ms + Millis(1000),
+    );
+    assert_eq!(replies(&after), [reply("r1", ReplyBody::Allow)]);
+    let shown: Vec<String> = bubbles(&after)
+        .iter()
+        .map(|bubble| match &bubble.decision {
+            Some(decision) => decision.request_id.clone(),
+            None => serde_json::to_value(bubble.kind)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        })
+        .collect();
+    assert_eq!(shown, ["decided", "r2"]);
+}
+
+#[test]
+fn vu_closes_the_decision_bubble_and_shows_the_next_one() {
+    let defaults = settings(json!({}));
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
+    engine.hook_event(&ask(B, "r2", command(), "Bash"), T0 + Millis(100));
+    let first = bubbles(&advance(&mut engine, shown_at() + Millis(1000)));
+    engine.action(
+        &Action::Seen {
+            session_id: A.to_owned(),
+        },
+        shown_at() + Millis(2000),
+    );
+    let after = advance(
+        &mut engine,
+        shown_at() + Millis(2000) + defaults.gap_ms + Millis(1000),
+    );
+    assert!(hidden(&after).contains(&first[0].id));
+    assert_eq!(replies(&after), Vec::<Effect>::new());
+    let shown = bubbles(&after);
+    assert_eq!(request_ids(&shown), [Some("r2")]);
+}
+
+#[test]
+fn a_request_expires_after_requestwaitms() {
+    let defaults = settings(json!({}));
+    let (mut engine, shown) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    let effects = advance(&mut engine, T0 + defaults.request_wait_ms + Millis(1));
+    assert!(hidden(&effects).contains(&shown[0].id));
+    assert_eq!(replies(&effects), Vec::<Effect>::new());
+    engine.action(
+        &decide("r1", Verdict::Allow),
+        T0 + defaults.request_wait_ms + Millis(1000),
+    );
+    assert_eq!(replies(&engine.drain_effects()), Vec::<Effect>::new());
+}
+
+#[test]
+fn a_requestend_for_an_unknown_session_creates_nothing() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(
+        &HookEvent {
+            request_id: Some("r9".to_owned()),
+            ..hook(A, "RequestEnd")
+        },
+        T0,
+    );
+    assert_eq!(engine.view(T0).sessions.len(), 0);
+}
+
+#[test]
+fn a_cut_card_is_marked_in_the_decision() {
+    let (_, shown) = shown_request(
+        A,
+        "r1",
+        Request {
+            truncated: true,
+            ..command()
+        },
+        "Bash",
+        new_engine(json!({})),
+    );
+    assert!(shown[0].decision.as_ref().unwrap().truncated);
+}

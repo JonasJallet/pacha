@@ -35,6 +35,13 @@ impl Engine {
     pub fn hook_event(&mut self, event: &HookEvent, at: Millis) {
         self.counters.events = self.counters.events.saturating_add(1);
         let id = event.session_id.as_str();
+        if event.event == "RequestEnd" {
+            if find(&self.sessions, id).is_some() {
+                self.end(id, event.request_id.as_deref(), at);
+            }
+            self.evaluate(at);
+            return;
+        }
         if event.event == "SessionEnd" {
             if find(&self.sessions, id).is_some() {
                 self.remove(id, at, "session ended");
@@ -415,6 +422,9 @@ impl Engine {
                 ..Change::because("permission request")
             },
         );
+        if let Some(request_id) = present(event.request_id.as_deref()) {
+            self.hold(event, request_id, at);
+        }
     }
 
     fn notification(&mut self, event: &HookEvent, at: Millis) {

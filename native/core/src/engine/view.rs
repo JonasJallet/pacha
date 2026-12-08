@@ -54,6 +54,9 @@ impl Engine {
             {
                 consider(session.since + settings.stale_ms);
             }
+            if let Some(request) = &session.request {
+                consider(request.since + settings.request_wait_ms);
+            }
             if session.state == SessionState::Idle
                 && !session.forgotten_announced
                 && session.since + settings.forgotten_ms > self.now

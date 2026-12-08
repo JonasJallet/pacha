@@ -1,6 +1,6 @@
 use super::{
-    Bubble, BubbleClose, BubbleKind, Choice, ChoiceAction, Command, Effect, Engine, Entry,
-    EnvironmentChange, Mood, Notice, NoticeData, NoticeKind, SessionState, Shown, announced,
+    Bubble, BubbleClose, BubbleKind, Choice, ChoiceAction, Command, DecisionCard, Effect, Engine,
+    Entry, EnvironmentChange, Mood, Notice, NoticeData, NoticeKind, SessionState, Shown, announced,
     attention_key, attention_mood, find, find_mut, waits,
 };
 use crate::js::{present, utf16_len};
@@ -20,16 +20,19 @@ const UPDATE_CHOICES: [(&str, &str, ChoiceAction); 2] = [
     ("later", "Later", ChoiceAction::HookupLater),
 ];
 
-struct Content {
-    kind: BubbleKind,
-    stage: u32,
-    session_id: Option<String>,
-    lines: Vec<String>,
-    mood: Mood,
-    sticky: bool,
-    actions: bool,
-    choices: Option<Vec<Choice>>,
-    merged: Option<Vec<String>>,
+pub(super) struct Content {
+    pub(super) kind: BubbleKind,
+    pub(super) stage: u32,
+    pub(super) session_id: Option<String>,
+    pub(super) lines: Vec<String>,
+    pub(super) mood: Mood,
+    pub(super) sticky: bool,
+    pub(super) actions: bool,
+    pub(super) choices: Option<Vec<Choice>>,
+    pub(super) merged: Option<Vec<String>>,
+    pub(super) decision: Option<DecisionCard>,
+    pub(super) until: Option<Millis>,
+    pub(super) duration: Option<Millis>,
 }
 
 impl Engine {
@@ -107,6 +110,21 @@ impl Engine {
                 self.release(&id);
             }
         }
+        if was_discreet != self.env.discreet
+            && let Some(shown) = self.shown.as_ref().filter(|shown| shown.decision)
+        {
+            let id = shown.session_id.clone();
+            self.hide(at);
+            if let Some(id) = id
+                && find(&self.sessions, &id).is_some_and(|session| session.request.is_some())
+            {
+                let data = NoticeData {
+                    session_id: Some(id.clone()),
+                    ..NoticeData::default()
+                };
+                self.add_notice(attention_key(&id), NoticeKind::Permission, at, at, data);
+            }
+        }
         if was_quiet && !self.env.quiet {
             for notice in &mut self.notices {
                 notice.muted = false;
@@ -179,7 +197,7 @@ impl Engine {
             shown.hide_at = if on {
                 None
             } else {
-                shown.duration.map(|duration| at + duration)
+                shown.until.or(shown.duration.map(|duration| at + duration))
             };
         }
     }
@@ -230,6 +248,9 @@ impl Engine {
                 .then(a.created_at.cmp(&b.created_at))
                 .then(a.sequence.cmp(&b.sequence))
         });
+        if self.shown.as_ref().is_some_and(|shown| shown.decision) {
+            return;
+        }
         if let Some(shown) = &self.shown {
             let yields = shown.hide_at.is_none() && !shown.hovered;
             let outranked = due
@@ -320,6 +341,26 @@ impl Engine {
             });
             return None;
         }
+        if notice.kind == NoticeKind::Permission
+            && let Some((line, decision)) = self.decision(id)
+        {
+            let since = find(&self.sessions, id)?.request.as_ref()?.since;
+            return Some(Content {
+                kind: BubbleKind::Permission,
+                stage: notice.stage,
+                session_id: Some(id.to_owned()),
+                lines: vec![line],
+                mood: attention_mood(notice.stage.saturating_add(1)),
+                sticky: false,
+                actions: true,
+                choices: None,
+                merged: None,
+                decision: Some(decision),
+                until: Some(since + self.settings.request_wait_ms),
+                duration: None,
+            });
+        }
+        let session = find(&self.sessions, id)?;
         let stages = reminders(&self.settings.remind, notice.kind).len();
         let stage = usize::try_from(notice.stage).map_or(stages, |stage| stage.min(stages));
         let name = self.name(session);
@@ -351,6 +392,9 @@ impl Engine {
             actions: true,
             choices: None,
             merged: None,
+            decision: None,
+            until: None,
+            duration: None,
         })
     }
 
@@ -402,6 +446,9 @@ impl Engine {
                 actions: false,
                 choices: None,
                 merged: Some(merged),
+                decision: None,
+                until: None,
+                duration: None,
             });
         }
         let name = self.name(session);
@@ -424,6 +471,9 @@ impl Engine {
             actions: true,
             choices: None,
             merged: None,
+            decision: None,
+            until: None,
+            duration: None,
         })
     }
 
@@ -458,6 +508,9 @@ impl Engine {
                 actions: false,
                 choices: None,
                 merged: None,
+                decision: None,
+                until: None,
+                duration: None,
             });
         }
         let count = idle.len().to_string();
@@ -473,6 +526,9 @@ impl Engine {
             actions: false,
             choices: None,
             merged: None,
+            decision: None,
+            until: None,
+            duration: None,
         })
     }
 
@@ -493,6 +549,9 @@ impl Engine {
             actions: false,
             choices: None,
             merged: None,
+            decision: None,
+            until: None,
+            duration: None,
         })
     }
 
@@ -522,12 +581,16 @@ impl Engine {
             actions: false,
             choices: self.choices(phrase),
             merged: None,
+            decision: None,
+            until: None,
+            duration: None,
         })
     }
 
-    fn show(&mut self, key: &str, priority: u8, content: Content, at: Millis) {
+    pub(super) fn show(&mut self, key: &str, priority: u8, content: Content, at: Millis) {
         let duration = self.duration(&content);
-        let hide_at = duration.map(|duration| at + duration);
+        let hide_at = content.until.or(duration.map(|duration| at + duration));
+        let decision = content.decision.is_some();
         self.bubble_id = self.bubble_id.saturating_add(1);
         let id = self.bubble_id;
         self.effects.push(Effect::Bubble(Bubble {
@@ -541,7 +604,7 @@ impl Engine {
             actions: content.actions,
             hide_at,
             choices: content.choices,
-            decision: None,
+            decision: content.decision,
         }));
         self.shown = Some(Shown {
             id,
@@ -551,6 +614,8 @@ impl Engine {
             hide_at,
             duration,
             hovered: false,
+            decision,
+            until: content.until,
         });
         self.counters.bubbles_shown = self.counters.bubbles_shown.saturating_add(1);
         self.log(Entry::Bubble {
@@ -571,6 +636,9 @@ impl Engine {
     }
 
     fn duration(&self, content: &Content) -> Option<Millis> {
+        if let Some(duration) = content.duration {
+            return Some(duration);
+        }
         let settings = &self.settings;
         match self.env.close {
             BubbleClose::Never => None,
@@ -627,7 +695,7 @@ impl Engine {
         }
     }
 
-    fn phrase(&mut self, key: &str, vars: &[(&str, &str)]) -> String {
+    pub(super) fn phrase(&mut self, key: &str, vars: &[(&str, &str)]) -> String {
         let mut key = key.to_owned();
         let variants = loop {
             let found = self

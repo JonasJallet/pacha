@@ -1,4 +1,5 @@
 mod bubbles;
+mod decisions;
 mod model;
 mod output;
 mod quota;
@@ -44,6 +45,8 @@ struct Shown {
     hide_at: Option<Millis>,
     duration: Option<Millis>,
     hovered: bool,
+    decision: bool,
+    until: Option<Millis>,
 }
 
 #[derive(Default)]
@@ -149,7 +152,8 @@ impl Engine {
             Action::BubbleClosed => self.bubble_closed(at),
             Action::Pet => self.pet(at),
             Action::BubbleHover { on } => self.hover(*on, at),
-            Action::Decide { .. } | Action::Answer { .. } => {}
+            Action::Decide { request_id, value } => self.decide(request_id, *value, at),
+            Action::Answer { request_id, label } => self.answer(request_id, label, at),
         }
         self.evaluate(at);
     }
@@ -230,6 +234,13 @@ impl Engine {
                 && at >= session.since + self.settings.forgotten_ms
             {
                 forgotten = true;
+            }
+            if let Some(request) =
+                find(&self.sessions, &id).and_then(|session| session.request.as_ref())
+                && at >= request.since + self.settings.request_wait_ms
+            {
+                let request_id = request.id.clone();
+                self.end(&id, Some(&request_id), at);
             }
         }
         if forgotten
