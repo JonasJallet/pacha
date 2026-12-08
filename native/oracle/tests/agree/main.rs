@@ -5,8 +5,8 @@ mod settings;
 mod steps;
 mod text;
 
-use pacha_oracle::{Js, Run, agree, difference, same};
-use serde_json::json;
+use pacha_oracle::{Js, Run, agree, difference, replay_hint, same};
+use serde_json::{Value, json};
 
 #[test]
 #[should_panic(expected = "disagree")]
@@ -83,5 +83,38 @@ fn difference_names_the_first_path_that_differs() {
     assert!(
         difference(&json!({"a": {"b": 1}}), &json!({"a": {}}))
             .is_some_and(|text| text.starts_with("$.a.b"))
+    );
+}
+
+#[test]
+fn the_replay_line_runs_the_cases_up_to_the_failing_one() {
+    assert_eq!(
+        replay_hint("x", Run { seed: 3, cases: 9 }, 64),
+        "PACHA_ORACLE_SEED=3 PACHA_ORACLE_CASES=65 tools/cargo-capped.sh test -p pacha-oracle --locked -- x"
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "PACHA_ORACLE_CASES=1 tools/cargo-capped.sh test -p pacha-oracle --locked -- a_disagreement_prints_the_line_that_replays_it"
+)]
+fn a_disagreement_prints_the_line_that_replays_it() {
+    agree(
+        "a_disagreement_prints_the_line_that_replays_it",
+        1,
+        50,
+        |_| (Value::Null, json!(1), json!(2)),
+    );
+}
+
+#[test]
+fn difference_names_the_first_item_missing_on_one_side() {
+    assert_eq!(
+        difference(&json!({"a": [1, 2, 3]}), &json!({"a": [1, 2]})),
+        Some("$.a[2]\n  JavaScript: 3\n  Rust: absent".to_owned())
+    );
+    assert_eq!(
+        difference(&json!([1]), &json!([1, {"b": 2}])),
+        Some("$[1]\n  JavaScript: absent\n  Rust: {\"b\":2}".to_owned())
     );
 }
