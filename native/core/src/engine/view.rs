@@ -1,6 +1,6 @@
 use super::{
-    Badge, BadgeTone, Engine, Mood, Pose, QuotaView, Session, SessionLine, SessionState, View,
-    attention_mood, waits,
+    Badge, BadgeTone, Engine, Mood, Pose, QuotaLine, QuotaReading, QuotaView, Session, SessionLine,
+    SessionState, View, attention_mood, waits,
 };
 use crate::js::round_half_up;
 use crate::text::{fill, folder_of};
@@ -60,6 +60,9 @@ impl Engine {
             {
                 consider(session.since + settings.forgotten_ms);
             }
+        }
+        if let Some(back_at) = self.quota_back_at {
+            consider(back_at);
         }
         next.map(|time| time.max(self.now + Millis(1)))
     }
@@ -133,8 +136,8 @@ impl Engine {
             },
             mood,
             quota: QuotaView {
-                five_hour: None,
-                seven_day: None,
+                five_hour: self.quota.five_hour.map(|reading| quota_line(reading, at)),
+                seven_day: self.quota.seven_day.map(|reading| quota_line(reading, at)),
             },
             quiet: self.env.quiet,
             discreet: self.env.discreet,
@@ -195,6 +198,15 @@ impl Engine {
             label = format!("{label} ({untracked})");
         }
         label
+    }
+}
+
+fn quota_line(reading: QuotaReading, at: Millis) -> QuotaLine {
+    QuotaLine {
+        pct: round_half_up(reading.pct),
+        resets_at: reading.resets_at,
+        stale: reading.resets_at.is_some_and(|resets_at| at > resets_at),
+        at: reading.at,
     }
 }
 

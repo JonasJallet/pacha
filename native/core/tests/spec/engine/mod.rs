@@ -1,12 +1,14 @@
 mod bubbles;
 mod names;
+mod quota;
 mod shapes;
 mod states;
+mod view;
 
 use crate::settings::{defaults, phrases};
 use pacha_core::engine::{Bubble, Effect, Engine, SessionLine};
 use pacha_core::js;
-use pacha_core::reader::{HookEvent, RegistryEntry};
+use pacha_core::reader::{HookEvent, RegistryEntry, Status};
 use pacha_core::settings::{Phrases, Settings};
 use pacha_core::text::Format;
 use pacha_core::time::Millis;
@@ -100,6 +102,21 @@ pub(crate) fn record(session_id: &str, pid: u64) -> RegistryEntry {
 )]
 pub(crate) fn stamp(at: Millis) -> f64 {
     at.0 as f64
+}
+
+pub(crate) fn utc(_at: Millis) -> i32 {
+    0
+}
+
+pub(crate) fn status(session_id: &str) -> Status {
+    Status {
+        session_id: session_id.to_owned(),
+        session_name: None,
+        context_pct: None,
+        five_hour: None,
+        seven_day: None,
+        cost: None,
+    }
 }
 
 pub(crate) fn session(engine: &Engine, session_id: &str, at: Millis) -> Option<SessionLine> {

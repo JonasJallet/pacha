@@ -518,6 +518,10 @@ impl Engine {
                 ..Change::because("stopped on an error")
             },
         );
+        if event.error.as_deref() == Some("rate_limit") {
+            self.quota_back_wanted = true;
+            self.schedule_quota_back(at);
+        }
         self.effects.push(Effect::ReadStatus {
             session_id: id.to_owned(),
         });

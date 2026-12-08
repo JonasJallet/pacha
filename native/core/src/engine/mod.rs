@@ -1,6 +1,7 @@
 mod bubbles;
 mod model;
 mod output;
+mod quota;
 mod states;
 mod view;
 
@@ -64,6 +65,10 @@ pub struct Engine {
     counters: Counters,
     env: Env,
     nicknames: BTreeMap<String, String>,
+    quota: QuotaReadings,
+    quota_back_at: Option<Millis>,
+    quota_back_wanted: bool,
+    quota_back_done_for: Option<Millis>,
     ended: Vec<(String, Millis)>,
     shown: Option<Shown>,
     hidden_at: Option<Millis>,
@@ -95,6 +100,13 @@ impl Engine {
                 close: BubbleClose::Auto,
             },
             nicknames: BTreeMap::new(),
+            quota: QuotaReadings {
+                five_hour: None,
+                seven_day: None,
+            },
+            quota_back_at: None,
+            quota_back_wanted: false,
+            quota_back_done_for: None,
             ended: Vec::new(),
             shown: None,
             hidden_at: None,
@@ -237,6 +249,7 @@ impl Engine {
                 NoticeData::default(),
             );
         }
+        self.quota_back(at);
         if self
             .shown
             .as_ref()
