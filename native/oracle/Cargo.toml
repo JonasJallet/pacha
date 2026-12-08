@@ -13,9 +13,7 @@ name = "pacha_oracle"
 workspace = true
 
 [dependencies]
+pacha-core = { path = "../core" }
 pacha-lib = { path = "../lib" }
 rquickjs = { version = "0.14", features = ["loader"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-
-[dev-dependencies]
-pacha-core = { path = "../core" }

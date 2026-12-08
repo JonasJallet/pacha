@@ -1,15 +1,18 @@
+use pacha_core::js;
 use pacha_lib::brain::{Modules, describe};
 use rquickjs::{CatchResultExt, Context, Function, Module, Runtime};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const SETUP: &str = r"
 import * as text from './core/text.js';
 import * as settings from './core/settings.js';
 import * as reader from './core/reader.js';
+import * as engine from './core/engine.js';
 
 globalThis.text = text;
 globalThis.settings = settings;
 globalThis.reader = reader;
+globalThis.engine = engine;
 
 const tidy = (key, value) => {
     if (typeof value === 'string')
@@ -43,6 +46,29 @@ pub const POOL: &[&str] = &[
     "e\u{301}", "\u{1}", "\u{1b}", "\u{7f}", "\u{9f}", "\u{202e}", "\u{2066}",
 ];
 
+const KEYS: &[&str] = &[
+    "a",
+    "b",
+    "name",
+    "",
+    " ",
+    "__proto__",
+    "constructor",
+    "-1",
+    "1.5",
+    "01",
+    "é",
+    "猫",
+];
+
+const CONTROLS: &[char] = &[
+    '\u{0}', '\u{8}', '\u{b}', '\u{c}', '\u{1f}', '\u{1}', '\u{7f}',
+];
+
+const SEED_VARIABLE: &str = "PACHA_ORACLE_SEED";
+
+const CASES_VARIABLE: &str = "PACHA_ORACLE_CASES";
+
 pub struct Js {
     context: Context,
 }
@@ -61,6 +87,8 @@ impl Js {
 
     fn start() -> Result<Js, String> {
         let runtime = Runtime::new().map_err(|error| error.to_string())?;
+        runtime.set_memory_limit(48 * 1024 * 1024);
+        runtime.set_max_stack_size(512 * 1024);
         runtime.set_loader(Modules::embedded(), Modules::embedded());
         let context = Context::full(&runtime).map_err(|error| error.to_string())?;
         context.with(|ctx| {
@@ -228,18 +256,200 @@ pub fn same(left: &Value, right: &Value) -> bool {
     }
 }
 
+pub fn kinds_agree(javascript: &Value, rust: &Value) -> bool {
+    match (javascript, rust) {
+        (Value::Number(javascript), Value::Number(rust)) => {
+            (javascript.is_i64() || javascript.is_u64()) == (rust.is_i64() || rust.is_u64())
+        }
+        (Value::Array(javascript), Value::Array(rust)) => {
+            javascript.len() == rust.len()
+                && javascript
+                    .iter()
+                    .zip(rust)
+                    .all(|(javascript, rust)| kinds_agree(javascript, rust))
+        }
+        (Value::Object(javascript), Value::Object(rust)) => {
+            javascript.len() == rust.len()
+                && javascript.iter().all(|(name, javascript)| {
+                    rust.get(name)
+                        .is_some_and(|rust| kinds_agree(javascript, rust))
+                })
+        }
+        _ => true,
+    }
+}
+
+pub fn difference(javascript: &Value, rust: &Value) -> Option<String> {
+    first_difference("$", Some(javascript), Some(rust))
+}
+
+fn first_difference(
+    path: &str,
+    javascript: Option<&Value>,
+    rust: Option<&Value>,
+) -> Option<String> {
+    if let (Some(javascript), Some(rust)) = (javascript, rust)
+        && same(javascript, rust)
+        && kinds_agree(javascript, rust)
+    {
+        return None;
+    }
+    let inner = match (javascript, rust) {
+        (Some(Value::Array(left)), Some(Value::Array(right))) => (0..left.len().max(right.len()))
+            .find_map(|index| {
+                first_difference(
+                    &format!("{path}[{index}]"),
+                    left.get(index),
+                    right.get(index),
+                )
+            }),
+        (Some(Value::Object(left)), Some(Value::Object(right))) => left
+            .keys()
+            .chain(right.keys().filter(|name| !left.contains_key(*name)))
+            .find_map(|name| {
+                first_difference(&format!("{path}.{name}"), left.get(name), right.get(name))
+            }),
+        _ => None,
+    };
+    inner.or_else(|| {
+        Some(format!(
+            "{path}\n  JavaScript: {}\n  Rust: {}",
+            shown(javascript),
+            shown(rust)
+        ))
+    })
+}
+
+fn shown(value: Option<&Value>) -> String {
+    value.map_or_else(|| "absent".to_owned(), Value::to_string)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Run {
+    pub seed: u32,
+    pub cases: usize,
+}
+
+impl Run {
+    pub fn read(
+        seed: u32,
+        cases: usize,
+        seed_text: Option<&str>,
+        cases_text: Option<&str>,
+    ) -> Result<Run, String> {
+        Ok(Run {
+            seed: replaced(seed, seed_text, SEED_VARIABLE)?,
+            cases: replaced(cases, cases_text, CASES_VARIABLE)?,
+        })
+    }
+
+    #[expect(
+        clippy::panic,
+        reason = "a run asked for with an unreadable value must stop rather than run other cases"
+    )]
+    pub fn from_environment(seed: u32, cases: usize) -> Run {
+        let seed_text = environment(SEED_VARIABLE);
+        let cases_text = environment(CASES_VARIABLE);
+        match Run::read(seed, cases, seed_text.as_deref(), cases_text.as_deref()) {
+            Ok(run) => run,
+            Err(message) => panic!("{message}"),
+        }
+    }
+}
+
+fn replaced<T>(value: T, text: Option<&str>, name: &str) -> Result<T, String>
+where
+    T: std::str::FromStr,
+    T::Err: std::fmt::Display,
+{
+    match text {
+        None => Ok(value),
+        Some(text) => text
+            .parse()
+            .map_err(|error| format!("{name} does not read as a number ({text:?}): {error}")),
+    }
+}
+
+fn environment(name: &str) -> Option<String> {
+    std::env::var_os(name).map(|text| text.to_string_lossy().into_owned())
+}
+
+pub fn replay_hint(name: &str, run: Run, index: usize) -> String {
+    format!(
+        "{SEED_VARIABLE}={} {CASES_VARIABLE}={} tools/cargo-capped.sh test -p pacha-oracle --locked -- {name}",
+        run.seed,
+        index + 1
+    )
+}
+
 pub fn agree(
     name: &str,
     seed: u32,
     cases: usize,
     mut case: impl FnMut(&mut Draw) -> (Value, Value, Value),
 ) {
-    let mut draw = Draw::new(seed);
-    for index in 0..cases {
+    let run = Run::from_environment(seed, cases);
+    let mut draw = Draw::new(run.seed);
+    for index in 0..run.cases {
         let (input, javascript, rust) = case(&mut draw);
         assert!(
             same(&javascript, &rust),
-            "{name}: the JavaScript and Rust answers differ on case {index} of seed {seed}\n  input: {input}\n  JavaScript: {javascript}\n  Rust: {rust}"
+            "{name}: the JavaScript and Rust answers differ on case {index} of seed {seed}\n  input: {input}\n  JavaScript: {javascript}\n  Rust: {rust}\n  replay: {hint}",
+            seed = run.seed,
+            hint = replay_hint(name, run, index),
         );
+    }
+}
+
+fn with_controls(draw: &mut Draw) -> String {
+    let mut text = draw.text(4);
+    for _ in 0..=draw.below(3) {
+        text.push(*draw.pick(CONTROLS));
+        text.push_str(&draw.text(2));
+    }
+    text
+}
+
+pub fn any_key(draw: &mut Draw) -> String {
+    let key = if draw.chance(50) {
+        (*draw.pick(KEYS)).to_owned()
+    } else if draw.chance(15) {
+        with_controls(draw)
+    } else {
+        draw.text(8)
+    };
+    let index_like = !key.is_empty()
+        && key.bytes().all(|byte| byte.is_ascii_digit())
+        && (key == "0" || !key.starts_with('0'));
+    if index_like { format!("k{key}") } else { key }
+}
+
+pub fn any_value(draw: &mut Draw, depth: u32) -> Value {
+    match draw.below(if depth == 0 { 4 } else { 8 }) {
+        0 => match draw.below(3) {
+            0 => Value::Null,
+            1 => Value::Bool(true),
+            _ => Value::Bool(false),
+        },
+        1 => {
+            let x = draw.number();
+            if draw.chance(50) {
+                js::number(x)
+            } else {
+                json!(x)
+            }
+        }
+        2 | 3 if draw.chance(15) => Value::String(with_controls(draw)),
+        2 | 3 => Value::String(draw.text(12)),
+        4 | 5 => Value::Array(
+            (0..draw.below(5))
+                .map(|_| any_value(draw, depth - 1))
+                .collect(),
+        ),
+        _ => Value::Object(
+            (0..draw.below(5))
+                .map(|_| (any_key(draw), any_value(draw, depth - 1)))
+                .collect(),
+        ),
     }
 }

@@ -254,7 +254,7 @@ fn status_source(draw: &mut Draw) -> String {
 fn parse_registry_agrees() {
     let js = Js::new();
     let mut read = 0;
-    agree("parseRegistry", 71, CASES, |draw| {
+    agree("parse_registry_agrees", 71, CASES, |draw| {
         let source = registry_source(draw);
         let javascript = js.call("reader.parseRegistry", &[json!(source)]).unwrap();
         let rust = serde_json::to_value(parse_registry(&source)).unwrap();
@@ -270,7 +270,7 @@ fn parse_registry_agrees() {
 fn parse_status_agrees() {
     let js = Js::new();
     let mut read = 0;
-    agree("parseStatus", 72, CASES, |draw| {
+    agree("parse_status_agrees", 72, CASES, |draw| {
         let source = status_source(draw);
         let javascript = js.call("reader.parseStatus", &[json!(source)]).unwrap();
         let reset_times = js
@@ -365,7 +365,7 @@ fn stat_source(draw: &mut Draw) -> String {
 fn parse_proc_stat_agrees() {
     let js = Js::new();
     let mut read = 0;
-    agree("parseProcStat", 73, CASES, |draw| {
+    agree("parse_proc_stat_agrees", 73, CASES, |draw| {
         let source = stat_source(draw);
         let javascript = js.call("reader.parseProcStat", &[json!(source)]).unwrap();
         let parent = js
@@ -525,7 +525,7 @@ fn last_ai_title_agrees() {
     let mut read = 0;
     let mut at_edge = 0;
     let mut crossed = 0;
-    agree("lastAiTitle", 74, CASES, |draw| {
+    agree("last_ai_title_agrees", 74, CASES, |draw| {
         let source = title_text(draw);
         let javascript = js.call("reader.lastAiTitle", &[json!(source)]).unwrap();
         let rust = serde_json::to_value(last_ai_title(&source)).unwrap();
@@ -1217,7 +1217,7 @@ fn tally(seen: &mut BTreeMap<&'static str, usize>, source: &str, answer: &Value)
 fn parse_hook_agrees() {
     let js = Js::new();
     let mut seen = BTreeMap::new();
-    agree("parseHook", 75, HOOK_CASES, |draw| {
+    agree("parse_hook_agrees", 75, HOOK_CASES, |draw| {
         let source = hook_source(draw);
         let javascript = js.call("reader.parseHook", &[json!(source)]).unwrap();
         let rust = serde_json::to_value(parse_hook(&source)).unwrap();

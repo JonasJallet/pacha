@@ -344,7 +344,7 @@ fn javascript_format(js: &Js, value: &Value) -> Value {
 #[test]
 fn one_line_agrees() {
     let js = Js::new();
-    agree("one_line", 4001, CASES, |draw| {
+    agree("one_line_agrees", 4001, CASES, |draw| {
         let input = draw.text(120);
         (
             json!(input),
@@ -357,7 +357,7 @@ fn one_line_agrees() {
 #[test]
 fn clip_agrees() {
     let js = Js::new();
-    agree("clip", 4002, CASES, |draw| {
+    agree("clip_agrees", 4002, CASES, |draw| {
         let input = draw.text(120);
         let max = draw.below(81);
         (
@@ -371,7 +371,7 @@ fn clip_agrees() {
 #[test]
 fn clip_end_agrees() {
     let js = Js::new();
-    agree("clip_end", 4003, CASES, |draw| {
+    agree("clip_end_agrees", 4003, CASES, |draw| {
         let input = draw.text(120);
         let max = draw.below(81);
         (
@@ -386,7 +386,7 @@ fn clip_end_agrees() {
 #[test]
 fn truncate_agrees() {
     let js = Js::new();
-    agree("truncate", 4004, CASES, |draw| {
+    agree("truncate_agrees", 4004, CASES, |draw| {
         let input = draw.text(120);
         let max = draw.below(81);
         (
@@ -401,7 +401,7 @@ fn truncate_agrees() {
 #[test]
 fn folder_of_agrees() {
     let js = Js::new();
-    agree("folder_of", 4005, CASES, |draw| {
+    agree("folder_of_agrees", 4005, CASES, |draw| {
         let input = from_pieces(draw, PATH_PIECES, 8);
         (
             json!(input),
@@ -414,7 +414,7 @@ fn folder_of_agrees() {
 #[test]
 fn fill_agrees() {
     let js = Js::new();
-    agree("fill", 4006, CASES, |draw| {
+    agree("fill_agrees", 4006, CASES, |draw| {
         let template = from_pieces(draw, TEMPLATE_PIECES, 6);
         let mut vars: Vec<(&str, String)> = Vec::new();
         for name in ["m", "h", "x", "mm", "d"] {
@@ -445,7 +445,7 @@ fn fill_agrees() {
 #[test]
 fn format_agrees() {
     let js = Js::new();
-    agree("format", 4007, CASES, |draw| {
+    agree("format_agrees", 4007, CASES, |draw| {
         let value = format_value(draw);
         (
             value.clone(),
@@ -458,7 +458,7 @@ fn format_agrees() {
 #[test]
 fn format_duration_agrees() {
     let js = Js::new();
-    agree("format_duration", 4008, CASES, |draw| {
+    agree("format_duration_agrees", 4008, CASES, |draw| {
         let scale = *draw.pick(&[1_i64, 100, 1000, 10_000]);
         let mut duration = i64::from(draw.below(1_000_000)) * scale;
         if draw.chance(30) {
@@ -487,7 +487,7 @@ fn format_duration_agrees() {
 #[test]
 fn format_clock_agrees() {
     let js = Js::new();
-    agree("format_clock", 4009, CASES, |draw| {
+    agree("format_clock_agrees", 4009, CASES, |draw| {
         let mut at = (i64::from(draw.next()) * 1000 + i64::from(draw.below(1000)))
             % 3_155_760_000_000
             + 946_684_800_000;
@@ -513,7 +513,7 @@ fn format_clock_agrees() {
 #[test]
 fn last_sentence_agrees() {
     let js = Js::new();
-    agree("last_sentence", 4010, MESSAGE_CASES, |draw| {
+    agree("last_sentence_agrees", 4010, MESSAGE_CASES, |draw| {
         let input = message(draw);
         (
             json!(input),
@@ -526,7 +526,7 @@ fn last_sentence_agrees() {
 #[test]
 fn final_question_agrees() {
     let js = Js::new();
-    agree("final_question", 4011, MESSAGE_CASES, |draw| {
+    agree("final_question_agrees", 4011, MESSAGE_CASES, |draw| {
         let input = message(draw);
         (
             json!(input),
@@ -539,7 +539,7 @@ fn final_question_agrees() {
 #[test]
 fn ends_with_question_agrees() {
     let js = Js::new();
-    agree("ends_with_question", 4012, MESSAGE_CASES, |draw| {
+    agree("ends_with_question_agrees", 4012, MESSAGE_CASES, |draw| {
         let input = message(draw);
         (
             json!(input),

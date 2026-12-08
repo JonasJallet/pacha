@@ -1,25 +1,6 @@
 use pacha_core::js;
-use pacha_oracle::{Draw, Js, agree};
-use serde_json::{Value, json};
-
-const KEYS: &[&str] = &[
-    "a",
-    "b",
-    "name",
-    "",
-    " ",
-    "__proto__",
-    "constructor",
-    "-1",
-    "1.5",
-    "01",
-    "é",
-    "猫",
-];
-
-const CONTROLS: &[char] = &[
-    '\u{0}', '\u{8}', '\u{b}', '\u{c}', '\u{1f}', '\u{1}', '\u{7f}',
-];
+use pacha_oracle::{Draw, Js, agree, any_key, any_value};
+use serde_json::json;
 
 const BLANKS: &[&str] = &[" ", "\t", "\n", "\r"];
 
@@ -108,55 +89,6 @@ const SPACES: &[&str] = &[
 
 fn negative_zero(x: f64) -> bool {
     x.to_bits() == (-0.0_f64).to_bits()
-}
-
-fn with_controls(draw: &mut Draw) -> String {
-    let mut text = draw.text(4);
-    for _ in 0..=draw.below(3) {
-        text.push(*draw.pick(CONTROLS));
-        text.push_str(&draw.text(2));
-    }
-    text
-}
-
-fn key(draw: &mut Draw) -> String {
-    let key = if draw.chance(50) {
-        (*draw.pick(KEYS)).to_owned()
-    } else if draw.chance(15) {
-        with_controls(draw)
-    } else {
-        draw.text(8)
-    };
-    let index_like = !key.is_empty()
-        && key.bytes().all(|byte| byte.is_ascii_digit())
-        && (key == "0" || !key.starts_with('0'));
-    if index_like { format!("k{key}") } else { key }
-}
-
-fn value(draw: &mut Draw, depth: u32) -> Value {
-    match draw.below(if depth == 0 { 4 } else { 8 }) {
-        0 => match draw.below(3) {
-            0 => Value::Null,
-            1 => Value::Bool(true),
-            _ => Value::Bool(false),
-        },
-        1 => {
-            let x = draw.number();
-            if draw.chance(50) {
-                js::number(x)
-            } else {
-                json!(x)
-            }
-        }
-        2 | 3 if draw.chance(15) => Value::String(with_controls(draw)),
-        2 | 3 => Value::String(draw.text(12)),
-        4 | 5 => Value::Array((0..draw.below(5)).map(|_| value(draw, depth - 1)).collect()),
-        _ => Value::Object(
-            (0..draw.below(5))
-                .map(|_| (key(draw), value(draw, depth - 1)))
-                .collect(),
-        ),
-    }
 }
 
 fn blank(draw: &mut Draw, out: &mut String) {
@@ -268,7 +200,7 @@ fn write_value(draw: &mut Draw, out: &mut String, depth: u32) {
                 let name = if !names.is_empty() && draw.chance(20) {
                     draw.pick(&names).clone()
                 } else {
-                    key(draw)
+                    any_key(draw)
                 };
                 write_string(draw, out, &name);
                 names.push(name);
@@ -450,7 +382,7 @@ fn rounding_agrees_with_math_round() {
     let js = Js::new();
     js.eval("globalThis.signedRound = x => [Math.round(x), Object.is(Math.round(x), -0), Object.is(x, -0)]")
         .unwrap();
-    agree("Math.round", 2, 2_000, |draw| {
+    agree("rounding_agrees_with_math_round", 2, 2_000, |draw| {
         let x = draw.number();
         let rounded = js::round_half_up(x);
         (
@@ -464,7 +396,7 @@ fn rounding_agrees_with_math_round() {
 #[test]
 fn writing_numbers_agrees_with_string() {
     let js = Js::new();
-    agree("String(number)", 3, 2_000, |draw| {
+    agree("writing_numbers_agrees_with_string", 3, 2_000, |draw| {
         let x = draw.number();
         (
             json!(x),
@@ -479,7 +411,7 @@ fn reading_numbers_agrees_with_number() {
     let js = Js::new();
     js.eval("globalThis.readNumber = text => { const x = Number(text); return [String(x), Object.is(x, -0)]; }")
         .unwrap();
-    agree("Number", 4, 2_000, |draw| {
+    agree("reading_numbers_agrees_with_number", 4, 2_000, |draw| {
         let text = numeric_text(draw);
         let x = js::to_number(&text);
         (
@@ -496,7 +428,7 @@ fn reading_json_agrees_with_json_parse() {
     assert_ne!(js.call("JSON.parse", &[json!("{")]).unwrap_err(), "");
     js.eval("globalThis.readJson = text => { try { return {read: JSON.parse(text)}; } catch (error) { return {thrown: error.name}; } }")
         .unwrap();
-    agree("JSON.parse", 5, 2_000, |draw| {
+    agree("reading_json_agrees_with_json_parse", 5, 2_000, |draw| {
         let text = json_text(draw);
         let rust = js::parse(&text).map_or_else(
             || json!({"thrown": "SyntaxError"}),
@@ -513,22 +445,27 @@ fn reading_json_agrees_with_json_parse() {
 #[test]
 fn writing_json_agrees_with_json_stringify() {
     let js = Js::new();
-    agree("JSON.stringify", 6, 2_000, |draw| {
-        let value = value(draw, 3);
-        (
-            value.clone(),
-            js.call("JSON.stringify", std::slice::from_ref(&value))
-                .unwrap(),
-            json!(js::stringify(&value)),
-        )
-    });
+    agree(
+        "writing_json_agrees_with_json_stringify",
+        6,
+        2_000,
+        |draw| {
+            let value = any_value(draw, 3);
+            (
+                value.clone(),
+                js.call("JSON.stringify", std::slice::from_ref(&value))
+                    .unwrap(),
+                json!(js::stringify(&value)),
+            )
+        },
+    );
 }
 
 #[test]
 fn values_become_strings_like_string() {
     let js = Js::new();
-    agree("String", 7, 2_000, |draw| {
-        let value = value(draw, 3);
+    agree("values_become_strings_like_string", 7, 2_000, |draw| {
+        let value = any_value(draw, 3);
         (
             value.clone(),
             js.call("String", std::slice::from_ref(&value)).unwrap(),
@@ -542,7 +479,7 @@ fn text_lengths_agree() {
     let js = Js::new();
     js.eval("globalThis.lengthOf = text => text.length")
         .unwrap();
-    agree("length", 8, 2_000, |draw| {
+    agree("text_lengths_agree", 8, 2_000, |draw| {
         let text = draw.text(40);
         (
             json!(text),

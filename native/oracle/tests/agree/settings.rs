@@ -1,6 +1,6 @@
 use pacha_core::js;
 use pacha_core::settings::{merge_phrases, merge_settings};
-use pacha_oracle::{Draw, Js, agree};
+use pacha_oracle::{Draw, Js, agree, kinds_agree};
 use serde_json::{Map, Value, json};
 
 const CASES: usize = 3000;
@@ -36,29 +36,6 @@ fn defaults() -> Map<String, Value> {
 fn phrases() -> Map<String, Value> {
     let parsed = js::parse(include_str!("../../../../data/languages/fr.json")).unwrap();
     parsed["phrases"].as_object().unwrap().clone()
-}
-
-fn kinds_agree(javascript: &Value, rust: &Value) -> bool {
-    match (javascript, rust) {
-        (Value::Number(javascript), Value::Number(rust)) => {
-            (javascript.is_i64() || javascript.is_u64()) == (rust.is_i64() || rust.is_u64())
-        }
-        (Value::Array(javascript), Value::Array(rust)) => {
-            javascript.len() == rust.len()
-                && javascript
-                    .iter()
-                    .zip(rust)
-                    .all(|(javascript, rust)| kinds_agree(javascript, rust))
-        }
-        (Value::Object(javascript), Value::Object(rust)) => {
-            javascript.len() == rust.len()
-                && javascript.iter().all(|(name, javascript)| {
-                    rust.get(name)
-                        .is_some_and(|rust| kinds_agree(javascript, rust))
-                })
-        }
-        _ => true,
-    }
 }
 
 fn some_number(draw: &mut Draw) -> Value {
@@ -252,7 +229,7 @@ fn phrases_user(draw: &mut Draw, base: &Map<String, Value>) -> Value {
 fn merge_settings_agrees() {
     let js = Js::new();
     let defaults = defaults();
-    agree("mergeSettings", 61, CASES, |draw| {
+    agree("merge_settings_agrees", 61, CASES, |draw| {
         let user = settings_user(draw, &defaults);
         let javascript = js
             .call(
@@ -278,7 +255,7 @@ fn merge_settings_agrees() {
 fn merge_phrases_agrees() {
     let js = Js::new();
     let base = phrases();
-    agree("mergePhrases", 62, CASES, |draw| {
+    agree("merge_phrases_agrees", 62, CASES, |draw| {
         let user = phrases_user(draw, &base);
         let javascript = js
             .call(
