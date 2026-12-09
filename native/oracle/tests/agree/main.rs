@@ -1,5 +1,6 @@
 mod engine;
 mod js;
+mod place;
 mod reader;
 mod settings;
 mod steps;

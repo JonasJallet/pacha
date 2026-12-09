@@ -1,3 +1,4 @@
+use crate::place::{Counts, Place};
 use crate::settings::{defaults, format, phrases};
 use crate::steps::{
     Damage, Library, Move, Plan, Step, Tables, World, draw_moves, draw_wider_moves, draw_world,
@@ -7,9 +8,8 @@ use pacha_core::engine::{Action, BubbleClose, Engine, Entry};
 use pacha_core::settings::{Phrases, Settings};
 use pacha_core::text::{Format, one_line};
 use pacha_core::time::Millis;
-use pacha_oracle::{Draw, Js, Run, case_seed, difference, guarded, replay_hint};
+use pacha_oracle::{Draw, Js, Run, case_seed, difference, guarded};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
 
 const SEED: u32 = 111;
 
@@ -258,72 +258,6 @@ const DRIVER: &str = r"
 })();
 ";
 
-#[derive(Clone, Copy)]
-struct Place {
-    name: &'static str,
-    run: Run,
-    sequence: usize,
-    round: usize,
-}
-
-impl Place {
-    fn whereabouts(self) -> String {
-        format!(
-            "sequence {} of seed {}, move {}",
-            self.sequence, self.run.seed, self.round
-        )
-    }
-
-    #[expect(
-        clippy::panic,
-        reason = "a disagreement ends the run with what it takes to replay it"
-    )]
-    fn differ(self, step: &Value, path: &str) -> ! {
-        panic!(
-            "the engines differ in {}\n  step: {step}\n  first difference: {path}\n  replay: {}",
-            self.whereabouts(),
-            replay_hint(self.name, self.run, self.sequence)
-        )
-    }
-
-    #[expect(
-        clippy::panic,
-        reason = "an exception in the JavaScript engine ends the run with what it takes to replay it"
-    )]
-    fn threw(self, step: &Value, message: &str) -> ! {
-        panic!(
-            "the JavaScript engine threw in {}: {message}\n  step: {step}\n  replay: {}",
-            self.whereabouts(),
-            replay_hint(self.name, self.run, self.sequence)
-        )
-    }
-
-    #[expect(
-        clippy::panic,
-        reason = "a panic in the Rust engine ends the run with what it takes to replay it"
-    )]
-    fn panicked(self, step: &Value, message: &str) -> ! {
-        panic!(
-            "the Rust engine panicked in {}: {message}\n  step: {step}\n  replay: {}",
-            self.whereabouts(),
-            replay_hint(self.name, self.run, self.sequence)
-        )
-    }
-
-    #[expect(
-        clippy::panic,
-        reason = "an engine that keeps asking to wake up ends the run with what it takes to replay it"
-    )]
-    fn stuck(self, step: &Value, target: Millis) -> ! {
-        panic!(
-            "the engines woke up more than {WAKEUPS} times before {} in {}\n  step: {step}\n  replay: {}",
-            target.0,
-            self.whereabouts(),
-            replay_hint(self.name, self.run, self.sequence)
-        )
-    }
-}
-
 struct Scene<'a> {
     at: Millis,
     stepped: bool,
@@ -335,7 +269,7 @@ struct Scene<'a> {
 
 #[derive(Default)]
 struct Tally {
-    counts: BTreeMap<String, u64>,
+    counts: Counts,
     fixed_close: bool,
     card: bool,
     replaying: bool,
@@ -343,19 +277,7 @@ struct Tally {
 
 impl Tally {
     fn add(&mut self, name: &str) {
-        let count = self.counts.entry(name.to_owned()).or_default();
-        *count = count.saturating_add(1);
-    }
-
-    fn count(&self, name: &str) -> u64 {
-        self.counts.get(name).copied().unwrap_or(0)
-    }
-
-    fn merge(&mut self, other: Tally) {
-        for (name, count) in other.counts {
-            let total = self.counts.entry(name).or_default();
-            *total = total.saturating_add(count);
-        }
+        self.counts.add(name);
     }
 
     fn before(&mut self, step: &Step, before: &Value) {
@@ -534,29 +456,6 @@ impl Tally {
             Entry::Seen { .. } => "seen",
         };
         self.add(&format!("journal {what}"));
-    }
-
-    #[expect(
-        clippy::print_stderr,
-        reason = "the counts of the run are read in its output"
-    )]
-    fn report(&self, name: &str) {
-        for (count_name, count) in &self.counts {
-            eprintln!("{name}: {count_name}: {count}");
-        }
-    }
-
-    fn check(&self, floors: &[(&str, u64)]) {
-        let missed: Vec<String> = floors
-            .iter()
-            .filter(|&&(name, floor)| self.count(name) < floor)
-            .map(|&(name, floor)| format!("{name} {} < {floor}", self.count(name)))
-            .collect();
-        assert!(
-            missed.is_empty(),
-            "the run fell below its floors: {}",
-            missed.join(", ")
-        );
     }
 }
 
@@ -804,7 +703,8 @@ impl Duel {
         let mut wakeups = 0;
         while let Some(next) = self.engine.next_deadline().filter(|next| *next <= target) {
             if wakeups == WAKEUPS {
-                self.place.stuck(&json!({"op": "tick", "at": next}), target);
+                self.place
+                    .stuck(&json!({"op": "tick", "at": next}), WAKEUPS, &target.0);
             }
             at = at.max(next);
             self.call(at, &Step::Tick);
@@ -902,7 +802,7 @@ fn play(
     mut duel: Duel,
     draw: &mut Draw,
     mut pick_moves: impl FnMut(&mut Draw, &World) -> (Millis, Vec<Move>),
-) -> Tally {
+) -> Counts {
     let mut world = start_world();
     duel.call(T0, &Step::Tick);
     for round in 0..MOVES {
@@ -932,7 +832,7 @@ fn play(
     let forgotten = duel.settings.forgotten_ms;
     duel.advance(world.at, world.at + forgotten + forgotten);
     duel.journals();
-    duel.tally
+    duel.tally.counts
 }
 
 fn some_hook(draw: &mut Draw, world: &World) -> Step {
@@ -946,10 +846,10 @@ fn some_hook(draw: &mut Draw, world: &World) -> Step {
     }
 }
 
-fn finish(tally: &Tally, name: &str, run: Run, seed: u32, floors: &[(&str, u64)]) {
-    tally.report(name);
+fn finish(counts: &Counts, name: &str, run: Run, seed: u32, floors: &[(&str, u64)]) {
+    counts.report(name);
     if run.covers(seed, SEQUENCES) {
-        tally.check(floors);
+        counts.check(floors);
     }
 }
 
@@ -957,29 +857,31 @@ fn finish(tally: &Tally, name: &str, run: Run, seed: u32, floors: &[(&str, u64)]
 fn the_engines_agree_on_random_event_sequences() {
     let run = Run::from_environment(SEED, SEQUENCES);
     let library = Library::shipped();
-    let mut tally = Tally::default();
+    let mut counts = Counts::default();
     for sequence in run.indexes() {
         let place = Place {
             name: AGREE,
+            what: "engine",
             run,
             sequence,
             round: 0,
         };
         let mut draw = Draw::new(case_seed(run.seed, sequence));
         let duel = Duel::start(place, shipped(), library.keys().to_vec());
-        tally.merge(play(duel, &mut draw, draw_moves));
+        counts.merge(play(duel, &mut draw, draw_moves));
     }
-    finish(&tally, AGREE, run, SEED, FLOORS);
+    finish(&counts, AGREE, run, SEED, FLOORS);
 }
 
 #[test]
 fn the_engines_agree_on_random_worlds() {
     let run = Run::from_environment(WORLD_SEED, SEQUENCES);
     let library = Library::shipped();
-    let mut tally = Tally::default();
+    let mut counts = Counts::default();
     for sequence in run.indexes() {
         let place = Place {
             name: WORLDS,
+            what: "engine",
             run,
             sequence,
             round: 0,
@@ -991,11 +893,11 @@ fn the_engines_agree_on_random_worlds() {
             untimed: draw.chance(UNTIMED),
         };
         let duel = Duel::start(place, tables, library.keys().to_vec());
-        tally.merge(play(duel, &mut draw, |draw, world| {
+        counts.merge(play(duel, &mut draw, |draw, world| {
             draw_wider_moves(draw, world, &plan)
         }));
     }
-    finish(&tally, WORLDS, run, WORLD_SEED, WORLD_FLOORS);
+    finish(&counts, WORLDS, run, WORLD_SEED, WORLD_FLOORS);
 }
 
 #[test]
@@ -1009,6 +911,7 @@ fn the_engine_comparison_sees_a_difference() {
     let mut duel = Duel::start(
         Place {
             name: DIFFER,
+            what: "engine",
             run,
             sequence: 0,
             round: 0,

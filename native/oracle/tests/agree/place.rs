@@ -1,0 +1,120 @@
+use pacha_oracle::{Run, replay_hint};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::fmt::Display;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Place {
+    pub(crate) name: &'static str,
+    pub(crate) what: &'static str,
+    pub(crate) run: Run,
+    pub(crate) sequence: usize,
+    pub(crate) round: usize,
+}
+
+impl Place {
+    pub(crate) fn whereabouts(self) -> String {
+        format!(
+            "sequence {} of seed {}, move {}",
+            self.sequence, self.run.seed, self.round
+        )
+    }
+
+    #[expect(
+        clippy::panic,
+        reason = "a disagreement ends the run with what it takes to replay it"
+    )]
+    pub(crate) fn differ(self, step: &Value, path: &str) -> ! {
+        panic!(
+            "the {}s differ in {}\n  step: {step}\n  first difference: {path}\n  replay: {}",
+            self.what,
+            self.whereabouts(),
+            replay_hint(self.name, self.run, self.sequence)
+        )
+    }
+
+    #[expect(
+        clippy::panic,
+        reason = "an exception on the JavaScript side ends the run with what it takes to replay it"
+    )]
+    pub(crate) fn threw(self, step: &Value, message: &str) -> ! {
+        panic!(
+            "the JavaScript {} threw in {}: {message}\n  step: {step}\n  replay: {}",
+            self.what,
+            self.whereabouts(),
+            replay_hint(self.name, self.run, self.sequence)
+        )
+    }
+
+    #[expect(
+        clippy::panic,
+        reason = "a panic on the Rust side ends the run with what it takes to replay it"
+    )]
+    pub(crate) fn panicked(self, step: &Value, message: &str) -> ! {
+        panic!(
+            "the Rust {} panicked in {}: {message}\n  step: {step}\n  replay: {}",
+            self.what,
+            self.whereabouts(),
+            replay_hint(self.name, self.run, self.sequence)
+        )
+    }
+
+    #[expect(
+        clippy::panic,
+        reason = "a duel that keeps asking to wake up ends the run with what it takes to replay it"
+    )]
+    pub(crate) fn stuck(self, step: &Value, wakeups: usize, target: &dyn Display) -> ! {
+        panic!(
+            "the {}s woke up more than {wakeups} times before {target} in {}\n  step: {step}\n  replay: {}",
+            self.what,
+            self.whereabouts(),
+            replay_hint(self.name, self.run, self.sequence)
+        )
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Counts {
+    by_name: BTreeMap<String, u64>,
+}
+
+impl Counts {
+    pub(crate) fn add(&mut self, name: &str) {
+        let count = self.by_name.entry(name.to_owned()).or_default();
+        *count = count.saturating_add(1);
+    }
+
+    pub(crate) fn count(&self, name: &str) -> u64 {
+        self.by_name.get(name).copied().unwrap_or(0)
+    }
+
+    pub(crate) fn merge(&mut self, other: Counts) {
+        for (name, count) in other.by_name {
+            let total = self.by_name.entry(name).or_default();
+            *total = total.saturating_add(count);
+        }
+    }
+
+    #[expect(
+        clippy::print_stderr,
+        reason = "the counts of the run are read in its output"
+    )]
+    pub(crate) fn report(&self, name: &str) {
+        for (count_name, count) in &self.by_name {
+            eprintln!("{name}: {count_name}: {count}");
+        }
+    }
+
+    pub(crate) fn check(&self, floors: &[(&str, u64)]) {
+        let missed: Vec<String> = floors
+            .iter()
+            .filter(|&&(name, floor)| self.count(name) < floor)
+            .map(|&(name, floor)| format!("{name} {} < {floor}", self.count(name)))
+            .collect();
+        assert!(
+            missed.is_empty(),
+            "the run fell below its floors: {}",
+            missed.join(", ")
+        );
+    }
+}
