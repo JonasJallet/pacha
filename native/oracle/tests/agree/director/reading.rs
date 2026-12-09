@@ -131,6 +131,11 @@ fn wall_side(command: &Value) -> Option<&str> {
     command.get("side").and_then(Value::as_str)
 }
 
+fn dropped(list: &[&Value]) -> bool {
+    list.iter()
+        .any(|command| kind(command) == "wall" && wall_side(command).is_none())
+}
+
 #[expect(
     clippy::float_cmp,
     reason = "a step's leap is told by its exact seconds and its rounded peak"
@@ -296,9 +301,7 @@ impl Reading {
         let moving = list
             .iter()
             .any(|command| kind(command) == "move" && number(command, "seconds") > 0.0);
-        let dropped = list
-            .iter()
-            .any(|command| kind(command) == "wall" && wall_side(command).is_none());
+        let dropped = dropped(list);
         if found.is_none() {
             match pose {
                 Some("crouch") => counts.add("dot lost during a crouch"),
@@ -463,11 +466,8 @@ impl Reading {
             {
                 counts.add("watch after a slide");
             }
-            let dropped = list
-                .iter()
-                .any(|command| kind(command) == "wall" && wall_side(command).is_none());
             if !list.is_empty() {
-                self.slid = dropped && !has(list, "leap");
+                self.slid = dropped(list) && !has(list, "leap");
                 self.slid_in_game |= self.slid;
             }
         }
