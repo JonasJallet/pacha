@@ -1,3 +1,4 @@
+mod laser;
 mod life;
 mod numbers;
 mod shapes;

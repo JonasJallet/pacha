@@ -6,6 +6,25 @@ pub(super) const PET_MS: f64 = 1500.0;
 pub(super) const HOVER_GAP_MS: f64 = 5000.0;
 pub(super) const LATE_MS: f64 = 2000.0;
 
+pub(super) mod play {
+    pub(in crate::director) const RUN: f64 = 600.0;
+    pub(in crate::director) const WALK: f64 = 220.0;
+    pub(in crate::director) const RUN_FROM: f64 = 320.0;
+    pub(in crate::director) const REACH: f64 = 100.0;
+    pub(in crate::director) const SAME: f64 = 30.0;
+    pub(in crate::director) const FLEE: f64 = 250.0;
+    pub(in crate::director) const CROUCH_MS: f64 = 180.0;
+    pub(in crate::director) const WIGGLE_MS: f64 = 620.0;
+    pub(in crate::director) const LEAP_SECONDS: f64 = 0.32;
+    pub(in crate::director) const POUNCE_MS: f64 = 420.0;
+    pub(in crate::director) const HOP: f64 = 60.0;
+    pub(in crate::director) const HOP_HIGH: f64 = 1.8;
+    pub(in crate::director) const REACH_UP: f64 = 120.0;
+    pub(in crate::director) const SIT: f64 = 340.0;
+    pub(in crate::director) const BIG_LEAP_SECONDS: f64 = 0.75;
+    pub(in crate::director) const DROP_SECONDS: f64 = 0.3;
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Idle {
     Blink,

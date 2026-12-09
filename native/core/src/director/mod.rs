@@ -1,6 +1,8 @@
 mod input;
+mod laser;
 mod later;
 mod life;
+mod motion;
 mod output;
 mod random;
 mod tables;
@@ -10,6 +12,7 @@ pub use output::{Animation, Attitude, CatCommand, Ease, Pose, Side, Sound};
 pub use tables::sound_for;
 
 use crate::js;
+use laser::Laser;
 use later::Later;
 use random::Random;
 use tables::{HOVER_GAP_MS, Idle, LATE_MS, PET_MS, Rhythm, bubble_attitude};
@@ -33,6 +36,8 @@ pub struct Director {
     bubble: Option<Cue>,
     bubble_attitude: Option<Attitude>,
     pet_until: Option<f64>,
+    laser: Option<Laser>,
+    last_catches: u32,
     sound_at: [Option<f64>; 2],
 }
 
@@ -56,12 +61,20 @@ impl Director {
             bubble: None,
             bubble_attitude: None,
             pet_until: None,
+            laser: None,
+            last_catches: 0,
             sound_at: [None; 2],
         }
     }
 
     pub fn attitude(&self) -> Option<Attitude> {
         self.attitude
+    }
+
+    pub fn catches(&self) -> u32 {
+        self.laser
+            .as_ref()
+            .map_or(self.last_catches, |laser| laser.catches)
     }
 
     pub fn configure(&mut self, settings: &DirectorSettings, at: f64) {
@@ -75,10 +88,14 @@ impl Director {
 
     pub fn view(&mut self, scene: &Scene, at: f64) {
         self.scene = Some(scene.clone());
+        if scene.sick {
+            self.stop_game(at);
+        }
         self.resolve(at, false);
     }
 
     pub fn bubble(&mut self, cue: &Cue, at: f64) {
+        self.stop_game(at);
         self.bubble = Some(*cue);
         self.bubble_attitude = Some(bubble_attitude(cue.mood));
         if let Some(name) = sound_for(cue.kind, cue.mood) {
@@ -97,6 +114,9 @@ impl Director {
     }
 
     pub fn gesture(&mut self, gesture: Gesture, at: f64) {
+        if self.laser.is_some() {
+            return;
+        }
         match gesture {
             Gesture::Pet => {
                 self.pet_until = Some(at + PET_MS);
@@ -130,6 +150,9 @@ impl Director {
     }
 
     pub fn tick(&mut self, at: f64) {
+        if self.game_end().is_some_and(|end| at >= end) && self.stop_game(at) {
+            self.resolve(at, false);
+        }
         if let Some(until) = self.pet_until
             && at >= until
         {
@@ -181,6 +204,9 @@ impl Director {
         }
         if let Some(until) = self.pet_until {
             next = js::min(next, until);
+        }
+        if let Some(end) = self.game_end() {
+            next = js::min(next, end);
         }
         (next != f64::INFINITY).then_some(next)
     }

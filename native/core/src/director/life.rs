@@ -90,7 +90,9 @@ impl Director {
         self.ground = Some(ground);
 
         let mut attitude = ground;
-        if self.pet_until.is_some() {
+        if self.laser.is_some() {
+            attitude = Attitude::Play;
+        } else if self.pet_until.is_some() {
             attitude = if ground == Attitude::Sleep {
                 Attitude::PurrAsleep
             } else {
@@ -158,7 +160,7 @@ impl Director {
             };
             for step in entrance {
                 if !step.moved || moved {
-                    self.later(at + step.after, Then::Play(step.play), at);
+                    self.later(at + step.after, Then::Play(step.play), at, false);
                 }
             }
             if let Some(looping) = manner.looping {
@@ -170,7 +172,7 @@ impl Director {
             }
         }
         if let Some((after, attitude)) = manner.then {
-            self.later(at + after, Then::BubbleAttitude(attitude), at);
+            self.later(at + after, Then::BubbleAttitude(attitude), at, false);
         }
         self.schedule(at);
     }
@@ -179,12 +181,12 @@ impl Director {
         self.animate(burst.play);
         if burst.lasts > 0.0 {
             self.add_loop(burst.play);
-            self.later(at + burst.lasts, Then::EndBurst(burst.play), at);
+            self.later(at + burst.lasts, Then::EndBurst(burst.play), at, false);
         }
-        self.later(at + burst.every, Then::Burst(burst), at);
+        self.later(at + burst.every, Then::Burst(burst), at, false);
     }
 
-    fn add_loop(&mut self, name: Animation) {
+    pub(super) fn add_loop(&mut self, name: Animation) {
         if !self.loops.contains(&name) {
             self.loops.push(name);
         }
