@@ -41,6 +41,27 @@ pub(super) mod play {
     pub(in crate::director) const LAND_MS: f64 = 250.0;
 }
 
+pub(super) mod yarn_play {
+    pub(in crate::director) const REACH: f64 = 100.0;
+    pub(in crate::director) const REACTION_MS: f64 = 300.0;
+    pub(in crate::director) const WATCH_CHANCE: f64 = 0.25;
+    pub(in crate::director) const WATCH_MS: [f64; 2] = [2000.0, 4000.0];
+    pub(in crate::director) const PLAY_MS: [f64; 2] = [3000.0, 6000.0];
+    pub(in crate::director) const BEAT_MS: f64 = 300.0;
+    pub(in crate::director) const STRIDE_MS: f64 = 50.0;
+    pub(in crate::director) const HOP: f64 = 48.0;
+    pub(in crate::director) const SETTLE_MS: f64 = 300.0;
+    pub(in crate::director) const WIGGLE: f64 = 3.0;
+    pub(in crate::director) const WIGGLE_MS: f64 = 900.0;
+    pub(in crate::director) const LIFT_CHANCE: f64 = 0.3;
+    pub(in crate::director) const LIFT: [f64; 2] = [250.0, 500.0];
+    pub(in crate::director) const SWAT_HIT_MS: f64 = 140.0;
+    pub(in crate::director) const NAP_REACH: f64 = 1.2;
+    pub(in crate::director) const POUNCE_SHARE: f64 = 1.0 / 3.0;
+    pub(in crate::director) const JUGGLE_SHARE: f64 = 1.0 / 14.0;
+    pub(in crate::director) const NIBBLE_SHARE: f64 = 1.0 / 6.0;
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Idle {
     Blink,

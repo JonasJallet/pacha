@@ -40,6 +40,26 @@ pub(super) enum Then {
     SlideLanded {
         since: f64,
     },
+    YarnNext,
+    YarnSwat,
+    JuggleStart {
+        near: Point,
+        far: Point,
+    },
+    JuggleEnd {
+        near: Point,
+    },
+    NibbleStart,
+    NibbleEnd,
+    SwatHit {
+        side: f64,
+    },
+    YarnLeap,
+    YarnLanded {
+        side: f64,
+    },
+    YarnWatchEnd,
+    YarnNap,
 }
 
 impl Director {
@@ -100,6 +120,17 @@ impl Director {
             Then::Slide => self.slide(at),
             Then::SlideDown => self.slide_down(at),
             Then::SlideLanded { since } => self.slide_landed(since, at),
+            Then::YarnNext => self.yarn_next(at),
+            Then::YarnSwat => self.yarn_swat(at),
+            Then::JuggleStart { near, far } => self.juggle_start(near, far, at),
+            Then::JuggleEnd { near } => self.juggle_end(near, at),
+            Then::NibbleStart => self.nibble_start(),
+            Then::NibbleEnd => self.nibble_end(at),
+            Then::SwatHit { side } => self.swat_hit(side, at),
+            Then::YarnLeap => self.yarn_leap(at),
+            Then::YarnLanded { side } => self.yarn_landed(side, at),
+            Then::YarnWatchEnd => self.yarn_watch_end(at),
+            Then::YarnNap => self.yarn_nap(at),
         }
     }
 }

@@ -1,6 +1,7 @@
 use super::Director;
 use super::input::Life;
 use super::later::Then;
+use super::motion::Phase;
 use super::output::{Animation, Attitude, CatCommand, Ease, Sound};
 use super::tables::{
     Burst, Entrance, Idle, Rhythm, WAKING, active, awake_ground, manner, pace, rhythm,
@@ -96,6 +97,12 @@ impl Director {
             attitude = Attitude::Landed;
         } else if self.laser.is_some() {
             attitude = Attitude::Play;
+        } else if let Some(yarn) = &self.yarn {
+            attitude = if yarn.motion.phase == Phase::Nap {
+                Attitude::YarnNap
+            } else {
+                Attitude::Play
+            };
         } else if self.pet_until.is_some() {
             attitude = if ground == Attitude::Sleep {
                 Attitude::PurrAsleep

@@ -2,6 +2,7 @@ mod laser;
 mod life;
 mod numbers;
 mod shapes;
+mod yarn_game;
 
 use pacha_core::director::{CatCommand, Director, Scene};
 use pacha_core::engine::{Mood, SessionState};
@@ -40,6 +41,17 @@ fn advance(director: &mut Director, until: f64) -> Vec<Value> {
     director.tick(until);
     commands.extend(drain(director));
     commands
+}
+
+fn of<'a>(commands: &'a [Value], kind: &str) -> Vec<&'a Value> {
+    commands
+        .iter()
+        .filter(|command| command.get("type").and_then(Value::as_str) == Some(kind))
+        .collect()
+}
+
+fn number(command: &Value, key: &str) -> f64 {
+    command.get(key).and_then(Value::as_f64).unwrap_or(f64::NAN)
 }
 
 fn named<'a>(commands: &'a [Value], kind: &str) -> Vec<&'a str> {

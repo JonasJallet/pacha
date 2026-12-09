@@ -5,7 +5,7 @@ use super::motion::{Gait, Motion, Phase};
 use super::output::{Animation, Attitude, CatCommand, Ease, Pose, Side};
 use super::tables::play;
 use crate::js::{self, round_half_up};
-use crate::yarn::{Floor, Point};
+use crate::yarn::Point;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Laser {
@@ -21,47 +21,8 @@ pub(super) struct Laser {
 
 impl Laser {
     fn new(field: &Field, at: f64) -> Laser {
-        let x = js::clamp(field.x, field.min, field.max);
-        let top = field
-            .top
-            .filter(|top| top.is_finite())
-            .map_or(0.0, |top| js::max(0.0, top));
-        let floors = field.valid_floors().unwrap_or_else(|| {
-            vec![Floor {
-                left: f64::NEG_INFINITY,
-                right: f64::INFINITY,
-                ground: 0.0,
-                top,
-            }]
-        });
-        let ground = Motion::ground_of(&floors, x);
-        let motion = Motion {
-            min: field.min,
-            max: field.max,
-            scale: field.scale,
-            top,
-            floors,
-            edge_left: field
-                .left
-                .filter(|left| left.is_finite())
-                .map_or(field.min, |left| js::min(left, field.min)),
-            edge_right: field
-                .right
-                .filter(|right| right.is_finite())
-                .map_or(field.max, |right| js::max(right, field.max)),
-            from: x,
-            to: x,
-            from_y: ground,
-            to_y: ground,
-            peak: 0.0,
-            start_at: at,
-            end_at: at,
-            right: None,
-            gait: None,
-            phase: Phase::Idle,
-        };
         Laser {
-            motion,
+            motion: Motion::new(field, at),
             dot: None,
             caught: None,
             catches: 0,
@@ -89,6 +50,7 @@ impl Director {
             return;
         }
         if self.laser.is_some()
+            || self.yarn.is_some()
             || self.carried
             || self.safe
             || self.attitude.is_none()

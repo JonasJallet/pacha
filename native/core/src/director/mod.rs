@@ -6,6 +6,7 @@ mod motion;
 mod output;
 mod random;
 mod tables;
+mod yarn_game;
 
 pub use input::{Cue, CueKind, CueMood, DirectorSettings, Field, Gesture, Life, Scene, YarnPoints};
 pub use output::{Animation, Attitude, CatCommand, Ease, Pose, Side, Sound};
@@ -16,6 +17,7 @@ use laser::Laser;
 use later::{Later, Then};
 use random::Random;
 use tables::{HOVER_GAP_MS, Idle, LATE_MS, PET_MS, Rhythm, bubble_attitude};
+use yarn_game::YarnGame;
 
 const LANDING_MS: f64 = 250.0;
 
@@ -39,6 +41,7 @@ pub struct Director {
     bubble_attitude: Option<Attitude>,
     pet_until: Option<f64>,
     laser: Option<Laser>,
+    yarn: Option<YarnGame>,
     carried: bool,
     landing_until: Option<f64>,
     last_catches: u32,
@@ -66,6 +69,7 @@ impl Director {
             bubble_attitude: None,
             pet_until: None,
             laser: None,
+            yarn: None,
             carried: false,
             landing_until: None,
             last_catches: 0,
@@ -75,6 +79,10 @@ impl Director {
 
     pub fn attitude(&self) -> Option<Attitude> {
         self.attitude
+    }
+
+    pub fn yarning(&self) -> bool {
+        self.yarn.is_some()
     }
 
     pub fn catches(&self) -> u32 {
@@ -96,12 +104,14 @@ impl Director {
         self.scene = Some(scene.clone());
         if scene.sick {
             self.stop_game(at);
+            self.stop_yarn(at);
         }
         self.resolve(at, false);
     }
 
     pub fn bubble(&mut self, cue: &Cue, at: f64) {
         self.stop_game(at);
+        self.stop_yarn(at);
         self.bubble = Some(*cue);
         self.bubble_attitude = Some(bubble_attitude(cue.mood));
         if let Some(name) = sound_for(cue.kind, cue.mood) {
@@ -125,6 +135,7 @@ impl Director {
                 return;
             }
             self.stop_game(at);
+            self.stop_yarn(at);
             self.carried = true;
             self.pet_until = None;
             self.landing_until = None;
@@ -146,7 +157,7 @@ impl Director {
     }
 
     pub fn gesture(&mut self, gesture: Gesture, at: f64) {
-        if self.laser.is_some() || self.carried {
+        if self.laser.is_some() || self.yarn.is_some() || self.carried {
             return;
         }
         match gesture {

@@ -1,5 +1,6 @@
 use super::{
-    Lcg, T0, advance, calm, count, drain, finished, moves, plays, poses, stops, truthy, working,
+    Lcg, T0, advance, calm, count, drain, finished, moves, number, of, plays, poses, stops, truthy,
+    working,
 };
 use pacha_core::director::{
     Attitude, Cue, CueKind, CueMood, Director, DirectorSettings, Field, Gesture, Life, Scene,
@@ -36,22 +37,11 @@ fn field() -> Field {
     }
 }
 
-fn of<'a>(commands: &'a [Value], kind: &str) -> Vec<&'a Value> {
-    commands
-        .iter()
-        .filter(|command| command.get("type").and_then(Value::as_str) == Some(kind))
-        .collect()
-}
-
 fn rights(commands: &[Value]) -> Vec<Value> {
     of(commands, "face")
         .into_iter()
         .map(|command| command.get("right").cloned().unwrap_or_default())
         .collect()
-}
-
-fn number(command: &Value, key: &str) -> f64 {
-    command.get(key).and_then(Value::as_f64).unwrap_or(f64::NAN)
 }
 
 fn started(settings: DirectorSettings) -> Director {

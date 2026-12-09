@@ -1,4 +1,5 @@
 use super::Director;
+use super::input::Field;
 use super::later::Then;
 use super::output::{Animation, CatCommand, Ease, Pose};
 use super::tables::play;
@@ -41,6 +42,10 @@ pub(super) enum Phase {
     Cling,
     Slide,
     Drop,
+    Juggle,
+    Nibble,
+    Swat,
+    Nap,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -54,7 +59,6 @@ pub(super) struct Motion {
     pub(super) min: f64,
     pub(super) max: f64,
     pub(super) scale: f64,
-    pub(super) top: f64,
     pub(super) floors: Vec<Floor>,
     pub(super) edge_left: f64,
     pub(super) edge_right: f64,
@@ -71,6 +75,47 @@ pub(super) struct Motion {
 }
 
 impl Motion {
+    pub(super) fn new(field: &Field, at: f64) -> Motion {
+        let x = js::clamp(field.x, field.min, field.max);
+        let top = field
+            .top
+            .filter(|top| top.is_finite())
+            .map_or(0.0, |top| js::max(0.0, top));
+        let floors = field.valid_floors().unwrap_or_else(|| {
+            vec![Floor {
+                left: f64::NEG_INFINITY,
+                right: f64::INFINITY,
+                ground: 0.0,
+                top,
+            }]
+        });
+        let ground = Motion::ground_of(&floors, x);
+        Motion {
+            min: field.min,
+            max: field.max,
+            scale: field.scale,
+            floors,
+            edge_left: field
+                .left
+                .filter(|left| left.is_finite())
+                .map_or(field.min, |left| js::min(left, field.min)),
+            edge_right: field
+                .right
+                .filter(|right| right.is_finite())
+                .map_or(field.max, |right| js::max(right, field.max)),
+            from: x,
+            to: x,
+            from_y: ground,
+            to_y: ground,
+            peak: 0.0,
+            start_at: at,
+            end_at: at,
+            right: None,
+            gait: None,
+            phase: Phase::Idle,
+        }
+    }
+
     pub(super) fn position(&self, at: f64) -> f64 {
         if at >= self.end_at || self.end_at <= self.start_at {
             self.to
@@ -177,11 +222,17 @@ impl Motion {
 
 impl Director {
     pub(super) fn motion(&self) -> Option<&Motion> {
-        self.laser.as_ref().map(|laser| &laser.motion)
+        self.laser
+            .as_ref()
+            .map(|laser| &laser.motion)
+            .or_else(|| self.yarn.as_ref().map(|yarn| &yarn.motion))
     }
 
     pub(super) fn motion_mut(&mut self) -> Option<&mut Motion> {
-        self.laser.as_mut().map(|laser| &mut laser.motion)
+        match (&mut self.laser, &mut self.yarn) {
+            (Some(laser), _) => Some(&mut laser.motion),
+            (None, yarn) => yarn.as_mut().map(|yarn| &mut yarn.motion),
+        }
     }
 
     pub(super) fn strike(&mut self, pose: Pose, seconds: f64, ease: Ease) {
