@@ -4,6 +4,7 @@ use super::output::{Animation, CatCommand, Ease, Pose};
 use super::tables::play;
 use crate::js::{self, round_half_up};
 use crate::yarn::Floor;
+use std::cmp::Ordering;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Gait {
@@ -33,6 +34,19 @@ pub(super) enum Phase {
     Chase,
     Crouch,
     Pounce,
+    Leap,
+    Watch,
+    ToWall,
+    Climb,
+    Cling,
+    Slide,
+    Drop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Step {
+    pub(super) x: f64,
+    pub(super) to: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,6 +113,39 @@ impl Motion {
     pub(super) fn top_at(&self, x: f64) -> f64 {
         self.floor(x).map_or(0.0, |floor| floor.top)
     }
+
+    fn step(&self, here: f64, y: f64, target: f64) -> Option<Step> {
+        let right = target > here;
+        let mut edges: Vec<Step> = self
+            .floors
+            .iter()
+            .skip(1)
+            .map(|floor| Step {
+                x: floor.left,
+                to: if right {
+                    floor.ground
+                } else {
+                    self.ground_at(floor.left - 0.5)
+                },
+            })
+            .filter(|edge| {
+                if right {
+                    edge.x >= here && edge.x < target
+                } else {
+                    edge.x <= here && edge.x > target
+                }
+            })
+            .collect();
+        edges.sort_by(|a, b| {
+            (a.x - here)
+                .abs()
+                .partial_cmp(&(b.x - here).abs())
+                .unwrap_or(Ordering::Equal)
+        });
+        edges
+            .into_iter()
+            .find(|edge| (edge.to - y).abs() > play::STEP_MIN)
+    }
 }
 
 impl Director {
@@ -157,11 +204,42 @@ impl Director {
         self.emit(CatCommand::Face { right });
     }
 
-    pub(super) fn go(&mut self, target: f64, gait: Gait, seconds: f64, at: f64, then: Then) {
+    pub(super) fn go(
+        &mut self,
+        target: f64,
+        gait: Gait,
+        seconds: f64,
+        at: f64,
+        then: Then,
+        next: Then,
+    ) {
         let Some(motion) = self.motion() else {
             return;
         };
+        let here = motion.position(at);
         let y = motion.height(at);
+        let scale = motion.scale;
+        if let Some(step) = motion.step(here, y, target) {
+            let direction = js::sign(target - here);
+            let to_edge = (step.x - here).abs();
+            if to_edge < 1.0 {
+                self.climb_step(step, direction, at, next);
+            } else {
+                self.move_to(
+                    step.x,
+                    y,
+                    gait,
+                    to_edge / scale / gait.speed(),
+                    at,
+                    Then::ClimbStep {
+                        step,
+                        direction,
+                        next: Box::new(next),
+                    },
+                );
+            }
+            return;
+        }
         self.move_to(target, y, gait, seconds, at, then);
     }
 
@@ -225,6 +303,33 @@ impl Director {
             peak: round_half_up(peak),
         });
         self.later(end_at, then, at, true);
+    }
+
+    pub(super) fn climb_step(&mut self, step: Step, direction: f64, at: f64, next: Then) {
+        let Some(motion) = self.motion_mut() else {
+            return;
+        };
+        let scale = motion.scale;
+        let up = step.to > motion.height(at);
+        let landing = js::clamp(
+            step.x + direction * play::STEP_LAND * scale,
+            motion.min,
+            motion.max,
+        );
+        motion.phase = Phase::Leap;
+        let (peak, seconds) = if up {
+            (play::STEP_UP_PEAK, play::STEP_UP_SECONDS)
+        } else {
+            (play::STEP_DOWN_PEAK, play::STEP_DOWN_SECONDS)
+        };
+        self.leap(
+            landing,
+            step.to,
+            peak * scale,
+            seconds,
+            at,
+            Then::Idle(Box::new(next)),
+        );
     }
 
     pub(super) fn halt(&mut self, at: f64) {

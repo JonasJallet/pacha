@@ -21,8 +21,24 @@ pub(super) mod play {
     pub(in crate::director) const HOP_HIGH: f64 = 1.8;
     pub(in crate::director) const REACH_UP: f64 = 120.0;
     pub(in crate::director) const SIT: f64 = 340.0;
+    pub(in crate::director) const EDGE: f64 = 300.0;
+    pub(in crate::director) const CLIMB_MARGIN: f64 = 0.0;
+    pub(in crate::director) const CLIMB: f64 = 220.0;
     pub(in crate::director) const BIG_LEAP_SECONDS: f64 = 0.75;
     pub(in crate::director) const DROP_SECONDS: f64 = 0.3;
+    pub(in crate::director) const WATCH_MIN: f64 = 3000.0;
+    pub(in crate::director) const WATCH_MAX: f64 = 5000.0;
+    pub(in crate::director) const STEP_MIN: f64 = 4.0;
+    pub(in crate::director) const STEP_LAND: f64 = 30.0;
+    pub(in crate::director) const STEP_DOWN_PEAK: f64 = 20.0;
+    pub(in crate::director) const STEP_DOWN_SECONDS: f64 = 0.35;
+    pub(in crate::director) const STEP_UP_PEAK: f64 = 30.0;
+    pub(in crate::director) const STEP_UP_SECONDS: f64 = 0.45;
+    pub(in crate::director) const CLIMB_MAX: f64 = 260.0;
+    pub(in crate::director) const CLING_MS: f64 = 350.0;
+    pub(in crate::director) const SLIDE_SECONDS: f64 = 0.5;
+    pub(in crate::director) const RETRY_MS: f64 = 1500.0;
+    pub(in crate::director) const LAND_MS: f64 = 250.0;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

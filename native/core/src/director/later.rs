@@ -1,4 +1,5 @@
 use super::Director;
+use super::motion::{Phase, Step};
 use super::output::{Animation, Attitude, CatCommand};
 use super::tables::Burst;
 use crate::yarn::Point;
@@ -10,7 +11,7 @@ pub(super) struct Later {
     pub(super) game: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum Then {
     Play(Animation),
     BubbleAttitude(Attitude),
@@ -24,6 +25,20 @@ pub(super) enum Then {
         apex: f64,
     },
     Nothing,
+    Chase,
+    ClimbStep {
+        step: Step,
+        direction: f64,
+        next: Box<Then>,
+    },
+    Idle(Box<Then>),
+    Hope,
+    ClimbDone,
+    Slide,
+    SlideDown,
+    SlideLanded {
+        since: f64,
+    },
 }
 
 impl Director {
@@ -63,6 +78,23 @@ impl Director {
                 apex,
             } => self.pounce_landed(grounded, spot, apex, at),
             Then::Nothing => {}
+            Then::Chase => self.chase(at),
+            Then::ClimbStep {
+                step,
+                direction,
+                next,
+            } => self.climb_step(step, direction, at, *next),
+            Then::Idle(next) => {
+                if let Some(motion) = self.motion_mut() {
+                    motion.phase = Phase::Idle;
+                }
+                self.run(*next, at);
+            }
+            Then::Hope => self.hoped(at),
+            Then::ClimbDone => self.climb_done(at),
+            Then::Slide => self.slide(at),
+            Then::SlideDown => self.slide_down(at),
+            Then::SlideLanded { since } => self.slide_landed(since, at),
         }
     }
 }
