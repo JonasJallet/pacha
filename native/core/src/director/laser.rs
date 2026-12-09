@@ -34,7 +34,8 @@ impl Laser {
                 top,
             }]
         });
-        let mut motion = Motion {
+        let ground = Motion::ground_of(&floors, x);
+        let motion = Motion {
             min: field.min,
             max: field.max,
             scale: field.scale,
@@ -50,8 +51,8 @@ impl Laser {
                 .map_or(field.max, |right| js::max(right, field.max)),
             from: x,
             to: x,
-            from_y: 0.0,
-            to_y: 0.0,
+            from_y: ground,
+            to_y: ground,
             peak: 0.0,
             start_at: at,
             end_at: at,
@@ -59,9 +60,6 @@ impl Laser {
             gait: None,
             phase: Phase::Idle,
         };
-        let ground = motion.ground_at(x);
-        motion.from_y = ground;
-        motion.to_y = ground;
         Laser {
             motion,
             dot: None,

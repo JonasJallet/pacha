@@ -98,16 +98,24 @@ impl Motion {
             }
     }
 
-    pub(super) fn floor(&self, x: f64) -> Option<Floor> {
-        self.floors
+    fn floor_of(floors: &[Floor], x: f64) -> Option<Floor> {
+        floors
             .iter()
             .find(|floor| x < floor.right)
-            .or(self.floors.last())
+            .or(floors.last())
             .copied()
     }
 
+    pub(super) fn ground_of(floors: &[Floor], x: f64) -> f64 {
+        Motion::floor_of(floors, x).map_or(0.0, |floor| floor.ground)
+    }
+
+    pub(super) fn floor(&self, x: f64) -> Option<Floor> {
+        Motion::floor_of(&self.floors, x)
+    }
+
     pub(super) fn ground_at(&self, x: f64) -> f64 {
-        self.floor(x).map_or(0.0, |floor| floor.ground)
+        Motion::ground_of(&self.floors, x)
     }
 
     pub(super) fn top_at(&self, x: f64) -> f64 {
