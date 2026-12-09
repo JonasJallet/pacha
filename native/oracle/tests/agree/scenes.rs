@@ -1,10 +1,14 @@
+mod field;
+mod pointer;
+
+use field::draw_field;
 use pacha_core::director::{
-    Cue, CueKind, CueMood, Director, DirectorSettings, Field, Gesture, Scene, YarnPoints,
+    Cue, CueKind, CueMood, Director, DirectorSettings, Field, Gesture, Scene,
 };
 use pacha_core::engine::{Mood, SessionState};
 use pacha_core::js;
-use pacha_core::yarn::Floor;
 use pacha_oracle::{Draw, revivable};
+use pointer::{Dot, draw_pointer};
 use serde_json::{Map, Value, json};
 
 const STATES: &[SessionState] = &[
@@ -69,55 +73,15 @@ const PLAY_MAXES: &[f64] = &[120_000.0, 10_000.0];
 
 const YARN_AWAKES: &[f64] = &[180_000.0, 20_000.0, 5_000.0];
 
-const ORIGINS: &[f64] = &[0.0, 0.0, -1920.0, -1280.0, -2560.0, 37.5, -100.25];
-
-const WIDTHS: &[u32] = &[1280, 1920, 2560, 1366];
-
-const GROUNDS: &[f64] = &[0.0, 0.0, 48.0, 120.0, 24.0];
-
-const HEIGHTS: &[f64] = &[600.0, 700.0, 300.0, 0.0];
-
-const SCALES: &[f64] = &[0.5, 0.5, 1.0, 0.75, 1.25, 0.3];
-
-const POINTS: YarnPoints = YarnPoints {
-    near: [-60.0, 40.0],
-    far: [-66.0, 44.0],
-    belly: [-70.0, 0.0],
-};
-
-const LEDGE: u32 = 35;
-
-const STAIRS: u32 = 20;
-
-const STAIR: f64 = 24.0;
-
-const NUDGES: &[f64] = &[-0.5, 0.0, 0.5];
-
-const LINGER: u32 = 60;
-
-const HELD: u32 = 85;
-
 const SWITCH: u32 = 10;
 
 const CLIMBING: u32 = 50;
 
-const LEVELS: &[f64] = &[700.0, 745.0, 778.0];
-
-const LEDGE_HIGH: u32 = 60;
-
 const PURRING: u32 = 50;
-
-const VANISH: u32 = 4;
-
-const LIFT: u32 = 10;
-
-const LIFT_CROUCH: u32 = 30;
 
 const PRELUDE: u32 = 25;
 
 const DROP: u32 = 50;
-
-const HIGH: u32 = 25;
 
 const ALOFT: u32 = 50;
 
@@ -130,10 +94,6 @@ const DOZE: u32 = 10;
 const OFFSETS: &[f64] = &[0.5, 1999.5, 2000.0, 2000.5, 2001.0, 0.25];
 
 const FRACTIONS: &[f64] = &[0.5, 0.25];
-
-const LOST: &[f64] = &[f64::NAN, f64::INFINITY];
-
-const MARKS: &[f64] = &[f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
 
 const GESTURES: &[(Option<Gesture>, &str)] =
     &[(Some(Gesture::Pet), "pet"), (Some(Gesture::Hover), "hover")];
@@ -159,36 +119,29 @@ pub(crate) struct Drawn {
     pub(crate) javascript: Value,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct Dot {
-    x: f64,
-    y: Option<f64>,
-    high: bool,
-}
-
 #[derive(Default)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each flag is a separate fact the draw reads from the last observation"
 )]
 pub(crate) struct Stage {
-    pub(crate) bubble_id: u64,
-    pub(crate) laser: bool,
-    pub(crate) yarning: bool,
-    pub(crate) landing: bool,
-    pub(crate) carried: bool,
-    pub(crate) opened: bool,
-    pub(crate) field: Option<Field>,
-    pub(crate) dot: Option<Dot>,
-    pub(crate) purring: bool,
-    pub(crate) watching: bool,
-    pub(crate) wall: bool,
-    pub(crate) crouching: bool,
-    pub(crate) viewed: bool,
-    pub(crate) cat: Option<f64>,
-    pub(crate) deadline: Option<f64>,
-    pub(crate) now: f64,
-    pub(crate) aloft: f64,
+    bubble_id: u64,
+    laser: bool,
+    yarning: bool,
+    landing: bool,
+    carried: bool,
+    opened: bool,
+    field: Option<Field>,
+    dot: Option<Dot>,
+    purring: bool,
+    watching: bool,
+    wall: bool,
+    crouching: bool,
+    viewed: bool,
+    cat: Option<f64>,
+    deadline: Option<f64>,
+    now: f64,
+    aloft: f64,
     pub(crate) waited: u32,
 }
 
@@ -604,330 +557,4 @@ fn draw_bubble_gone(draw: &mut Draw, stage: &Stage) -> Act {
     } else {
         Act::BubbleGone(stage.bubble_id.saturating_sub(1))
     }
-}
-
-fn within(draw: &mut Draw, low: f64, high: f64) -> f64 {
-    (low + (high - low) * f64::from(draw.below(1_000_001)) / 1_000_000.0).round()
-}
-
-fn draw_screens(draw: &mut Draw, scale: f64) -> Vec<Floor> {
-    let mut floors = Vec::new();
-    let mut right = *draw.pick(ORIGINS);
-    for _ in 0..=draw.below(3) {
-        let width = f64::from(*draw.pick(WIDTHS));
-        let ground = *draw.pick(GROUNDS);
-        let height = *draw.pick(HEIGHTS);
-        if draw.chance(STAIRS) {
-            let rise = if draw.chance(50) { STAIR } else { -STAIR };
-            for stair in [0.0, 1.0, 2.0] {
-                let ground = js::max(0.0, ground + rise * stair);
-                floors.push(Floor {
-                    left: right + width * stair / 3.0,
-                    right: right + width * (stair + 1.0) / 3.0,
-                    ground,
-                    top: ground + height,
-                });
-            }
-        } else {
-            floors.push(Floor {
-                left: right,
-                right: right + width,
-                ground,
-                top: ground + height,
-            });
-        }
-        right += width;
-    }
-    if draw.chance(LEDGE) {
-        let width = 100.0 * scale;
-        let left_side = draw.chance(50);
-        let beside = if left_side {
-            floors.first_mut()
-        } else {
-            floors.last_mut()
-        };
-        if let Some(beside) = beside {
-            beside.top = js::max(beside.top, beside.ground + 800.0 * scale);
-            let beside = *beside;
-            let ground = beside.ground + 400.0 * scale;
-            let (left, right) = if left_side {
-                (beside.left - width, beside.left)
-            } else {
-                (beside.right, beside.right + width)
-            };
-            let ledge = Floor {
-                left,
-                right,
-                ground,
-                top: ground + 600.0,
-            };
-            floors.insert(if left_side { 0 } else { floors.len() }, ledge);
-        }
-    }
-    floors
-}
-
-fn draw_field(draw: &mut Draw) -> Drawn {
-    let scale = *draw.pick(SCALES);
-    let mut floors = draw_screens(draw, scale);
-    let origin = floors.first().map_or(0.0, |floor| floor.left);
-    let right = floors.last().map_or(0.0, |floor| floor.right);
-    let min = origin + 50.0 * scale;
-    let max = right - 50.0 * scale;
-    let ledge = ledge_side(scale, &floors).map(|leftwards| if leftwards { min } else { max });
-    let boundary = floors
-        .get(1..)
-        .filter(|rest| !rest.is_empty() && draw.chance(10));
-    let mut x = match (boundary, ledge) {
-        (Some(rest), _) => draw.pick(rest).left + *draw.pick(NUDGES),
-        (None, Some(edge)) if draw.chance(50) => {
-            let reach = 600.0 * scale;
-            within(draw, js::max(min, edge - reach), js::min(max, edge + reach))
-        }
-        _ => within(draw, min - 40.0, max + 40.0),
-    };
-    if draw.chance(30) {
-        x += 0.5;
-    }
-    let top = floors.first().map_or(0.0, |floor| floor.top);
-    let given = draw.chance(75);
-    if given && draw.chance(20) {
-        floors.reverse();
-    }
-    let field = Field {
-        x,
-        min,
-        max,
-        scale,
-        top: draw.chance(85).then_some(top),
-        left: draw.chance(85).then_some(origin),
-        right: draw.chance(85).then_some(right),
-        floors: if given { floors } else { Vec::new() },
-        yarn_points: draw_points(draw),
-    };
-    if !draw.chance(5) {
-        return drawn(field);
-    }
-    match draw.below(4) {
-        0 => drawn(Field {
-            scale: 0.0,
-            ..field
-        }),
-        1 => drawn(Field {
-            min: field.max,
-            max: field.min,
-            ..field
-        }),
-        2 => drawn(Field {
-            x: *draw.pick(LOST),
-            ..field
-        }),
-        _ => Drawn {
-            field: None,
-            javascript: json!("field"),
-        },
-    }
-}
-
-fn draw_points(draw: &mut Draw) -> Option<YarnPoints> {
-    match draw.below(10) {
-        0..=6 => Some(POINTS),
-        7 | 8 => None,
-        _ => Some(YarnPoints {
-            near: [f64::NAN, 40.0],
-            ..POINTS
-        }),
-    }
-}
-
-fn drawn(field: Field) -> Drawn {
-    Drawn {
-        javascript: field_object(&field),
-        field: Some(field),
-    }
-}
-
-fn field_object(field: &Field) -> Value {
-    let mut object = Map::new();
-    for (key, value) in [
-        ("x", Some(field.x)),
-        ("min", Some(field.min)),
-        ("max", Some(field.max)),
-        ("scale", Some(field.scale)),
-        ("top", field.top),
-        ("left", field.left),
-        ("right", field.right),
-    ] {
-        if let Some(value) = value {
-            object.insert(key.to_owned(), revivable(value));
-        }
-    }
-    if !field.floors.is_empty() {
-        let floors: Vec<Value> = field
-            .floors
-            .iter()
-            .map(|floor| {
-                json!({
-                    "left": revivable(floor.left),
-                    "right": revivable(floor.right),
-                    "ground": revivable(floor.ground),
-                    "top": revivable(floor.top),
-                })
-            })
-            .collect();
-        object.insert("floors".to_owned(), Value::Array(floors));
-    }
-    if let Some(points) = field.yarn_points {
-        let pair = |[a, b]: [f64; 2]| json!([revivable(a), revivable(b)]);
-        object.insert(
-            "yarnPoints".to_owned(),
-            json!({"near": pair(points.near), "far": pair(points.far), "belly": pair(points.belly)}),
-        );
-    }
-    Value::Object(object)
-}
-
-fn edges(field: &Field) -> (f64, f64) {
-    (
-        field.left.unwrap_or(field.min - 50.0 * field.scale),
-        field.right.unwrap_or(field.max + 50.0 * field.scale),
-    )
-}
-
-fn floors_of(field: &Field) -> Vec<Floor> {
-    field.valid_floors().unwrap_or_else(|| {
-        let (left, right) = edges(field);
-        vec![Floor {
-            left,
-            right,
-            ground: 0.0,
-            top: field.top.map_or(0.0, |top| js::max(0.0, top)),
-        }]
-    })
-}
-
-fn floor_under(floors: &[Floor], x: f64) -> Option<&Floor> {
-    floors
-        .iter()
-        .find(|floor| x < floor.right)
-        .or(floors.last())
-}
-
-fn fallback() -> Field {
-    Field {
-        x: 1000.0,
-        min: 100.0,
-        max: 1820.0,
-        scale: 0.5,
-        top: Some(600.0),
-        left: Some(0.0),
-        right: Some(1920.0),
-        floors: Vec::new(),
-        yarn_points: None,
-    }
-}
-
-fn nudge(draw: &mut Draw) -> f64 {
-    f64::from(draw.below(21)) - 10.0
-}
-
-fn above(draw: &mut Draw, field: &Field, floors: &[Floor], x: f64) -> f64 {
-    let ground = floor_under(floors, x).map_or(0.0, |floor| floor.ground);
-    ground + 680.0 * field.scale + within(draw, 1.0, 100.0 * field.scale)
-}
-
-fn ledge_side(scale: f64, floors: &[Floor]) -> Option<bool> {
-    let narrow =
-        |floor: Option<&Floor>| floor.is_some_and(|floor| floor.right - floor.left < 300.0 * scale);
-    match (narrow(floors.first()), narrow(floors.last())) {
-        (true, false) => Some(true),
-        (false, true) => Some(false),
-        _ => None,
-    }
-}
-
-fn draw_high(draw: &mut Draw, field: &Field, floors: &[Floor], cat: Option<f64>) -> Dot {
-    let (left, right) = edges(field);
-    let leftwards = match (ledge_side(field.scale, floors), cat) {
-        (Some(leftwards), _) => leftwards,
-        (None, Some(cat)) if draw.chance(50) => cat - left > right - cat,
-        _ => draw.chance(50),
-    };
-    let inside = within(draw, 100.0 * field.scale, 300.0 * field.scale);
-    let x = if leftwards {
-        left + inside
-    } else {
-        right - inside
-    };
-    Dot {
-        x,
-        y: Some(above(draw, field, floors, x)),
-        high: true,
-    }
-}
-
-fn draw_pointer(draw: &mut Draw, stage: &mut Stage) -> Act {
-    let fallback = fallback();
-    let field = stage.field.as_ref().unwrap_or(&fallback);
-    let floors = floors_of(field);
-    if let Some(dot) = stage.dot
-        && draw.chance(if dot.high { HELD } else { LINGER })
-    {
-        if draw.chance(VANISH) {
-            stage.dot = None;
-            return Act::Pointer(None, None);
-        }
-        let x = if dot.high { dot.x } else { dot.x + nudge(draw) };
-        let y = if dot.high {
-            let ground = floor_under(&floors, x).map_or(0.0, |floor| floor.ground);
-            Some(ground + *draw.pick(LEVELS) * field.scale)
-        } else if draw.chance(if stage.crouching { LIFT_CROUCH } else { LIFT }) {
-            Some(above(draw, field, &floors, x))
-        } else {
-            dot.y.map(|y| y + nudge(draw))
-        };
-        stage.dot = Some(Dot { x, y, ..dot });
-        return Act::Pointer(Some(x), y);
-    }
-    let (left, right) = edges(field);
-    let ledge = ledge_side(field.scale, &floors).is_some();
-    if draw.chance(if ledge { LEDGE_HIGH } else { HIGH }) {
-        let dot = draw_high(draw, field, &floors, stage.cat);
-        stage.dot = Some(dot);
-        return Act::Pointer(Some(dot.x), dot.y);
-    }
-    let x = match draw.below(100) {
-        0..=7 => None,
-        8 | 9 => Some(*draw.pick(LOST)),
-        10..=24 => {
-            let floor = draw.pick(&floors);
-            Some(if draw.chance(50) {
-                floor.left
-            } else {
-                floor.right
-            })
-        }
-        25..=44 => {
-            let edge = if draw.chance(50) { left } else { right };
-            let zone = 300.0 * field.scale;
-            Some(within(draw, edge - zone, edge + zone))
-        }
-        _ => {
-            let x = within(draw, left - 100.0, right + 100.0);
-            Some(if draw.chance(50) { x + 0.5 } else { x })
-        }
-    };
-    let y = match draw.below(100) {
-        0..=39 => Some(0.0),
-        40..=89 => floor_under(&floors, x.unwrap_or(field.x))
-            .map(|floor| within(draw, floor.ground, floor.top + 50.0)),
-        90..=94 => None,
-        _ => Some(*draw.pick(MARKS)),
-    };
-    stage.dot = x.filter(|x| x.is_finite()).map(|x| Dot {
-        x,
-        y: y.filter(|y| y.is_finite()),
-        high: false,
-    });
-    Act::Pointer(x, y)
 }
