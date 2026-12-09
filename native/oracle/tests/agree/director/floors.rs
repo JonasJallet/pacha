@@ -119,3 +119,13 @@ pub(super) const FLOORS: &[(&str, u64)] = &[
     ("yarn stopped in mid-air", 3),
     ("yarn waits for the rolling ball", 6),
 ];
+
+pub(super) const ODD_FLOORS: &[(&str, u64)] = &[
+    ("equal lefts", 42),
+    ("immediate end", 88),
+    ("immediate nap", 8),
+    ("infinite pointer", 27),
+    ("outside x", 81),
+    ("rejected floors", 18),
+    ("tiny scale", 27),
+];

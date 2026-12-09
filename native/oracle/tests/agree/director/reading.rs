@@ -1,9 +1,11 @@
+use super::odd;
 use crate::place::Counts;
 use crate::play::{EDGE_ZONE, FLEE, TOO_HIGH};
 use crate::scenes::{Act, Drawn, Opening};
 use crate::track::{Game, Track, commands, kind, name, number};
 use pacha_core::director::{Field, Gesture};
 use pacha_core::js;
+use pacha_core::yarn::Floor;
 use serde_json::Value;
 use std::cmp::Ordering;
 
@@ -58,7 +60,7 @@ pub(super) struct Seen<'a> {
 }
 
 impl Seen<'_> {
-    fn attitude_before(&self) -> Option<&str> {
+    pub(super) fn attitude_before(&self) -> Option<&str> {
         self.before.get("attitude").and_then(Value::as_str)
     }
 
@@ -76,7 +78,7 @@ impl Seen<'_> {
         (catches(self.before), catches(self.after))
     }
 
-    fn deadlines(&self) -> (Option<f64>, Option<f64>) {
+    pub(super) fn deadlines(&self) -> (Option<f64>, Option<f64>) {
         let deadline = |observation: &Value| observation.get("deadline").and_then(Value::as_f64);
         (deadline(self.before), deadline(self.after))
     }
@@ -98,7 +100,7 @@ pub(super) struct Reading {
     meow: Option<String>,
 }
 
-fn has(list: &[&Value], wanted: &str) -> bool {
+pub(super) fn has(list: &[&Value], wanted: &str) -> bool {
     list.iter().any(|command| kind(command) == wanted)
 }
 
@@ -151,7 +153,7 @@ fn usable(field: &Value) -> bool {
     [x, min, max, scale].iter().all(|value| value.is_finite()) && scale > 0.0 && min <= max
 }
 
-fn floor_at(field: &Field, x: f64) -> (f64, f64) {
+pub(super) fn kept_floors(field: &Field) -> Option<Vec<Floor>> {
     let valid = !field.floors.is_empty()
         && field.floors.iter().all(|floor| {
             [floor.left, floor.right, floor.ground, floor.top]
@@ -160,15 +162,21 @@ fn floor_at(field: &Field, x: f64) -> (f64, f64) {
                 && floor.left < floor.right
                 && floor.top >= floor.ground
         });
-    if !valid {
+    valid.then(|| {
+        let mut floors = field.floors.clone();
+        floors.sort_by(|a, b| a.left.partial_cmp(&b.left).unwrap_or(Ordering::Equal));
+        floors
+    })
+}
+
+fn floor_at(field: &Field, x: f64) -> (f64, f64) {
+    let Some(floors) = kept_floors(field) else {
         let top = field
             .top
             .filter(|top| top.is_finite())
             .map_or(0.0, |top| js::max(0.0, top));
         return (0.0, top);
-    }
-    let mut floors = field.floors.clone();
-    floors.sort_by(|a, b| a.left.partial_cmp(&b.left).unwrap_or(Ordering::Equal));
+    };
     floors
         .iter()
         .find(|floor| x < floor.right)
@@ -247,6 +255,7 @@ impl Reading {
         Self::stops(counts, seen, &list);
         self.commands(counts, seen, &list);
         Self::numbers(counts, seen);
+        odd::read(counts, seen, &list);
     }
 
     fn attitudes(&self, counts: &mut Counts, seen: &Seen) {

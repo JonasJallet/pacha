@@ -1,4 +1,4 @@
-use super::Drawn;
+use super::{Drawn, odd};
 use crate::play::EDGE_ZONE;
 use pacha_core::director::{Field, YarnPoints};
 use pacha_core::js;
@@ -109,7 +109,7 @@ fn draw_screens(draw: &mut Draw, scale: f64) -> Vec<Floor> {
     floors
 }
 
-pub(super) fn draw_field(draw: &mut Draw) -> Drawn {
+pub(super) fn draw_field(draw: &mut Draw, odd: bool) -> Drawn {
     let scale = *draw.pick(SCALES);
     let mut floors = draw_screens(draw, scale);
     let origin = floors.first().map_or(0.0, |floor| floor.left);
@@ -146,6 +146,11 @@ pub(super) fn draw_field(draw: &mut Draw) -> Drawn {
         right: draw.chance(85).then_some(right),
         floors: if given { floors } else { Vec::new() },
         yarn_points: draw_points(draw),
+    };
+    let field = if odd {
+        odd::reshape(draw, field)
+    } else {
+        field
     };
     if !draw.chance(5) {
         return drawn(field);

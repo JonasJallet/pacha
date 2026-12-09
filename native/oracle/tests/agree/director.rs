@@ -1,20 +1,27 @@
 mod floors;
+mod odd;
+mod plants;
 mod reading;
 
 use crate::place::{Counts, Place};
 use crate::scenes::{Act, Mode, Opening, Stage, draw_offset, draw_opening, draw_round};
 use crate::track::{Track, commands};
-use floors::FLOORS;
+use floors::{FLOORS, ODD_FLOORS};
 use pacha_core::director::{Director, DirectorSettings, Gesture, Scene};
 use pacha_core::engine::{Mood, SessionState};
 use pacha_core::js;
 use pacha_oracle::{Draw, Js, Run, case_seed, difference, guarded};
+use plants::PLANTS;
 use reading::{Moment, Reading, Seen};
 use serde_json::{Map, Value, json};
 
 const DIRECTOR_SEED: u32 = 131;
 
 const SEQUENCES: usize = 60;
+
+const ODD_SEED: u32 = 141;
+
+const ODD_SEQUENCES: usize = 40;
 
 const ROUNDS: usize = 150;
 
@@ -26,7 +33,13 @@ const T0: f64 = 1_800_000_000_000.0;
 
 const AGREE: &str = "the_directors_agree_on_random_sequences";
 
+const ODD: &str = "the_directors_agree_on_odd_fields_and_settings";
+
 const DIFFER: &str = "the_director_comparison_sees_a_difference";
+
+const PLANTED: &str = "the_director_comparison_sees_each_planted_bug";
+
+const DIFFERENCE: &str = "the directors differ";
 
 const DRIVER: &str = r"
 globalThis.__direct = (() => {
@@ -81,10 +94,15 @@ struct Duel {
 }
 
 impl Duel {
-    fn start(place: Place, opening: &Opening) -> Duel {
+    fn start(place: Place, opening: &Opening, plant: Option<&str>) -> Duel {
         let js = Js::new();
         if let Err(message) = js.eval(DRIVER).and_then(|_| js.eval(TELL)) {
             place.threw(&json!({"call": "driver"}), &message);
+        }
+        if let Some(plant) = plant
+            && let Err(message) = js.eval(plant)
+        {
+            place.threw(&json!({"call": "plant"}), &message);
         }
         let told = tell(
             &js,
@@ -221,7 +239,7 @@ fn observe(director: &mut Director) -> Value {
     })
 }
 
-fn play(mut duel: Duel, draw: &mut Draw, opening: &Opening) -> Counts {
+fn play(mut duel: Duel, draw: &mut Draw, opening: &Opening, odd: bool) -> Counts {
     let mut stage = Stage::default();
     if opening.safe {
         duel.counts.add("safe");
@@ -229,7 +247,7 @@ fn play(mut duel: Duel, draw: &mut Draw, opening: &Opening) -> Counts {
     let mut at = T0;
     for round in 0..ROUNDS {
         duel.place.round = round;
-        let (gap, acts) = draw_round(draw, opening, &mut stage, &duel.track);
+        let (gap, acts) = draw_round(draw, opening, &mut stage, &duel.track, odd);
         at = duel.advance(draw, at, at + gap);
         for act in &acts {
             duel.call(at, act);
@@ -241,9 +259,34 @@ fn play(mut duel: Duel, draw: &mut Draw, opening: &Opening) -> Counts {
     duel.counts
 }
 
-fn finish(counts: &Counts, name: &str, run: Run, seed: u32, floors: &[(&str, u64)]) {
+fn sequence(
+    name: &'static str,
+    run: Run,
+    sequence: usize,
+    odd: bool,
+    plant: Option<&str>,
+) -> Counts {
+    let place = Place {
+        name,
+        what: "director",
+        run,
+        sequence,
+        round: 0,
+    };
+    let mut draw = Draw::new(case_seed(run.seed, sequence));
+    let opening = draw_opening(&mut draw, odd);
+    let duel = Duel::start(place, &opening, plant);
+    play(duel, &mut draw, &opening, odd)
+}
+
+fn agree_on(name: &'static str, seed: u32, sequences: usize, odd: bool, floors: &[(&str, u64)]) {
+    let run = Run::from_environment(seed, sequences);
+    let mut counts = Counts::default();
+    for index in run.indexes() {
+        counts.merge(sequence(name, run, index, odd, None));
+    }
     counts.report(name);
-    if run.covers(seed, SEQUENCES) {
+    if run.covers(seed, sequences) {
         counts.check(floors);
     }
 }
@@ -270,22 +313,36 @@ fn working() -> Scene {
 
 #[test]
 fn the_directors_agree_on_random_sequences() {
-    let run = Run::from_environment(DIRECTOR_SEED, SEQUENCES);
-    let mut counts = Counts::default();
-    for sequence in run.indexes() {
-        let place = Place {
-            name: AGREE,
-            what: "director",
-            run,
-            sequence,
-            round: 0,
-        };
-        let mut draw = Draw::new(case_seed(run.seed, sequence));
-        let opening = draw_opening(&mut draw);
-        let duel = Duel::start(place, &opening);
-        counts.merge(play(duel, &mut draw, &opening));
+    agree_on(AGREE, DIRECTOR_SEED, SEQUENCES, false, FLOORS);
+}
+
+#[test]
+fn the_directors_agree_on_odd_fields_and_settings() {
+    agree_on(ODD, ODD_SEED, ODD_SEQUENCES, true, ODD_FLOORS);
+}
+
+#[test]
+fn the_director_comparison_sees_each_planted_bug() {
+    let run = Run {
+        seed: DIRECTOR_SEED,
+        cases: SEQUENCES,
+        case: None,
+    };
+    for &(name, plant) in PLANTS {
+        let outcome = guarded(|| {
+            for index in run.indexes() {
+                sequence(PLANTED, run, index, false, Some(plant));
+            }
+        });
+        match outcome {
+            Ok(()) => panic!("the oracle missed the planted bug: {name}"),
+            Err(message) if message.contains(DIFFERENCE) => {
+                let seen = message.lines().next().unwrap_or_default();
+                eprintln!("{PLANTED}: {name}: {seen}");
+            }
+            Err(message) => panic!("the planted bug {name} did not end in a difference: {message}"),
+        }
     }
-    finish(&counts, AGREE, run, DIRECTOR_SEED, FLOORS);
 }
 
 #[test]
@@ -303,7 +360,7 @@ fn the_director_comparison_sees_a_difference() {
         sequence: 0,
         round: 0,
     };
-    let mut duel = Duel::start(place, &lively_opening());
+    let mut duel = Duel::start(place, &lively_opening(), None);
     duel.call(T0, &Act::View(working()));
     duel.director.gesture(Gesture::Pet, T0);
     duel.call(T0 + 1.0, &Act::Tick);

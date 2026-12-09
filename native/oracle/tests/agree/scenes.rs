@@ -1,4 +1,5 @@
 mod field;
+mod odd;
 mod pointer;
 
 use crate::track::Track;
@@ -161,6 +162,7 @@ struct Round<'a> {
     track: &'a Track,
     carried: bool,
     landing: bool,
+    odd: bool,
 }
 
 pub(crate) enum Act {
@@ -255,8 +257,8 @@ fn coordinate(value: Option<f64>) -> Value {
     value.map_or(Value::Null, revivable)
 }
 
-pub(crate) fn draw_opening(draw: &mut Draw) -> Opening {
-    let settings = draw_settings(draw);
+pub(crate) fn draw_opening(draw: &mut Draw, odd: bool) -> Opening {
+    let settings = draw_settings(draw, odd);
     let seed = if draw.chance(30) {
         draw.below(10)
     } else {
@@ -276,13 +278,15 @@ pub(crate) fn draw_opening(draw: &mut Draw) -> Opening {
     }
 }
 
-fn draw_settings(draw: &mut Draw) -> Map<String, Value> {
+fn draw_settings(draw: &mut Draw, odd: bool) -> Map<String, Value> {
     let mut settings = Map::new();
     if draw.chance(80) {
-        settings.insert("life".to_owned(), json!(draw.pick(LIVES)));
+        let life = odd::life(draw, odd).unwrap_or_else(|| json!(draw.pick(LIVES)));
+        settings.insert("life".to_owned(), life);
     }
     if draw.chance(80) {
-        let doze = draw.pick(DOZES).map_or_else(|| json!("x"), js::number);
+        let doze = odd::doze(draw, odd)
+            .unwrap_or_else(|| draw.pick(DOZES).map_or_else(|| json!("x"), js::number));
         settings.insert("dozeMs".to_owned(), doze);
     }
     for (key, values) in [
@@ -291,7 +295,8 @@ fn draw_settings(draw: &mut Draw) -> Map<String, Value> {
         ("yarnAwakeMs", YARN_AWAKES),
     ] {
         if draw.chance(80) {
-            settings.insert(key.to_owned(), js::number(*draw.pick(values)));
+            let value = odd::limit(draw, odd, key).unwrap_or_else(|| *draw.pick(values));
+            settings.insert(key.to_owned(), js::number(value));
         }
     }
     settings
@@ -302,12 +307,14 @@ pub(crate) fn draw_round(
     opening: &Opening,
     stage: &mut Stage,
     track: &Track,
+    odd: bool,
 ) -> (f64, Vec<Act>) {
     let mut round = Round {
         stage,
         track,
         carried: track.carried(),
         landing: track.attitude() == Some("landed"),
+        odd,
     };
     let round = &mut round;
     let now = track.now();
@@ -424,7 +431,7 @@ fn restart(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>, mode: Mode) 
     } else if mode == Mode::Laser && !draw.chance(SWITCH) {
         play_on(draw, round, acts);
     } else {
-        acts.push(Act::Yarn(true, Some(draw_field(draw))));
+        acts.push(Act::Yarn(true, Some(draw_field(draw, round.odd))));
     }
 }
 
@@ -432,7 +439,7 @@ fn play_on(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>) {
     if round.landing {
         round.stage.waited = round.stage.waited.saturating_add(1);
     } else {
-        acts.push(Act::Play(true, Some(draw_field(draw))));
+        acts.push(Act::Play(true, Some(draw_field(draw, round.odd))));
     }
 }
 
@@ -460,7 +467,7 @@ fn draw_life(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>) {
         && round.track.scene().is_some_and(asleep)
         && draw.chance(DOZE)
     {
-        let mut settings = draw_settings(draw);
+        let mut settings = draw_settings(draw, round.odd);
         settings.insert("dozeMs".to_owned(), json!(0));
         acts.push(Act::Configure(settings));
         return;
@@ -495,7 +502,7 @@ fn draw_life(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>) {
             acts.push(Act::Gesture(gesture, name));
         }
         77..=79 => acts.push(Act::Gesture(None, UNKNOWN_GESTURE)),
-        80..=87 => acts.push(Act::Configure(draw_settings(draw))),
+        80..=87 => acts.push(Act::Configure(draw_settings(draw, round.odd))),
         88..=94 => acts.push(carry(round)),
         _ => {
             let on = draw.chance(70);
@@ -506,7 +513,7 @@ fn draw_life(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>) {
                     acts.push(Act::Play(false, None));
                 }
             } else {
-                let field = on.then(|| draw_field(draw));
+                let field = on.then(|| draw_field(draw, round.odd));
                 acts.push(Act::Yarn(on, field));
             }
         }
@@ -537,6 +544,10 @@ fn draw_laser(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>) {
 }
 
 fn draw_yarn(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>) {
+    if let Some(act) = odd::wake(draw, round.odd, round.track.attitude()) {
+        acts.push(act);
+        return;
+    }
     match draw.below(100) {
         64..=66 => acts.push(Act::Yarn(false, None)),
         67 | 68 => acts.push(Act::Play(false, None)),
@@ -547,7 +558,7 @@ fn draw_yarn(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>) {
         85..=89 => acts.push(Act::View(draw_scene(draw, 5))),
         90..=92 => acts.push(carry(round)),
         93..=95 => acts.push(draw_gesture(draw)),
-        96..=99 => acts.push(Act::Configure(draw_settings(draw))),
+        96..=99 => acts.push(Act::Configure(draw_settings(draw, round.odd))),
         _ => {}
     }
 }
