@@ -1,3 +1,4 @@
+mod director;
 mod engine;
 mod reader;
 mod settings;

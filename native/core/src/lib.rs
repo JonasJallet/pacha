@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod director;
 pub mod engine;
 pub mod js;
 pub mod reader;
