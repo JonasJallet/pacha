@@ -1,4 +1,5 @@
 mod life;
+mod numbers;
 mod shapes;
 
 use pacha_core::director::{CatCommand, Director, Scene};

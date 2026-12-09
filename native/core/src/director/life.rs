@@ -192,7 +192,7 @@ impl Director {
 
     pub(super) fn voice(&mut self, name: Sound, at: f64) {
         if let Some(sound_at) = self.sound_at.get_mut(Family::of(name).slot())
-            && sound_at.is_none_or(|time| at - time >= MEOW_GAP_MS)
+            && at - sound_at.unwrap_or(f64::NEG_INFINITY) >= MEOW_GAP_MS
         {
             *sound_at = Some(at);
             self.emit(CatCommand::Sound { name });
