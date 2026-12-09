@@ -1,7 +1,9 @@
+mod director;
 mod engine;
 mod js;
 mod place;
 mod reader;
+mod scenes;
 mod settings;
 mod steps;
 mod text;
