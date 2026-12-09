@@ -69,6 +69,8 @@ const SEED_VARIABLE: &str = "PACHA_ORACLE_SEED";
 
 const CASES_VARIABLE: &str = "PACHA_ORACLE_CASES";
 
+const CASE_VARIABLE: &str = "PACHA_ORACLE_CASE";
+
 pub struct Js {
     context: Context,
 }
@@ -328,18 +330,27 @@ fn shown(value: Option<&Value>) -> String {
 pub struct Run {
     pub seed: u32,
     pub cases: usize,
+    pub case: Option<usize>,
 }
 
 impl Run {
+    #[expect(
+        clippy::similar_names,
+        reason = "each text is named after the field it replaces, and the fields are cases and case"
+    )]
     pub fn read(
         seed: u32,
         cases: usize,
         seed_text: Option<&str>,
         cases_text: Option<&str>,
+        case_text: Option<&str>,
     ) -> Result<Run, String> {
         Ok(Run {
             seed: replaced(seed, seed_text, SEED_VARIABLE)?,
             cases: replaced(cases, cases_text, CASES_VARIABLE)?,
+            case: case_text
+                .map(|text| parsed(text, CASE_VARIABLE))
+                .transpose()?,
         })
     }
 
@@ -348,12 +359,27 @@ impl Run {
         reason = "a run asked for with an unreadable value must stop rather than run other cases"
     )]
     pub fn from_environment(seed: u32, cases: usize) -> Run {
-        let seed_text = environment(SEED_VARIABLE);
-        let cases_text = environment(CASES_VARIABLE);
-        match Run::read(seed, cases, seed_text.as_deref(), cases_text.as_deref()) {
+        match Run::read(
+            seed,
+            cases,
+            environment(SEED_VARIABLE).as_deref(),
+            environment(CASES_VARIABLE).as_deref(),
+            environment(CASE_VARIABLE).as_deref(),
+        ) {
             Ok(run) => run,
             Err(message) => panic!("{message}"),
         }
+    }
+
+    pub fn indexes(self) -> std::ops::Range<usize> {
+        match self.case {
+            Some(index) => index..index.saturating_add(1),
+            None => 0..self.cases,
+        }
+    }
+
+    pub fn covers(self, seed: u32, cases: usize) -> bool {
+        self.seed == seed && self.case.is_none() && self.cases >= cases
     }
 }
 
@@ -362,43 +388,100 @@ where
     T: std::str::FromStr,
     T::Err: std::fmt::Display,
 {
-    match text {
-        None => Ok(value),
-        Some(text) => text
-            .parse()
-            .map_err(|error| format!("{name} does not read as a number ({text:?}): {error}")),
-    }
+    text.map_or(Ok(value), |text| parsed(text, name))
+}
+
+fn parsed<T>(text: &str, name: &str) -> Result<T, String>
+where
+    T: std::str::FromStr,
+    T::Err: std::fmt::Display,
+{
+    text.parse()
+        .map_err(|error| format!("{name} does not read as a number ({text:?}): {error}"))
 }
 
 fn environment(name: &str) -> Option<String> {
     std::env::var_os(name).map(|text| text.to_string_lossy().into_owned())
 }
 
+pub fn case_seed(seed: u32, index: usize) -> u32 {
+    let index = u32::try_from(index).unwrap_or(u32::MAX);
+    Draw::new(seed ^ index.wrapping_mul(0x9e37_79b9)).next()
+}
+
 pub fn replay_hint(name: &str, run: Run, index: usize) -> String {
     format!(
-        "{SEED_VARIABLE}={} {CASES_VARIABLE}={} tools/cargo-capped.sh test -p pacha-oracle --locked -- {name}",
-        run.seed,
-        index + 1
+        "{SEED_VARIABLE}={} {CASE_VARIABLE}={index} tools/cargo-capped.sh test -p pacha-oracle --locked -- {name}",
+        run.seed
     )
+}
+
+pub fn guarded<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|payload| {
+        payload
+            .downcast_ref::<&str>()
+            .map(|message| (*message).to_owned())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "a panic without a message".to_owned())
+    })
+}
+
+#[expect(
+    clippy::panic,
+    reason = "a disagreement or a panic ends the run with what it takes to replay its case"
+)]
+pub fn agree_run(
+    name: &str,
+    run: Run,
+    strict: bool,
+    mut case: impl FnMut(&mut Draw) -> (Value, Value, Value),
+) {
+    for index in run.indexes() {
+        let mut draw = Draw::new(case_seed(run.seed, index));
+        let hint = || replay_hint(name, run, index);
+        let (input, javascript, rust) = match guarded(|| case(&mut draw)) {
+            Ok(answers) => answers,
+            Err(message) => panic!(
+                "{name}: case {index} of seed {seed} panicked: {message}\n  replay: {hint}",
+                seed = run.seed,
+                hint = hint(),
+            ),
+        };
+        let first = if strict {
+            difference(&javascript, &rust).map(|path| format!("\n  first difference: {path}"))
+        } else {
+            (!same(&javascript, &rust)).then(String::new)
+        };
+        if let Some(first) = first {
+            panic!(
+                "{name}: the JavaScript and Rust answers differ on case {index} of seed {seed}\n  input: {input}\n  JavaScript: {javascript}\n  Rust: {rust}{first}\n  replay: {hint}",
+                seed = run.seed,
+                hint = hint(),
+            );
+        }
+    }
 }
 
 pub fn agree(
     name: &str,
     seed: u32,
     cases: usize,
-    mut case: impl FnMut(&mut Draw) -> (Value, Value, Value),
-) {
+    case: impl FnMut(&mut Draw) -> (Value, Value, Value),
+) -> bool {
     let run = Run::from_environment(seed, cases);
-    let mut draw = Draw::new(run.seed);
-    for index in 0..run.cases {
-        let (input, javascript, rust) = case(&mut draw);
-        assert!(
-            same(&javascript, &rust),
-            "{name}: the JavaScript and Rust answers differ on case {index} of seed {seed}\n  input: {input}\n  JavaScript: {javascript}\n  Rust: {rust}\n  replay: {hint}",
-            seed = run.seed,
-            hint = replay_hint(name, run, index),
-        );
-    }
+    agree_run(name, run, false, case);
+    run.covers(seed, cases)
+}
+
+pub fn agree_strictly(
+    name: &str,
+    seed: u32,
+    cases: usize,
+    case: impl FnMut(&mut Draw) -> (Value, Value, Value),
+) -> bool {
+    let run = Run::from_environment(seed, cases);
+    agree_run(name, run, true, case);
+    run.covers(seed, cases)
 }
 
 fn with_controls(draw: &mut Draw) -> String {

@@ -138,11 +138,11 @@ tools/cargo-capped.sh test -p pacha-oracle
                                   #   random inputs (2,000 to 5,000 each), the two engines side by side (50 random
                                   #   event sequences, then 50 random worlds: settings, phrases, format, requests
                                   #   and damaged snapshots, 150 moves each), and 7 checks of the oracle itself
-PACHA_ORACLE_SEED=121 PACHA_ORACLE_CASES=2 tools/cargo-capped.sh test -p pacha-oracle -- the_engines_agree_on_random_worlds
-                                  # another seed or another count for every random comparison of the oracle: the
-                                  #   seed replays a run, the count shortens or lengthens it; a difference prints
-                                  #   the line that replays it; the engines' floors are checked only on their
-                                  #   default seed, with at least 50 sequences
+PACHA_ORACLE_SEED=121 PACHA_ORACLE_CASE=2 tools/cargo-capped.sh test -p pacha-oracle -- the_engines_agree_on_random_worlds
+                                  # another seed, one case alone, or another count (PACHA_ORACLE_CASES) for every
+                                  #   random comparison of the oracle: each case draws from its own seed, so a
+                                  #   difference or a panic prints the line that replays that case alone; floors
+                                  #   are checked only on the default seed, with at least the default count
 tests/native/test.sh              # its commands, without a screen, in a fake home folder (62)
 tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed, and the licences it carries (34)
 tools/check-targets.sh            # type check for Windows and macOS

@@ -254,7 +254,7 @@ fn status_source(draw: &mut Draw) -> String {
 fn parse_registry_agrees() {
     let js = Js::new();
     let mut read = 0;
-    agree("parse_registry_agrees", 71, CASES, |draw| {
+    if agree("parse_registry_agrees", 71, CASES, |draw| {
         let source = registry_source(draw);
         let javascript = js.call("reader.parseRegistry", &[json!(source)]).unwrap();
         let rust = serde_json::to_value(parse_registry(&source)).unwrap();
@@ -262,15 +262,16 @@ fn parse_registry_agrees() {
             read += 1;
         }
         (json!(source), javascript, rust)
-    });
-    assert!(read >= 300, "only {read} readable cases");
+    }) {
+        assert!(read >= 376, "only {read} readable cases");
+    }
 }
 
 #[test]
 fn parse_status_agrees() {
     let js = Js::new();
     let mut read = 0;
-    agree("parse_status_agrees", 72, CASES, |draw| {
+    if agree("parse_status_agrees", 72, CASES, |draw| {
         let source = status_source(draw);
         let javascript = js.call("reader.parseStatus", &[json!(source)]).unwrap();
         let reset_times = js
@@ -299,8 +300,9 @@ fn parse_status_agrees() {
             json!([javascript, reset_times]),
             json!([rust, rust_times]),
         )
-    });
-    assert!(read >= 300, "only {read} readable cases");
+    }) {
+        assert!(read >= 762, "only {read} readable cases");
+    }
 }
 
 const STATES: &[&str] = &[
@@ -365,7 +367,7 @@ fn stat_source(draw: &mut Draw) -> String {
 fn parse_proc_stat_agrees() {
     let js = Js::new();
     let mut read = 0;
-    agree("parse_proc_stat_agrees", 73, CASES, |draw| {
+    if agree("parse_proc_stat_agrees", 73, CASES, |draw| {
         let source = stat_source(draw);
         let javascript = js.call("reader.parseProcStat", &[json!(source)]).unwrap();
         let parent = js
@@ -387,8 +389,9 @@ fn parse_proc_stat_agrees() {
             json!([javascript, parent]),
             json!([rust, rust_parent]),
         )
-    });
-    assert!(read >= 1500, "only {read} readable cases");
+    }) {
+        assert!(read >= 837, "only {read} readable cases");
+    }
 }
 
 const TITLE_PIECES: &[&str] = &[
@@ -525,7 +528,7 @@ fn last_ai_title_agrees() {
     let mut read = 0;
     let mut at_edge = 0;
     let mut crossed = 0;
-    agree("last_ai_title_agrees", 74, CASES, |draw| {
+    if agree("last_ai_title_agrees", 74, CASES, |draw| {
         let source = title_text(draw);
         let javascript = js.call("reader.lastAiTitle", &[json!(source)]).unwrap();
         let rust = serde_json::to_value(last_ai_title(&source)).unwrap();
@@ -542,13 +545,14 @@ fn last_ai_title_agrees() {
             _ => {}
         }
         (json!(source), javascript, rust)
-    });
-    assert!(read >= 500, "only {read} readable cases");
-    assert!(at_edge >= 100, "only {at_edge} accepted cases at the limit");
-    assert!(
-        crossed >= 100,
-        "only {crossed} rejected cases past the limit"
-    );
+    }) {
+        assert!(read >= 623, "only {read} readable cases");
+        assert!(at_edge >= 139, "only {at_edge} accepted cases at the limit");
+        assert!(
+            crossed >= 82,
+            "only {crossed} rejected cases past the limit"
+        );
+    }
 }
 
 const HOOK_CASES: usize = 5000;
@@ -1217,33 +1221,34 @@ fn tally(seen: &mut BTreeMap<&'static str, usize>, source: &str, answer: &Value)
 fn parse_hook_agrees() {
     let js = Js::new();
     let mut seen = BTreeMap::new();
-    agree("parse_hook_agrees", 75, HOOK_CASES, |draw| {
+    if agree("parse_hook_agrees", 75, HOOK_CASES, |draw| {
         let source = hook_source(draw);
         let javascript = js.call("reader.parseHook", &[json!(source)]).unwrap();
         let rust = serde_json::to_value(parse_hook(&source)).unwrap();
         tally(&mut seen, &source, &javascript);
         (json!(source), javascript, rust)
-    });
-    for (name, floor) in [
-        ("null", 300),
-        ("command", 120),
-        ("salvaged", 250),
-        ("lone half read", 500),
-        ("agents", 40),
-        ("tasks", 400),
-        ("command request", 120),
-        ("edit", 120),
-        ("write", 60),
-        ("question", 60),
-        ("plan", 60),
-        ("other", 300),
-        ("truncated", 120),
-        ("full", 15),
-        ("wide", 20),
-        ("split", 8),
-        ("labels", 25),
-    ] {
-        let count = seen.get(name).copied().unwrap_or(0);
-        assert!(count >= floor, "only {count} cases of {name}: {seen:?}");
+    }) {
+        for (name, floor) in [
+            ("null", 358),
+            ("command", 121),
+            ("salvaged", 286),
+            ("lone half read", 648),
+            ("agents", 58),
+            ("tasks", 430),
+            ("command request", 123),
+            ("edit", 120),
+            ("write", 68),
+            ("question", 63),
+            ("plan", 55),
+            ("other", 314),
+            ("truncated", 131),
+            ("full", 16),
+            ("wide", 22),
+            ("split", 13),
+            ("labels", 16),
+        ] {
+            let count = seen.get(name).copied().unwrap_or(0);
+            assert!(count >= floor, "only {count} cases of {name}: {seen:?}");
+        }
     }
 }

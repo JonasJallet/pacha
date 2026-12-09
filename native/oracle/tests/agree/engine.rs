@@ -7,7 +7,7 @@ use pacha_core::engine::{Action, BubbleClose, Engine, Entry};
 use pacha_core::settings::{Phrases, Settings};
 use pacha_core::text::{Format, one_line};
 use pacha_core::time::Millis;
-use pacha_oracle::{Draw, Js, Run, difference, replay_hint};
+use pacha_oracle::{Draw, Js, Run, case_seed, difference, guarded, replay_hint};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -34,126 +34,126 @@ const WORLDS: &str = "the_engines_agree_on_random_worlds";
 const DIFFER: &str = "the_engine_comparison_sees_a_difference";
 
 const FLOORS: &[(&str, u64)] = &[
-    ("bubble done", 111),
-    ("bubble question", 192),
-    ("bubble failed", 86),
-    ("bubble permission", 142),
-    ("bubble forgotten", 88),
-    ("bubble forgottenMany", 4),
-    ("bubble suspended", 12),
-    ("bubble test", 4),
-    ("bubble hello", 1),
-    ("bubble sick", 4),
-    ("bubble quota5h", 5),
-    ("bubble quota5hHigh", 2),
+    ("bubble done", 109),
+    ("bubble question", 181),
+    ("bubble failed", 105),
+    ("bubble permission", 136),
+    ("bubble forgotten", 83),
+    ("bubble forgottenMany", 6),
+    ("bubble suspended", 13),
+    ("bubble test", 3),
+    ("bubble hello", 9),
+    ("bubble sick", 8),
+    ("bubble quota5h", 8),
+    ("bubble quota5hHigh", 3),
     ("bubble quota7d", 1),
-    ("bubble quota7dHigh", 2),
+    ("bubble quota7dHigh", 1),
     ("bubble context", 5),
     ("bubble contextHigh", 1),
-    ("bubble quotaBack", 23),
-    ("bubble hookup", 10),
-    ("bubble hookupUpdate", 6),
-    ("bubble hookupDone", 4),
-    ("bubble hookupFailed", 8),
-    ("bubble removals", 712),
-    ("cross restores", 159),
-    ("replays", 159),
-    ("stale quota lines", 8300),
+    ("bubble quotaBack", 22),
+    ("bubble hookup", 7),
+    ("bubble hookupUpdate", 8),
+    ("bubble hookupDone", 8),
+    ("bubble hookupFailed", 7),
+    ("bubble removals", 727),
+    ("cross restores", 137),
+    ("replays", 137),
+    ("stale quota lines", 8408),
     ("silenced quota returns", 10),
-    ("quota resets filled later", 1),
-    ("quota returns during a replay", 12),
+    ("quota resets filled later", 4),
+    ("quota returns during a replay", 9),
 ];
 
 const WORLD_FLOORS: &[(&str, u64)] = &[
-    ("bubble permission", 514),
-    ("bubble question", 532),
-    ("bubble failed", 165),
-    ("bubble done", 96),
-    ("bubble doneMany", 82),
-    ("bubble forgotten", 154),
-    ("bubble forgottenMany", 34),
-    ("bubble suspended", 9),
-    ("bubble decided", 60),
-    ("bubble hookup", 14),
-    ("bubble hookupUpdate", 16),
-    ("bubble hookupDone", 16),
-    ("bubble hookupFailed", 12),
-    ("bubble test", 43),
-    ("bubble hello", 10),
-    ("bubble sick", 14),
-    ("bubble quota5h", 14),
-    ("bubble quota5hHigh", 21),
-    ("bubble quota7d", 5),
-    ("bubble quota7dHigh", 17),
-    ("bubble quotaBack", 37),
-    ("bubble context", 12),
-    ("bubble contextHigh", 16),
-    ("reply gone", 227),
-    ("reply allow", 28),
-    ("reply deny", 21),
+    ("bubble permission", 401),
+    ("bubble question", 436),
+    ("bubble failed", 163),
+    ("bubble done", 85),
+    ("bubble doneMany", 67),
+    ("bubble forgotten", 121),
+    ("bubble forgottenMany", 29),
+    ("bubble suspended", 6),
+    ("bubble decided", 53),
+    ("bubble hookup", 10),
+    ("bubble hookupUpdate", 14),
+    ("bubble hookupDone", 10),
+    ("bubble hookupFailed", 10),
+    ("bubble test", 39),
+    ("bubble hello", 11),
+    ("bubble sick", 11),
+    ("bubble quota5h", 10),
+    ("bubble quota5hHigh", 10),
+    ("bubble quota7d", 2),
+    ("bubble quota7dHigh", 11),
+    ("bubble quotaBack", 26),
+    ("bubble context", 10),
+    ("bubble contextHigh", 7),
+    ("reply gone", 249),
+    ("reply allow", 18),
+    ("reply deny", 23),
     ("reply answer", 11),
-    ("effect readStatus", 1300),
-    ("effect checkProcess", 2441),
-    ("effect forget", 754),
-    ("effect bubble", 1896),
-    ("effect hideBubble", 1748),
-    ("effect reply", 288),
-    ("journal state", 3739),
-    ("journal skipped", 44),
-    ("journal muted", 406),
-    ("journal bubble", 1896),
-    ("journal seen", 46),
-    ("bubble mood calm", 259),
-    ("bubble mood happy", 314),
-    ("bubble mood error", 177),
-    ("bubble mood waiting", 690),
-    ("bubble mood insisting", 159),
-    ("bubble mood shouting", 196),
-    ("bubble mood sick", 14),
-    ("bubble mood quota", 57),
-    ("bubble mood context", 28),
-    ("view mood calm", 2424),
-    ("view mood happy", 1105),
-    ("view mood error", 775),
-    ("view mood waiting", 5210),
-    ("view mood insisting", 807),
-    ("view mood shouting", 1707),
-    ("view mood sick", 4873),
-    ("hovered bubbles", 127),
-    ("never bubbles", 288),
+    ("effect readStatus", 1244),
+    ("effect checkProcess", 2252),
+    ("effect forget", 686),
+    ("effect bubble", 1549),
+    ("effect hideBubble", 1440),
+    ("effect reply", 303),
+    ("journal state", 3534),
+    ("journal skipped", 43),
+    ("journal muted", 621),
+    ("journal bubble", 1549),
+    ("journal seen", 45),
+    ("bubble mood calm", 216),
+    ("bubble mood happy", 258),
+    ("bubble mood error", 173),
+    ("bubble mood waiting", 548),
+    ("bubble mood insisting", 135),
+    ("bubble mood shouting", 154),
+    ("bubble mood sick", 11),
+    ("bubble mood quota", 34),
+    ("bubble mood context", 17),
+    ("view mood calm", 2468),
+    ("view mood happy", 1124),
+    ("view mood error", 847),
+    ("view mood waiting", 5573),
+    ("view mood insisting", 742),
+    ("view mood shouting", 1635),
+    ("view mood sick", 3785),
+    ("hovered bubbles", 90),
+    ("never bubbles", 182),
     ("configures", 34),
-    ("cross restores", 153),
-    ("damaged restores", 193),
-    ("phrase fallbacks", 118),
-    ("bubble removals", 1748),
-    ("replays", 422),
-    ("stale quota lines", 7979),
-    ("silenced quota returns", 15),
-    ("doneMany over three names", 41),
-    ("wakeups", 3734),
-    ("quota time unknown", 12),
-    ("hovered under auto", 56),
-    ("closed bubbles", 43),
-    ("blank titles", 30),
-    ("repeated titles", 27),
-    ("empty buttons", 17),
-    ("decision cards question", 15),
-    ("decision cards command", 32),
-    ("decision cards edit", 41),
-    ("decision cards write", 40),
-    ("decision cards other", 69),
-    ("discreet during a card", 32),
-    ("decide on a question or plan", 38),
-    ("answer on a non-question", 32),
-    ("request end on target", 23),
-    ("request end with a wrong id", 8),
-    ("request end without an id", 13),
-    ("forgotten held by the gap", 21),
-    ("reminder bubbles", 435),
-    ("journal skipped with a kind", 35),
-    ("quota resets filled later", 2),
-    ("quota returns during a replay", 24),
-    ("busy panels with agents", 1706),
+    ("cross restores", 131),
+    ("damaged restores", 170),
+    ("phrase fallbacks", 97),
+    ("bubble removals", 1440),
+    ("replays", 390),
+    ("stale quota lines", 8079),
+    ("silenced quota returns", 13),
+    ("doneMany over three names", 29),
+    ("wakeups", 3391),
+    ("quota time unknown", 13),
+    ("hovered under auto", 44),
+    ("closed bubbles", 27),
+    ("blank titles", 33),
+    ("repeated titles", 21),
+    ("empty buttons", 12),
+    ("decision cards question", 17),
+    ("decision cards command", 28),
+    ("decision cards edit", 25),
+    ("decision cards write", 27),
+    ("decision cards other", 58),
+    ("discreet during a card", 30),
+    ("decide on a question or plan", 30),
+    ("answer on a non-question", 25),
+    ("request end on target", 21),
+    ("request end with a wrong id", 7),
+    ("request end without an id", 10),
+    ("forgotten held by the gap", 19),
+    ("reminder bubbles", 374),
+    ("journal skipped with a kind", 32),
+    ("quota resets filled later", 5),
+    ("quota returns during a replay", 15),
+    ("busy panels with agents", 2139),
 ];
 
 const DRIVER: &str = r"
@@ -293,6 +293,18 @@ impl Place {
     fn threw(self, step: &Value, message: &str) -> ! {
         panic!(
             "the JavaScript engine threw in {}: {message}\n  step: {step}\n  replay: {}",
+            self.whereabouts(),
+            replay_hint(self.name, self.run, self.sequence)
+        )
+    }
+
+    #[expect(
+        clippy::panic,
+        reason = "a panic in the Rust engine ends the run with what it takes to replay it"
+    )]
+    fn panicked(self, step: &Value, message: &str) -> ! {
+        panic!(
+            "the Rust engine panicked in {}: {message}\n  step: {step}\n  replay: {}",
             self.whereabouts(),
             replay_hint(self.name, self.run, self.sequence)
         )
@@ -687,11 +699,15 @@ impl Duel {
         let shown = brief.as_ref().unwrap_or(&op);
         let javascript = self.step(&op, shown);
         self.tally.before(step, &self.rust);
-        step.apply(&mut self.engine, at);
-        if let Step::Configure(settings, phrases, format) = step {
-            self.keep(settings.as_ref(), phrases.as_ref(), format.as_ref());
-        }
-        let rust = self.observe(at);
+        let place = self.place;
+        let rust = guarded(|| {
+            step.apply(&mut self.engine, at);
+            if let Step::Configure(settings, phrases, format) = step {
+                self.keep(settings.as_ref(), phrases.as_ref(), format.as_ref());
+            }
+            self.observe(at)
+        })
+        .unwrap_or_else(|message| place.panicked(shown, &message));
         if matches!(step, Step::BeginReplay) {
             self.tally.add("replays");
         }
@@ -817,9 +833,13 @@ impl Duel {
         let theirs = self.javascript.get("snapshot").cloned().unwrap_or_default();
         let op = json!({"op": "restore", "at": at, "snapshot": ours});
         let javascript = self.step(&op, &shown);
-        self.fresh_engine();
-        self.engine.restore(&theirs, at);
-        let rust = self.observe(at);
+        let place = self.place;
+        let rust = guarded(|| {
+            self.fresh_engine();
+            self.engine.restore(&theirs, at);
+            self.observe(at)
+        })
+        .unwrap_or_else(|message| place.panicked(&shown, &message));
         self.tally.add("cross restores");
         self.settle(&shown, javascript, rust, at, &[], false);
     }
@@ -833,11 +853,15 @@ impl Duel {
         }
         let op = json!({"op": "restore", "at": at, "snapshot": copy});
         let javascript = self.step(&op, &shown);
-        self.fresh_engine();
-        if let Some(copy) = op.get("snapshot") {
-            self.engine.restore(copy, at);
-        }
-        let rust = self.observe(at);
+        let place = self.place;
+        let rust = guarded(|| {
+            self.fresh_engine();
+            if let Some(copy) = op.get("snapshot") {
+                self.engine.restore(copy, at);
+            }
+            self.observe(at)
+        })
+        .unwrap_or_else(|message| place.panicked(&shown, &message));
         self.tally.add("damaged restores");
         self.settle(&shown, javascript, rust, at, &[], false);
     }
@@ -924,7 +948,7 @@ fn some_hook(draw: &mut Draw, world: &World) -> Step {
 
 fn finish(tally: &Tally, name: &str, run: Run, seed: u32, floors: &[(&str, u64)]) {
     tally.report(name);
-    if run.seed == seed && run.cases >= SEQUENCES {
+    if run.covers(seed, SEQUENCES) {
         tally.check(floors);
     }
 }
@@ -933,15 +957,15 @@ fn finish(tally: &Tally, name: &str, run: Run, seed: u32, floors: &[(&str, u64)]
 fn the_engines_agree_on_random_event_sequences() {
     let run = Run::from_environment(SEED, SEQUENCES);
     let library = Library::shipped();
-    let mut draw = Draw::new(run.seed);
     let mut tally = Tally::default();
-    for sequence in 0..run.cases {
+    for sequence in run.indexes() {
         let place = Place {
             name: AGREE,
             run,
             sequence,
             round: 0,
         };
+        let mut draw = Draw::new(case_seed(run.seed, sequence));
         let duel = Duel::start(place, shipped(), library.keys().to_vec());
         tally.merge(play(duel, &mut draw, draw_moves));
     }
@@ -952,15 +976,15 @@ fn the_engines_agree_on_random_event_sequences() {
 fn the_engines_agree_on_random_worlds() {
     let run = Run::from_environment(WORLD_SEED, SEQUENCES);
     let library = Library::shipped();
-    let mut draw = Draw::new(run.seed);
     let mut tally = Tally::default();
-    for sequence in 0..run.cases {
+    for sequence in run.indexes() {
         let place = Place {
             name: WORLDS,
             run,
             sequence,
             round: 0,
         };
+        let mut draw = Draw::new(case_seed(run.seed, sequence));
         let tables = draw_world(&mut draw, &library);
         let plan = Plan {
             library: &library,
@@ -980,6 +1004,7 @@ fn the_engine_comparison_sees_a_difference() {
     let run = Run {
         seed: SEED,
         cases: 1,
+        case: None,
     };
     let mut duel = Duel::start(
         Place {
