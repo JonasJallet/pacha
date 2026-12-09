@@ -1,4 +1,5 @@
 use crate::place::Counts;
+use crate::play::{EDGE_ZONE, FLEE};
 use crate::scenes::{Act, Drawn, Opening};
 use crate::track::{Game, Track, commands, kind, name, number};
 use pacha_core::director::{Field, Gesture};
@@ -20,10 +21,6 @@ const IDLE_MOVES: &[&str] = &[
 const MEOWS: &[&str] = &["meow", "meowLong", "meowDouble", "meowSad"];
 
 const LATE_MS: f64 = 2_000.0;
-
-const EDGE_ZONE: f64 = 300.0;
-
-const FLEE: f64 = 250.0;
 
 const HIGHEST_HOP: f64 = 108.0;
 

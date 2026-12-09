@@ -2,6 +2,7 @@ mod director;
 mod engine;
 mod js;
 mod place;
+mod play;
 mod reader;
 mod scenes;
 mod settings;

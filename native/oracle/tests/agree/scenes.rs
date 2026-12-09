@@ -80,7 +80,9 @@ const CLIMBING: u32 = 80;
 
 const CLINGING: u32 = 80;
 
-const CLING_MS: u32 = 300;
+const CLING_MS: u32 = 350;
+
+const INTO_CLING_MS: u32 = 300;
 
 const PURRING: u32 = 50;
 
@@ -334,8 +336,10 @@ pub(crate) fn draw_round(
                 .map(|deadline| deadline - now)
                 .filter(|after| *after > 0.0);
             match after {
-                Some(after) if draw.chance(CLINGING) => after + f64::from(1 + draw.below(CLING_MS)),
-                _ => f64::from(1 + draw.below(350)),
+                Some(after) if draw.chance(CLINGING) => {
+                    after + f64::from(1 + draw.below(INTO_CLING_MS))
+                }
+                _ => f64::from(1 + draw.below(CLING_MS)),
             }
         }
         _ if track.laser().is_some()

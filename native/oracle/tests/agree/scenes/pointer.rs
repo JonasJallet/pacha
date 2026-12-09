@@ -1,7 +1,6 @@
-use super::field::{
-    BAND, EDGE_ZONE, LEDGE_WIDTH, LOST, TOO_HIGH, edges, floor_under, floors_of, ledge_side, within,
-};
+use super::field::{BAND, LEDGE_WIDTH, LOST, edges, floor_under, floors_of, ledge_side, within};
 use super::{Act, Round};
+use crate::play::{EDGE_ZONE, FLEE, TOO_HIGH};
 use crate::track::{Spot, Track};
 use pacha_core::director::Field;
 use pacha_core::js;
@@ -41,8 +40,6 @@ const ACROSS: u32 = 8;
 const RAISE: u32 = 50;
 
 const OUT_OF_REACH: u32 = 40;
-
-const FLEE: f64 = 250.0;
 
 const UNWATCH: u32 = 30;
 

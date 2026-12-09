@@ -1,4 +1,5 @@
 use super::Drawn;
+use crate::play::EDGE_ZONE;
 use pacha_core::director::{Field, YarnPoints};
 use pacha_core::js;
 use pacha_core::yarn::Floor;
@@ -34,10 +35,6 @@ pub(super) const LOST: &[f64] = &[f64::NAN, f64::INFINITY];
 const EDGE_MARGIN: f64 = 50.0;
 
 const X_OVERSHOOT: f64 = 40.0;
-
-pub(super) const EDGE_ZONE: f64 = 300.0;
-
-pub(super) const TOO_HIGH: f64 = 680.0;
 
 pub(super) const BAND: f64 = 100.0;
 
