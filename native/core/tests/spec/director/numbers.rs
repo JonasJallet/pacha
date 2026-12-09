@@ -1,7 +1,8 @@
 use super::{NOTHING, T0, drain, named, working};
 use pacha_core::director::{
-    Attitude, Cue, CueKind, CueMood, Director, DirectorSettings, Field, Life,
+    Attitude, Cue, CueKind, CueMood, Director, DirectorSettings, Field, Life, YarnPoints,
 };
+use pacha_core::yarn::Floor;
 use serde_json::json;
 
 fn laser_director() -> Director {
@@ -177,4 +178,61 @@ fn a_game_stopped_while_landing_forgets_its_pending_moves() {
         json!([{"type": "stop", "name": "walk"}, {"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}])
     );
     assert_eq!(director.attitude(), Some(Attitude::Watch));
+}
+
+#[test]
+fn a_yarn_stopped_under_an_endless_landing_forgets_its_pending_moves() {
+    let mut director = Director::new(
+        DirectorSettings {
+            life: Life::Frozen,
+            ..DirectorSettings::default()
+        },
+        2,
+        false,
+    );
+    let flat = Field {
+        floors: vec![Floor {
+            left: 0.0,
+            right: 2000.0,
+            ground: 0.0,
+            top: 600.0,
+        }],
+        yarn_points: Some(YarnPoints {
+            near: [-60.0, 40.0],
+            far: [-66.0, 44.0],
+            belly: [-70.0, 0.0],
+        }),
+        ..landing_field()
+    };
+    director.view(&working(), T0);
+    director.carry(true, T0 + 1000.0);
+    director.carry(false, f64::NAN);
+    director.yarn(true, Some(&flat), T0 + 2000.0);
+    director.drain();
+    director.tick(T0 + 2300.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([
+            {"type": "pose", "name": "stand", "seconds": 0.14, "ease": "out"},
+            {"type": "face", "right": true},
+            {"type": "play", "name": "run"},
+            {"type": "move", "x": 931, "y": 0, "seconds": 0.77}
+        ])
+    );
+    director.tick(T0 + 3070.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "stop", "name": "run"}, {"type": "pose", "name": "crouch", "seconds": 0.16, "ease": "out"}])
+    );
+    director.yarn(false, None, T0 + 3100.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "yarnPlayed", "x": 931}, {"type": "face", "right": false}])
+    );
+    director.tick(T0 + 3250.0);
+    assert_eq!(drain(&mut director), Vec::<serde_json::Value>::new());
+    director.tick(T0 + 3870.0);
+    assert_eq!(drain(&mut director), Vec::<serde_json::Value>::new());
+    assert_eq!(director.attitude(), Some(Attitude::Landed));
+    assert!(!director.yarning());
 }
