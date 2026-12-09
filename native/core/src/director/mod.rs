@@ -13,9 +13,11 @@ pub use tables::sound_for;
 
 use crate::js;
 use laser::Laser;
-use later::Later;
+use later::{Later, Then};
 use random::Random;
 use tables::{HOVER_GAP_MS, Idle, LATE_MS, PET_MS, Rhythm, bubble_attitude};
+
+const LANDING_MS: f64 = 250.0;
 
 #[derive(Debug)]
 pub struct Director {
@@ -37,6 +39,8 @@ pub struct Director {
     bubble_attitude: Option<Attitude>,
     pet_until: Option<f64>,
     laser: Option<Laser>,
+    carried: bool,
+    landing_until: Option<f64>,
     last_catches: u32,
     sound_at: [Option<f64>; 2],
 }
@@ -62,6 +66,8 @@ impl Director {
             bubble_attitude: None,
             pet_until: None,
             laser: None,
+            carried: false,
+            landing_until: None,
             last_catches: 0,
             sound_at: [None; 2],
         }
@@ -113,8 +119,34 @@ impl Director {
         self.resolve(at, false);
     }
 
+    pub fn carry(&mut self, on: bool, at: f64) {
+        if on {
+            if self.carried {
+                return;
+            }
+            self.stop_game(at);
+            self.carried = true;
+            self.pet_until = None;
+            self.landing_until = None;
+            self.resolve(at, false);
+            return;
+        }
+        if !self.carried {
+            return;
+        }
+        self.carried = false;
+        if self.ground == Some(Attitude::Sleep) {
+            self.ground = Some(Attitude::Watch);
+            self.calm_at = Some(at);
+        }
+        let until = at + LANDING_MS;
+        self.landing_until = Some(until);
+        self.resolve(at, false);
+        self.later(until, Then::Landed, at, false);
+    }
+
     pub fn gesture(&mut self, gesture: Gesture, at: f64) {
-        if self.laser.is_some() {
+        if self.laser.is_some() || self.carried {
             return;
         }
         match gesture {

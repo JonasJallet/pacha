@@ -29,6 +29,15 @@ fn ground_field(x: f64, min: f64, max: f64) -> Field {
     }
 }
 
+fn landing_field() -> Field {
+    Field {
+        top: Some(600.0),
+        left: Some(0.0),
+        right: Some(2000.0),
+        ..ground_field(700.0, 100.0, 1880.0)
+    }
+}
+
 #[test]
 fn a_bubble_at_an_unreadable_time_stays_silent_then_meows_like_javascript() {
     let mut director = Director::new(
@@ -129,4 +138,28 @@ fn a_dot_too_high_at_an_unreadable_time_is_watched_like_javascript() {
         serde_json::to_value(director.drain()).unwrap(),
         json!([{"type": "pose", "name": "stand", "seconds": 0.14, "ease": "out"}, {"type": "play", "name": "run"}, {"type": "move", "x": 1200, "y": 0, "seconds": 0.667}])
     );
+}
+
+#[test]
+fn a_game_stopped_while_landing_leaves_a_stray_run_that_does_nothing() {
+    let mut director = laser_director();
+    director.view(&working(), T0);
+    director.carry(true, T0 + 100.0);
+    director.carry(false, T0 + 200.0);
+    director.play(true, Some(&landing_field()), T0 + 210.0);
+    assert_eq!(director.attitude(), Some(Attitude::Landed));
+    director.pointer(Some(765.0), Some(0.0), T0 + 210.0);
+    director.play(false, None, T0 + 220.0);
+    director.drain();
+    let stray = director.next_deadline().unwrap();
+    assert!(stray < T0 + 450.0);
+    director.tick(stray);
+    assert_eq!(serde_json::to_value(director.drain()).unwrap(), json!([]));
+    assert_eq!(director.next_deadline(), Some(T0 + 450.0));
+    director.tick(T0 + 450.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "stop", "name": "walk"}, {"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}])
+    );
+    assert_eq!(director.attitude(), Some(Attitude::Watch));
 }

@@ -90,7 +90,11 @@ impl Director {
         self.ground = Some(ground);
 
         let mut attitude = ground;
-        if self.laser.is_some() {
+        if self.carried {
+            attitude = Attitude::Held;
+        } else if self.landing_until.is_some() {
+            attitude = Attitude::Landed;
+        } else if self.laser.is_some() {
             attitude = Attitude::Play;
         } else if self.pet_until.is_some() {
             attitude = if ground == Attitude::Sleep {

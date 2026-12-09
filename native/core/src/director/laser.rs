@@ -89,6 +89,7 @@ impl Director {
             return;
         }
         if self.laser.is_some()
+            || self.carried
             || self.safe
             || self.attitude.is_none()
             || self.scene.as_ref().is_some_and(|scene| scene.sick)

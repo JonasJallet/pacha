@@ -3,7 +3,8 @@ use super::{
     scene, stops, truthy, waiting, working,
 };
 use pacha_core::director::{
-    Attitude, Cue, CueKind, CueMood, Director, DirectorSettings, Gesture, Life, Scene, sound_for,
+    Attitude, Cue, CueKind, CueMood, Director, DirectorSettings, Field, Gesture, Life, Scene,
+    sound_for,
 };
 use pacha_core::engine::{Mood, SessionState};
 use serde_json::{Value, json};
@@ -1176,5 +1177,75 @@ fn a_mrrp_does_not_prevent_the_meow_of_a_session_waiting_right_after() {
         sounds(&drain(&mut director)),
         NOTHING,
         "two \"mrrp\" within 5 s make only one"
+    );
+}
+
+#[test]
+fn carried_dangling_no_idle_life_no_game() {
+    let mut director = new_director(base(), 7);
+    director.view(&working(), T0);
+    director.drain();
+    director.carry(true, T0 + 1000.0);
+    let start = drain(&mut director);
+    assert_eq!(poses(&start), ["held"]);
+    assert!(plays(&start).contains(&"dangle"), "{}", json!(start));
+    assert_eq!(director.attitude(), Some(Attitude::Held));
+    director.gesture(Gesture::Pet, T0 + 1500.0);
+    director.play(
+        true,
+        Some(&Field {
+            x: 100.0,
+            min: 0.0,
+            max: 500.0,
+            scale: 0.5,
+            top: None,
+            left: None,
+            right: None,
+            floors: Vec::new(),
+            yarn_points: None,
+        }),
+        T0 + 1600.0,
+    );
+    let during = advance(&mut director, T0 + 60000.0);
+    assert_eq!(poses(&during), NOTHING, "it keeps dangling");
+    assert_eq!(plays(&during), NOTHING, "no idle life, no purr, no game");
+    assert!(
+        !during
+            .iter()
+            .any(|command| command["type"] == "playing" || command["type"] == "sound"),
+        "{}",
+        json!(during)
+    );
+}
+
+#[test]
+fn dropped_it_crouches_then_sits() {
+    let mut director = new_director(base(), 7);
+    director.view(&working(), T0);
+    director.drain();
+    director.carry(true, T0 + 1000.0);
+    director.drain();
+    director.carry(false, T0 + 5000.0);
+    let landing = drain(&mut director);
+    assert!(stops(&landing).contains(&"dangle"), "{}", json!(landing));
+    assert_eq!(poses(&landing), ["crouch"]);
+    let after = advance(&mut director, T0 + 5400.0);
+    assert_eq!(poses(&after), ["sit"]);
+    assert_eq!(director.attitude(), Some(Attitude::Watch));
+}
+
+#[test]
+fn being_carried_while_asleep_wakes_it_up() {
+    let mut director = new_director(base(), 7);
+    director.view(&calm(), T0);
+    advance(&mut director, T0 + DOZE + 5000.0);
+    assert_eq!(director.attitude(), Some(Attitude::Sleep));
+    director.carry(true, T0 + DOZE + 6000.0);
+    director.carry(false, T0 + DOZE + 8000.0);
+    advance(&mut director, T0 + DOZE + 9000.0);
+    assert_eq!(
+        director.attitude(),
+        Some(Attitude::Watch),
+        "it does not lie down again right away"
     );
 }

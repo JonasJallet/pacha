@@ -17,6 +17,7 @@ pub(super) enum Then {
     BubbleAttitude(Attitude),
     EndBurst(Animation),
     Burst(Burst),
+    Landed,
     ChaseArrived,
     Pounce,
     PounceLanded {
@@ -70,6 +71,10 @@ impl Director {
                 self.emit(CatCommand::Stop { name });
             }
             Then::Burst(burst) => self.burst(burst, at),
+            Then::Landed => {
+                self.landing_until = None;
+                self.resolve(at, false);
+            }
             Then::ChaseArrived => self.chase_arrived(at),
             Then::Pounce => self.pounce(at),
             Then::PounceLanded {
