@@ -3,7 +3,7 @@ mod odd;
 mod plants;
 mod reading;
 
-use crate::place::{Counts, Place};
+use crate::place::{Counts, Place, Replay};
 use crate::scenes::{Act, Mode, Opening, Stage, draw_offset, draw_opening, draw_round};
 use crate::track::{Track, commands};
 use floors::{FLOORS, ODD_FLOORS};
@@ -183,6 +183,7 @@ impl Duel {
             told: &told,
         };
         self.reading.read(&mut self.counts, &seen);
+        odd::read(&mut self.counts, &seen);
     }
 
     fn deadline(&self) -> Option<f64> {
@@ -259,21 +260,19 @@ fn play(mut duel: Duel, draw: &mut Draw, opening: &Opening, odd: bool) -> Counts
     duel.counts
 }
 
-fn sequence(
-    name: &'static str,
-    run: Run,
-    sequence: usize,
-    odd: bool,
-    plant: Option<&str>,
-) -> Counts {
-    let place = Place {
+fn place_of(name: &'static str, run: Run, index: usize, replay: Replay) -> Place {
+    Place {
         name,
         what: "director",
         run,
-        sequence,
+        sequence: index,
         round: 0,
-    };
-    let mut draw = Draw::new(case_seed(run.seed, sequence));
+        replay,
+    }
+}
+
+fn sequence(place: Place, odd: bool, plant: Option<&str>) -> Counts {
+    let mut draw = Draw::new(case_seed(place.run.seed, place.sequence));
     let opening = draw_opening(&mut draw, odd);
     let duel = Duel::start(place, &opening, plant);
     play(duel, &mut draw, &opening, odd)
@@ -283,7 +282,11 @@ fn agree_on(name: &'static str, seed: u32, sequences: usize, odd: bool, floors: 
     let run = Run::from_environment(seed, sequences);
     let mut counts = Counts::default();
     for index in run.indexes() {
-        counts.merge(sequence(name, run, index, odd, None));
+        counts.merge(sequence(
+            place_of(name, run, index, Replay::Case),
+            odd,
+            None,
+        ));
     }
     counts.report(name);
     if run.covers(seed, sequences) {
@@ -331,7 +334,11 @@ fn the_director_comparison_sees_each_planted_bug() {
     for &(name, plant) in PLANTS {
         let outcome = guarded(|| {
             for index in run.indexes() {
-                sequence(PLANTED, run, index, false, Some(plant));
+                sequence(
+                    place_of(PLANTED, run, index, Replay::WholeRun),
+                    false,
+                    Some(plant),
+                );
             }
         });
         match outcome {
@@ -353,13 +360,7 @@ fn the_director_comparison_sees_a_difference() {
         cases: 1,
         case: None,
     };
-    let place = Place {
-        name: DIFFER,
-        what: "director",
-        run,
-        sequence: 0,
-        round: 0,
-    };
+    let place = place_of(DIFFER, run, 0, Replay::WholeRun);
     let mut duel = Duel::start(place, &lively_opening(), None);
     duel.call(T0, &Act::View(working()));
     duel.director.gesture(Gesture::Pet, T0);
@@ -371,16 +372,14 @@ fn the_director_comparison_sees_a_difference() {
     expected = "the JavaScript director moved before its deadline in sequence 3 of seed 131, move 9\n  step: {\"call\":\"tick\",\"at\":1.5}\n  commands: [{\"type\":\"play\",\"name\":\"blink\"}]\n  deadline before: 2, after: 2000\n  replay:"
 )]
 fn an_early_move_names_its_commands_and_both_deadlines() {
+    let run = Run {
+        seed: DIRECTOR_SEED,
+        cases: SEQUENCES,
+        case: None,
+    };
     let place = Place {
-        name: AGREE,
-        what: "director",
-        run: Run {
-            seed: DIRECTOR_SEED,
-            cases: SEQUENCES,
-            case: None,
-        },
-        sequence: 3,
         round: 9,
+        ..place_of(AGREE, run, 3, Replay::Case)
     };
     place.moved_early(
         &Act::Tick.javascript(1.5),

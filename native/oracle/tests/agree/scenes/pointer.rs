@@ -282,15 +282,17 @@ fn draw_fresh(draw: &mut Draw, field: &Field, floors: &[Floor], cat: Option<f64>
 pub(super) fn draw_pointer(draw: &mut Draw, round: &mut Round) -> Act {
     let fallback = fallback();
     let field = round.track.field().unwrap_or(&fallback);
-    let near = round
-        .track
-        .dot()
-        .map(|dot| dot.x)
-        .or(round.track.cat())
-        .unwrap_or(field.x);
-    if let Some(act) = odd::pointer(draw, round.odd, near) {
-        round.stage.high = false;
-        return act;
+    if round.odd {
+        let near = round
+            .track
+            .dot()
+            .map(|dot| dot.x)
+            .or(round.track.cat())
+            .unwrap_or(field.x);
+        if let Some(act) = odd::pointer(draw, near) {
+            round.stage.high = false;
+            return act;
+        }
     }
     let floors = floors_of(field);
     if let Some((act, high)) = draw_aimed(draw, round.track, field, &floors) {

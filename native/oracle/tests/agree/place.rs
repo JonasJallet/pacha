@@ -4,15 +4,32 @@ use std::collections::BTreeMap;
 use std::fmt::Display;
 
 #[derive(Clone, Copy)]
+pub(crate) enum Replay {
+    Case,
+    WholeRun,
+}
+
+#[derive(Clone, Copy)]
 pub(crate) struct Place {
     pub(crate) name: &'static str,
     pub(crate) what: &'static str,
     pub(crate) run: Run,
     pub(crate) sequence: usize,
     pub(crate) round: usize,
+    pub(crate) replay: Replay,
 }
 
 impl Place {
+    fn hint(self) -> String {
+        match self.replay {
+            Replay::Case => replay_hint(self.name, self.run, self.sequence),
+            Replay::WholeRun => format!(
+                "tools/cargo-capped.sh test -p pacha-oracle --locked -- {} (its run is written in the test, so the whole run replays)",
+                self.name
+            ),
+        }
+    }
+
     pub(crate) fn whereabouts(self) -> String {
         format!(
             "sequence {} of seed {}, move {}",
@@ -29,7 +46,7 @@ impl Place {
             "the {}s differ in {}\n  step: {step}\n  first difference: {path}\n  replay: {}",
             self.what,
             self.whereabouts(),
-            replay_hint(self.name, self.run, self.sequence)
+            self.hint()
         )
     }
 
@@ -42,7 +59,7 @@ impl Place {
             "the JavaScript {} threw in {}: {message}\n  step: {step}\n  replay: {}",
             self.what,
             self.whereabouts(),
-            replay_hint(self.name, self.run, self.sequence)
+            self.hint()
         )
     }
 
@@ -55,7 +72,7 @@ impl Place {
             "the Rust {} panicked in {}: {message}\n  step: {step}\n  replay: {}",
             self.what,
             self.whereabouts(),
-            replay_hint(self.name, self.run, self.sequence)
+            self.hint()
         )
     }
 
@@ -74,7 +91,7 @@ impl Place {
             "the JavaScript {} moved before its deadline in {}\n  step: {step}\n  commands: {commands}\n  deadline before: {deadline}, after: {after}\n  replay: {}",
             self.what,
             self.whereabouts(),
-            replay_hint(self.name, self.run, self.sequence)
+            self.hint()
         )
     }
 
@@ -87,7 +104,7 @@ impl Place {
             "the {}s woke up more than {wakeups} times before {target} in {}\n  step: {step}\n  replay: {}",
             self.what,
             self.whereabouts(),
-            replay_hint(self.name, self.run, self.sequence)
+            self.hint()
         )
     }
 }

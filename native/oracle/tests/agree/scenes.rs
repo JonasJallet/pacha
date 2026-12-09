@@ -2,6 +2,8 @@ mod field;
 mod odd;
 mod pointer;
 
+pub(crate) use odd::LIMIT_MS;
+
 use crate::track::Track;
 use field::draw_field;
 use pacha_core::director::{
@@ -289,13 +291,13 @@ fn draw_settings(draw: &mut Draw, odd: bool) -> Map<String, Value> {
             .unwrap_or_else(|| draw.pick(DOZES).map_or_else(|| json!("x"), js::number));
         settings.insert("dozeMs".to_owned(), doze);
     }
-    for (key, values) in [
-        ("playIdleStopMs", IDLE_STOPS),
-        ("playMaxMs", PLAY_MAXES),
-        ("yarnAwakeMs", YARN_AWAKES),
+    for (key, values, chance) in [
+        ("playIdleStopMs", IDLE_STOPS, odd::SETTING),
+        ("playMaxMs", PLAY_MAXES, odd::SETTING),
+        ("yarnAwakeMs", YARN_AWAKES, odd::NAP_SOON),
     ] {
         if draw.chance(80) {
-            let value = odd::limit(draw, odd, key).unwrap_or_else(|| *draw.pick(values));
+            let value = odd::limit(draw, odd, chance).unwrap_or_else(|| *draw.pick(values));
             settings.insert(key.to_owned(), js::number(value));
         }
     }

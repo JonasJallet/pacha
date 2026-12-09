@@ -133,7 +133,8 @@ tools/cargo-capped.sh test -p pacha-core
                                   # the Rust core being ported: text, settings and reader (99, 82 of them ported
                                   #   from tests/core), JavaScript's rules it follows, the clock and the random
                                   #   source (25), the engine (208: 195 ported from tests/core, 13 of its own), the
-                                  #   ball of yarn (8, all ported) and the director (136: 120 ported, 16 of its own)
+                                  #   ball of yarn (8, all ported) and the director (136: 120 ported from
+                                  #   tests/core, 16 of its own)
 tools/cargo-capped.sh test -p pacha-oracle
                                   # the Rust core against the JavaScript core in QuickJS: 28 comparisons on 70,000
                                   #   random inputs (2,000 to 5,000 each), the two engines side by side (50 random

@@ -4,11 +4,11 @@ use pacha_core::yarn::Floor;
 use pacha_oracle::Draw;
 use serde_json::{Value, json};
 
-const SETTING: u32 = 30;
+pub(super) const SETTING: u32 = 30;
 
-const NAP_SOON: u32 = 60;
+pub(super) const NAP_SOON: u32 = 60;
 
-const LIMIT: f64 = 1.0;
+pub(crate) const LIMIT_MS: f64 = 1.0;
 
 const LATEST_DOZE: f64 = 1e15;
 
@@ -72,13 +72,8 @@ pub(super) fn doze(draw: &mut Draw, odd: bool) -> Option<Value> {
     })
 }
 
-pub(super) fn limit(draw: &mut Draw, odd: bool, key: &str) -> Option<f64> {
-    let chance = if key == "yarnAwakeMs" {
-        NAP_SOON
-    } else {
-        SETTING
-    };
-    (odd && draw.chance(chance)).then_some(LIMIT)
+pub(super) fn limit(draw: &mut Draw, odd: bool, chance: u32) -> Option<f64> {
+    (odd && draw.chance(chance)).then_some(LIMIT_MS)
 }
 
 pub(super) fn reshape(draw: &mut Draw, mut field: Field) -> Field {
@@ -198,8 +193,8 @@ fn shift(field: &mut Field, by: f64) {
     }
 }
 
-pub(super) fn pointer(draw: &mut Draw, odd: bool, near: f64) -> Option<Act> {
-    if !odd || !draw.chance(POINTER) {
+pub(super) fn pointer(draw: &mut Draw, near: f64) -> Option<Act> {
+    if !draw.chance(POINTER) {
         return None;
     }
     Some(match draw.below(4) {

@@ -1,4 +1,4 @@
-use crate::place::{Counts, Place};
+use crate::place::{Counts, Place, Replay};
 use crate::settings::{defaults, format, phrases};
 use crate::steps::{
     Damage, Library, Move, Plan, Step, Tables, World, draw_moves, draw_wider_moves, draw_world,
@@ -865,6 +865,7 @@ fn the_engines_agree_on_random_event_sequences() {
             run,
             sequence,
             round: 0,
+            replay: Replay::Case,
         };
         let mut draw = Draw::new(case_seed(run.seed, sequence));
         let duel = Duel::start(place, shipped(), library.keys().to_vec());
@@ -885,6 +886,7 @@ fn the_engines_agree_on_random_worlds() {
             run,
             sequence,
             round: 0,
+            replay: Replay::Case,
         };
         let mut draw = Draw::new(case_seed(run.seed, sequence));
         let tables = draw_world(&mut draw, &library);
@@ -915,6 +917,7 @@ fn the_engine_comparison_sees_a_difference() {
             run,
             sequence: 0,
             round: 0,
+            replay: Replay::WholeRun,
         },
         shipped(),
         Vec::new(),

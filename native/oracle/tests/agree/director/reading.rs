@@ -1,4 +1,3 @@
-use super::odd;
 use crate::place::Counts;
 use crate::play::{EDGE_ZONE, FLEE, TOO_HIGH};
 use crate::scenes::{Act, Drawn, Opening};
@@ -255,7 +254,6 @@ impl Reading {
         Self::stops(counts, seen, &list);
         self.commands(counts, seen, &list);
         Self::numbers(counts, seen);
-        odd::read(counts, seen, &list);
     }
 
     fn attitudes(&self, counts: &mut Counts, seen: &Seen) {
