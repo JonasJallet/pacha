@@ -5,21 +5,30 @@ mod settings;
 mod steps;
 mod text;
 
-use pacha_oracle::{Js, Run, agree, agree_run, case_seed, difference, guarded, replay_hint, same};
+use pacha_oracle::{Js, Run, agree_run, case_seed, difference, guarded, replay_hint, same};
 use serde_json::{Value, json};
 
 #[test]
 #[should_panic(expected = "disagree")]
 fn the_oracle_sees_a_disagreement() {
     let js = Js::new();
-    agree("the_oracle_sees_a_disagreement", 1, 50, |draw| {
-        let x = draw.number();
-        (
-            json!(x),
-            js.call("Math.round", &[json!(x)]).unwrap(),
-            json!(x + 1.0),
-        )
-    });
+    agree_run(
+        "the_oracle_sees_a_disagreement",
+        Run {
+            seed: 1,
+            cases: 50,
+            case: None,
+        },
+        false,
+        |draw| {
+            let x = draw.number();
+            (
+                json!(x),
+                js.call("Math.round", &[json!(x)]).unwrap(),
+                json!(x + 1.0),
+            )
+        },
+    );
 }
 
 #[test]
