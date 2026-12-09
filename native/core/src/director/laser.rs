@@ -293,120 +293,6 @@ impl Director {
         self.chase(at);
     }
 
-    fn crouch(&mut self, at: f64) {
-        let Some(laser) = &mut self.laser else {
-            return;
-        };
-        laser.motion.phase = Phase::Crouch;
-        self.strike(Pose::Crouch, 0.16, Ease::Out);
-        self.later(
-            at + play::CROUCH_MS,
-            Then::Play(Animation::Wiggle),
-            at,
-            true,
-        );
-        self.later(
-            at + play::CROUCH_MS + play::WIGGLE_MS,
-            Then::Pounce,
-            at,
-            true,
-        );
-    }
-
-    #[expect(
-        clippy::float_cmp,
-        reason = "numbers compare as with === in JavaScript"
-    )]
-    pub(super) fn pounce(&mut self, at: f64) {
-        let Some(laser) = &self.laser else {
-            return;
-        };
-        let motion = &laser.motion;
-        let here = motion.position(at);
-        let scale = motion.scale;
-        let gives_up = |dot: &Point| {
-            (dot.x - here).abs() > play::FLEE * scale
-                || dot.y - motion.ground_at(dot.x) > laser.big_leap(dot.x)
-        };
-        let Some(spot) = laser.dot.filter(|dot| !gives_up(dot)) else {
-            self.set_phase(Phase::Idle);
-            self.strike(Pose::Stand, 0.14, Ease::Out);
-            self.chase(at);
-            return;
-        };
-        if spot.x != here {
-            self.turn(spot.x > here);
-        }
-        self.set_phase(Phase::Pounce);
-        self.strike(Pose::Stand, 0.1, Ease::Out);
-        self.animate(Animation::Pounce);
-        let Some(laser) = &self.laser else {
-            return;
-        };
-        let motion = &laser.motion;
-        let reach_up = play::REACH_UP * scale;
-        let landing = js::clamp(spot.x, motion.min, motion.max);
-        let land_y = motion.ground_at(landing);
-        let high = js::max(motion.height(at), land_y);
-        let grounded = spot.y - motion.ground_at(spot.x) <= reach_up;
-        let ceiling = if motion.top_at(spot.x) > 0.0 {
-            motion.top_at(spot.x) - high
-        } else {
-            f64::INFINITY
-        };
-        let (peak, seconds) = if grounded {
-            let hop = if self.random.next() < 1.0 / 3.0 {
-                play::HOP_HIGH
-            } else {
-                1.0
-            };
-            (
-                js::max(0.0, js::min(play::HOP * scale * hop, ceiling)),
-                play::LEAP_SECONDS,
-            )
-        } else {
-            let peak = js::max(0.0, js::min(spot.y - high, ceiling));
-            (
-                peak,
-                play::LEAP_SECONDS
-                    + (play::BIG_LEAP_SECONDS - play::LEAP_SECONDS)
-                        * (peak / js::max(1.0, laser.big_leap(spot.x))),
-            )
-        };
-        let apex = high + peak;
-        self.leap(landing, land_y, peak, seconds, at, Then::Nothing);
-        self.later(
-            at + js::max(play::POUNCE_MS, seconds * 1000.0),
-            Then::PounceLanded {
-                grounded,
-                spot,
-                apex,
-            },
-            at,
-            true,
-        );
-    }
-
-    pub(super) fn pounce_landed(&mut self, grounded: bool, spot: Point, apex: f64, at: f64) {
-        let Some(laser) = &mut self.laser else {
-            return;
-        };
-        let scale = laser.motion.scale;
-        let reach_up = play::REACH_UP * scale;
-        if grounded
-            || laser.dot.is_some_and(|now| {
-                (now.x - spot.x).abs() <= play::FLEE * scale && (now.y - apex).abs() <= reach_up
-            })
-        {
-            laser.catches = laser.catches.saturating_add(1);
-            laser.caught = Some(spot);
-        }
-        laser.motion.phase = Phase::Idle;
-        self.chase(at);
-    }
-}
-
-impl Director {
     fn watch(&mut self, at: f64) {
         let Some(laser) = &self.laser else {
             return;
@@ -559,16 +445,8 @@ impl Director {
         let Some(laser) = &mut self.laser else {
             return;
         };
-        let motion = &mut laser.motion;
-        motion.phase = Phase::Climb;
-        motion.from = here;
-        motion.to = here;
-        motion.from_y = y;
-        motion.to_y = target;
-        motion.peak = 0.0;
-        motion.start_at = at;
-        motion.end_at = at + seconds * 1000.0;
-        let end_at = motion.end_at;
+        let end_at = at + seconds * 1000.0;
+        laser.motion.hold(here, y, target, at, end_at, Phase::Climb);
         self.gait(Some(Gait::Walk));
         self.emit(CatCommand::Climb {
             y: round_half_up(target),
@@ -607,7 +485,7 @@ impl Director {
         });
         if near && fresh {
             laser.catches = laser.catches.saturating_add(1);
-            laser.caught = Some(Point { x: dot.x, y: dot.y });
+            laser.caught = Some(dot);
         }
     }
 
@@ -624,16 +502,8 @@ impl Director {
         let Some(laser) = &mut self.laser else {
             return;
         };
-        let motion = &mut laser.motion;
-        motion.phase = Phase::Slide;
-        motion.from = here;
-        motion.to = here;
-        motion.from_y = y;
-        motion.to_y = ground;
-        motion.peak = 0.0;
-        motion.start_at = at;
-        motion.end_at = at + play::SLIDE_SECONDS * 1000.0;
-        let end_at = motion.end_at;
+        let end_at = at + play::SLIDE_SECONDS * 1000.0;
+        laser.motion.hold(here, y, ground, at, end_at, Phase::Slide);
         self.emit(CatCommand::Climb {
             y: round_half_up(ground),
             seconds: play::SLIDE_SECONDS,
@@ -706,5 +576,117 @@ impl Director {
             at,
             Then::Idle(Box::new(then)),
         );
+    }
+
+    fn crouch(&mut self, at: f64) {
+        let Some(laser) = &mut self.laser else {
+            return;
+        };
+        laser.motion.phase = Phase::Crouch;
+        self.strike(Pose::Crouch, 0.16, Ease::Out);
+        self.later(
+            at + play::CROUCH_MS,
+            Then::Play(Animation::Wiggle),
+            at,
+            true,
+        );
+        self.later(
+            at + play::CROUCH_MS + play::WIGGLE_MS,
+            Then::Pounce,
+            at,
+            true,
+        );
+    }
+
+    #[expect(
+        clippy::float_cmp,
+        reason = "numbers compare as with === in JavaScript"
+    )]
+    pub(super) fn pounce(&mut self, at: f64) {
+        let Some(laser) = &self.laser else {
+            return;
+        };
+        let motion = &laser.motion;
+        let here = motion.position(at);
+        let scale = motion.scale;
+        let gives_up = |dot: &Point| {
+            (dot.x - here).abs() > play::FLEE * scale
+                || dot.y - motion.ground_at(dot.x) > laser.big_leap(dot.x)
+        };
+        let Some(spot) = laser.dot.filter(|dot| !gives_up(dot)) else {
+            self.set_phase(Phase::Idle);
+            self.strike(Pose::Stand, 0.14, Ease::Out);
+            self.chase(at);
+            return;
+        };
+        if spot.x != here {
+            self.turn(spot.x > here);
+        }
+        self.set_phase(Phase::Pounce);
+        self.strike(Pose::Stand, 0.1, Ease::Out);
+        self.animate(Animation::Pounce);
+        let Some(laser) = &self.laser else {
+            return;
+        };
+        let motion = &laser.motion;
+        let reach_up = play::REACH_UP * scale;
+        let landing = js::clamp(spot.x, motion.min, motion.max);
+        let land_y = motion.ground_at(landing);
+        let high = js::max(motion.height(at), land_y);
+        let grounded = spot.y - motion.ground_at(spot.x) <= reach_up;
+        let ceiling = if motion.top_at(spot.x) > 0.0 {
+            motion.top_at(spot.x) - high
+        } else {
+            f64::INFINITY
+        };
+        let (peak, seconds) = if grounded {
+            let hop = if self.random.next() < 1.0 / 3.0 {
+                play::HOP_HIGH
+            } else {
+                1.0
+            };
+            (
+                js::max(0.0, js::min(play::HOP * scale * hop, ceiling)),
+                play::LEAP_SECONDS,
+            )
+        } else {
+            let peak = js::max(0.0, js::min(spot.y - high, ceiling));
+            (
+                peak,
+                play::LEAP_SECONDS
+                    + (play::BIG_LEAP_SECONDS - play::LEAP_SECONDS)
+                        * (peak / js::max(1.0, laser.big_leap(spot.x))),
+            )
+        };
+        let apex = high + peak;
+        self.leap(landing, land_y, peak, seconds, at, Then::Nothing);
+        self.later(
+            at + js::max(play::POUNCE_MS, seconds * 1000.0),
+            Then::PounceLanded {
+                grounded,
+                spot,
+                apex,
+            },
+            at,
+            true,
+        );
+    }
+
+    pub(super) fn pounce_landed(&mut self, grounded: bool, spot: Point, apex: f64, at: f64) {
+        let Some(laser) = &mut self.laser else {
+            return;
+        };
+        let scale = laser.motion.scale;
+        let reach_up = play::REACH_UP * scale;
+        if grounded
+            || laser.dot.is_some_and(|now| {
+                (now.x - spot.x).abs() <= play::FLEE * scale && (now.y - apex).abs() <= reach_up
+            })
+        {
+            laser.catches = laser.catches.saturating_add(1);
+            laser.caught = Some(spot);
+        }
+        laser.motion.phase = Phase::Idle;
+        self.chase(at);
     }
 }

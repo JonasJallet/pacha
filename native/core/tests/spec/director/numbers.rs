@@ -101,3 +101,32 @@ fn a_game_left_of_zero_rounds_its_halves_up() {
     assert_eq!(director.catches(), 0);
     assert_eq!(director.next_deadline(), None);
 }
+
+#[test]
+fn a_dot_too_high_at_an_unreadable_time_is_watched_like_javascript() {
+    let mut director = laser_director();
+    director.view(&working(), T0);
+    director.drain();
+    director.play(
+        true,
+        Some(&Field {
+            top: Some(600.0),
+            left: Some(0.0),
+            right: Some(1300.0),
+            ..ground_field(1000.0, 100.0, 1200.0)
+        }),
+        T0 + 1000.0,
+    );
+    director.drain();
+    director.pointer(Some(1270.0), Some(500.0), f64::NAN);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "pose", "name": "curious", "seconds": 0.2, "ease": "out"}, {"type": "face", "right": true}])
+    );
+    assert!(director.next_deadline().is_some_and(f64::is_nan));
+    director.pointer(Some(1270.0), Some(500.0), T0 + 4000.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "pose", "name": "stand", "seconds": 0.14, "ease": "out"}, {"type": "play", "name": "run"}, {"type": "move", "x": 1200, "y": 0, "seconds": 0.667}])
+    );
+}

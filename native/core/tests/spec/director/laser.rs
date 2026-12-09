@@ -4,6 +4,7 @@ use super::{
 use pacha_core::director::{
     Attitude, Cue, CueKind, CueMood, Director, DirectorSettings, Field, Gesture, Life, Scene,
 };
+use pacha_core::js;
 use pacha_core::yarn::Floor;
 use serde_json::{Value, json};
 
@@ -578,7 +579,7 @@ fn sometimes_the_pounce_is_higher() {
     }
     assert!(peaks.len() >= 30, "{} pounces", peaks.len());
     peaks.truncate(30);
-    let ordinary = peaks.iter().copied().fold(f64::INFINITY, f64::min);
+    let ordinary = peaks.iter().copied().fold(f64::INFINITY, js::min);
     let high = peaks.iter().filter(|peak| **peak >= ordinary * 1.7).count();
     let mut distinct: Vec<f64> = Vec::new();
     for peak in &peaks {

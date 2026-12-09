@@ -122,6 +122,25 @@ impl Motion {
         self.floor(x).map_or(0.0, |floor| floor.top)
     }
 
+    pub(super) fn hold(
+        &mut self,
+        x: f64,
+        from_y: f64,
+        to_y: f64,
+        at: f64,
+        end_at: f64,
+        phase: Phase,
+    ) {
+        self.from = x;
+        self.to = x;
+        self.from_y = from_y;
+        self.to_y = to_y;
+        self.peak = 0.0;
+        self.start_at = at;
+        self.end_at = end_at;
+        self.phase = phase;
+    }
+
     fn step(&self, here: f64, y: f64, target: f64) -> Option<Step> {
         let right = target > here;
         let mut edges: Vec<Step> = self
@@ -351,14 +370,7 @@ impl Director {
         let Some(motion) = self.motion_mut() else {
             return;
         };
-        motion.from = here;
-        motion.to = here;
-        motion.from_y = y;
-        motion.to_y = y;
-        motion.peak = 0.0;
-        motion.start_at = at;
-        motion.end_at = at;
-        motion.phase = Phase::Idle;
+        motion.hold(here, y, y, at, at, Phase::Idle);
         self.emit(CatCommand::Move {
             x: here,
             y: round_half_up(y),
