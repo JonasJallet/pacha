@@ -61,6 +61,19 @@ impl Place {
 
     #[expect(
         clippy::panic,
+        reason = "a JavaScript side that moves before its deadline ends the run with what it takes to replay it"
+    )]
+    pub(crate) fn moved_early(self, step: &Value, deadline: f64) -> ! {
+        panic!(
+            "the JavaScript {} moved before its deadline {deadline} in {}\n  step: {step}\n  replay: {}",
+            self.what,
+            self.whereabouts(),
+            replay_hint(self.name, self.run, self.sequence)
+        )
+    }
+
+    #[expect(
+        clippy::panic,
         reason = "a duel that keeps asking to wake up ends the run with what it takes to replay it"
     )]
     pub(crate) fn stuck(self, step: &Value, wakeups: usize, target: &dyn Display) -> ! {

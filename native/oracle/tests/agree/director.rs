@@ -3,6 +3,7 @@ mod reading;
 
 use crate::place::{Counts, Place};
 use crate::scenes::{Act, Mode, Opening, Stage, draw_offset, draw_opening, draw_round};
+use crate::track::{Track, commands};
 use floors::FLOORS;
 use pacha_core::director::{Director, DirectorSettings, Gesture, Scene};
 use pacha_core::engine::{Mood, SessionState};
@@ -62,6 +63,13 @@ globalThis.__direct = (() => {
 })();
 ";
 
+const TELL: &str = r"
+globalThis.__tell = {
+    sound: effect => director.soundFor(__revive(effect)),
+    settings: settings => new director.Director({settings: __revive(settings)})._settings,
+};
+";
+
 struct Duel {
     place: Place,
     js: Js,
@@ -69,14 +77,21 @@ struct Duel {
     javascript: Value,
     counts: Counts,
     reading: Reading,
+    track: Track,
 }
 
 impl Duel {
     fn start(place: Place, opening: &Opening) -> Duel {
         let js = Js::new();
-        if let Err(message) = js.eval(DRIVER) {
+        if let Err(message) = js.eval(DRIVER).and_then(|_| js.eval(TELL)) {
             place.threw(&json!({"call": "driver"}), &message);
         }
+        let told = tell(
+            &js,
+            place,
+            "__tell.settings",
+            &Value::Object(opening.settings.clone()),
+        );
         let shown = json!({"call": "start", "seed": opening.seed, "safe": opening.safe});
         let arguments = [
             Value::Object(opening.settings.clone()),
@@ -102,7 +117,8 @@ impl Duel {
             director,
             javascript,
             counts: Counts::default(),
-            reading: Reading::new(opening),
+            reading: Reading::new(opening, &told),
+            track: Track::default(),
         }
     }
 
@@ -125,13 +141,28 @@ impl Duel {
         if let Some(path) = difference(&javascript, &rust) {
             place.differ(&shown, &path);
         }
+        let told = match act {
+            Act::Bubble(_, effect) => tell(&self.js, place, "__tell.sound", effect),
+            Act::Configure(settings) => tell(
+                &self.js,
+                place,
+                "__tell.settings",
+                &Value::Object(settings.clone()),
+            ),
+            _ => Value::Null,
+        };
         let before = std::mem::replace(&mut self.javascript, javascript);
+        let track = self.track.clone();
+        self.track.observe(at, act, &self.javascript);
         let seen = Seen {
             at,
             act,
             moment,
             before: &before,
             after: &self.javascript,
+            track: &track,
+            then: &self.track,
+            told: &told,
         };
         self.reading.read(&mut self.counts, &seen);
     }
@@ -140,7 +171,7 @@ impl Duel {
         self.javascript.get("deadline").and_then(Value::as_f64)
     }
 
-    fn advance(&mut self, draw: &mut Draw, stage: &mut Stage, from: f64, target: f64) -> f64 {
+    fn advance(&mut self, draw: &mut Draw, from: f64, target: f64) -> f64 {
         let mut at = from;
         let mut wakeups = 0;
         while let Some(deadline) = self.deadline().filter(|deadline| *deadline <= target) {
@@ -151,19 +182,27 @@ impl Duel {
             if draw.chance(EARLY) && deadline - 0.5 > at {
                 at = deadline - 0.5;
                 self.step(at, &Act::Tick, Moment::Early);
-                stage.observe(at, &Act::Tick, &self.javascript);
+                if commands(&self.javascript).next().is_some() || self.deadline() != Some(deadline)
+                {
+                    self.place.moved_early(&Act::Tick.javascript(at), deadline);
+                }
             }
             let offset = draw_offset(draw);
             at = js::max(at, deadline + offset);
             self.step(at, &Act::Tick, Moment::Wakeup(offset));
-            stage.observe(at, &Act::Tick, &self.javascript);
             wakeups += 1;
         }
         at = js::max(at, target);
         self.call(at, &Act::Tick);
-        stage.observe(at, &Act::Tick, &self.javascript);
         at
     }
+}
+
+fn tell(js: &Js, place: Place, path: &str, argument: &Value) -> Value {
+    js.call(path, std::slice::from_ref(argument))
+        .unwrap_or_else(|message| {
+            place.threw(&json!({"call": path, "argument": argument}), &message)
+        })
 }
 
 fn observe(director: &mut Director) -> Value {
@@ -184,11 +223,10 @@ fn play(mut duel: Duel, draw: &mut Draw, opening: &Opening) -> Counts {
     let mut at = T0;
     for round in 0..ROUNDS {
         duel.place.round = round;
-        let (gap, acts) = draw_round(draw, opening, &mut stage);
-        at = duel.advance(draw, &mut stage, at, at + gap);
+        let (gap, acts) = draw_round(draw, opening, &mut stage, &duel.track);
+        at = duel.advance(draw, at, at + gap);
         for act in &acts {
             duel.call(at, act);
-            stage.observe(at, act, &duel.javascript);
         }
     }
     for _ in 0..stage.waited {

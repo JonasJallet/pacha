@@ -1,6 +1,7 @@
 mod field;
 mod pointer;
 
+use crate::track::Track;
 use field::draw_field;
 use pacha_core::director::{
     Cue, CueKind, CueMood, Director, DirectorSettings, Field, Gesture, Scene,
@@ -8,7 +9,7 @@ use pacha_core::director::{
 use pacha_core::engine::{Mood, SessionState};
 use pacha_core::js;
 use pacha_oracle::{Draw, revivable};
-use pointer::{Dot, draw_pointer};
+use pointer::draw_pointer;
 use serde_json::{Map, Value, json};
 
 const STATES: &[SessionState] = &[
@@ -75,11 +76,17 @@ const YARN_AWAKES: &[f64] = &[180_000.0, 20_000.0, 5_000.0];
 
 const SWITCH: u32 = 10;
 
-const CLIMBING: u32 = 50;
+const CLIMBING: u32 = 80;
+
+const CLINGING: u32 = 80;
+
+const CLING_MS: u32 = 300;
 
 const PURRING: u32 = 50;
 
-const PRELUDE: u32 = 25;
+const PRELUDE: u32 = 50;
+
+const PRELUDE_PET: u32 = 75;
 
 const DROP: u32 = 50;
 
@@ -87,9 +94,29 @@ const ALOFT: u32 = 50;
 
 const JUST: u32 = 15;
 
+const RUSH: u32 = 50;
+
 const BEFORE: &[f64] = &[0.25, 0.5, 1.0, 2.0];
 
-const DOZE: u32 = 10;
+const DOZE: u32 = 40;
+
+const JOYFUL: u32 = 30;
+
+const HOVER: u32 = 10;
+
+const ROUSE: u32 = 30;
+
+const LANDING: u32 = 50;
+
+const LANDING_GAP_MS: u32 = 240;
+
+const PATIENT_MS: u32 = 8_000;
+
+const PATIENT_SPREAD_MS: u32 = 4_000;
+
+const PATIENCE: u32 = 30;
+
+const JOYS: &[(&str, CueMood)] = &[("happy", CueMood::Happy), ("party", CueMood::Party)];
 
 const OFFSETS: &[f64] = &[0.5, 1999.5, 2000.0, 2000.5, 2001.0, 0.25];
 
@@ -120,74 +147,18 @@ pub(crate) struct Drawn {
 }
 
 #[derive(Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is a separate fact the draw reads from the last observation"
-)]
 pub(crate) struct Stage {
     bubble_id: u64,
-    laser: bool,
-    yarning: bool,
-    landing: bool,
-    carried: bool,
     opened: bool,
-    field: Option<Field>,
-    dot: Option<Dot>,
-    purring: bool,
-    watching: bool,
-    wall: bool,
-    crouching: bool,
-    viewed: bool,
-    cat: Option<f64>,
-    deadline: Option<f64>,
-    now: f64,
-    aloft: f64,
+    high: bool,
     pub(crate) waited: u32,
 }
 
-impl Stage {
-    pub(crate) fn observe(&mut self, at: f64, act: &Act, observation: &Value) {
-        self.now = at;
-        self.viewed |= matches!(act, Act::View(_));
-        for command in commands(observation) {
-            match command.get("type").and_then(Value::as_str) {
-                Some("leap") => {
-                    let seconds = command.get("seconds").and_then(Value::as_f64);
-                    self.aloft = at + seconds.unwrap_or(0.0) * 1000.0;
-                    self.cat = command.get("x").and_then(Value::as_f64);
-                }
-                Some("move") => self.cat = command.get("x").and_then(Value::as_f64),
-                Some("pose") => {
-                    self.crouching = command.get("name").and_then(Value::as_str) == Some("crouch");
-                }
-                Some("wall") => self.wall = command.get("side").is_some_and(|side| !side.is_null()),
-                Some("playing") => {
-                    self.laser = true;
-                    self.field = act.field().cloned();
-                }
-                Some("yarnPlaying") => self.field = act.field().cloned(),
-                Some("played") => {
-                    self.laser = false;
-                    self.wall = false;
-                }
-                _ => {}
-            }
-        }
-        self.yarning = observation.get("yarning").and_then(Value::as_bool) == Some(true);
-        let attitude = observation.get("attitude").and_then(Value::as_str);
-        self.landing = attitude == Some("landed");
-        self.purring = matches!(attitude, Some("purr" | "purrAsleep"));
-        self.watching = attitude == Some("watch");
-        self.deadline = observation.get("deadline").and_then(Value::as_f64);
-    }
-}
-
-pub(crate) fn commands(observation: &Value) -> impl Iterator<Item = &Value> {
-    observation
-        .get("commands")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+struct Round<'a> {
+    stage: &'a mut Stage,
+    track: &'a Track,
+    carried: bool,
+    landing: bool,
 }
 
 pub(crate) enum Act {
@@ -220,7 +191,7 @@ impl Act {
             Act::Tick => json!({"call": "tick"}),
         };
         if let Some(object) = act.as_object_mut() {
-            object.insert("at".to_owned(), json!(at));
+            object.insert("at".to_owned(), revivable(at));
         }
         act
     }
@@ -324,52 +295,98 @@ fn draw_settings(draw: &mut Draw) -> Map<String, Value> {
     settings
 }
 
-pub(crate) fn draw_round(draw: &mut Draw, opening: &Opening, stage: &mut Stage) -> (f64, Vec<Act>) {
-    if opening.mode == Mode::Yarn && stage.yarning && stage.aloft > stage.now && draw.chance(ALOFT)
-    {
-        return (
-            (stage.aloft - stage.now) / 2.0,
-            vec![draw_stop(draw, stage)],
-        );
+pub(crate) fn draw_round(
+    draw: &mut Draw,
+    opening: &Opening,
+    stage: &mut Stage,
+    track: &Track,
+) -> (f64, Vec<Act>) {
+    let mut round = Round {
+        stage,
+        track,
+        carried: track.carried(),
+        landing: track.attitude() == Some("landed"),
+    };
+    let round = &mut round;
+    let now = track.now();
+    if opening.mode == Mode::Yarn && track.yarning() && track.aloft() > now && draw.chance(ALOFT) {
+        return ((track.aloft() - now) / 2.0, vec![draw_stop(draw, round)]);
     }
-    let before = stage
-        .deadline
-        .map(|deadline| deadline - stage.now - *draw.pick(BEFORE))
+    let before = track
+        .deadline()
+        .map(|deadline| deadline - now - *draw.pick(BEFORE))
         .filter(|gap| *gap > 0.0);
+    let purring = matches!(track.attitude(), Some("purr" | "purrAsleep"));
     let gap = match before {
-        Some(gap) if draw.chance(JUST) => gap,
-        _ if opening.mode == Mode::Life && stage.purring && draw.chance(PURRING) => {
+        Some(gap) if draw.chance(if at_an_edge(track) { RUSH } else { JUST }) => gap,
+        _ if opening.mode == Mode::Life && purring && draw.chance(PURRING) => {
             f64::from(1 + draw.below(1_400))
         }
-        _ if stage.wall && draw.chance(CLIMBING) => f64::from(1 + draw.below(350)),
+        _ if opening.mode == Mode::Life
+            && track.attitude() == Some("landed")
+            && draw.chance(LANDING) =>
+        {
+            f64::from(1 + draw.below(LANDING_GAP_MS))
+        }
+        _ if track.wall() && draw.chance(CLIMBING) => {
+            let after = track
+                .deadline()
+                .map(|deadline| deadline - now)
+                .filter(|after| *after > 0.0);
+            match after {
+                Some(after) if draw.chance(CLINGING) => after + f64::from(1 + draw.below(CLING_MS)),
+                _ => f64::from(1 + draw.below(350)),
+            }
+        }
+        _ if track.laser().is_some()
+            && track.pose() == Some("curious")
+            && draw.chance(PATIENCE) =>
+        {
+            f64::from(PATIENT_MS + draw.below(PATIENT_SPREAD_MS))
+        }
         _ => draw_gap(draw, opening.mode),
     };
     let mut acts = Vec::new();
-    let first = !stage.opened;
-    stage.opened = true;
+    let first = !round.stage.opened;
+    round.stage.opened = true;
+    let laser = track.laser().is_some();
     match opening.mode {
-        Mode::Life => draw_life(draw, stage, &mut acts),
+        Mode::Life => draw_life(draw, round, &mut acts),
         Mode::Laser => {
             if first {
                 acts.push(Act::View(draw_scene(draw, 0)));
             }
-            if !stage.laser {
-                restart(draw, stage, &mut acts, Mode::Laser);
+            if !laser {
+                restart(draw, round, &mut acts, Mode::Laser);
             }
-            draw_laser(draw, stage, &mut acts);
+            draw_laser(draw, round, &mut acts);
         }
-        Mode::Yarn if stage.laser && !stage.yarning => draw_laser(draw, stage, &mut acts),
+        Mode::Yarn if laser && !track.yarning() => {
+            restart(draw, round, &mut acts, Mode::Yarn);
+            draw_laser(draw, round, &mut acts);
+        }
         Mode::Yarn => {
             if first {
                 acts.push(Act::View(draw_scene(draw, 0)));
             }
-            if !stage.yarning {
-                restart(draw, stage, &mut acts, Mode::Yarn);
+            if !track.yarning() {
+                restart(draw, round, &mut acts, Mode::Yarn);
             }
-            draw_yarn(draw, stage, &mut acts);
+            draw_yarn(draw, round, &mut acts);
         }
     }
     (gap, acts)
+}
+
+#[expect(
+    clippy::float_cmp,
+    reason = "a run to the side of the game targets its bound exactly"
+)]
+fn at_an_edge(track: &Track) -> bool {
+    track
+        .laser()
+        .zip(track.cat())
+        .is_some_and(|(game, cat)| cat == game.field.min || cat == game.field.max)
 }
 
 fn draw_gap(draw: &mut Draw, mode: Mode) -> f64 {
@@ -397,70 +414,90 @@ pub(crate) fn draw_offset(draw: &mut Draw) -> f64 {
     }
 }
 
-fn restart(draw: &mut Draw, stage: &mut Stage, acts: &mut Vec<Act>, mode: Mode) {
-    if stage.carried {
-        acts.push(carry(stage));
+fn restart(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>, mode: Mode) {
+    if round.carried {
+        acts.push(carry(round));
     } else if mode == Mode::Laser && !draw.chance(SWITCH) {
-        play_on(draw, stage, acts);
+        play_on(draw, round, acts);
     } else {
         acts.push(Act::Yarn(true, Some(draw_field(draw))));
     }
 }
 
-fn play_on(draw: &mut Draw, stage: &mut Stage, acts: &mut Vec<Act>) {
-    if stage.landing {
-        stage.waited = stage.waited.saturating_add(1);
+fn play_on(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>) {
+    if round.landing {
+        round.stage.waited = round.stage.waited.saturating_add(1);
     } else {
         acts.push(Act::Play(true, Some(draw_field(draw))));
     }
 }
 
-fn carry(stage: &mut Stage) -> Act {
-    if stage.carried {
-        stage.carried = false;
-        stage.landing = true;
-        Act::Carry(false)
-    } else {
-        stage.carried = true;
-        Act::Carry(true)
-    }
+fn carry(round: &mut Round) -> Act {
+    round.carried = !round.carried;
+    round.landing |= !round.carried;
+    Act::Carry(round.carried)
 }
 
-fn draw_life(draw: &mut Draw, stage: &mut Stage, acts: &mut Vec<Act>) {
-    if stage.carried && !stage.viewed && draw.chance(DROP) {
-        acts.push(carry(stage));
+fn draw_life(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>) {
+    let viewed = round.track.viewed();
+    if round.carried && !viewed && draw.chance(DROP) {
+        acts.push(carry(round));
         return;
     }
-    if !stage.viewed && !stage.carried && draw.chance(PRELUDE) {
-        if draw.chance(50) {
+    if !viewed && !round.carried && draw.chance(PRELUDE) {
+        if draw.chance(PRELUDE_PET) {
             acts.push(Act::Gesture(Some(Gesture::Pet), "pet"));
         } else {
-            acts.push(carry(stage));
+            acts.push(carry(round));
         }
         return;
     }
-    if stage.watching && draw.chance(DOZE) {
+    if round.track.attitude() == Some("watch")
+        && round.track.scene().is_some_and(asleep)
+        && draw.chance(DOZE)
+    {
         let mut settings = draw_settings(draw);
         settings.insert("dozeMs".to_owned(), json!(0));
         acts.push(Act::Configure(settings));
         return;
     }
+    if round.track.attitude() == Some("purrAsleep") && draw.chance(ROUSE) {
+        acts.push(Act::View(Scene {
+            sessions: vec![SessionState::Busy],
+            badge: false,
+            mood: Mood::Calm,
+            sick: false,
+        }));
+        return;
+    }
+    if matches!(round.track.attitude(), Some("purr" | "purrAsleep")) && draw.chance(JOYFUL) {
+        acts.push(draw_bubble(draw, round.stage, JOYS));
+        return;
+    }
+    if matches!(
+        round.track.attitude(),
+        Some("watch" | "sleep" | "waiting" | "pleased")
+    ) && draw.chance(HOVER)
+    {
+        acts.push(Act::Gesture(Some(Gesture::Hover), "hover"));
+        return;
+    }
     match draw.below(100) {
         0..=29 => acts.push(Act::View(draw_scene(draw, 5))),
-        30..=49 => acts.push(draw_bubble(draw, stage)),
-        50..=61 => acts.push(draw_bubble_gone(draw, stage)),
+        30..=49 => acts.push(draw_bubble(draw, round.stage, CUE_MOODS)),
+        50..=61 => acts.push(draw_bubble_gone(draw, round.stage)),
         62..=76 => {
             let (gesture, name) = *draw.pick(GESTURES);
             acts.push(Act::Gesture(gesture, name));
         }
         77..=79 => acts.push(Act::Gesture(None, UNKNOWN_GESTURE)),
         80..=87 => acts.push(Act::Configure(draw_settings(draw))),
-        88..=94 => acts.push(carry(stage)),
+        88..=94 => acts.push(carry(round)),
         _ => {
             let on = draw.chance(70);
             if draw.chance(50) {
                 if on {
-                    play_on(draw, stage, acts);
+                    play_on(draw, round, acts);
                 } else {
                     acts.push(Act::Play(false, None));
                 }
@@ -472,40 +509,50 @@ fn draw_life(draw: &mut Draw, stage: &mut Stage, acts: &mut Vec<Act>) {
     }
 }
 
-fn draw_laser(draw: &mut Draw, stage: &mut Stage, acts: &mut Vec<Act>) {
+fn asleep(scene: &Scene) -> bool {
+    let active = |state: &SessionState| {
+        matches!(
+            state,
+            SessionState::Busy | SessionState::Permission | SessionState::Question
+        )
+    };
+    !scene.sick && !scene.badge && !scene.sessions.iter().any(active)
+}
+
+fn draw_laser(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>) {
     match draw.below(100) {
-        0..=74 => acts.push(draw_pointer(draw, stage)),
+        0..=74 => acts.push(draw_pointer(draw, round)),
         75..=77 => acts.push(Act::Play(false, None)),
-        78..=80 => acts.push(draw_bubble(draw, stage)),
+        78..=80 => acts.push(draw_bubble(draw, round.stage, CUE_MOODS)),
         81..=85 => acts.push(Act::View(draw_scene(draw, 20))),
-        86 | 87 => acts.push(carry(stage)),
+        86 | 87 => acts.push(carry(round)),
         88..=90 => acts.push(draw_gesture(draw)),
         91 => acts.push(Act::Yarn(false, None)),
         _ => {}
     }
 }
 
-fn draw_yarn(draw: &mut Draw, stage: &mut Stage, acts: &mut Vec<Act>) {
+fn draw_yarn(draw: &mut Draw, round: &mut Round, acts: &mut Vec<Act>) {
     match draw.below(100) {
         64..=66 => acts.push(Act::Yarn(false, None)),
         67 | 68 => acts.push(Act::Play(false, None)),
-        69..=71 => play_on(draw, stage, acts),
-        72..=76 => acts.push(draw_pointer(draw, stage)),
-        77..=80 => acts.push(draw_bubble(draw, stage)),
-        81..=84 => acts.push(draw_bubble_gone(draw, stage)),
+        69..=71 => play_on(draw, round, acts),
+        72..=76 => acts.push(draw_pointer(draw, round)),
+        77..=80 => acts.push(draw_bubble(draw, round.stage, CUE_MOODS)),
+        81..=84 => acts.push(draw_bubble_gone(draw, round.stage)),
         85..=89 => acts.push(Act::View(draw_scene(draw, 5))),
-        90..=92 => acts.push(carry(stage)),
+        90..=92 => acts.push(carry(round)),
         93..=95 => acts.push(draw_gesture(draw)),
         96..=99 => acts.push(Act::Configure(draw_settings(draw))),
         _ => {}
     }
 }
 
-fn draw_stop(draw: &mut Draw, stage: &mut Stage) -> Act {
+fn draw_stop(draw: &mut Draw, round: &mut Round) -> Act {
     match draw.below(4) {
         0 => Act::Yarn(false, None),
-        1 => draw_bubble(draw, stage),
-        2 => carry(stage),
+        1 => draw_bubble(draw, round.stage, CUE_MOODS),
+        2 => carry(round),
         _ => Act::View(Scene {
             sick: true,
             ..draw_scene(draw, 0)
@@ -532,7 +579,7 @@ fn draw_scene(draw: &mut Draw, sick: u32) -> Scene {
     }
 }
 
-fn draw_bubble(draw: &mut Draw, stage: &mut Stage) -> Act {
+fn draw_bubble(draw: &mut Draw, stage: &mut Stage, moods: &[(&'static str, CueMood)]) -> Act {
     stage.bubble_id = stage.bubble_id.saturating_add(1);
     let id = stage.bubble_id;
     let (kind_name, kind) = if draw.chance(80) {
@@ -541,7 +588,7 @@ fn draw_bubble(draw: &mut Draw, stage: &mut Stage) -> Act {
         (*draw.pick(OTHER_KINDS), CueKind::Other)
     };
     let (mood_name, mood) = if draw.chance(85) {
-        *draw.pick(CUE_MOODS)
+        *draw.pick(moods)
     } else {
         (*draw.pick(OTHER_MOODS), CueMood::Other)
     };

@@ -21,7 +21,7 @@ const POINTS: YarnPoints = YarnPoints {
     belly: [-70.0, 0.0],
 };
 
-const LEDGE: u32 = 35;
+const LEDGE: u32 = 50;
 
 const STAIRS: u32 = 20;
 
@@ -45,7 +45,7 @@ pub(super) const LEDGE_WIDTH: f64 = 100.0;
 
 const LEDGE_RISE: f64 = 400.0;
 
-const LEDGE_HEIGHT: f64 = 600.0;
+const LEDGE_HEIGHTS: &[f64] = &[600.0, 150.0];
 
 const BESIDE_LEDGE_HEIGHT: f64 = 800.0;
 
@@ -104,7 +104,7 @@ fn draw_screens(draw: &mut Draw, scale: f64) -> Vec<Floor> {
                 left,
                 right,
                 ground,
-                top: ground + LEDGE_HEIGHT,
+                top: ground + *draw.pick(LEDGE_HEIGHTS),
             };
             floors.insert(if left_side { 0 } else { floors.len() }, ledge);
         }
@@ -137,7 +137,7 @@ pub(super) fn draw_field(draw: &mut Draw) -> Drawn {
     let top = floors.first().map_or(0.0, |floor| floor.top);
     let given = draw.chance(75);
     if given && draw.chance(20) {
-        floors.reverse();
+        shuffle(draw, &mut floors);
     }
     let field = Field {
         x,
@@ -171,6 +171,14 @@ pub(super) fn draw_field(draw: &mut Draw) -> Drawn {
             field: None,
             javascript: json!("field"),
         },
+    }
+}
+
+fn shuffle(draw: &mut Draw, floors: &mut [Floor]) {
+    for last in (1..floors.len()).rev() {
+        let below = u32::try_from(last + 1).unwrap_or(u32::MAX);
+        let other = usize::try_from(draw.below(below)).unwrap_or(last);
+        floors.swap(last, other);
     }
 }
 

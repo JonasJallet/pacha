@@ -1,6 +1,7 @@
 use crate::place::Counts;
-use crate::scenes::{Act, Drawn, Opening, commands};
-use pacha_core::director::{Cue, DirectorSettings, Field, Gesture, Life, sound_for};
+use crate::scenes::{Act, Drawn, Opening};
+use crate::track::{Game, Track, commands, kind, name, number};
+use pacha_core::director::{Field, Gesture};
 use pacha_core::js;
 use serde_json::Value;
 
@@ -53,6 +54,9 @@ pub(super) struct Seen<'a> {
     pub(super) moment: Moment,
     pub(super) before: &'a Value,
     pub(super) after: &'a Value,
+    pub(super) track: &'a Track,
+    pub(super) then: &'a Track,
+    pub(super) told: &'a Value,
 }
 
 impl Seen<'_> {
@@ -80,44 +84,20 @@ impl Seen<'_> {
     }
 }
 
-struct Game {
-    laser: bool,
-    field: Field,
-    started_at: f64,
-}
-
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each flag is a separate fact read from the observations so far"
 )]
 pub(super) struct Reading {
-    settings: DirectorSettings,
+    rules: Rules,
     safe: bool,
-    viewed: bool,
-    carried: bool,
-    pose: Option<String>,
     right: bool,
-    wall: bool,
-    game: Option<Game>,
-    dot: Option<f64>,
     slid: bool,
     slid_in_game: bool,
     steps: Vec<f64>,
     hopes: u32,
     ball_until: Option<f64>,
     meow: Option<String>,
-}
-
-fn kind(command: &Value) -> &str {
-    command.get("type").and_then(Value::as_str).unwrap_or("")
-}
-
-fn name(command: &Value) -> &str {
-    command.get("name").and_then(Value::as_str).unwrap_or("")
-}
-
-fn number(command: &Value, key: &str) -> f64 {
-    command.get(key).and_then(Value::as_f64).unwrap_or(f64::NAN)
 }
 
 fn has(list: &[&Value], wanted: &str) -> bool {
@@ -127,6 +107,24 @@ fn has(list: &[&Value], wanted: &str) -> bool {
 fn named(list: &[&Value], wanted: &str, called: &str) -> bool {
     list.iter()
         .any(|command| kind(command) == wanted && name(command) == called)
+}
+
+struct Rules {
+    frozen: bool,
+    play_idle_stop_ms: f64,
+    play_max_ms: f64,
+    yarn_awake_ms: f64,
+}
+
+impl Rules {
+    fn read(settings: &Value) -> Rules {
+        Rules {
+            frozen: settings.get("life").and_then(Value::as_str) == Some("frozen"),
+            play_idle_stop_ms: number(settings, "playIdleStopMs"),
+            play_max_ms: number(settings, "playMaxMs"),
+            yarn_awake_ms: number(settings, "yarnAwakeMs"),
+        }
+    }
 }
 
 fn wall_side(command: &Value) -> Option<&str> {
@@ -145,6 +143,12 @@ fn step_leap(command: &Value, scale: f64) -> bool {
             || (seconds == STEP_DOWN_SECONDS && peak == js::round_half_up(STEP_DOWN_PEAK * scale)))
 }
 
+fn to_an_edge(list: &[&Value], field: &Field) -> bool {
+    list.iter().any(|command| {
+        kind(command) == "move" && [field.min, field.max].contains(&number(command, "x"))
+    })
+}
+
 fn near_an_edge(field: &Field, x: f64) -> bool {
     let zone = EDGE_ZONE * field.scale;
     let left = field
@@ -159,17 +163,11 @@ fn near_an_edge(field: &Field, x: f64) -> bool {
 }
 
 impl Reading {
-    pub(super) fn new(opening: &Opening) -> Reading {
+    pub(super) fn new(opening: &Opening, settings: &Value) -> Reading {
         Reading {
-            settings: DirectorSettings::read(&opening.settings),
+            rules: Rules::read(settings),
             safe: opening.safe,
-            viewed: false,
-            carried: false,
-            pose: None,
             right: false,
-            wall: false,
-            game: None,
-            dot: None,
             slid: false,
             slid_in_game: false,
             steps: Vec::new(),
@@ -179,51 +177,41 @@ impl Reading {
         }
     }
 
-    fn laser(&self) -> Option<&Game> {
-        self.game.as_ref().filter(|game| game.laser)
-    }
-
-    fn yarn(&self) -> Option<&Game> {
-        self.game.as_ref().filter(|game| !game.laser)
-    }
-
     pub(super) fn read(&mut self, counts: &mut Counts, seen: &Seen) {
         let list: Vec<&Value> = commands(seen.after).collect();
-        let wall = self.wall;
         self.attitudes(counts, seen);
         match seen.act {
             Act::Play(true, drawn) | Act::Yarn(true, drawn) => {
-                self.start(counts, seen, drawn.as_ref(), &list);
+                Self::start(counts, seen, drawn.as_ref(), &list);
             }
             Act::Pointer(x, _) => self.pointer(counts, seen, *x, &list),
-            Act::Carry(on) => self.carry(counts, seen, *on),
+            Act::Carry(on) => Self::carry(counts, seen, *on),
             Act::Gesture(gesture, _) => self.gesture(counts, seen, *gesture, &list),
-            Act::Bubble(cue, _) => self.bubble(counts, seen, cue, &list),
+            Act::Bubble(..) => self.bubble(counts, seen, &list),
             Act::Tick => self.tick(counts, seen, &list),
-            Act::Configure(settings) => {
+            Act::Configure(_) => {
                 counts.add("configure");
                 let after = seen.after.get("attitude").and_then(Value::as_str);
                 if seen.attitude_before().is_some() && seen.attitude_before() != after {
                     counts.add("configure changes the attitude");
                 }
-                self.settings = DirectorSettings::read(settings);
+                self.rules = Rules::read(seen.told);
             }
-            Act::View(_) => self.viewed = true,
+            Act::View(_) | Act::BubbleGone(_) => {}
             Act::Play(false, _) => {
                 if seen.yarning_before() {
                     counts.add("stop laser during yarn");
                 }
             }
             Act::Yarn(false, _) => {
-                if self.laser().is_some() {
+                if seen.track.laser().is_some() {
                     counts.add("stop yarn during laser");
                 }
             }
-            Act::BubbleGone(_) => {}
         }
-        self.stops(counts, &list);
+        Self::stops(counts, seen, &list);
         self.commands(counts, seen, &list);
-        self.numbers(counts, seen, wall);
+        Self::numbers(counts, seen);
     }
 
     fn attitudes(&self, counts: &mut Counts, seen: &Seen) {
@@ -246,7 +234,7 @@ impl Reading {
         }
     }
 
-    fn start(&self, counts: &mut Counts, seen: &Seen, drawn: Option<&Drawn>, list: &[&Value]) {
+    fn start(counts: &mut Counts, seen: &Seen, drawn: Option<&Drawn>, list: &[&Value]) {
         let field = drawn.and_then(|drawn| drawn.field.as_ref());
         if !field.is_some_and(Field::usable) {
             counts.add("unusable field");
@@ -255,11 +243,14 @@ impl Reading {
         let started = has(list, "playing") || has(list, "yarnPlaying");
         let Some(field) = field.filter(|_| started) else {
             counts.add("refused game");
-            if self.carried {
+            if seen.track.carried() {
                 counts.add("game refused while held");
             }
             if laser && seen.yarning_before() {
                 counts.add("laser refused during a yarn");
+            }
+            if !laser && seen.track.laser().is_some() {
+                counts.add("yarn refused during a laser");
             }
             return;
         };
@@ -285,6 +276,7 @@ impl Reading {
     }
 
     fn pointer(&mut self, counts: &mut Counts, seen: &Seen, x: Option<f64>, list: &[&Value]) {
+        let track = seen.track;
         let found = x.filter(|x| x.is_finite());
         if found.is_none() {
             counts.add("lost pointer");
@@ -292,11 +284,11 @@ impl Reading {
         if seen.yarning_before() {
             counts.add("pointer during a yarn");
         }
-        let Some(game) = self.laser() else {
+        let Some(game) = track.laser() else {
             return;
         };
         let scale = game.field.scale;
-        let pose = self.pose.as_deref();
+        let pose = track.pose();
         let posed = |called: &str| named(list, "pose", called);
         let halted = list
             .iter()
@@ -313,7 +305,7 @@ impl Reading {
                 Some("curious") if posed("stand") => counts.add("dot lost during a watch"),
                 _ => {}
             }
-            if self.wall && dropped {
+            if track.wall() && dropped {
                 counts.add("dot lost on the wall");
             }
         } else {
@@ -325,7 +317,9 @@ impl Reading {
                 Some("crouch") if halted && posed("curious") => {
                     counts.add("watch from a crouch");
                 }
-                Some("curious") if posed("stand") && !has(list, "wall") => {
+                Some("curious")
+                    if posed("stand") && !has(list, "wall") && !to_an_edge(list, &game.field) =>
+                {
                     counts.add("dot reachable during a watch");
                 }
                 _ => {}
@@ -344,7 +338,7 @@ impl Reading {
             if halted && halt_only && far {
                 counts.add("halt out of reach");
             }
-            if self.wall {
+            if track.wall() {
                 if has(list, "climb") && !has(list, "wall") {
                     counts.add("climb on the wall again");
                 }
@@ -360,13 +354,13 @@ impl Reading {
                 counts.add("step leap at once");
             }
         }
-        self.dot = found;
         self.hopes = 0;
     }
 
-    fn carry(&mut self, counts: &mut Counts, seen: &Seen, on: bool) {
+    fn carry(counts: &mut Counts, seen: &Seen, on: bool) {
+        let viewed = seen.track.viewed();
         if on {
-            if !self.viewed {
+            if !viewed {
                 counts.add("carry before any view");
             }
             match seen.attitude_before() {
@@ -375,13 +369,12 @@ impl Reading {
                 Some("purr" | "purrAsleep") => counts.add("carry during a purr"),
                 _ => {}
             }
-            if self.laser().is_some() {
+            if seen.track.laser().is_some() {
                 counts.add("carry during a laser game");
             }
-        } else if !self.viewed {
+        } else if !viewed {
             counts.add("drop before any view");
         }
-        self.carried = on;
     }
 
     fn gesture(&self, counts: &mut Counts, seen: &Seen, gesture: Option<Gesture>, list: &[&Value]) {
@@ -389,23 +382,29 @@ impl Reading {
             counts.add("unknown gesture");
             return;
         };
-        if self.carried {
+        if seen.track.carried() {
             counts.add("gesture while held");
+        }
+        if seen.track.laser().is_some() {
+            counts.add("gesture during a laser game");
+        }
+        if seen.yarning_before() {
+            counts.add("gesture during a yarn");
         }
         if seen.attitude_before() == Some("landed") {
             counts.add("gesture during the landing");
         }
-        if gesture == Gesture::Hover && self.settings.life == Life::Frozen && has(list, "play") {
+        if gesture == Gesture::Hover && self.rules.frozen && has(list, "play") {
             counts.add("hover with life frozen");
         }
     }
 
-    fn bubble(&self, counts: &mut Counts, seen: &Seen, cue: &Cue, list: &[&Value]) {
+    fn bubble(&self, counts: &mut Counts, seen: &Seen, list: &[&Value]) {
         let attitude = seen.attitude_before();
         if attitude == Some("landed") {
             counts.add("bubble during the landing");
         }
-        if self.carried {
+        if seen.track.carried() {
             counts.add("bubble while held");
         }
         if list.first().is_some_and(|command| kind(command) == "sound") {
@@ -418,16 +417,12 @@ impl Reading {
         let sounded = list
             .iter()
             .any(|command| kind(command) == "sound" && name(command) != "purr");
-        let expected = sound_for(cue.kind, cue.mood)
-            .and_then(|sound| serde_json::to_value(sound).ok())
-            .and_then(|sound| sound.as_str().map(str::to_owned));
-        if let Some(expected) = expected
+        if let Some(expected) = seen.told.as_str()
             && !self.safe
             && !sounded
         {
             counts.add("sound held by the gap");
-            if MEOWS.contains(&expected.as_str())
-                && self.meow.as_ref().is_some_and(|last| *last != expected)
+            if MEOWS.contains(&expected) && self.meow.as_ref().is_some_and(|last| last != expected)
             {
                 counts.add("meow gap across sounds");
             }
@@ -455,13 +450,16 @@ impl Reading {
         if has(list, "played") {
             counts.add("game end at a wakeup");
         }
-        if let Some(game) = self.yarn().filter(|_| seen.yarning_before()) {
+        if let Some(game) = seen.track.yarn().filter(|_| seen.yarning_before()) {
             self.yarn_tick(counts, seen, game, list);
         }
-        if let Some(game) = self.laser() {
+        if let Some(game) = seen.track.laser() {
             if self.slid
                 && named(list, "pose", "curious")
-                && self.dot.is_some_and(|x| near_an_edge(&game.field, x))
+                && seen
+                    .track
+                    .dot()
+                    .is_some_and(|dot| near_an_edge(&game.field, dot.x))
             {
                 counts.add("watch after a slide");
             }
@@ -477,11 +475,11 @@ impl Reading {
 
     fn yarn_tick(&self, counts: &mut Counts, seen: &Seen, game: &Game, list: &[&Value]) {
         let elapsed = seen.at - game.started_at;
-        let laser_end = js::min(self.settings.play_idle_stop_ms, self.settings.play_max_ms);
+        let laser_end = js::min(self.rules.play_idle_stop_ms, self.rules.play_max_ms);
         if elapsed >= laser_end {
             counts.add("wakeup during a yarn past the laser limits");
         }
-        if elapsed >= self.settings.yarn_awake_ms && has(list, "move") {
+        if elapsed >= self.rules.yarn_awake_ms && named(list, "play", "walk") && has(list, "move") {
             counts.add("walk to the nap");
         }
         let turned = list.iter().all(|command| {
@@ -498,7 +496,7 @@ impl Reading {
         }
     }
 
-    fn stops(&self, counts: &mut Counts, list: &[&Value]) {
+    fn stops(counts: &mut Counts, seen: &Seen, list: &[&Value]) {
         for window in list.windows(2) {
             let &[first, second] = window else {
                 continue;
@@ -508,7 +506,7 @@ impl Reading {
             }
             match kind(second) {
                 "yarnPlayed" => counts.add("yarn stopped in mid-air"),
-                "played" if self.wall => counts.add("laser stopped on the wall"),
+                "played" if seen.track.wall() => counts.add("laser stopped on the wall"),
                 "played" => counts.add("laser stopped in mid-air"),
                 _ => {}
             }
@@ -517,6 +515,7 @@ impl Reading {
 
     fn commands(&mut self, counts: &mut Counts, seen: &Seen, list: &[&Value]) {
         let served = has(list, "yarnPlaying");
+        let mut game = seen.track.running();
         let mut pounced = false;
         for &command in list {
             let kind = kind(command);
@@ -527,7 +526,7 @@ impl Reading {
                 self.steps.clear();
             }
             match kind {
-                "pose" => self.pose(counts, command),
+                "pose" => Self::pose(counts, command, game),
                 "face" => self.right = command.get("right").and_then(Value::as_bool) == Some(true),
                 "wall" => {
                     let side = wall_side(command);
@@ -537,11 +536,10 @@ impl Reading {
                             counts.add("climb again after a slide");
                         }
                     }
-                    self.wall = side.is_some();
                 }
                 "play" => pounced = name(command) == "pounce",
                 "leap" => {
-                    self.leap(counts, command, pounced);
+                    self.leap(counts, command, game, pounced);
                     pounced = false;
                 }
                 "ball" => self.ball(counts, command, seen.at, served),
@@ -549,39 +547,33 @@ impl Reading {
                     self.meow = Some(name(command).to_owned());
                 }
                 "playing" | "yarnPlaying" => {
-                    self.game = seen.act.field().map(|field| Game {
-                        laser: kind == "playing",
-                        field: field.clone(),
-                        started_at: seen.at,
-                    });
-                    self.dot = None;
+                    game = seen.then.running();
                     self.slid = false;
                     self.slid_in_game = false;
                     self.steps.clear();
                     self.hopes = 0;
                 }
-                "played" | "yarnPlayed" => self.game = None,
+                "played" | "yarnPlayed" => game = seen.then.running(),
                 _ => {}
             }
         }
     }
 
-    fn pose(&mut self, counts: &mut Counts, command: &Value) {
+    fn pose(counts: &mut Counts, command: &Value, game: Option<&Game>) {
         let called = name(command);
         if matches!(called, "sitPlay" | "belly" | "curious") {
             counts.add(&format!("pose {called}"));
         }
         if called == "stand"
             && number(command, "seconds") == YARN_WATCH_END_SECONDS
-            && self.yarn().is_some()
+            && game.is_some_and(|game| !game.laser)
         {
             counts.add("yarn bout after a watch");
         }
-        self.pose = Some(called.to_owned());
     }
 
-    fn leap(&mut self, counts: &mut Counts, command: &Value, pounced: bool) {
-        let Some(game) = &self.game else {
+    fn leap(&mut self, counts: &mut Counts, command: &Value, game: Option<&Game>, pounced: bool) {
+        let Some(game) = game else {
             return;
         };
         let scale = game.field.scale;
@@ -639,11 +631,11 @@ impl Reading {
         }
     }
 
-    fn numbers(&self, counts: &mut Counts, seen: &Seen, wall: bool) {
+    fn numbers(counts: &mut Counts, seen: &Seen) {
         let (before, after) = seen.catches();
         if after > before {
             counts.add("catch");
-            if wall || self.wall {
+            if seen.track.wall() || seen.then.wall() {
                 counts.add("catch on the wall");
             }
         }

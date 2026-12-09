@@ -7,6 +7,7 @@ mod scenes;
 mod settings;
 mod steps;
 mod text;
+mod track;
 mod yarn;
 
 use pacha_oracle::{Js, Run, agree_run, case_seed, difference, guarded, replay_hint, same};
