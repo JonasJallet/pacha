@@ -99,6 +99,48 @@ pub fn round_half_up(x: f64) -> f64 {
     }
 }
 
+pub fn max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a > b {
+        a
+    } else if b > a {
+        b
+    } else if a.is_sign_positive() {
+        a
+    } else {
+        b
+    }
+}
+
+pub fn min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a < b {
+        a
+    } else if b < a {
+        b
+    } else if a.is_sign_negative() {
+        a
+    } else {
+        b
+    }
+}
+
+pub fn sign(x: f64) -> f64 {
+    if x.is_nan() || x == 0.0 {
+        x
+    } else if x > 0.0 {
+        1.0
+    } else {
+        -1.0
+    }
+}
+
+pub fn clamp(value: f64, low: f64, high: f64) -> f64 {
+    max(low, min(value, high))
+}
+
 fn shortest_digits(x: f64) -> String {
     let shortest = format!("{x:e}");
     let (mantissa, _) = shortest.split_once('e').unwrap_or((&shortest, ""));
@@ -605,5 +647,40 @@ mod tests {
             serde_json::to_string(&probe).unwrap(),
             r#"{"whole":144,"half":1.5,"zero":0,"none":null}"#
         );
+    }
+
+    #[test]
+    fn max_and_min_follow_javascript_on_nan_and_signed_zeros() {
+        assert!(max(f64::NAN, 1.0).is_nan());
+        assert!(max(1.0, f64::NAN).is_nan());
+        assert!(min(f64::NAN, 1.0).is_nan());
+        assert!(max(0.0, -0.0).is_sign_positive());
+        assert!(max(-0.0, 0.0).is_sign_positive());
+        assert!(max(-0.0, -0.0).is_sign_negative());
+        assert!(min(0.0, -0.0).is_sign_negative());
+        assert!(min(-0.0, 0.0).is_sign_negative());
+        assert_eq!(max(2.0, f64::INFINITY), f64::INFINITY);
+        assert_eq!(min(-3.0, 2.0), -3.0);
+        assert_eq!(round_half_up(-1001.5), -1001.0);
+        assert!(round_half_up(-0.4).is_sign_negative());
+    }
+
+    #[test]
+    fn sign_keeps_the_zeros_and_nan() {
+        assert_eq!(sign(-3.5), -1.0);
+        assert_eq!(sign(1e-300), 1.0);
+        assert_eq!(sign(f64::NEG_INFINITY), -1.0);
+        assert!(sign(0.0) == 0.0 && sign(0.0).is_sign_positive());
+        assert!(sign(-0.0) == 0.0 && sign(-0.0).is_sign_negative());
+        assert!(sign(f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn clamp_lets_the_low_bound_win() {
+        assert_eq!(clamp(5.0, 0.0, 10.0), 5.0);
+        assert_eq!(clamp(-5.0, 0.0, 10.0), 0.0);
+        assert_eq!(clamp(15.0, 10.0, 0.0), 10.0);
+        assert!(clamp(f64::NAN, 0.0, 1.0).is_nan());
+        assert!(clamp(-0.0, 0.0, 1.0).is_sign_positive());
     }
 }

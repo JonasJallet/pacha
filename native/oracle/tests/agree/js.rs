@@ -1,6 +1,20 @@
+use crate::place::Counts;
 use pacha_core::js;
-use pacha_oracle::{Draw, Js, agree, any_key, any_value};
+use pacha_oracle::{Draw, Js, agree, agree_strictly, any_key, any_value, revivable};
 use serde_json::json;
+
+const MATH: &str = r"
+globalThis.__math = (op, a, b, c) => {
+    const [x, y, z] = [a, b, c].map(__revive);
+    const value = op === 'max' ? Math.max(x, y) : op === 'min' ? Math.min(x, y)
+        : op === 'sign' ? Math.sign(x) : op === 'round' ? Math.round(x) : Math.max(y, Math.min(x, z));
+    return [String(value), Object.is(value, -0)];
+};
+";
+
+const OPERATIONS: &[&str] = &["max", "min", "sign", "round", "clamp"];
+
+const MARKS: &[f64] = &[f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
 
 const BLANKS: &[&str] = &[" ", "\t", "\n", "\r"];
 
@@ -472,6 +486,71 @@ fn values_become_strings_like_string() {
             json!(js::to_js_string(&value)),
         )
     });
+}
+
+fn math_number(draw: &mut Draw, halves: bool) -> f64 {
+    if halves && draw.chance(25) {
+        let whole = f64::from(draw.below(1_000_001));
+        let whole = if draw.chance(50) { -whole } else { whole };
+        return whole + *draw.pick(&[0.5, -0.5]);
+    }
+    match draw.below(100) {
+        0..=84 => draw.number(),
+        85..=94 => *draw.pick(&[0.0, -0.0]),
+        _ => *draw.pick(MARKS),
+    }
+}
+
+#[test]
+fn js_math_agrees() {
+    let js = Js::new();
+    js.eval(MATH).unwrap();
+    let mut counts = Counts::default();
+    if agree_strictly("js_math_agrees", 4101, 3_000, |draw| {
+        let op = *draw.pick(OPERATIONS);
+        let halves = op == "round";
+        let a = math_number(draw, halves);
+        let b = math_number(draw, halves);
+        let c = math_number(draw, halves);
+        let value = match op {
+            "max" => js::max(a, b),
+            "min" => js::min(a, b),
+            "sign" => js::sign(a),
+            "round" => js::round_half_up(a),
+            _ => js::clamp(a, b, c),
+        };
+        let negative = value == 0.0 && value.is_sign_negative();
+        if value.is_nan() {
+            counts.add("nan");
+        }
+        if negative {
+            counts.add("negative zero");
+        }
+        if halves && a.fract() != 0.0 && (a * 2.0).fract() == 0.0 {
+            counts.add("half");
+        }
+        if value.is_infinite() {
+            counts.add("infinite");
+        }
+        if value.is_finite() && value.abs() > 9_007_199_254_740_992.0 {
+            counts.add("beyond 2^53");
+        }
+        let input = [json!(op), revivable(a), revivable(b), revivable(c)];
+        (
+            json!(input),
+            js.call("__math", &input).unwrap(),
+            json!([js::number_to_string(value), negative]),
+        )
+    }) {
+        counts.report("js_math_agrees");
+        counts.check(&[
+            ("nan", 47),
+            ("negative zero", 153),
+            ("half", 100),
+            ("infinite", 38),
+            ("beyond 2^53", 107),
+        ]);
+    }
 }
 
 #[test]

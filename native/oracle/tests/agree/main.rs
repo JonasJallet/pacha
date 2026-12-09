@@ -5,6 +5,7 @@ mod reader;
 mod settings;
 mod steps;
 mod text;
+mod yarn;
 
 use pacha_oracle::{Js, Run, agree_run, case_seed, difference, guarded, replay_hint, same};
 use serde_json::{Value, json};
@@ -60,6 +61,16 @@ fn the_engine_module_is_loaded() {
     assert_eq!(
         Js::new().eval("typeof engine.Engine").unwrap(),
         json!("function")
+    );
+}
+
+#[test]
+fn the_director_and_yarn_modules_are_loaded() {
+    assert_eq!(
+        Js::new()
+            .eval("[typeof director.Director, typeof yarn.roll, typeof __revive]")
+            .unwrap(),
+        json!(["function", "function", "function"])
     );
 }
 

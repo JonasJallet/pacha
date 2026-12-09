@@ -8,11 +8,26 @@ import * as text from './core/text.js';
 import * as settings from './core/settings.js';
 import * as reader from './core/reader.js';
 import * as engine from './core/engine.js';
+import * as director from './core/director.js';
+import * as yarn from './core/yarn.js';
 
 globalThis.text = text;
 globalThis.settings = settings;
 globalThis.reader = reader;
 globalThis.engine = engine;
+globalThis.director = director;
+globalThis.yarn = yarn;
+
+const SPECIAL = {'$NaN': NaN, '$Infinity': Infinity, '$-Infinity': -Infinity};
+globalThis.__revive = value => {
+    if (typeof value === 'string' && Object.prototype.hasOwnProperty.call(SPECIAL, value))
+        return SPECIAL[value];
+    if (Array.isArray(value))
+        return value.map(globalThis.__revive);
+    if (value !== null && typeof value === 'object')
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, globalThis.__revive(item)]));
+    return value;
+};
 
 const tidy = (key, value) => {
     if (typeof value === 'string')
@@ -482,6 +497,18 @@ pub fn agree_strictly(
     let run = Run::from_environment(seed, cases);
     agree_run(name, run, true, case);
     run.covers(seed, cases)
+}
+
+pub fn revivable(x: f64) -> Value {
+    if x.is_nan() {
+        json!("$NaN")
+    } else if x.is_infinite() && x > 0.0 {
+        json!("$Infinity")
+    } else if x.is_infinite() {
+        json!("$-Infinity")
+    } else {
+        json!(x)
+    }
 }
 
 fn with_controls(draw: &mut Draw) -> String {
