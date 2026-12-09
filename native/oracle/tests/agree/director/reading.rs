@@ -1,10 +1,11 @@
 use crate::place::Counts;
-use crate::play::{EDGE_ZONE, FLEE};
+use crate::play::{EDGE_ZONE, FLEE, TOO_HIGH};
 use crate::scenes::{Act, Drawn, Opening};
 use crate::track::{Game, Track, commands, kind, name, number};
 use pacha_core::director::{Field, Gesture};
 use pacha_core::js;
 use serde_json::Value;
+use std::cmp::Ordering;
 
 const IDLE_MOVES: &[&str] = &[
     "blink",
@@ -145,10 +146,42 @@ fn step_leap(command: &Value, scale: f64) -> bool {
             || (seconds == STEP_DOWN_SECONDS && peak == js::round_half_up(STEP_DOWN_PEAK * scale)))
 }
 
-fn to_an_edge(list: &[&Value], field: &Field) -> bool {
-    list.iter().any(|command| {
-        kind(command) == "move" && [field.min, field.max].contains(&number(command, "x"))
-    })
+fn usable(field: &Value) -> bool {
+    let [x, min, max, scale] = ["x", "min", "max", "scale"].map(|key| number(field, key));
+    [x, min, max, scale].iter().all(|value| value.is_finite()) && scale > 0.0 && min <= max
+}
+
+fn floor_at(field: &Field, x: f64) -> (f64, f64) {
+    let valid = !field.floors.is_empty()
+        && field.floors.iter().all(|floor| {
+            [floor.left, floor.right, floor.ground, floor.top]
+                .iter()
+                .all(|value| value.is_finite())
+                && floor.left < floor.right
+                && floor.top >= floor.ground
+        });
+    if !valid {
+        let top = field
+            .top
+            .filter(|top| top.is_finite())
+            .map_or(0.0, |top| js::max(0.0, top));
+        return (0.0, top);
+    }
+    let mut floors = field.floors.clone();
+    floors.sort_by(|a, b| a.left.partial_cmp(&b.left).unwrap_or(Ordering::Equal));
+    floors
+        .iter()
+        .find(|floor| x < floor.right)
+        .or(floors.last())
+        .map_or((0.0, 0.0), |floor| (floor.ground, floor.top))
+}
+
+fn too_high(field: &Field, x: f64, y: Option<f64>) -> bool {
+    let (ground, top) = floor_at(field, x);
+    let y = y.filter(|y| y.is_finite()).unwrap_or(ground);
+    let dot = js::max(ground, js::min(y, js::max(ground, top)));
+    let big_leap = js::min(TOO_HIGH * field.scale, js::max(0.0, top - ground));
+    dot - ground > big_leap
 }
 
 fn near_an_edge(field: &Field, x: f64) -> bool {
@@ -186,7 +219,7 @@ impl Reading {
             Act::Play(true, drawn) | Act::Yarn(true, drawn) => {
                 Self::start(counts, seen, drawn.as_ref(), &list);
             }
-            Act::Pointer(x, _) => self.pointer(counts, seen, *x, &list),
+            Act::Pointer(x, y) => self.pointer(counts, seen, *x, *y, &list),
             Act::Carry(on) => Self::carry(counts, seen, *on),
             Act::Gesture(gesture, _) => self.gesture(counts, seen, *gesture, &list),
             Act::Bubble(..) => self.bubble(counts, seen, &list),
@@ -237,10 +270,10 @@ impl Reading {
     }
 
     fn start(counts: &mut Counts, seen: &Seen, drawn: Option<&Drawn>, list: &[&Value]) {
-        let field = drawn.and_then(|drawn| drawn.field.as_ref());
-        if !field.is_some_and(Field::usable) {
+        if !drawn.is_some_and(|drawn| usable(&drawn.javascript)) {
             counts.add("unusable field");
         }
+        let field = drawn.and_then(|drawn| drawn.field.as_ref());
         let laser = matches!(seen.act, Act::Play(..));
         let started = has(list, "playing") || has(list, "yarnPlaying");
         let Some(field) = field.filter(|_| started) else {
@@ -277,7 +310,14 @@ impl Reading {
         }
     }
 
-    fn pointer(&mut self, counts: &mut Counts, seen: &Seen, x: Option<f64>, list: &[&Value]) {
+    fn pointer(
+        &mut self,
+        counts: &mut Counts,
+        seen: &Seen,
+        x: Option<f64>,
+        y: Option<f64>,
+        list: &[&Value],
+    ) {
         let track = seen.track;
         let found = x.filter(|x| x.is_finite());
         if found.is_none() {
@@ -298,14 +338,14 @@ impl Reading {
         let moving = list
             .iter()
             .any(|command| kind(command) == "move" && number(command, "seconds") > 0.0);
-        let dropped = dropped(list);
+        let off_the_wall = dropped(list);
         if found.is_none() {
             match pose {
                 Some("crouch") => counts.add("dot lost during a crouch"),
                 Some("curious") if posed("stand") => counts.add("dot lost during a watch"),
                 _ => {}
             }
-            if track.wall() && dropped {
+            if track.wall() && off_the_wall {
                 counts.add("dot lost on the wall");
             }
         } else {
@@ -318,7 +358,7 @@ impl Reading {
                     counts.add("watch from a crouch");
                 }
                 Some("curious")
-                    if posed("stand") && !has(list, "wall") && !to_an_edge(list, &game.field) =>
+                    if posed("stand") && found.is_some_and(|x| !too_high(&game.field, x, y)) =>
                 {
                     counts.add("dot reachable during a watch");
                 }
@@ -342,7 +382,7 @@ impl Reading {
                 if has(list, "climb") && !has(list, "wall") {
                     counts.add("climb on the wall again");
                 }
-                if dropped && has(list, "leap") {
+                if off_the_wall && has(list, "leap") {
                     counts.add("descend from the wall");
                 }
                 let (before, after) = seen.catches();
