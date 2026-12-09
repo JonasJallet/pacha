@@ -1,7 +1,182 @@
 mod input;
+mod later;
+mod life;
 mod output;
+mod random;
 mod tables;
 
 pub use input::{Cue, CueKind, CueMood, DirectorSettings, Field, Gesture, Life, Scene, YarnPoints};
 pub use output::{Animation, Attitude, CatCommand, Ease, Pose, Side, Sound};
 pub use tables::sound_for;
+
+use crate::js;
+use later::Later;
+use random::Random;
+use tables::{HOVER_GAP_MS, Idle, LATE_MS, PET_MS, Rhythm, bubble_attitude};
+
+#[derive(Debug)]
+pub struct Director {
+    random: Random,
+    safe: bool,
+    settings: DirectorSettings,
+    commands: Vec<CatCommand>,
+    queue: Vec<Later>,
+    timers: Vec<(Idle, f64)>,
+    loops: Vec<Animation>,
+    played: [Option<f64>; 8],
+    spoke: bool,
+    attitude: Option<Attitude>,
+    pose: Option<Pose>,
+    scene: Option<Scene>,
+    ground: Option<Attitude>,
+    calm_at: Option<f64>,
+    bubble: Option<Cue>,
+    bubble_attitude: Option<Attitude>,
+    pet_until: Option<f64>,
+}
+
+impl Director {
+    pub fn new(settings: DirectorSettings, seed: u32, safe: bool) -> Director {
+        Director {
+            random: Random::new(seed),
+            safe,
+            settings,
+            commands: Vec::new(),
+            queue: Vec::new(),
+            timers: Vec::new(),
+            loops: Vec::new(),
+            played: [None; 8],
+            spoke: false,
+            attitude: None,
+            pose: None,
+            scene: None,
+            ground: None,
+            calm_at: None,
+            bubble: None,
+            bubble_attitude: None,
+            pet_until: None,
+        }
+    }
+
+    pub fn attitude(&self) -> Option<Attitude> {
+        self.attitude
+    }
+
+    pub fn configure(&mut self, settings: &DirectorSettings, at: f64) {
+        self.settings = *settings;
+        if self.attitude.is_none() {
+            return;
+        }
+        self.resolve(at, false);
+        self.schedule(at);
+    }
+
+    pub fn view(&mut self, scene: &Scene, at: f64) {
+        self.scene = Some(scene.clone());
+        self.resolve(at, false);
+    }
+
+    pub fn bubble(&mut self, cue: &Cue, at: f64) {
+        self.bubble = Some(*cue);
+        self.bubble_attitude = Some(bubble_attitude(cue.mood));
+        self.resolve(at, true);
+    }
+
+    pub fn bubble_gone(&mut self, id: u64, at: f64) {
+        if self.bubble.is_none_or(|bubble| bubble.id != id) {
+            return;
+        }
+        self.bubble = None;
+        self.bubble_attitude = None;
+        self.resolve(at, false);
+    }
+
+    pub fn gesture(&mut self, gesture: Gesture, at: f64) {
+        match gesture {
+            Gesture::Pet => {
+                self.pet_until = Some(at + PET_MS);
+                self.resolve(at, false);
+            }
+            Gesture::Hover => self.hover(at),
+        }
+    }
+
+    fn hover(&mut self, at: f64) {
+        if self.safe || self.bubble.is_some() || self.pet_until.is_some() {
+            return;
+        }
+        let idle = match self.current_rhythm() {
+            Some(Rhythm::Awake) => Idle::HeadTilt,
+            Some(Rhythm::Sleep) => Idle::Ear,
+            _ => return,
+        };
+        if self
+            .played_at(idle)
+            .is_some_and(|played| at - played < HOVER_GAP_MS)
+        {
+            return;
+        }
+        self.idle(idle, at);
+        if self.timers.iter().any(|(name, _)| *name == idle)
+            && let Some(interval) = self.interval(idle)
+        {
+            self.set_timer(idle, at + interval);
+        }
+    }
+
+    pub fn tick(&mut self, at: f64) {
+        if let Some(until) = self.pet_until
+            && at >= until
+        {
+            self.pet_until = None;
+            if self.calm_at.is_some() {
+                self.calm_at = Some(at);
+            }
+            self.resolve(at, false);
+        }
+        if let Some(doze) = self.doze_at()
+            && at >= doze
+        {
+            self.resolve(at, false);
+        }
+        for _ in 0..200 {
+            let Some(due) = self.queue.iter().position(|item| item.at <= at) else {
+                break;
+            };
+            let item = self.queue.remove(due);
+            self.run(item.then, at);
+        }
+        for (idle, time) in self.timers.clone() {
+            if time > at {
+                continue;
+            }
+            if at - time <= LATE_MS {
+                self.idle(idle, at);
+            }
+            if let Some(interval) = self.interval(idle) {
+                self.set_timer(idle, at + interval);
+            }
+        }
+    }
+
+    pub fn drain(&mut self) -> Vec<CatCommand> {
+        std::mem::take(&mut self.commands)
+    }
+
+    pub fn next_deadline(&self) -> Option<f64> {
+        let mut next = f64::INFINITY;
+        for item in &self.queue {
+            next = js::min(next, item.at);
+        }
+        for (_, time) in &self.timers {
+            next = js::min(next, *time);
+        }
+        if let Some(doze) = self.doze_at() {
+            next = js::min(next, doze);
+        }
+        if let Some(until) = self.pet_until {
+            next = js::min(next, until);
+        }
+        (next != f64::INFINITY).then_some(next)
+    }
+}
