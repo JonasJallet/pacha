@@ -33,6 +33,7 @@ pub struct Director {
     bubble: Option<Cue>,
     bubble_attitude: Option<Attitude>,
     pet_until: Option<f64>,
+    sound_at: [Option<f64>; 2],
 }
 
 impl Director {
@@ -55,6 +56,7 @@ impl Director {
             bubble: None,
             bubble_attitude: None,
             pet_until: None,
+            sound_at: [None; 2],
         }
     }
 
@@ -79,6 +81,9 @@ impl Director {
     pub fn bubble(&mut self, cue: &Cue, at: f64) {
         self.bubble = Some(*cue);
         self.bubble_attitude = Some(bubble_attitude(cue.mood));
+        if let Some(name) = sound_for(cue.kind, cue.mood) {
+            self.voice(name, at);
+        }
         self.resolve(at, true);
     }
 
