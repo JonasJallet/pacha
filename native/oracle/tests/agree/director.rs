@@ -184,7 +184,13 @@ impl Duel {
                 self.step(at, &Act::Tick, Moment::Early);
                 if commands(&self.javascript).next().is_some() || self.deadline() != Some(deadline)
                 {
-                    self.place.moved_early(&Act::Tick.javascript(at), deadline);
+                    let observed = |key: &str| self.javascript.get(key).unwrap_or(&Value::Null);
+                    self.place.moved_early(
+                        &Act::Tick.javascript(at),
+                        observed("commands"),
+                        deadline,
+                        observed("deadline"),
+                    );
                 }
             }
             let offset = draw_offset(draw);
@@ -301,4 +307,28 @@ fn the_director_comparison_sees_a_difference() {
     duel.call(T0, &Act::View(working()));
     duel.director.gesture(Gesture::Pet, T0);
     duel.call(T0 + 1.0, &Act::Tick);
+}
+
+#[test]
+#[should_panic(
+    expected = "the JavaScript director moved before its deadline in sequence 3 of seed 131, move 9\n  step: {\"call\":\"tick\",\"at\":1.5}\n  commands: [{\"type\":\"play\",\"name\":\"blink\"}]\n  deadline before: 2, after: 2000\n  replay:"
+)]
+fn an_early_move_names_its_commands_and_both_deadlines() {
+    let place = Place {
+        name: AGREE,
+        what: "director",
+        run: Run {
+            seed: DIRECTOR_SEED,
+            cases: SEQUENCES,
+            case: None,
+        },
+        sequence: 3,
+        round: 9,
+    };
+    place.moved_early(
+        &Act::Tick.javascript(1.5),
+        &json!([{"type": "play", "name": "blink"}]),
+        2.0,
+        &json!(2000),
+    );
 }
