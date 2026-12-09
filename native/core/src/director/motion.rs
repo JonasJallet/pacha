@@ -1,7 +1,7 @@
 use super::Director;
 use super::input::Field;
 use super::later::Then;
-use super::output::{Animation, CatCommand, Ease, Pose};
+use super::output::{Animation, Attitude, CatCommand, Ease, Pose};
 use super::tables::play;
 use crate::js::{self, round_half_up};
 use crate::yarn::Floor;
@@ -52,6 +52,13 @@ pub(super) enum Phase {
 pub(super) struct Step {
     pub(super) x: f64,
     pub(super) to: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Halt {
+    pub(super) x: f64,
+    y: f64,
+    ground: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -143,6 +150,15 @@ impl Motion {
             }
     }
 
+    pub(super) fn halt(&self, at: f64) -> Halt {
+        let x = round_half_up(js::clamp(self.position(at), self.min, self.max));
+        Halt {
+            x,
+            y: self.height(at),
+            ground: self.ground_at(x),
+        }
+    }
+
     fn floor_of(floors: &[Floor], x: f64) -> Option<Floor> {
         floors
             .iter()
@@ -232,6 +248,22 @@ impl Director {
         match (&mut self.laser, &mut self.yarn) {
             (Some(laser), _) => Some(&mut laser.motion),
             (None, yarn) => yarn.as_mut().map(|yarn| &mut yarn.motion),
+        }
+    }
+
+    pub(super) fn drop_to_ground(&mut self, halt: Halt, forced: bool, played: CatCommand) {
+        if forced || (halt.y - halt.ground).abs() > 0.5 {
+            self.emit(CatCommand::Leap {
+                x: halt.x,
+                y: round_half_up(halt.ground),
+                seconds: play::DROP_SECONDS,
+                peak: 0.0,
+            });
+        }
+        self.emit(played);
+        self.emit(CatCommand::Face { right: false });
+        if self.ground == Some(Attitude::Sleep) {
+            self.ground = Some(Attitude::Watch);
         }
     }
 

@@ -2,7 +2,7 @@ use super::Director;
 use super::input::{Field, YarnPoints};
 use super::later::Then;
 use super::motion::{Gait, Motion, Phase};
-use super::output::{Animation, Attitude, CatCommand, Ease, Pose};
+use super::output::{Animation, CatCommand, Ease, Pose};
 use super::tables::play;
 use super::tables::yarn_play::{
     BEAT_MS, HOP, JUGGLE_SHARE, LIFT, LIFT_CHANCE, NAP_REACH, NIBBLE_SHARE, PLAY_MS, POUNCE_SHARE,
@@ -145,25 +145,10 @@ impl Director {
         let Some(yarn) = &self.yarn else {
             return false;
         };
-        let motion = &yarn.motion;
-        let x = round_half_up(js::clamp(motion.position(at), motion.min, motion.max));
-        let y = motion.height(at);
-        let ground = motion.ground_at(x);
+        let halt = yarn.motion.halt(at);
         self.forget_game();
         self.yarn = None;
-        if (y - ground).abs() > 0.5 {
-            self.emit(CatCommand::Leap {
-                x,
-                y: round_half_up(ground),
-                seconds: play::DROP_SECONDS,
-                peak: 0.0,
-            });
-        }
-        self.emit(CatCommand::YarnPlayed { x });
-        self.emit(CatCommand::Face { right: false });
-        if self.ground == Some(Attitude::Sleep) {
-            self.ground = Some(Attitude::Watch);
-        }
+        self.drop_to_ground(halt, false, CatCommand::YarnPlayed { x: halt.x });
         true
     }
 

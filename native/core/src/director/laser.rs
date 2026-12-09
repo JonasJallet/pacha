@@ -2,7 +2,7 @@ use super::Director;
 use super::input::Field;
 use super::later::Then;
 use super::motion::{Gait, Motion, Phase};
-use super::output::{Animation, Attitude, CatCommand, Ease, Pose, Side};
+use super::output::{Animation, CatCommand, Ease, Pose, Side};
 use super::tables::play;
 use crate::js::{self, round_half_up};
 use crate::yarn::Point;
@@ -111,31 +111,16 @@ impl Director {
         let Some(laser) = &self.laser else {
             return false;
         };
-        let motion = &laser.motion;
-        let x = round_half_up(js::clamp(motion.position(at), motion.min, motion.max));
-        let y = motion.height(at);
-        let ground = motion.ground_at(x);
+        let halt = laser.motion.halt(at);
         let catches = laser.catches;
-        let wall = laser.wall;
+        let wall = laser.wall.is_some();
         self.forget_game();
         self.laser = None;
-        if wall.is_some() {
+        if wall {
             self.emit(CatCommand::Wall { side: None });
         }
-        if wall.is_some() || (y - ground).abs() > 0.5 {
-            self.emit(CatCommand::Leap {
-                x,
-                y: round_half_up(ground),
-                seconds: play::DROP_SECONDS,
-                peak: 0.0,
-            });
-        }
         self.last_catches = catches;
-        self.emit(CatCommand::Played { catches, x });
-        self.emit(CatCommand::Face { right: false });
-        if self.ground == Some(Attitude::Sleep) {
-            self.ground = Some(Attitude::Watch);
-        }
+        self.drop_to_ground(halt, wall, CatCommand::Played { catches, x: halt.x });
         true
     }
 
