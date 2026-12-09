@@ -155,6 +155,7 @@ impl Director {
         let ground = motion.ground_at(x);
         let catches = laser.catches;
         let wall = laser.wall;
+        self.forget_game();
         self.laser = None;
         if wall.is_some() {
             self.emit(CatCommand::Wall { side: None });

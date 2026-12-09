@@ -141,7 +141,7 @@ fn a_dot_too_high_at_an_unreadable_time_is_watched_like_javascript() {
 }
 
 #[test]
-fn a_game_stopped_while_landing_leaves_a_stray_run_that_does_nothing() {
+fn a_game_stopped_while_landing_forgets_its_pending_moves() {
     let mut director = laser_director();
     director.view(&working(), T0);
     director.carry(true, T0 + 100.0);
@@ -151,11 +151,26 @@ fn a_game_stopped_while_landing_leaves_a_stray_run_that_does_nothing() {
     director.pointer(Some(765.0), Some(0.0), T0 + 210.0);
     director.play(false, None, T0 + 220.0);
     director.drain();
-    let stray = director.next_deadline().unwrap();
-    assert!(stray < T0 + 450.0);
-    director.tick(stray);
-    assert_eq!(serde_json::to_value(director.drain()).unwrap(), json!([]));
     assert_eq!(director.next_deadline(), Some(T0 + 450.0));
+    director.play(true, Some(&landing_field()), T0 + 230.0);
+    director.pointer(Some(740.0), Some(0.0), T0 + 230.0);
+    director.pointer(Some(800.0), Some(0.0), T0 + 240.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "playing"}])
+    );
+    assert_eq!(director.next_deadline(), Some(T0 + 410.0));
+    director.tick(T0 + 410.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "play", "name": "wiggle"}])
+    );
+    assert_eq!(director.next_deadline(), Some(T0 + 450.0));
+    director.play(false, None, T0 + 420.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "played", "catches": 0, "x": 700}, {"type": "face", "right": false}])
+    );
     director.tick(T0 + 450.0);
     assert_eq!(
         serde_json::to_value(director.drain()).unwrap(),
