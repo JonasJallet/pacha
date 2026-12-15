@@ -15,11 +15,10 @@ pub use tables::sound_for;
 use crate::js;
 use laser::Laser;
 use later::{Later, Then};
+use life::{Played, SoundAt};
 use random::Random;
-use tables::{HOVER_GAP_MS, Idle, LATE_MS, PET_MS, Rhythm, bubble_attitude};
+use tables::{HOVER_GAP_MS, Idle, LANDING_MS, LATE_MS, PET_MS, Rhythm, bubble_attitude};
 use yarn_game::YarnGame;
-
-const LANDING_MS: f64 = 250.0;
 
 #[derive(Debug)]
 pub struct Director {
@@ -30,22 +29,21 @@ pub struct Director {
     queue: Vec<Later>,
     timers: Vec<(Idle, f64)>,
     loops: Vec<Animation>,
-    played: [Option<f64>; 8],
+    played: Played,
     spoke: bool,
     attitude: Option<Attitude>,
     pose: Option<Pose>,
     scene: Option<Scene>,
     ground: Option<Attitude>,
     calm_at: Option<f64>,
-    bubble: Option<Cue>,
-    bubble_attitude: Option<Attitude>,
+    bubble: Option<(Cue, Attitude)>,
     pet_until: Option<f64>,
     laser: Option<Laser>,
     yarn: Option<YarnGame>,
     carried: bool,
     landing_until: Option<f64>,
     last_catches: u32,
-    sound_at: [Option<f64>; 2],
+    sound_at: SoundAt,
 }
 
 impl Director {
@@ -58,7 +56,7 @@ impl Director {
             queue: Vec::new(),
             timers: Vec::new(),
             loops: Vec::new(),
-            played: [None; 8],
+            played: Played::NEVER,
             spoke: false,
             attitude: None,
             pose: None,
@@ -66,14 +64,13 @@ impl Director {
             ground: None,
             calm_at: None,
             bubble: None,
-            bubble_attitude: None,
             pet_until: None,
             laser: None,
             yarn: None,
             carried: false,
             landing_until: None,
             last_catches: 0,
-            sound_at: [None; 2],
+            sound_at: SoundAt::NEVER,
         }
     }
 
@@ -112,8 +109,7 @@ impl Director {
     pub fn bubble(&mut self, cue: &Cue, at: f64) {
         self.stop_game(at);
         self.stop_yarn(at);
-        self.bubble = Some(*cue);
-        self.bubble_attitude = Some(bubble_attitude(cue.mood));
+        self.bubble = Some((*cue, bubble_attitude(cue.mood)));
         if let Some(name) = sound_for(cue.kind, cue.mood) {
             self.voice(name, at);
         }
@@ -121,11 +117,10 @@ impl Director {
     }
 
     pub fn bubble_gone(&mut self, id: u64, at: f64) {
-        if self.bubble.is_none_or(|bubble| bubble.id != id) {
+        if self.bubble.is_none_or(|(bubble, _)| bubble.id != id) {
             return;
         }
         self.bubble = None;
-        self.bubble_attitude = None;
         self.resolve(at, false);
     }
 
@@ -178,10 +173,7 @@ impl Director {
             Some(Rhythm::Sleep) => Idle::Ear,
             _ => return,
         };
-        if self
-            .played_at(idle)
-            .is_some_and(|played| at - played < HOVER_GAP_MS)
-        {
+        if at - *self.played.of(idle) < HOVER_GAP_MS {
             return;
         }
         self.idle(idle, at);

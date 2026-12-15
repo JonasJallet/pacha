@@ -4,6 +4,8 @@ use crate::engine::SessionState;
 
 pub(super) const PET_MS: f64 = 1500.0;
 pub(super) const HOVER_GAP_MS: f64 = 5000.0;
+pub(super) const MEOW_GAP_MS: f64 = 5000.0;
+pub(super) const LANDING_MS: f64 = 250.0;
 pub(super) const LATE_MS: f64 = 2000.0;
 
 pub(super) mod play {
@@ -72,21 +74,6 @@ pub(super) enum Idle {
     Snooze,
     Droop,
     Sway,
-}
-
-impl Idle {
-    pub(super) fn slot(self) -> usize {
-        match self {
-            Idle::Blink => 0,
-            Idle::TailSwish => 1,
-            Idle::Ear => 2,
-            Idle::Look => 3,
-            Idle::HeadTilt => 4,
-            Idle::Snooze => 5,
-            Idle::Droop => 6,
-            Idle::Sway => 7,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

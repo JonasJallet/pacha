@@ -83,7 +83,9 @@ impl Director {
         match then {
             Then::Play(name) => self.animate(name),
             Then::BubbleAttitude(attitude) => {
-                self.bubble_attitude = Some(attitude);
+                if let Some((_, bubble_attitude)) = &mut self.bubble {
+                    *bubble_attitude = attitude;
+                }
                 self.resolve(at, false);
             }
             Then::EndBurst(name) => {

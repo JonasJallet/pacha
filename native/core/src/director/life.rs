@@ -4,12 +4,10 @@ use super::later::Then;
 use super::motion::Phase;
 use super::output::{Animation, Attitude, CatCommand, Ease, Sound};
 use super::tables::{
-    Burst, Entrance, Idle, Rhythm, WAKING, active, awake_ground, manner, pace, rhythm,
+    Burst, Entrance, Idle, MEOW_GAP_MS, Rhythm, WAKING, active, awake_ground, manner, pace, rhythm,
 };
 use crate::engine::Mood;
 use crate::js::round_half_up;
-
-const MEOW_GAP_MS: f64 = 5000.0;
 
 #[derive(Debug, Clone, Copy)]
 enum Family {
@@ -25,11 +23,62 @@ impl Family {
             Family::Meow
         }
     }
+}
 
-    fn slot(self) -> usize {
-        match self {
-            Family::Meow => 0,
-            Family::Mrrp => 1,
+#[derive(Debug)]
+pub(super) struct SoundAt {
+    meow: f64,
+    mrrp: f64,
+}
+
+impl SoundAt {
+    pub(super) const NEVER: SoundAt = SoundAt {
+        meow: f64::NEG_INFINITY,
+        mrrp: f64::NEG_INFINITY,
+    };
+
+    fn of(&mut self, family: Family) -> &mut f64 {
+        match family {
+            Family::Meow => &mut self.meow,
+            Family::Mrrp => &mut self.mrrp,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Played {
+    blink: f64,
+    tail_swish: f64,
+    ear: f64,
+    look: f64,
+    head_tilt: f64,
+    snooze: f64,
+    droop: f64,
+    sway: f64,
+}
+
+impl Played {
+    pub(super) const NEVER: Played = Played {
+        blink: f64::NEG_INFINITY,
+        tail_swish: f64::NEG_INFINITY,
+        ear: f64::NEG_INFINITY,
+        look: f64::NEG_INFINITY,
+        head_tilt: f64::NEG_INFINITY,
+        snooze: f64::NEG_INFINITY,
+        droop: f64::NEG_INFINITY,
+        sway: f64::NEG_INFINITY,
+    };
+
+    pub(super) fn of(&mut self, idle: Idle) -> &mut f64 {
+        match idle {
+            Idle::Blink => &mut self.blink,
+            Idle::TailSwish => &mut self.tail_swish,
+            Idle::Ear => &mut self.ear,
+            Idle::Look => &mut self.look,
+            Idle::HeadTilt => &mut self.head_tilt,
+            Idle::Snooze => &mut self.snooze,
+            Idle::Droop => &mut self.droop,
+            Idle::Sway => &mut self.sway,
         }
     }
 }
@@ -109,13 +158,12 @@ impl Director {
             } else {
                 Attitude::Purr
             };
-        } else if self.bubble.is_some()
-            && let Some(bubble_attitude) = self.bubble_attitude
-        {
+        } else if let Some((_, bubble_attitude)) = self.bubble {
             attitude = bubble_attitude;
         }
         if Some(attitude) != self.attitude
-            || (restart && self.bubble.is_some() && Some(attitude) == self.bubble_attitude)
+            || (restart
+                && matches!(self.bubble, Some((_, bubble_attitude)) if bubble_attitude == attitude))
         {
             self.enter(attitude, at);
         }
@@ -204,10 +252,9 @@ impl Director {
     }
 
     pub(super) fn voice(&mut self, name: Sound, at: f64) {
-        if let Some(sound_at) = self.sound_at.get_mut(Family::of(name).slot())
-            && at - sound_at.unwrap_or(f64::NEG_INFINITY) >= MEOW_GAP_MS
-        {
-            *sound_at = Some(at);
+        let heard = self.sound_at.of(Family::of(name));
+        if at - *heard >= MEOW_GAP_MS {
+            *heard = at;
             self.emit(CatCommand::Sound { name });
         }
     }
@@ -227,9 +274,7 @@ impl Director {
     }
 
     pub(super) fn idle(&mut self, idle: Idle, at: f64) {
-        if let Some(played) = self.played.get_mut(idle.slot()) {
-            *played = Some(at);
-        }
+        *self.played.of(idle) = at;
         let name = match idle {
             Idle::Blink => Animation::Blink,
             Idle::TailSwish => Animation::TailSwish,
@@ -241,10 +286,6 @@ impl Director {
             Idle::Sway => Animation::Sway,
         };
         self.animate(name);
-    }
-
-    pub(super) fn played_at(&self, idle: Idle) -> Option<f64> {
-        self.played.get(idle.slot()).copied().flatten()
     }
 
     fn ear(&mut self) -> Animation {
