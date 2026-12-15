@@ -214,6 +214,13 @@ pub fn number(x: f64) -> Value {
     Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
+pub fn exact_f64(n: i64) -> f64 {
+    let [h0, h1, h2, h3, l0, l1, l2, l3] = n.to_be_bytes();
+    let high = i32::from_be_bytes([h0, h1, h2, h3]);
+    let low = u32::from_be_bytes([l0, l1, l2, l3]);
+    f64::from(high) * 4_294_967_296.0 + f64::from(low)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,5 +382,38 @@ mod tests {
         assert_eq!(clamp(15.0, 10.0, 0.0), 10.0);
         assert!(clamp(f64::NAN, 0.0, 1.0).is_nan());
         assert!(clamp(-0.0, 0.0, 1.0).is_sign_positive());
+    }
+
+    #[test]
+    fn whole_numbers_stay_whole_up_to_two_to_the_53() {
+        assert_eq!(number(-3.0), json!(-3));
+        assert_eq!(
+            number(9_007_199_254_740_992.0),
+            json!(9_007_199_254_740_992_i64)
+        );
+        assert_eq!(
+            number(-9_007_199_254_740_992.0),
+            json!(-9_007_199_254_740_992_i64)
+        );
+        let beyond = number(9_007_199_254_740_994.0);
+        assert!(beyond.is_f64());
+        assert_eq!(beyond.as_f64(), Some(9_007_199_254_740_994.0));
+    }
+
+    #[test]
+    fn whole_numbers_become_floats_like_javascript_numbers() {
+        let cases = [
+            (0, 0.0),
+            (-1, -1.0),
+            (9_007_199_254_740_992, 9_007_199_254_740_992.0),
+            (-9_007_199_254_740_992, -9_007_199_254_740_992.0),
+            (9_007_199_254_740_993, 9_007_199_254_740_992.0),
+            (i64::MAX, 9_223_372_036_854_775_808.0),
+            (i64::MIN, -9_223_372_036_854_775_808.0),
+        ];
+        for (whole, float) in cases {
+            assert_eq!(exact_f64(whole), float, "{whole}");
+        }
+        assert!(exact_f64(0).is_sign_positive());
     }
 }

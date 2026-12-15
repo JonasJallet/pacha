@@ -3,7 +3,7 @@ mod number;
 
 pub use json::{parse, stringify, to_js_string};
 pub use number::{
-    clamp, max, min, number, number_to_string, round_half_up, serialize_number,
+    clamp, exact_f64, max, min, number, number_to_string, round_half_up, serialize_number,
     serialize_optional_number, sign, to_number,
 };
 
@@ -128,5 +128,12 @@ mod tests {
         assert_eq!(present(Some("a")), Some("a"));
         assert_eq!(present(Some("")), None);
         assert_eq!(present(None), None);
+    }
+
+    #[test]
+    fn cutting_a_character_in_half_follows_javascript() {
+        assert_eq!(tail("😀", 1), "");
+        assert_eq!(slice_units("😀", 1), "\u{fffd}");
+        assert_eq!(head("", 0), "");
     }
 }

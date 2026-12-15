@@ -27,7 +27,7 @@ pub fn clip_end(text: &str, max: usize) -> &str {
 }
 
 fn as_float(count: usize) -> f64 {
-    u32::try_from(count).map_or(f64::from(u32::MAX), f64::from)
+    i64::try_from(count).map_or(f64::INFINITY, js::exact_f64)
 }
 
 pub fn truncate(text: &str, max: usize) -> String {

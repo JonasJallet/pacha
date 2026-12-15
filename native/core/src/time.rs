@@ -1,3 +1,4 @@
+use crate::js;
 use crate::text::{Format, fill};
 use serde::Serialize;
 use std::ops::{Add, Sub};
@@ -38,6 +39,10 @@ impl Millis {
         } else {
             Millis(floor as i64)
         }
+    }
+
+    pub fn to_f64(self) -> f64 {
+        js::exact_f64(self.0)
     }
 }
 
