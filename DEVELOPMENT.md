@@ -133,21 +133,21 @@ tools/cargo-capped.sh test -p pacha-core
                                   # the Rust core being ported: text, settings and reader (99, 82 of them ported
                                   #   from tests/core), JavaScript's rules it follows, the clock and the random
                                   #   source (25), the engine (208: 195 ported from tests/core, 13 of its own), the
-                                  #   ball of yarn (8, all ported) and the director (136: 120 ported from
-                                  #   tests/core, 16 of its own)
+                                  #   ball of yarn (8, all ported) and the director (137: 120 ported from
+                                  #   tests/core, 17 of its own)
 tools/cargo-capped.sh test -p pacha-oracle
                                   # the Rust core against the JavaScript core in QuickJS: 28 comparisons on 70,000
                                   #   random inputs (2,000 to 5,000 each), the two engines side by side (50 random
                                   #   event sequences, then 50 random worlds: settings, phrases, format, requests
                                   #   and damaged snapshots, 150 moves each), the two directors side by side (60
-                                  #   random sequences of 150 rounds, then 40 on odd fields and settings), and 17
+                                  #   random sequences of 150 rounds, then 40 on odd fields and settings), and 18
                                   #   checks of the oracle itself, one of which plants seven bugs in the JavaScript
                                   #   director and must see each one
 PACHA_ORACLE_SEED=121 PACHA_ORACLE_CASE=2 tools/cargo-capped.sh test -p pacha-oracle -- the_engines_agree_on_random_worlds
                                   # another seed, one case alone, or another count (PACHA_ORACLE_CASES) for every
                                   #   random comparison of the oracle: each case draws from its own seed, so a
-                                  #   difference or a panic prints the line that replays that case alone; floors
-                                  #   are checked only on the default seed, with at least the default count
+                                  #   difference or a panic prints the line that replays that case alone; minimum
+                                  #   counts are checked only on the default seed, with at least the default count
 tests/native/test.sh              # its commands, without a screen, in a fake home folder (62)
 tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed, and the licences it carries (34)
 tools/check-targets.sh            # type check for Windows and macOS
@@ -177,6 +177,14 @@ PACHA_BINARY=native/target/release/pacha tests/shell/run.sh tests/shell/cost.js 
 ```
 
 `tests/shell/run.sh` starts a second GNOME Shell, apart from your session (separate bus, settings and folders), capped at 900 MB and in time (`PACHA_TEST_TIMEOUT`, 90 s by default), one at a time. `--screens=…` gives it several virtual screens, `PACHA_TEST_KEEP=1` keeps its working folder. There the cat has a fake sound player that writes the sounds down instead of playing them, and its startup files are only written into the bench's temporary folders: your real settings are never touched.
+
+The Rust director (`pacha_core::director`) follows `core/director.js` except in these places, and the oracle draws none of them unless said otherwise:
+
+- Inputs its types cannot hold are the caller's to translate: `view(null)`, `bubble(null)`, a bubble without an `id`, a terrain that is not an object, a floor missing a key or with a number written as text, a `yarnPoints` pair without two items, an unknown gesture, a pointer whose `x` is text, a `bubbleGone` with a negative id. The oracle draws the unknown gesture and the terrain that is not an object, translated as the caller will.
+- `Math.sin` becomes `f64::sin`, the C library's, as is QuickJS's, so the two agree on one machine. node and gjs may differ in the last digit, which rounding to a tenth hides except on an exact half. The oracle draws it and compares against QuickJS.
+- The seed is a `u32`, where the JavaScript takes any number (`seed >>> 0`): the caller converts it.
+- A timer for a move that the current rhythm lacks is not rescheduled, where the JavaScript would throw. The director never asks for one.
+- A laser game stopped during the 250 ms landing forgets its pending moves at once. In the JavaScript they still run inside the landing window, and throw or act on a later game. The oracle never draws `play(true)` while the cat is landing.
 
 ## Checks
 
