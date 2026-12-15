@@ -462,14 +462,15 @@ pub fn agree_run(
                 hint = hint(),
             ),
         };
-        let first = if strict {
-            difference(&javascript, &rust).map(|path| format!("\n  first difference: {path}"))
+        let differs = if strict {
+            difference(&javascript, &rust)
+                .map(|path| ("whole ", format!("\n  first difference: {path}")))
         } else {
-            (!same(&javascript, &rust)).then(String::new)
+            (!same(&javascript, &rust)).then(|| ("", String::new()))
         };
-        if let Some(first) = first {
+        if let Some((whole, first)) = differs {
             panic!(
-                "{name}: the JavaScript and Rust answers differ on case {index} of seed {seed}\n  input: {input}\n  JavaScript: {javascript}\n  Rust: {rust}{first}\n  replay: {hint}",
+                "{name}: the JavaScript and Rust answers differ on case {index} of seed {seed}\n  input: {input}\n  {whole}JavaScript: {javascript}\n  {whole}Rust: {rust}{first}\n  replay: {hint}",
                 seed = run.seed,
                 hint = hint(),
             );

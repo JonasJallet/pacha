@@ -15,7 +15,9 @@ use pacha_oracle::{Js, Run, agree_run, case_seed, difference, guarded, replay_hi
 use serde_json::{Value, json};
 
 #[test]
-#[should_panic(expected = "disagree")]
+#[should_panic(
+    expected = "the_oracle_sees_a_disagreement: the JavaScript and Rust answers differ on case"
+)]
 fn the_oracle_sees_a_disagreement() {
     let js = Js::new();
     agree_run(
@@ -185,7 +187,7 @@ fn the_replay_line_runs_the_failing_case_alone() {
 
 #[test]
 #[should_panic(
-    expected = "PACHA_ORACLE_CASE=0 tools/cargo-capped.sh test -p pacha-oracle --locked -- a_disagreement_prints_the_line_that_replays_it"
+    expected = "a_disagreement_prints_the_line_that_replays_it: the JavaScript and Rust answers differ on case 0 of seed 1\n  input: 0\n  JavaScript: 1\n  Rust: 2\n  replay: PACHA_ORACLE_SEED=1 PACHA_ORACLE_CASE=0 tools/cargo-capped.sh test -p pacha-oracle --locked -- a_disagreement_prints_the_line_that_replays_it"
 )]
 fn a_disagreement_prints_the_line_that_replays_it() {
     agree_run(
@@ -196,7 +198,24 @@ fn a_disagreement_prints_the_line_that_replays_it() {
             case: None,
         },
         false,
-        |_| (Value::Null, json!(1), json!(2)),
+        |_| (json!(0), json!(1), json!(2)),
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "a_strict_disagreement_names_its_first_difference: the JavaScript and Rust answers differ on case 0 of seed 1\n  input: null\n  whole JavaScript: [1]\n  whole Rust: [2]\n  first difference: $[0]\n  JavaScript: 1\n  Rust: 2\n  replay: PACHA_ORACLE_SEED=1 PACHA_ORACLE_CASE=0 tools/cargo-capped.sh test -p pacha-oracle --locked -- a_strict_disagreement_names_its_first_difference"
+)]
+fn a_strict_disagreement_names_its_first_difference() {
+    agree_run(
+        "a_strict_disagreement_names_its_first_difference",
+        Run {
+            seed: 1,
+            cases: 50,
+            case: None,
+        },
+        true,
+        |_| (json!(null), json!([1]), json!([2])),
     );
 }
 
