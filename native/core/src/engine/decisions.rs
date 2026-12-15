@@ -1,7 +1,7 @@
 use super::bubbles::Content;
 use super::{
-    BubbleKind, DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeData, NoticeKind, ReplyBody,
-    Verdict, attention_key, find, find_mut,
+    DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeData, NoticeKind, ReplyBody, Verdict,
+    attention_key, find, find_mut,
 };
 use crate::reader::{HookEvent, Request, RequestKind};
 use crate::time::Millis;
@@ -182,20 +182,7 @@ impl Engine {
         });
         self.drop_notice(&attention_key(id));
         let line = self.phrase(phrase, vars);
-        let content = Content {
-            kind: BubbleKind::Decided,
-            stage: 0,
-            session_id: Some(id.to_owned()),
-            lines: vec![line],
-            mood,
-            sticky: false,
-            actions: false,
-            choices: None,
-            merged: None,
-            decision: None,
-            until: None,
-            duration: Some(self.settings.decision_result_ms),
-        };
+        let content = Content::decided(id, line, mood, self.settings.decision_result_ms);
         self.show(
             &format!("decided:{id}"),
             NoticeKind::Permission.priority(),

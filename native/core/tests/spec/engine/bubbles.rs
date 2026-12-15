@@ -1,5 +1,6 @@
 use super::{
-    A, B, C, T0, advance, bubbles, hidden, hook, new_engine, record, reminders, settings, stamp,
+    A, B, C, T0, advance, bash, bubbles, hidden, hook, new_engine, permission, record, reminders,
+    settings, stamp,
 };
 use crate::settings::phrases;
 use pacha_core::engine::{
@@ -12,14 +13,6 @@ use pacha_core::settings::Phrases;
 use pacha_core::text::Format;
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
-
-fn permission(session_id: &str) -> HookEvent {
-    HookEvent {
-        tool: Some("Bash".to_owned()),
-        tool_detail: "npm run build".to_owned(),
-        ..hook(session_id, "PermissionRequest")
-    }
-}
 
 fn stop(session_id: &str, last_message: &str) -> HookEvent {
     HookEvent {
@@ -40,14 +33,6 @@ fn quiet(on: bool) -> EnvironmentChange {
     EnvironmentChange {
         quiet: Some(on),
         ..EnvironmentChange::default()
-    }
-}
-
-fn bash(session_id: &str, command: &str) -> HookEvent {
-    HookEvent {
-        tool: Some("Bash".to_owned()),
-        tool_detail: command.to_owned(),
-        ..hook(session_id, "PermissionRequest")
     }
 }
 

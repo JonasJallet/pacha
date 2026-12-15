@@ -1,19 +1,11 @@
 use super::{
-    A, T0, advance, bubbles, hook, new_engine, record, reminders, session, settings, stamp, status,
-    utc,
+    A, T0, advance, bubbles, hook, new_engine, permission, record, reminders, session, settings,
+    stamp, status, utc,
 };
 use pacha_core::engine::{BubbleKind, Command, Engine, EnvironmentChange, SessionState};
 use pacha_core::reader::{HookEvent, Limit, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
-
-fn permission(session_id: &str) -> HookEvent {
-    HookEvent {
-        tool: Some("Bash".to_owned()),
-        tool_detail: "npm run build".to_owned(),
-        ..hook(session_id, "PermissionRequest")
-    }
-}
 
 #[expect(
     clippy::unwrap_used,

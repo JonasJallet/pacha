@@ -122,31 +122,3 @@ pub(super) fn mood_of(phrase: BubbleKind) -> Mood {
         | BubbleKind::Hello => Mood::Calm,
     }
 }
-
-pub(super) fn phrase_key(kind: BubbleKind) -> &'static str {
-    match kind {
-        BubbleKind::Permission => "permission",
-        BubbleKind::Question => "question",
-        BubbleKind::Failed => "failed",
-        BubbleKind::Done => "done",
-        BubbleKind::DoneMany => "doneMany",
-        BubbleKind::Forgotten => "forgotten",
-        BubbleKind::ForgottenMany => "forgottenMany",
-        BubbleKind::Suspended => "suspended",
-        BubbleKind::Decided => "decided",
-        BubbleKind::Hookup => "hookup",
-        BubbleKind::HookupUpdate => "hookupUpdate",
-        BubbleKind::HookupDone => "hookupDone",
-        BubbleKind::HookupFailed => "hookupFailed",
-        BubbleKind::Test => "test",
-        BubbleKind::Hello => "hello",
-        BubbleKind::Sick => "sick",
-        BubbleKind::Quota5h => "quota5h",
-        BubbleKind::Quota5hHigh => "quota5hHigh",
-        BubbleKind::Quota7d => "quota7d",
-        BubbleKind::Quota7dHigh => "quota7dHigh",
-        BubbleKind::QuotaBack => "quotaBack",
-        BubbleKind::Context => "context",
-        BubbleKind::ContextHigh => "contextHigh",
-    }
-}

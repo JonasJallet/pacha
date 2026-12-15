@@ -1,5 +1,6 @@
 use crate::js::{serialize_number, serialize_optional_number};
 use crate::reader::{Line, Question, RequestKind};
+use crate::settings::Settings;
 use crate::time::Millis;
 use serde::{Serialize, Serializer};
 
@@ -138,6 +139,13 @@ pub struct Session {
     pub request: Option<HeldRequest>,
 }
 
+impl Session {
+    pub(super) fn forgets_at(&self, settings: &Settings) -> Option<Millis> {
+        (self.state == SessionState::Idle && !self.forgotten_announced)
+            .then(|| self.since + settings.forgotten_ms)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HeldRequest {
@@ -165,6 +173,14 @@ pub struct Notice {
     pub phrase: Option<BubbleKind>,
     #[serde(serialize_with = "serialize_vars")]
     pub vars: Vec<(String, String)>,
+}
+
+pub(super) fn suspended_key(id: &str) -> String {
+    format!("suspended:{id}")
+}
+
+pub(super) fn context_key(id: &str) -> String {
+    format!("context:{id}")
 }
 
 fn serialize_vars<S: Serializer>(

@@ -1,3 +1,4 @@
+use super::model::{context_key, suspended_key};
 use super::{
     Effect, Engine, Entry, LoggedState, NoticeData, NoticeKind, ReplyBody, Session, SessionState,
     announced, attention_key, find, find_mut, put, waits,
@@ -200,7 +201,7 @@ impl Engine {
                     ..NoticeData::default()
                 };
                 self.add_notice(
-                    format!("suspended:{id}"),
+                    suspended_key(&id),
                     NoticeKind::Suspended,
                     at + settle,
                     at,
@@ -215,7 +216,7 @@ impl Engine {
             }
         } else if session.suspended {
             session.suspended = false;
-            self.drop_notice(&format!("suspended:{id}"));
+            self.drop_notice(&suspended_key(&id));
         }
         self.evaluate(at);
     }
@@ -253,11 +254,7 @@ impl Engine {
     fn remove(&mut self, id: &str, at: Millis, why: &'static str) {
         self.release(id);
         self.sessions.retain(|session| session.id != id);
-        for key in [
-            attention_key(id),
-            format!("suspended:{id}"),
-            format!("context:{id}"),
-        ] {
+        for key in [attention_key(id), suspended_key(id), context_key(id)] {
             self.drop_notice(&key);
         }
         self.hide_session(id, at);

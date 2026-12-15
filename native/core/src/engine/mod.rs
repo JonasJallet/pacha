@@ -231,10 +231,9 @@ impl Engine {
                     why: "unconfirmed wait",
                 });
             }
-            if let Some(session) = find(&self.sessions, &id)
-                && session.state == SessionState::Idle
-                && !session.forgotten_announced
-                && at >= session.since + self.settings.forgotten_ms
+            if find(&self.sessions, &id)
+                .and_then(|session| session.forgets_at(&self.settings))
+                .is_some_and(|due| at >= due)
             {
                 forgotten = true;
             }

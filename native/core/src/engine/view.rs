@@ -57,11 +57,10 @@ impl Engine {
             if let Some(request) = &session.request {
                 consider(request.since + settings.request_wait_ms);
             }
-            if session.state == SessionState::Idle
-                && !session.forgotten_announced
-                && session.since + settings.forgotten_ms > self.now
+            if let Some(due) = session.forgets_at(settings)
+                && due > self.now
             {
-                consider(session.since + settings.forgotten_ms);
+                consider(due);
             }
         }
         if let Some(back_at) = self.quota_back_at {

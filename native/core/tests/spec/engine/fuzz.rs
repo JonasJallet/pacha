@@ -308,7 +308,7 @@ impl Play {
         );
     }
 
-    fn some(&mut self, chance: f64) -> Vec<Sample> {
+    fn subset(&mut self, chance: f64) -> Vec<Sample> {
         SESSIONS
             .into_iter()
             .filter(|_| self.random.next() < chance)
@@ -316,7 +316,7 @@ impl Play {
     }
 
     fn pids(&mut self, chance: f64) -> Vec<u64> {
-        self.some(chance)
+        self.subset(chance)
             .into_iter()
             .map(|session| session.pid)
             .collect()
@@ -503,7 +503,7 @@ impl Play {
             let when = self.at - Millis::from_f64(self.random.next() * 3_600_000.0);
             self.random_hook(session, when);
         }
-        for other in self.some(0.6) {
+        for other in self.subset(0.6) {
             self.random_record(other, self.at);
         }
         let pids = self.pids(0.8);

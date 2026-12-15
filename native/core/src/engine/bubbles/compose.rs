@@ -1,4 +1,4 @@
-use super::phrases::{mood_of, phrase_key, reminders};
+use super::phrases::{mood_of, reminders};
 use crate::engine::{
     BubbleKind, Choice, DecisionCard, Engine, Entry, Mood, Notice, NoticeKind, SessionState,
     announced, attention_mood, find,
@@ -7,18 +7,42 @@ use crate::js::present;
 use crate::time::{Millis, format_duration};
 
 pub(in crate::engine) struct Content {
-    pub(in crate::engine) kind: BubbleKind,
-    pub(in crate::engine) stage: u32,
-    pub(in crate::engine) session_id: Option<String>,
-    pub(in crate::engine) lines: Vec<String>,
-    pub(in crate::engine) mood: Mood,
-    pub(in crate::engine) sticky: bool,
-    pub(in crate::engine) actions: bool,
-    pub(in crate::engine) choices: Option<Vec<Choice>>,
-    pub(in crate::engine) merged: Option<Vec<String>>,
-    pub(in crate::engine) decision: Option<DecisionCard>,
-    pub(in crate::engine) until: Option<Millis>,
-    pub(in crate::engine) duration: Option<Millis>,
+    pub(super) kind: BubbleKind,
+    pub(super) stage: u32,
+    pub(super) session_id: Option<String>,
+    pub(super) lines: Vec<String>,
+    pub(super) mood: Mood,
+    pub(super) sticky: bool,
+    pub(super) actions: bool,
+    pub(super) choices: Option<Vec<Choice>>,
+    pub(super) merged: Option<Vec<String>>,
+    pub(super) decision: Option<DecisionCard>,
+    pub(super) until: Option<Millis>,
+    pub(super) duration: Option<Millis>,
+}
+
+impl Content {
+    pub(in crate::engine) fn decided(
+        id: &str,
+        line: String,
+        mood: Mood,
+        duration: Millis,
+    ) -> Content {
+        Content {
+            kind: BubbleKind::Decided,
+            stage: 0,
+            session_id: Some(id.to_owned()),
+            lines: vec![line],
+            mood,
+            sticky: false,
+            actions: false,
+            choices: None,
+            merged: None,
+            decision: None,
+            until: None,
+            duration: Some(duration),
+        }
+    }
 }
 
 impl Engine {
@@ -59,6 +83,7 @@ impl Engine {
         if announced(session.state) != Some(notice.kind) || session.seen {
             return None;
         }
+        let requested = session.request.as_ref().map(|request| request.since);
         if notice.kind == NoticeKind::Permission && notice.stage >= 1 && !session.wait_confirmed {
             self.log(Entry::Skipped {
                 at,
@@ -69,9 +94,9 @@ impl Engine {
             return None;
         }
         if notice.kind == NoticeKind::Permission
+            && let Some(since) = requested
             && let Some((line, decision)) = self.decision(id)
         {
-            let since = find(&self.sessions, id)?.request.as_ref()?.since;
             return Some(Content {
                 kind: BubbleKind::Permission,
                 stage: notice.stage,
@@ -95,7 +120,7 @@ impl Engine {
         let detail = session.detail.clone();
         let failed = notice.kind == NoticeKind::Failed;
         let mut lines = vec![self.phrase(
-            &format!("{}.{stage}", phrase_key(kind)),
+            &format!("{}.{stage}", kind.name()),
             &[
                 ("name", &name),
                 ("duration", &duration),
@@ -205,12 +230,11 @@ impl Engine {
     }
 
     fn compose_forgotten(&mut self, at: Millis) -> Option<Content> {
-        let forgotten_ms = self.settings.forgotten_ms;
         let mut idle = Vec::new();
         for candidate in &mut self.sessions {
-            if candidate.state == SessionState::Idle
-                && !candidate.forgotten_announced
-                && at >= candidate.since + forgotten_ms
+            if candidate
+                .forgets_at(&self.settings)
+                .is_some_and(|due| at >= due)
             {
                 candidate.forgotten_announced = true;
                 idle.push(candidate.id.clone());
@@ -241,7 +265,7 @@ impl Engine {
             });
         }
         let count = idle.len().to_string();
-        let duration = format_duration(forgotten_ms, &self.format);
+        let duration = format_duration(self.settings.forgotten_ms, &self.format);
         let line = self.phrase("forgottenMany", &[("n", &count), ("duration", &duration)]);
         Some(Content {
             kind: BubbleKind::ForgottenMany,
@@ -297,7 +321,7 @@ impl Engine {
                 .iter()
                 .map(|(key, value)| (key.as_str(), value.as_str())),
         );
-        let line = self.phrase(phrase_key(phrase), &vars);
+        let line = self.phrase(phrase.name(), &vars);
         Some(Content {
             kind: phrase,
             stage: 0,

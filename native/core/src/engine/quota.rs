@@ -1,6 +1,8 @@
-use super::{BubbleKind, Engine, NoticeData, NoticeKind, QuotaReading, find_mut};
+use super::model::context_key;
+use super::{BubbleKind, Engine, NoticeData, NoticeKind, QuotaReading, QuotaReadings, find_mut};
 use crate::js::{number_to_string, present, round_half_up};
 use crate::reader::{Limit, Status};
+use crate::settings::QuotaSteps;
 use crate::text::one_line;
 use crate::time::{Millis, format_clock};
 
@@ -10,6 +12,19 @@ const SAME_WINDOW: Millis = Millis(600_000);
 enum Window {
     FiveHour,
     SevenDay,
+}
+
+impl Window {
+    fn parts<'a>(
+        self,
+        steps: &'a QuotaSteps,
+        readings: &'a mut QuotaReadings,
+    ) -> (&'static str, &'a [f64], &'a mut Option<QuotaReading>) {
+        match self {
+            Window::FiveHour => ("quota:fiveHour", &steps.five_hour, &mut readings.five_hour),
+            Window::SevenDay => ("quota:sevenDay", &steps.seven_day, &mut readings.seven_day),
+        }
+    }
 }
 
 impl Engine {
@@ -100,7 +115,7 @@ impl Engine {
                 vars: vec![("pct".to_owned(), rounded(pct))],
                 ..NoticeData::default()
             };
-            self.add_notice(format!("context:{id}"), kind, at + settle, at, data);
+            self.add_notice(context_key(id), kind, at + settle, at, data);
         }
     }
 
@@ -114,10 +129,7 @@ impl Engine {
         let Some(reading) = reading else {
             return;
         };
-        let steps = match window {
-            Window::FiveHour => &self.settings.quota_steps.five_hour,
-            Window::SevenDay => &self.settings.quota_steps.seven_day,
-        };
+        let (key, steps, slot) = window.parts(&self.settings.quota_steps, &mut self.quota);
         let step = highest_step(steps, reading.pct);
         let resets_at = reading.resets_at.map(Millis::from_f64);
         let fresh = QuotaReading {
@@ -125,10 +137,6 @@ impl Engine {
             resets_at,
             at,
             step,
-        };
-        let slot = match window {
-            Window::FiveHour => &mut self.quota.five_hour,
-            Window::SevenDay => &mut self.quota.seven_day,
         };
         let Some(current) = slot else {
             *slot = Some(fresh);
@@ -150,7 +158,7 @@ impl Engine {
                         || "?".to_owned(),
                         |back| format_clock(back, utc_offset(back)),
                     );
-                    self.announce_quota(window, reading.pct, time, at);
+                    self.announce_quota(window, key, reading.pct, time, at);
                 }
             }
             _ => {}
@@ -158,13 +166,13 @@ impl Engine {
         self.after_merge(window, at);
     }
 
-    fn announce_quota(&mut self, window: Window, pct: f64, time: String, at: Millis) {
+    fn announce_quota(&mut self, window: Window, key: &str, pct: f64, time: String, at: Millis) {
         let high = pct >= self.settings.quota_high;
-        let (key, phrase) = match (window, high) {
-            (Window::FiveHour, false) => ("quota:fiveHour", BubbleKind::Quota5h),
-            (Window::FiveHour, true) => ("quota:fiveHour", BubbleKind::Quota5hHigh),
-            (Window::SevenDay, false) => ("quota:sevenDay", BubbleKind::Quota7d),
-            (Window::SevenDay, true) => ("quota:sevenDay", BubbleKind::Quota7dHigh),
+        let phrase = match (window, high) {
+            (Window::FiveHour, false) => BubbleKind::Quota5h,
+            (Window::FiveHour, true) => BubbleKind::Quota5hHigh,
+            (Window::SevenDay, false) => BubbleKind::Quota7d,
+            (Window::SevenDay, true) => BubbleKind::Quota7dHigh,
         };
         let kind = if high {
             NoticeKind::QuotaHigh

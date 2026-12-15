@@ -1,16 +1,8 @@
-use super::{A, B, C, T0, hook, new_engine, record, session, stamp, status, utc};
+use super::{A, B, C, T0, hook, new_engine, permission, record, session, stamp, status, utc};
 use pacha_core::engine::{Action, Badge, BadgeTone, Engine, EnvironmentChange, Mood, Pose};
 use pacha_core::reader::{HookEvent, ProcStat, ProcState, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::json;
-
-fn permission(session_id: &str) -> HookEvent {
-    HookEvent {
-        tool: Some("Bash".to_owned()),
-        tool_detail: "ls".to_owned(),
-        ..hook(session_id, "PermissionRequest")
-    }
-}
 
 fn done(session_id: &str) -> HookEvent {
     HookEvent {

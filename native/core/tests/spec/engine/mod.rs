@@ -84,6 +84,18 @@ pub(crate) fn hook(session_id: &str, event: &str) -> HookEvent {
     }
 }
 
+pub(crate) fn bash(session_id: &str, command: &str) -> HookEvent {
+    HookEvent {
+        tool: Some("Bash".to_owned()),
+        tool_detail: command.to_owned(),
+        ..hook(session_id, "PermissionRequest")
+    }
+}
+
+pub(crate) fn permission(session_id: &str) -> HookEvent {
+    bash(session_id, "npm run build")
+}
+
 pub(crate) fn record(session_id: &str, pid: u64) -> RegistryEntry {
     RegistryEntry {
         pid,
