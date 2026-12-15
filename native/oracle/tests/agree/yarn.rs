@@ -31,7 +31,7 @@ const ODD_DISTANCES: &[f64] = &[0.0, -10.0, 1e6];
 const MARKS: &[f64] = &[f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
 
 const MINIMUMS: &[(&str, u64)] = &[
-    ("outer bounce", 375),
+    ("outer bounce", 190),
     ("step bounce", 53),
     ("fell", 301),
     ("lifted", 508),
@@ -194,19 +194,13 @@ fn points(answer: &Value) -> Vec<[f64; 3]> {
         })
 }
 
-#[expect(
-    clippy::float_cmp,
-    reason = "a point touches an edge only when it is exactly on it"
-)]
 fn tally(counts: &mut Counts, case: &Case, answer: &Value) {
     let Case { from, push, ground } = case;
     let points = points(answer);
     let radius = yarn::RADIUS * ground.scale;
     let low = ground.left + radius;
     let high = js::max(low, ground.right - radius);
-    if points.iter().any(|&[_, x, _]| x == low || x == high) {
-        counts.add("outer bounce");
-    }
+    let mut outer = false;
     let mut step = false;
     let mut step_in_air = false;
     for window in points.windows(3) {
@@ -220,6 +214,12 @@ fn tally(counts: &mut Counts, case: &Case, answer: &Value) {
             step = true;
             step_in_air |= y > ground_at(&ground.floors, x);
         }
+        if arriving * leaving < 0.0 && room <= arriving.abs() + leaving.abs() {
+            outer = true;
+        }
+    }
+    if outer {
+        counts.add("outer bounce");
     }
     if step {
         counts.add("step bounce");
