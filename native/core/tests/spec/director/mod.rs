@@ -11,14 +11,22 @@ use serde_json::Value;
 const T0: f64 = 1_800_000_000_000.0;
 const NOTHING: [&str; 0] = [];
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "a fixture that does not read must fail the test, not empty it"
+)]
 fn moves() -> Value {
-    serde_json::from_str(include_str!("../../../../../skins/polite/moves.json")).unwrap_or_default()
+    serde_json::from_str(include_str!("../../../../../skins/polite/moves.json")).unwrap()
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "a fixture that does not read must fail the test, not empty it"
+)]
 fn values(commands: Vec<CatCommand>) -> Vec<Value> {
     commands
         .into_iter()
-        .map(|command| serde_json::to_value(command).unwrap_or_default())
+        .map(|command| serde_json::to_value(command).unwrap())
         .collect()
 }
 

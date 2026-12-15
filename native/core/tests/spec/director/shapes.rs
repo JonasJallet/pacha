@@ -95,6 +95,55 @@ fn names<T: serde::Serialize>(items: &[T]) -> BTreeSet<String> {
         .collect()
 }
 
+fn pose_rank(pose: Pose) -> usize {
+    match pose {
+        Pose::Loaf => 0,
+        Pose::Sit => 1,
+        Pose::Alert => 2,
+        Pose::Sad => 3,
+        Pose::Wave => 4,
+        Pose::Scream => 5,
+        Pose::Happy => 6,
+        Pose::Stand => 7,
+        Pose::Held => 8,
+        Pose::Crouch => 9,
+        Pose::SitPlay => 10,
+        Pose::Belly => 11,
+        Pose::Curious => 12,
+    }
+}
+
+fn animation_rank(name: Animation) -> usize {
+    match name {
+        Animation::Plop => 0,
+        Animation::Droop => 1,
+        Animation::Talk => 2,
+        Animation::Nod => 3,
+        Animation::Waving => 4,
+        Animation::Hop => 5,
+        Animation::Shake => 6,
+        Animation::Purr => 7,
+        Animation::Dangle => 8,
+        Animation::Blink => 9,
+        Animation::TailSwish => 10,
+        Animation::EarTwitch => 11,
+        Animation::EarTwitchL => 12,
+        Animation::Look => 13,
+        Animation::HeadTilt => 14,
+        Animation::Snooze => 15,
+        Animation::Sway => 16,
+        Animation::Stretch => 17,
+        Animation::Run => 18,
+        Animation::Walk => 19,
+        Animation::Wiggle => 20,
+        Animation::Pounce => 21,
+        Animation::Turn => 22,
+        Animation::Swat => 23,
+        Animation::SwatUp => 24,
+        Animation::Nibble => 25,
+    }
+}
+
 #[test]
 fn commands_are_written_with_the_keys_of_the_javascript() {
     let cases = [
@@ -193,6 +242,75 @@ fn commands_are_written_with_the_keys_of_the_javascript() {
 }
 
 #[test]
+fn every_ease_side_sound_and_attitude_is_written_with_its_javascript_name() {
+    assert_eq!(
+        serde_json::to_value([Ease::Inout, Ease::Back, Ease::Out]).unwrap(),
+        json!(["inout", "back", "out"])
+    );
+    assert_eq!(
+        serde_json::to_value([Side::Left, Side::Right]).unwrap(),
+        json!(["left", "right"])
+    );
+    assert_eq!(
+        serde_json::to_value([
+            Sound::Meow,
+            Sound::MeowLong,
+            Sound::MeowDouble,
+            Sound::MeowSad,
+            Sound::Mrrp,
+            Sound::Purr,
+        ])
+        .unwrap(),
+        json!(["meow", "meowLong", "meowDouble", "meowSad", "mrrp", "purr"])
+    );
+    assert_eq!(
+        serde_json::to_value([
+            Attitude::Sleep,
+            Attitude::Watch,
+            Attitude::Waiting,
+            Attitude::Pleased,
+            Attitude::Error,
+            Attitude::Lament,
+            Attitude::Sick,
+            Attitude::Speak,
+            Attitude::Call,
+            Attitude::Insist,
+            Attitude::Scream,
+            Attitude::Joy,
+            Attitude::Party,
+            Attitude::Purr,
+            Attitude::PurrAsleep,
+            Attitude::Play,
+            Attitude::YarnNap,
+            Attitude::Held,
+            Attitude::Landed,
+        ])
+        .unwrap(),
+        json!([
+            "sleep",
+            "watch",
+            "waiting",
+            "pleased",
+            "error",
+            "lament",
+            "sick",
+            "speak",
+            "call",
+            "insist",
+            "scream",
+            "joy",
+            "party",
+            "purr",
+            "purrAsleep",
+            "play",
+            "yarnNap",
+            "held",
+            "landed"
+        ])
+    );
+}
+
+#[test]
 fn numbers_in_commands_are_written_as_javascript_writes_them() {
     assert_eq!(
         serde_json::to_string(&CatCommand::Move {
@@ -267,6 +385,12 @@ fn every_pose_and_animation_is_one_of_the_skin() {
         Animation::SwatUp,
         Animation::Nibble,
     ];
+    for (rank, pose) in poses.iter().enumerate() {
+        assert_eq!(pose_rank(*pose), rank, "{pose:?}");
+    }
+    for (rank, name) in animations.iter().enumerate() {
+        assert_eq!(animation_rank(*name), rank, "{name:?}");
+    }
     assert_eq!(poses.len(), 13);
     assert_eq!(animations.len(), 26);
     assert_eq!(keys(&moves["poses"]).len(), 13);
