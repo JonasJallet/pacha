@@ -182,7 +182,10 @@ impl Duel {
             then: &self.track,
             told: &told,
         };
-        self.reading.read(&mut self.counts, &seen);
+        self.place.guard(
+            || json!({"call": "reading", "step": shown}),
+            || self.reading.read(&mut self.counts, &seen),
+        );
         odd::read(&mut self.counts, &seen);
     }
 
@@ -213,11 +216,17 @@ impl Duel {
                 }
             }
             let offset = draw_offset(draw);
-            at = js::max(at, deadline + offset);
+            at = self.place.guard(
+                || json!({"call": "wakeupAt", "at": at, "deadline": deadline, "offset": offset}),
+                || js::max(at, deadline + offset),
+            );
             self.step(at, &Act::Tick, Moment::Wakeup(offset));
             wakeups += 1;
         }
-        at = js::max(at, target);
+        at = self.place.guard(
+            || json!({"call": "advanceTo", "at": at, "target": target}),
+            || js::max(at, target),
+        );
         self.call(at, &Act::Tick);
         at
     }
@@ -248,7 +257,10 @@ fn play(mut duel: Duel, draw: &mut Draw, opening: &Opening, odd: bool) -> Counts
     let mut at = T0;
     for round in 0..ROUNDS {
         duel.place.round = round;
-        let (gap, acts) = draw_round(draw, opening, &mut stage, &duel.track, odd);
+        let (gap, acts) = duel.place.guard(
+            || json!({"call": "drawRound"}),
+            || draw_round(draw, opening, &mut stage, &duel.track, odd),
+        );
         at = duel.advance(draw, at, at + gap);
         for act in &acts {
             duel.call(at, act);
@@ -273,7 +285,10 @@ fn place_of(name: &'static str, run: Run, index: usize, replay: Replay) -> Place
 
 fn sequence(place: Place, odd: bool, plant: Option<&str>) -> Counts {
     let mut draw = Draw::new(case_seed(place.run.seed, place.sequence));
-    let opening = draw_opening(&mut draw, odd);
+    let opening = place.guard(
+        || json!({"call": "drawOpening"}),
+        || draw_opening(&mut draw, odd),
+    );
     let duel = Duel::start(place, &opening, plant);
     play(duel, &mut draw, &opening, odd)
 }

@@ -101,8 +101,11 @@ impl Duel {
             matches!(step, Step::Configure(..)).then(|| json!({"op": "configure", "at": at}));
         let shown = brief.as_ref().unwrap_or(&op);
         let javascript = self.step(&op, shown);
-        self.tally.before(step, &self.rust);
         let place = self.place;
+        place.guard(
+            || json!({"op": "tally", "step": shown}),
+            || self.tally.before(step, &self.rust),
+        );
         let (rust, entries) = guarded(|| {
             step.apply(&mut self.engine, at);
             if let Step::Configure(settings, phrases, format) = step {
@@ -197,7 +200,10 @@ impl Duel {
             entries,
             keys: &self.keys,
         };
-        self.tally.observe(&self.rust, &rust, &scene);
+        self.place.guard(
+            || json!({"op": "tally", "step": shown}),
+            || self.tally.observe(&self.rust, &rust, &scene),
+        );
         self.javascript = javascript;
         self.rust = rust;
     }
@@ -318,7 +324,9 @@ fn play(
     duel.call(T0, &Step::Tick);
     for round in 0..MOVES {
         duel.place.round = round;
-        let (target, moves) = pick_moves(draw, &world);
+        let (target, moves) = duel
+            .place
+            .guard(|| json!({"op": "drawMoves"}), || pick_moves(draw, &world));
         duel.advance(world.at, target);
         world.at = target;
         for chosen in moves {
@@ -341,7 +349,11 @@ fn play(
     }
     duel.place.round = MOVES;
     let forgotten = duel.settings.forgotten_ms;
-    duel.advance(world.at, world.at + forgotten + forgotten);
+    let end = duel.place.guard(
+        || json!({"op": "forgottenEnd", "at": world.at, "forgottenMs": forgotten}),
+        || world.at + forgotten + forgotten,
+    );
+    duel.advance(world.at, end);
     duel.journals();
     duel.tally.counts
 }
@@ -379,7 +391,8 @@ fn the_engines_agree_on_random_event_sequences() {
             replay: Replay::Case,
         };
         let mut draw = Draw::new(case_seed(run.seed, sequence));
-        let duel = Duel::start(place, shipped(), library.keys().to_vec());
+        let tables = place.guard(|| json!({"op": "shippedTables"}), shipped);
+        let duel = Duel::start(place, tables, library.keys().to_vec());
         counts.merge(play(duel, &mut draw, draw_moves));
     }
     finish(&counts, AGREE, run, SEED, MINIMUMS);
@@ -400,7 +413,10 @@ fn the_engines_agree_on_random_worlds() {
             replay: Replay::Case,
         };
         let mut draw = Draw::new(case_seed(run.seed, sequence));
-        let tables = draw_world(&mut draw, &library);
+        let tables = place.guard(
+            || json!({"op": "drawWorld"}),
+            || draw_world(&mut draw, &library),
+        );
         let plan = Plan {
             library: &library,
             untimed: draw.chance(UNTIMED),

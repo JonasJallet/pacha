@@ -1,4 +1,4 @@
-use pacha_oracle::{Run, replay_hint};
+use pacha_oracle::{Run, guarded, replay_hint};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -74,6 +74,10 @@ impl Place {
             self.whereabouts(),
             self.hint()
         )
+    }
+
+    pub(crate) fn guard<T>(self, step: impl FnOnce() -> Value, work: impl FnOnce() -> T) -> T {
+        guarded(work).unwrap_or_else(|message| self.panicked(&step(), &message))
     }
 
     #[expect(
