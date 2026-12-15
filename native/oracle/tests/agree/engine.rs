@@ -65,9 +65,14 @@ impl Duel {
         if let Err(message) = js.eval(DRIVER) {
             place.threw(&json!({"op": "driver"}), &message);
         }
-        let settings = Settings::read(&tables.settings).expect("the drawn settings to read");
-        let phrases = Phrases::read(&tables.phrases);
-        let format = read_format(&tables.format);
+        let (settings, phrases, format, engine) = guarded(|| {
+            let settings = Settings::read(&tables.settings).expect("the drawn settings to read");
+            let phrases = Phrases::read(&tables.phrases);
+            let format = read_format(&tables.format);
+            let engine = Engine::new(settings.clone(), phrases.clone(), format.clone());
+            (settings, phrases, format, engine)
+        })
+        .unwrap_or_else(|message| place.panicked(&json!({"op": "start"}), &message));
         let values = [
             Value::Object(tables.settings),
             Value::Object(tables.phrases),
@@ -76,7 +81,6 @@ impl Duel {
         if let Err(message) = js.call("__drive.start", &values) {
             place.threw(&json!({"op": "start"}), &message);
         }
-        let engine = Engine::new(settings.clone(), phrases.clone(), format.clone());
         Duel {
             place,
             js,
@@ -101,18 +105,18 @@ impl Duel {
         let javascript = self.step(&op, shown);
         self.tally.before(step, &self.rust);
         let place = self.place;
-        let rust = guarded(|| {
+        let (rust, entries) = guarded(|| {
             step.apply(&mut self.engine, at);
             if let Step::Configure(settings, phrases, format) = step {
                 self.keep(settings.as_ref(), phrases.as_ref(), format.as_ref());
             }
-            self.observe(at)
+            let rust = self.observe(at);
+            (rust, self.fresh())
         })
         .unwrap_or_else(|message| place.panicked(shown, &message));
         if matches!(step, Step::BeginReplay) {
             self.tally.add("replays");
         }
-        let entries = self.fresh();
         self.settle(shown, javascript, rust, at, &entries, true);
     }
 
@@ -203,7 +207,7 @@ impl Duel {
     fn advance(&mut self, from: Millis, target: Millis) {
         let mut at = from;
         let mut wakeups = 0;
-        while let Some(next) = self.engine.next_deadline().filter(|next| *next <= target) {
+        while let Some(next) = self.next_deadline().filter(|next| *next <= target) {
             if wakeups == WAKEUPS {
                 self.place
                     .stuck(&json!({"op": "tick", "at": next}), WAKEUPS, &target.0);
@@ -214,6 +218,12 @@ impl Duel {
             wakeups += 1;
         }
         self.call(target, &Step::Tick);
+    }
+
+    fn next_deadline(&self) -> Option<Millis> {
+        let place = self.place;
+        guarded(|| self.engine.next_deadline())
+            .unwrap_or_else(|message| place.panicked(&json!({"op": "nextDeadline"}), &message))
     }
 
     fn fresh_engine(&mut self) {
@@ -275,7 +285,8 @@ impl Duel {
             .js
             .call("__drive.journal", &[])
             .unwrap_or_else(|message| place.threw(&shown, &message));
-        let rust = json!(self.engine.journal());
+        let rust = guarded(|| json!(self.engine.journal()))
+            .unwrap_or_else(|message| place.panicked(&shown, &message));
         if let Some(path) = difference(&javascript, &rust) {
             place.differ(&shown, &path);
         }

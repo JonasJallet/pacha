@@ -12,7 +12,7 @@ pub(crate) const LIMIT_MS: f64 = 1.0;
 
 const LATEST_DOZE: f64 = 1e15;
 
-const DOZE_TEXT: &str = "20000";
+const DOZE_TEXT: &str = "500";
 
 const EQUAL_LEFTS: u32 = 25;
 

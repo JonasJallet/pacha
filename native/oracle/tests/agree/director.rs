@@ -64,7 +64,7 @@ globalThis.__direct = (() => {
         start(settings, seed, safe) {
             Math.random = () => { throw new Error('the director drew from Math.random'); };
             Date.now = () => { throw new Error('the director read the clock'); };
-            cat = new director.Director({settings, seed, safe});
+            cat = new director.Director({settings: __revive(settings), seed, safe});
             return observe();
         },
         step(act) {
@@ -119,8 +119,8 @@ impl Duel {
         let javascript = js
             .call("__direct.start", &arguments)
             .unwrap_or_else(|message| place.threw(&shown, &message));
-        let settings = DirectorSettings::read(&opening.settings);
         let (director, rust) = guarded(|| {
+            let settings = DirectorSettings::read(&opening.settings);
             let mut director = Director::new(settings, opening.seed, opening.safe);
             let rust = observe(&mut director);
             (director, rust)
