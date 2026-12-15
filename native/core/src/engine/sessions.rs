@@ -1,0 +1,84 @@
+use super::{Engine, Entry, Session, SessionState, attention_key, find_mut, waits};
+use crate::text::{folder_of, one_line, truncate};
+use crate::time::Millis;
+
+const NAME_MAX: usize = 32;
+
+impl Engine {
+    pub(super) fn name(&self, session: &Session) -> String {
+        let own = folder_of(session.cwd.as_deref().unwrap_or_default());
+        let folder = if own.is_empty() {
+            "session".to_owned()
+        } else {
+            own
+        };
+        let twin = self.sessions.iter().any(|other| {
+            other.id != session.id && folder_of(other.cwd.as_deref().unwrap_or_default()) == folder
+        });
+        let number = session
+            .derived_name
+            .as_deref()
+            .and_then(|name| name.rsplit_once('-'))
+            .map(|(_, digits)| digits)
+            .filter(|digits| {
+                !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+            });
+        let plain = match number {
+            Some(number) if twin => format!("{folder} {number}"),
+            _ => folder,
+        };
+        if self.env.discreet {
+            return truncate(&plain, NAME_MAX);
+        }
+        self.nicknames.get(&session.id).cloned().unwrap_or_else(|| {
+            let shown = session
+                .given_name
+                .as_deref()
+                .or(session.title.as_deref())
+                .or(session.ai_title.as_deref())
+                .unwrap_or(&plain);
+            truncate(shown, NAME_MAX)
+        })
+    }
+
+    pub fn set_nickname(&mut self, session_id: &str, name: &str) {
+        if name.is_empty() {
+            self.nicknames.remove(session_id);
+        } else {
+            self.nicknames
+                .insert(session_id.to_owned(), name.to_owned());
+        }
+    }
+
+    pub fn session_title(&mut self, session_id: &str, title: &str, at: Millis) {
+        let Some(session) = find_mut(&mut self.sessions, session_id) else {
+            return;
+        };
+        let clean = one_line(title);
+        if !clean.is_empty() && session.ai_title.as_deref() != Some(clean.as_str()) {
+            session.ai_title = Some(clean);
+            self.evaluate(at);
+        }
+    }
+
+    pub(super) fn mark_seen(&mut self, id: &str, at: Millis) {
+        let Some(session) = find_mut(&mut self.sessions, id) else {
+            return;
+        };
+        if !waits(session.state) && session.state != SessionState::Done {
+            return;
+        }
+        session.seen = true;
+        self.drop_notice(&attention_key(id));
+        self.hide_session(id, at);
+        if let Some(session) = find_mut(&mut self.sessions, id)
+            && session.state == SessionState::Done
+        {
+            session.state = SessionState::Idle;
+        }
+        self.log(Entry::Seen {
+            at,
+            session: id.to_owned(),
+        });
+    }
+}

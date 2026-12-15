@@ -1,0 +1,381 @@
+mod compose;
+mod phrases;
+
+pub(super) use compose::Content;
+
+use super::{
+    Bubble, BubbleClose, BubbleKind, Command, Effect, Engine, Entry, EnvironmentChange, Notice,
+    NoticeData, NoticeKind, Shown, announced, attention_key, find, find_mut, waits,
+};
+use crate::js::{present, utf16_len};
+use crate::time::Millis;
+use phrases::{attention, reminders};
+
+impl Engine {
+    pub fn command(&mut self, command: Command, vars: &[(&str, &str)], at: Millis) {
+        if matches!(
+            command,
+            Command::HookupLater | Command::HookupDone | Command::HookupFailed
+        ) {
+            self.drop_notice("hookup");
+            self.hide_key("hookup", at);
+        }
+        let settle = self.settings.settle_ms;
+        let notice = match command {
+            Command::Hookup => Some((
+                "hookup",
+                NoticeKind::Hookup,
+                at + settle,
+                BubbleKind::Hookup,
+            )),
+            Command::HookupUpdate => Some((
+                "hookup",
+                NoticeKind::Hookup,
+                at + settle,
+                BubbleKind::HookupUpdate,
+            )),
+            Command::HookupDone => {
+                Some(("say:hookup", NoticeKind::Say, at, BubbleKind::HookupDone))
+            }
+            Command::HookupFailed => {
+                Some(("say:hookup", NoticeKind::Say, at, BubbleKind::HookupFailed))
+            }
+            Command::Test => Some(("test", NoticeKind::Test, at, BubbleKind::Test)),
+            Command::Hello => Some(("hello", NoticeKind::Hello, at + settle, BubbleKind::Hello)),
+            Command::Sick => Some(("say:sick", NoticeKind::Say, at, BubbleKind::Sick)),
+            Command::HookupLater => None,
+        };
+        if let Some((key, kind, due_at, phrase)) = notice {
+            let vars = if matches!(
+                command,
+                Command::HookupDone | Command::HookupFailed | Command::Sick
+            ) {
+                vars.iter()
+                    .map(|&(name, value)| (name.to_owned(), value.to_owned()))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let data = NoticeData {
+                phrase: Some(phrase),
+                vars,
+                ..NoticeData::default()
+            };
+            self.add_notice(key.to_owned(), kind, due_at, at, data);
+        }
+        self.evaluate(at);
+    }
+
+    pub fn set_environment(&mut self, change: &EnvironmentChange, at: Millis) {
+        let was_quiet = self.env.quiet;
+        let was_discreet = self.env.discreet;
+        if let Some(quiet) = change.quiet {
+            self.env.quiet = quiet;
+        }
+        if let Some(discreet) = change.discreet {
+            self.env.discreet = discreet;
+        }
+        if let Some(sick) = change.sick {
+            self.env.sick = sick;
+        }
+        if let Some(close) = change.close {
+            self.env.close = close;
+        }
+        if !was_quiet && self.env.quiet {
+            for id in self.ids() {
+                self.release(&id);
+            }
+        }
+        if was_discreet != self.env.discreet
+            && let Some(shown) = self.shown.as_ref().filter(|shown| shown.decision)
+        {
+            let id = shown.session_id.clone();
+            self.hide(at);
+            if let Some(id) = id
+                && find(&self.sessions, &id).is_some_and(|session| session.request.is_some())
+            {
+                let data = NoticeData {
+                    session_id: Some(id.clone()),
+                    ..NoticeData::default()
+                };
+                self.add_notice(attention_key(&id), NoticeKind::Permission, at, at, data);
+            }
+        }
+        if was_quiet && !self.env.quiet {
+            for notice in &mut self.notices {
+                notice.muted = false;
+            }
+        }
+        if (!was_quiet && self.env.quiet) || (!was_discreet && self.env.discreet) {
+            self.hide(at);
+        }
+        self.evaluate(at);
+    }
+
+    pub fn begin_replay(&mut self) {
+        self.replaying = true;
+        self.replay_changed.clear();
+    }
+
+    pub fn end_replay(&mut self, at: Millis) {
+        self.replaying = false;
+        let settle = self.settings.settle_ms;
+        for id in std::mem::take(&mut self.replay_changed) {
+            if let Some(session) = find(&self.sessions, &id)
+                && !session.seen
+                && !session.uncertain
+                && waits(session.state)
+                && session.shown == 0
+                && let Some(kind) = announced(session.state)
+            {
+                let data = NoticeData {
+                    session_id: Some(id.clone()),
+                    ..NoticeData::default()
+                };
+                self.add_notice(attention_key(&id), kind, at + settle, at, data);
+            }
+        }
+        self.notices.retain(|notice| {
+            notice.key.starts_with("attn:")
+                || notice.created_at > at
+                || matches!(
+                    notice.kind,
+                    NoticeKind::Test | NoticeKind::QuotaBack | NoticeKind::Say
+                )
+        });
+        self.evaluate(at);
+    }
+
+    pub fn bubble_shown(&self) -> bool {
+        self.shown.is_some()
+    }
+
+    pub(super) fn bubble_closed(&mut self, at: Millis) {
+        if self.shown.take().is_some() {
+            self.hidden_at = Some(at);
+        }
+    }
+
+    pub(super) fn pet(&mut self, at: Millis) {
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        if shown.key.starts_with("attn:")
+            && let Some(id) = shown.session_id.clone()
+        {
+            self.mark_seen(&id, at);
+        }
+    }
+
+    pub(super) fn hover(&mut self, on: bool, at: Millis) {
+        if let Some(shown) = &mut self.shown {
+            shown.hovered = on;
+            shown.hide_at = if on {
+                None
+            } else {
+                shown.until.or(shown.duration.map(|duration| at + duration))
+            };
+        }
+    }
+
+    pub(super) fn hide(&mut self, at: Millis) {
+        if let Some(shown) = self.shown.take() {
+            self.effects.push(Effect::HideBubble { id: shown.id });
+            self.hidden_at = Some(at);
+        }
+    }
+
+    pub(super) fn hide_key(&mut self, key: &str, at: Millis) {
+        if self.shown.as_ref().is_some_and(|shown| shown.key == key) {
+            self.hide(at);
+        }
+    }
+
+    pub(super) fn hide_session(&mut self, id: &str, at: Millis) {
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.session_id.as_deref() == Some(id))
+        {
+            self.hide(at);
+        }
+    }
+
+    pub(super) fn pick(&mut self, at: Millis) {
+        if self.replaying {
+            return;
+        }
+        let mut due: Vec<Notice> = self
+            .notices
+            .iter()
+            .filter(|notice| notice.due_at <= at)
+            .cloned()
+            .collect();
+        if due.is_empty() {
+            return;
+        }
+        if self.env.quiet {
+            self.mute(&due, at);
+            return;
+        }
+        due.sort_by(|a, b| {
+            b.priority
+                .cmp(&a.priority)
+                .then(a.created_at.cmp(&b.created_at))
+                .then(a.sequence.cmp(&b.sequence))
+        });
+        if self.shown.as_ref().is_some_and(|shown| shown.decision) {
+            return;
+        }
+        if let Some(shown) = &self.shown {
+            let yields = shown.hide_at.is_none() && !shown.hovered;
+            let outranked = due
+                .first()
+                .is_some_and(|best| attention(best.kind) && best.priority > shown.priority);
+            if !yields && !outranked {
+                return;
+            }
+            self.hide(at);
+        } else if self
+            .hidden_at
+            .is_some_and(|hidden_at| at < hidden_at + self.settings.gap_ms)
+        {
+            return;
+        }
+        for notice in &due {
+            if let Some(content) = self.compose(notice, at) {
+                self.show(&notice.key, notice.priority, content, at);
+                return;
+            }
+            self.drop_notice(&notice.key);
+        }
+    }
+
+    fn mute(&mut self, due: &[Notice], at: Millis) {
+        for notice in due {
+            if !notice.muted {
+                if let Some(slot) = self.notices.iter_mut().find(|slot| slot.key == notice.key) {
+                    slot.muted = true;
+                }
+                self.counters.bubbles_muted = self.counters.bubbles_muted.saturating_add(1);
+                self.log(Entry::Muted {
+                    at,
+                    kind: notice.kind,
+                    session: notice.session_id.clone(),
+                    why: "quiet mode",
+                });
+            }
+            if !notice.key.starts_with("attn:") || notice.kind == NoticeKind::Done {
+                self.drop_notice(&notice.key);
+            }
+        }
+    }
+
+    pub(super) fn show(&mut self, key: &str, priority: u8, content: Content, at: Millis) {
+        let duration = self.duration(&content);
+        let hide_at = content.until.or(duration.map(|duration| at + duration));
+        let decision = content.decision.is_some();
+        self.bubble_id = self.bubble_id.saturating_add(1);
+        let id = self.bubble_id;
+        self.effects.push(Effect::Bubble(Bubble {
+            id,
+            kind: content.kind,
+            session_id: content.session_id.clone(),
+            stage: content.stage,
+            lines: content.lines,
+            mood: content.mood,
+            sticky: content.sticky,
+            actions: content.actions,
+            hide_at,
+            choices: content.choices,
+            decision: content.decision,
+        }));
+        self.shown = Some(Shown {
+            id,
+            key: key.to_owned(),
+            session_id: content.session_id.clone(),
+            priority,
+            hide_at,
+            duration,
+            hovered: false,
+            decision,
+            until: content.until,
+        });
+        self.counters.bubbles_shown = self.counters.bubbles_shown.saturating_add(1);
+        self.log(Entry::Bubble {
+            at,
+            kind: content.kind,
+            session: content.session_id,
+            stage: content.stage,
+        });
+        if self
+            .notices
+            .iter()
+            .any(|notice| notice.key == key && attention(notice.kind))
+        {
+            self.remind_later(key, at);
+        } else {
+            self.retire(content.merged.unwrap_or_else(|| vec![key.to_owned()]));
+        }
+    }
+
+    fn duration(&self, content: &Content) -> Option<Millis> {
+        if let Some(duration) = content.duration {
+            return Some(duration);
+        }
+        let settings = &self.settings;
+        match self.env.close {
+            BubbleClose::Never => None,
+            BubbleClose::After(close) => Some(close),
+            BubbleClose::Auto if content.sticky => Some(settings.sticky_max_ms),
+            BubbleClose::Auto => {
+                let length = i64::try_from(utf16_len(&content.lines.join(" "))).unwrap_or(i64::MAX);
+                Some(settings.bubble_max_ms.min(
+                    settings.bubble_ms
+                        + Millis(settings.bubble_ms_per_char.0.saturating_mul(length)),
+                ))
+            }
+        }
+    }
+
+    fn remind_later(&mut self, key: &str, at: Millis) {
+        let Some(notice) = self.notices.iter_mut().find(|notice| notice.key == key) else {
+            return;
+        };
+        let Some(session) = notice
+            .session_id
+            .as_deref()
+            .and_then(|id| find_mut(&mut self.sessions, id))
+        else {
+            return;
+        };
+        session.shown = notice.stage.saturating_add(1);
+        let delays = reminders(&self.settings.remind, notice.kind);
+        let stage = usize::try_from(notice.stage).ok();
+        let Some(&delay) = stage.and_then(|stage| delays.get(stage)) else {
+            self.drop_notice(key);
+            return;
+        };
+        let previous = stage
+            .and_then(|stage| stage.checked_sub(1))
+            .and_then(|before| delays.get(before))
+            .copied()
+            .unwrap_or_default();
+        notice.due_at = (session.since + delay).max(at + (delay - previous));
+        notice.stage = notice.stage.saturating_add(1);
+        notice.created_at = at;
+    }
+
+    fn retire(&mut self, keys: Vec<String>) {
+        for key in keys {
+            if let Some(merged) = self.notices.iter().find(|notice| notice.key == key)
+                && merged.kind == NoticeKind::Done
+                && let Some(session) = present(merged.session_id.as_deref())
+                    .and_then(|id| find_mut(&mut self.sessions, id))
+            {
+                session.shown = 1;
+            }
+            self.drop_notice(&key);
+        }
+    }
+}

@@ -1,8 +1,5 @@
+use super::trim;
 use serde_json::{Number, Value};
-
-pub fn present(text: Option<&str>) -> Option<&str> {
-    text.filter(|text| !text.is_empty())
-}
 
 pub fn serialize_number<S: serde::Serializer>(
     value: &f64,
@@ -19,71 +16,6 @@ pub fn serialize_optional_number<S: serde::Serializer>(
         Some(value) => serialize_number(value, serializer),
         None => serializer.serialize_none(),
     }
-}
-
-pub fn is_space(c: char) -> bool {
-    matches!(
-        c,
-        '\u{9}'..='\u{d}'
-            | ' '
-            | '\u{a0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
-            | '\u{feff}'
-    )
-}
-
-pub fn trim(text: &str) -> &str {
-    text.trim_matches(is_space)
-}
-
-pub fn trim_end(text: &str) -> &str {
-    text.trim_end_matches(is_space)
-}
-
-pub fn utf16_len(text: &str) -> usize {
-    text.chars().map(char::len_utf16).sum()
-}
-
-pub fn head(text: &str, units: usize) -> &str {
-    let mut used = 0;
-    for (index, c) in text.char_indices() {
-        used += c.len_utf16();
-        if used > units {
-            return text.get(..index).unwrap_or_default();
-        }
-    }
-    text
-}
-
-pub fn tail(text: &str, units: usize) -> &str {
-    let mut used = 0;
-    for (index, c) in text.char_indices().rev() {
-        used += c.len_utf16();
-        if used > units {
-            return text.get(index + c.len_utf8()..).unwrap_or_default();
-        }
-    }
-    text
-}
-
-pub fn slice_units(text: &str, units: usize) -> String {
-    let kept = head(text, units);
-    let mut out = String::from(kept);
-    let split = utf16_len(kept) < units
-        && text
-            .get(kept.len()..)
-            .and_then(|rest| rest.chars().next())
-            .is_some_and(|next| next.len_utf16() == 2);
-    if split {
-        out.push('\u{fffd}');
-    }
-    out
 }
 
 pub fn round_half_up(x: f64) -> f64 {
@@ -282,193 +214,11 @@ pub fn number(x: f64) -> Value {
     Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
-fn hex4(bytes: &[u8], at: usize) -> Option<u32> {
-    let digits = bytes.get(at..at.checked_add(4)?)?;
-    if !digits.iter().all(u8::is_ascii_hexdigit) {
-        return None;
-    }
-    u32::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
-}
-
-fn escape_at(bytes: &[u8], at: usize) -> Option<u32> {
-    if bytes.get(at) == Some(&b'\\') && bytes.get(at + 1) == Some(&b'u') {
-        hex4(bytes, at + 2)
-    } else {
-        None
-    }
-}
-
-fn mend_lone_halves(source: &str) -> String {
-    let bytes = source.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-    let mut in_string = false;
-    let mut i = 0;
-    while let Some(&byte) = bytes.get(i) {
-        if !in_string {
-            in_string = byte == b'"';
-            out.push(byte);
-            i += 1;
-        } else if byte == b'"' {
-            in_string = false;
-            out.push(byte);
-            i += 1;
-        } else if byte != b'\\' {
-            out.push(byte);
-            i += 1;
-        } else if let Some(unit) = escape_at(bytes, i) {
-            let paired = (0xd800..0xdc00).contains(&unit)
-                && escape_at(bytes, i + 6).is_some_and(|low| (0xdc00..0xe000).contains(&low));
-            if paired {
-                out.extend(bytes.get(i..i + 12).unwrap_or_default());
-                i += 12;
-            } else if (0xd800..0xe000).contains(&unit) {
-                out.extend_from_slice(b"\\ufffd");
-                i += 6;
-            } else {
-                out.extend(bytes.get(i..i + 6).unwrap_or_default());
-                i += 6;
-            }
-        } else {
-            out.push(byte);
-            if let Some(&next) = bytes.get(i + 1) {
-                out.push(next);
-            }
-            i += 2;
-        }
-    }
-    String::from_utf8(out).unwrap_or_default()
-}
-
-pub fn parse(source: &str) -> Option<Value> {
-    serde_json::from_str(&mend_lone_halves(source)).ok()
-}
-
-fn write_json_string(out: &mut String, text: &str) {
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c < ' ' => {
-                let code = u32::from(c);
-                out.push_str("\\u00");
-                out.extend(
-                    [16, 1].map(|unit| char::from_digit(code / unit % 16, 16).unwrap_or('0')),
-                );
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
-fn write_json(out: &mut String, value: &Value) {
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
-        Value::Number(n) => out.push_str(&number_to_string(n.as_f64().unwrap_or(f64::NAN))),
-        Value::String(text) => write_json_string(out, text),
-        Value::Array(items) => {
-            out.push('[');
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    out.push(',');
-                }
-                write_json(out, item);
-            }
-            out.push(']');
-        }
-        Value::Object(map) => {
-            out.push('{');
-            for (index, (key, item)) in map.iter().enumerate() {
-                if index > 0 {
-                    out.push(',');
-                }
-                write_json_string(out, key);
-                out.push(':');
-                write_json(out, item);
-            }
-            out.push('}');
-        }
-    }
-}
-
-pub fn stringify(value: &Value) -> String {
-    let mut out = String::new();
-    write_json(&mut out, value);
-    out
-}
-
-pub fn to_js_string(value: &Value) -> String {
-    match value {
-        Value::Null => String::from("null"),
-        Value::Bool(flag) => flag.to_string(),
-        Value::Number(n) => number_to_string(n.as_f64().unwrap_or(f64::NAN)),
-        Value::String(text) => text.clone(),
-        Value::Array(items) => items
-            .iter()
-            .map(|item| match item {
-                Value::Null => String::new(),
-                other => to_js_string(other),
-            })
-            .collect::<Vec<_>>()
-            .join(","),
-        Value::Object(_) => String::from("[object Object]"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::js::parse;
     use serde_json::json;
-
-    #[test]
-    fn space_follows_javascript_not_unicode() {
-        for c in [
-            '\t', '\n', '\u{b}', '\u{c}', '\r', ' ', '\u{a0}', '\u{1680}', '\u{2000}', '\u{200a}',
-            '\u{2028}', '\u{2029}', '\u{202f}', '\u{205f}', '\u{3000}', '\u{feff}',
-        ] {
-            assert!(is_space(c), "{c:?}");
-        }
-        for c in ['\u{85}', '\u{180e}', '\u{200b}', 'a', '_'] {
-            assert!(!is_space(c), "{c:?}");
-        }
-    }
-
-    #[test]
-    fn trim_uses_the_javascript_spaces() {
-        assert_eq!(trim("\u{feff} a b\u{3000}"), "a b");
-        assert_eq!(trim("\u{85}a\u{85}"), "\u{85}a\u{85}");
-        assert_eq!(trim_end(" a \u{2028}"), " a");
-    }
-
-    #[test]
-    fn utf16_len_counts_an_emoji_twice() {
-        assert_eq!(utf16_len("a😀é"), 4);
-        assert_eq!(utf16_len(""), 0);
-    }
-
-    #[test]
-    fn head_and_tail_never_split_a_pair() {
-        assert_eq!(head("ab😀", 4), "ab😀");
-        assert_eq!(head("ab😀", 3), "ab");
-        assert_eq!(head("abc", 0), "");
-        assert_eq!(tail("😀ab", 4), "😀ab");
-        assert_eq!(tail("😀ab", 3), "ab");
-        assert_eq!(tail("abc", 10), "abc");
-    }
-
-    #[test]
-    fn slice_units_marks_a_split_pair() {
-        assert_eq!(slice_units("ab😀", 3), "ab\u{fffd}");
-        assert_eq!(slice_units("ab😀", 4), "ab😀");
-        assert_eq!(slice_units("abc", 2), "ab");
-    }
 
     #[test]
     fn round_half_up_matches_math_round() {
@@ -527,39 +277,10 @@ mod tests {
     }
 
     #[test]
-    fn a_lone_half_in_json_becomes_a_replacement_character() {
-        assert_eq!(
-            parse(r#"{"a":"x\ud800y"}"#),
-            Some(json!({"a": "x\u{fffd}y"}))
-        );
-        assert_eq!(parse(r#""\udc00😀""#), Some(json!("\u{fffd}😀")));
-        assert_eq!(parse(r#""\\ud800""#), Some(json!("\\ud800")));
-        assert_eq!(parse("{"), None);
-    }
-
-    #[test]
-    fn json_is_written_like_javascript() {
-        let value = parse("{\"b\":1,\"a\":[1.0,\"x\\u0001\u{2028}é\",null,true,-0,1e21]}").unwrap();
-        assert_eq!(
-            stringify(&value),
-            "{\"b\":1,\"a\":[1,\"x\\u0001\u{2028}é\",null,true,0,1e+21]}"
-        );
-    }
-
-    #[test]
     fn whole_numbers_stay_integers() {
         assert_eq!(number(144.0), json!(144));
         assert_eq!(number(1.5), json!(1.5));
         assert_eq!(number(f64::NAN), Value::Null);
-    }
-
-    #[test]
-    fn values_become_strings_like_javascript() {
-        assert_eq!(to_js_string(&json!([1, [2, null], "a"])), "1,2,,a");
-        assert_eq!(to_js_string(&json!({"a": 1})), "[object Object]");
-        assert_eq!(to_js_string(&json!(1.0)), "1");
-        assert_eq!(to_js_string(&json!(true)), "true");
-        assert_eq!(to_js_string(&Value::Null), "null");
     }
 
     #[test]
@@ -594,34 +315,6 @@ mod tests {
             number_to_string(-1_435_067_362_417_653.0 - 0.25),
             "-1435067362417653.2"
         );
-    }
-
-    #[test]
-    fn json_numbers_are_read_to_the_nearest_double() {
-        let number = |text: &str| parse(text).and_then(|value| value.as_f64());
-        assert_eq!(
-            number("-95736.8685720213854064431"),
-            Some(-95_736.868_572_021_38)
-        );
-        assert_eq!(
-            number("-999999999999999900000"),
-            Some(-f64::from_bits(1e21_f64.to_bits() - 1))
-        );
-    }
-
-    #[test]
-    fn stringify_escapes_control_characters_as_javascript_does() {
-        assert_eq!(
-            stringify(&json!("\u{8}\u{c}\u{b}\u{0}\u{1f}")),
-            "\"\\b\\f\\u000b\\u0000\\u001f\""
-        );
-    }
-
-    #[test]
-    fn present_treats_an_empty_text_as_absent() {
-        assert_eq!(present(Some("a")), Some("a"));
-        assert_eq!(present(Some("")), None);
-        assert_eq!(present(None), None);
     }
 
     #[test]

@@ -3,6 +3,7 @@ mod decisions;
 mod model;
 mod output;
 mod quota;
+mod sessions;
 mod snapshot;
 mod states;
 mod view;
