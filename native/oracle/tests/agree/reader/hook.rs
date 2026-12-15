@@ -327,7 +327,7 @@ fn parse_hook_agrees() {
         tally(&mut seen, &source, &javascript);
         (json!(source), javascript, rust)
     }) {
-        for (name, floor) in [
+        for (name, minimum) in [
             ("null", 358),
             ("command", 121),
             ("salvaged", 286),
@@ -347,7 +347,7 @@ fn parse_hook_agrees() {
             ("labels", 16),
         ] {
             let count = seen.get(name).copied().unwrap_or(0);
-            assert!(count >= floor, "only {count} cases of {name}: {seen:?}");
+            assert!(count >= minimum, "only {count} cases of {name}: {seen:?}");
         }
     }
 }

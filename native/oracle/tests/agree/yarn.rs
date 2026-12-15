@@ -30,7 +30,7 @@ const ODD_DISTANCES: &[f64] = &[0.0, -10.0, 1e6];
 
 const MARKS: &[f64] = &[f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
 
-const FLOORS: &[(&str, u64)] = &[
+const MINIMUMS: &[(&str, u64)] = &[
     ("outer bounce", 375),
     ("step bounce", 53),
     ("fell", 301),
@@ -287,6 +287,6 @@ fn yarn_roll_agrees() {
         )
     }) {
         counts.report(NAME);
-        counts.check(FLOORS);
+        counts.check(MINIMUMS);
     }
 }

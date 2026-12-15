@@ -1,4 +1,4 @@
-mod floors;
+mod minimums;
 mod odd;
 mod plants;
 mod reading;
@@ -6,7 +6,7 @@ mod reading;
 use crate::place::{Counts, Place, Replay};
 use crate::scenes::{Act, Mode, Opening, Stage, draw_offset, draw_opening, draw_round};
 use crate::track::{Track, commands};
-use floors::{FLOORS, ODD_FLOORS};
+use minimums::{MINIMUMS, ODD_MINIMUMS};
 use pacha_core::director::{Director, DirectorSettings, Gesture, Scene};
 use pacha_core::engine::{Mood, SessionState};
 use pacha_core::js;
@@ -278,7 +278,7 @@ fn sequence(place: Place, odd: bool, plant: Option<&str>) -> Counts {
     play(duel, &mut draw, &opening, odd)
 }
 
-fn agree_on(name: &'static str, seed: u32, sequences: usize, odd: bool, floors: &[(&str, u64)]) {
+fn agree_on(name: &'static str, seed: u32, sequences: usize, odd: bool, minimums: &[(&str, u64)]) {
     let run = Run::from_environment(seed, sequences);
     let mut counts = Counts::default();
     for index in run.indexes() {
@@ -290,7 +290,7 @@ fn agree_on(name: &'static str, seed: u32, sequences: usize, odd: bool, floors: 
     }
     counts.report(name);
     if run.covers(seed, sequences) {
-        counts.check(floors);
+        counts.check(minimums);
     }
 }
 
@@ -316,12 +316,12 @@ fn working() -> Scene {
 
 #[test]
 fn the_directors_agree_on_random_sequences() {
-    agree_on(AGREE, DIRECTOR_SEED, SEQUENCES, false, FLOORS);
+    agree_on(AGREE, DIRECTOR_SEED, SEQUENCES, false, MINIMUMS);
 }
 
 #[test]
 fn the_directors_agree_on_odd_fields_and_settings() {
-    agree_on(ODD, ODD_SEED, ODD_SEQUENCES, true, ODD_FLOORS);
+    agree_on(ODD, ODD_SEED, ODD_SEQUENCES, true, ODD_MINIMUMS);
 }
 
 #[test]

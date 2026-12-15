@@ -5,11 +5,11 @@ mod tally;
 use crate::place::{Counts, Place, Replay};
 use crate::settings::{defaults, format, phrases};
 use crate::steps::{
-    Damage, Library, Move, Plan, Step, Tables, World, draw_moves, draw_wider_moves, draw_world,
+    Damage, Library, Move, Plan, Step, T0, Tables, World, draw_moves, draw_wider_moves, draw_world,
     read_format,
 };
 use driver::DRIVER;
-use minimums::{FLOORS, WORLD_FLOORS};
+use minimums::{MINIMUMS, WORLD_MINIMUMS};
 use pacha_core::engine::{BubbleClose, Engine, Entry};
 use pacha_core::settings::{Phrases, Settings};
 use pacha_core::text::Format;
@@ -31,8 +31,6 @@ const WAKEUPS: usize = 300;
 const RECENT: usize = 10;
 
 const UNTIMED: u32 = 25;
-
-const T0: Millis = Millis(1_800_000_000_000);
 
 const AGREE: &str = "the_engines_agree_on_random_event_sequences";
 
@@ -359,10 +357,10 @@ fn some_hook(draw: &mut Draw, world: &World) -> Step {
     }
 }
 
-fn finish(counts: &Counts, name: &str, run: Run, seed: u32, floors: &[(&str, u64)]) {
+fn finish(counts: &Counts, name: &str, run: Run, seed: u32, minimums: &[(&str, u64)]) {
     counts.report(name);
     if run.covers(seed, SEQUENCES) {
-        counts.check(floors);
+        counts.check(minimums);
     }
 }
 
@@ -384,7 +382,7 @@ fn the_engines_agree_on_random_event_sequences() {
         let duel = Duel::start(place, shipped(), library.keys().to_vec());
         counts.merge(play(duel, &mut draw, draw_moves));
     }
-    finish(&counts, AGREE, run, SEED, FLOORS);
+    finish(&counts, AGREE, run, SEED, MINIMUMS);
 }
 
 #[test]
@@ -412,7 +410,7 @@ fn the_engines_agree_on_random_worlds() {
             draw_wider_moves(draw, world, &plan)
         }));
     }
-    finish(&counts, WORLDS, run, WORLD_SEED, WORLD_FLOORS);
+    finish(&counts, WORLDS, run, WORLD_SEED, WORLD_MINIMUMS);
 }
 
 #[test]

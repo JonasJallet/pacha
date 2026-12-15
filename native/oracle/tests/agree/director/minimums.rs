@@ -1,4 +1,4 @@
-pub(super) const FLOORS: &[(&str, u64)] = &[
+pub(super) const MINIMUMS: &[(&str, u64)] = &[
     ("attitude call", 45),
     ("attitude error", 14),
     ("attitude held", 127),
@@ -120,7 +120,7 @@ pub(super) const FLOORS: &[(&str, u64)] = &[
     ("yarn waits for the rolling ball", 6),
 ];
 
-pub(super) const ODD_FLOORS: &[(&str, u64)] = &[
+pub(super) const ODD_MINIMUMS: &[(&str, u64)] = &[
     ("equal lefts", 42),
     ("immediate end", 88),
     ("immediate nap", 8),

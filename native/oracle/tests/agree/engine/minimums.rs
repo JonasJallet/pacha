@@ -1,4 +1,4 @@
-pub(super) const FLOORS: &[(&str, u64)] = &[
+pub(super) const MINIMUMS: &[(&str, u64)] = &[
     ("bubble done", 109),
     ("bubble question", 181),
     ("bubble failed", 105),
@@ -29,7 +29,7 @@ pub(super) const FLOORS: &[(&str, u64)] = &[
     ("quota returns during a replay", 9),
 ];
 
-pub(super) const WORLD_FLOORS: &[(&str, u64)] = &[
+pub(super) const WORLD_MINIMUMS: &[(&str, u64)] = &[
     ("bubble permission", 401),
     ("bubble question", 436),
     ("bubble failed", 163),

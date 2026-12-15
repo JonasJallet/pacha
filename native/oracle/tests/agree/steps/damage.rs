@@ -1,8 +1,6 @@
-use pacha_core::time::Millis;
+use super::T0;
 use pacha_oracle::{Draw, any_value};
 use serde_json::{Map, Value, json};
-
-const T0: Millis = Millis(1_800_000_000_000);
 
 const UNKNOWN_STATES: [&str; 5] = ["asleep", "Busy", "", "waiting", "gone"];
 

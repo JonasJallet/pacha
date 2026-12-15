@@ -30,7 +30,7 @@ impl Place {
         }
     }
 
-    pub(crate) fn whereabouts(self) -> String {
+    fn whereabouts(self) -> String {
         format!(
             "sequence {} of seed {}, move {}",
             self.sequence, self.run.seed, self.round
@@ -141,15 +141,15 @@ impl Counts {
         }
     }
 
-    pub(crate) fn check(&self, floors: &[(&str, u64)]) {
-        let missed: Vec<String> = floors
+    pub(crate) fn check(&self, minimums: &[(&str, u64)]) {
+        let missed: Vec<String> = minimums
             .iter()
-            .filter(|&&(name, floor)| self.count(name) < floor)
-            .map(|&(name, floor)| format!("{name} {} < {floor}", self.count(name)))
+            .filter(|&&(name, minimum)| self.count(name) < minimum)
+            .map(|&(name, minimum)| format!("{name} {} < {minimum}", self.count(name)))
             .collect();
         assert!(
             missed.is_empty(),
-            "the run fell below its floors: {}",
+            "the run fell below its minimums: {}",
             missed.join(", ")
         );
     }
