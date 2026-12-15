@@ -1,5 +1,8 @@
+use super::step::Step;
 use crate::settings::{defaults, format, phrases};
+use pacha_core::engine::{BubbleClose, EnvironmentChange};
 use pacha_core::settings::{merge_phrases, merge_settings};
+use pacha_core::time::Millis;
 use pacha_oracle::Draw;
 use serde_json::{Map, Value, json};
 
@@ -303,4 +306,41 @@ pub(super) fn draw_format(draw: &mut Draw, shipped: &Map<String, Value>) -> Map<
         format.insert("other".to_owned(), json!("x"));
     }
     format
+}
+
+pub(crate) struct World {
+    pub(crate) at: Millis,
+    pub(crate) quiet: bool,
+    pub(crate) discreet: bool,
+    pub(crate) sick: bool,
+    pub(crate) close: BubbleClose,
+}
+
+impl World {
+    pub(crate) fn follow(&mut self, step: &Step) {
+        let Step::Environment(change) = step else {
+            return;
+        };
+        if let Some(quiet) = change.quiet {
+            self.quiet = quiet;
+        }
+        if let Some(discreet) = change.discreet {
+            self.discreet = discreet;
+        }
+        if let Some(sick) = change.sick {
+            self.sick = sick;
+        }
+        if let Some(close) = change.close {
+            self.close = close;
+        }
+    }
+
+    pub(crate) fn environment(&self) -> EnvironmentChange {
+        EnvironmentChange {
+            quiet: Some(self.quiet),
+            discreet: Some(self.discreet),
+            sick: Some(self.sick),
+            close: Some(self.close),
+        }
+    }
 }

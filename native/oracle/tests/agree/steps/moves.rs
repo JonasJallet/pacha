@@ -1,194 +1,18 @@
 use super::damage::{Damage, damages};
+use super::samples::{
+    ALL_COMMANDS, CLOSE_CHOICES, COMMANDS, DAY, DONE_MESSAGES, ERRORS, EVENTS, FIVE_HOURS, FOLDERS,
+    HOUR, LABELS, MESSAGES, NAMES, NICKNAMES, NOTIFICATIONS, PROCESS_STATES, REQUEST_IDS,
+    REQUEST_KINDS, SECRET, SESSIONS, START_TIMES, STATUSES, Sample, TITLES, TONES, TOOLS, WAITS,
+    WIDER_EVENTS, WRONG_REQUEST,
+};
 use super::step::Step;
-use super::world::{Library, draw_format, draw_phrases, draw_settings, retouched_text};
+use super::world::{Library, World, draw_format, draw_phrases, draw_settings, retouched_text};
 use pacha_core::engine::{Action, BubbleClose, Command, EnvironmentChange, Verdict};
 use pacha_core::reader::{
-    HookEvent, Limit, Line, ProcStat, ProcState, Question, RegistryEntry, Request, RequestKind,
-    Status, Tone,
+    HookEvent, Limit, Line, ProcStat, Question, RegistryEntry, Request, RequestKind, Status,
 };
 use pacha_core::time::Millis;
 use pacha_oracle::Draw;
-
-const HOUR: i64 = 3_600_000;
-
-const FIVE_HOURS: i64 = 5 * HOUR;
-
-const DAY: i64 = 24 * HOUR;
-
-const SECRET: &str = "SECRETWORD";
-
-const SESSIONS: [Sample; 5] = [
-    Sample {
-        id: "11111111-0000-4000-8000-000000000001",
-        pid: 101,
-    },
-    Sample {
-        id: "22222222-0000-4000-8000-000000000002",
-        pid: 102,
-    },
-    Sample {
-        id: "33333333-0000-4000-8000-000000000003",
-        pid: 103,
-    },
-    Sample {
-        id: "44444444-0000-4000-8000-000000000004",
-        pid: 104,
-    },
-    Sample {
-        id: "55555555-0000-4000-8000-000000000005",
-        pid: 105,
-    },
-];
-
-const EVENTS: [&str; 9] = [
-    "UserPromptSubmit",
-    "PermissionRequest",
-    "Notification",
-    "Stop",
-    "Stop",
-    "StopFailure",
-    "SessionEnd",
-    "SessionStart",
-    "FutureEvent",
-];
-
-const WIDER_EVENTS: [&str; 12] = [
-    "UserPromptSubmit",
-    "PermissionRequest",
-    "PermissionRequest",
-    "Notification",
-    "Stop",
-    "Stop",
-    "StopFailure",
-    "SessionEnd",
-    "SessionStart",
-    "RequestEnd",
-    "RequestEnd",
-    "FutureEvent",
-];
-
-const MESSAGES: [Option<&str>; 7] = [
-    Some("I am done SECRETWORD."),
-    Some("Shall we go on with SECRETWORD?"),
-    Some("There.\n\nDo you approve? (yes/no)"),
-    Some("Plan:\n- a\n- b\n\nWhich option SECRETWORD?\n- 1\n- 2"),
-    Some(""),
-    None,
-    Some("```\ncode\n```"),
-];
-
-const DONE_MESSAGES: [Option<&str>; 4] = [
-    Some("I am done SECRETWORD."),
-    Some("All set 🐱, the build passes."),
-    Some(""),
-    None,
-];
-
-const NOTIFICATIONS: [&str; 6] = [
-    "permission_prompt",
-    "idle_prompt",
-    "elicitation_dialog",
-    "agent_needs_input",
-    "auth_success",
-    "unknown",
-];
-
-const ERRORS: [&str; 3] = ["rate_limit", "server_error", "other"];
-
-const STATUSES: [&str; 4] = ["busy", "idle", "waiting", "future-status"];
-
-const WAITS: [Option<&str>; 4] = [
-    Some("dialog open"),
-    Some("input needed"),
-    Some("permission prompt"),
-    None,
-];
-
-const FOLDERS: [Option<&str>; 8] = [
-    None,
-    Some(""),
-    Some("/"),
-    Some("/home/u/session"),
-    Some("C:\\Users\\u\\pacha"),
-    Some("/home/u/pacha"),
-    Some("/home/u/pacha/"),
-    Some("/srv/notes"),
-];
-
-const NAMES: [&str; 5] = ["pacha", "pacha-2", "pacha-10", "notes-3", "session-1"];
-
-const START_TIMES: [&str; 3] = ["1000", "1000", "9"];
-
-const PROCESS_STATES: [ProcState; 3] = [ProcState::Running, ProcState::Stopped, ProcState::Missing];
-
-const COMMANDS: [Option<Command>; 10] = [
-    Some(Command::Test),
-    Some(Command::Hello),
-    None,
-    Some(Command::Sick),
-    None,
-    Some(Command::Hookup),
-    Some(Command::HookupUpdate),
-    Some(Command::HookupLater),
-    Some(Command::HookupDone),
-    Some(Command::HookupFailed),
-];
-
-const ALL_COMMANDS: [Command; 8] = [
-    Command::Test,
-    Command::Hello,
-    Command::Sick,
-    Command::Hookup,
-    Command::HookupUpdate,
-    Command::HookupLater,
-    Command::HookupDone,
-    Command::HookupFailed,
-];
-
-const REQUEST_IDS: [&str; 4] = ["r1", "r2", "r3", "r4"];
-
-const WRONG_REQUEST: &str = "r9";
-
-const REQUEST_KINDS: [RequestKind; 6] = [
-    RequestKind::Question,
-    RequestKind::Plan,
-    RequestKind::Command,
-    RequestKind::Edit,
-    RequestKind::Write,
-    RequestKind::Other,
-];
-
-const TONES: [Tone; 4] = [Tone::Plain, Tone::Muted, Tone::Removed, Tone::Added];
-
-const LABELS: [&str; 5] = ["Yes", "No", "Maybe 🐱", "", "Later"];
-
-const TOOLS: [Option<&str>; 5] = [Some("Bash"), Some("Edit"), Some("Write 🐱"), Some(""), None];
-
-const TITLES: [&str; 8] = [
-    "",
-    "  \n ",
-    "Fix the build",
-    "Fix the build",
-    "First line\nsecond line",
-    "Refactor 🐱 the cat",
-    "\u{3000}spaced\u{a0}title ",
-    "A rather long title that goes on and on 🐾 past the cut",
-];
-
-const NICKNAMES: [&str; 4] = [
-    "🐱",
-    "👍🏽🐾🐈\u{200d}⬛",
-    "Le chat 🐱 de la maison au nom bien trop long pour la bulle",
-    "minou",
-];
-
-const CLOSE_CHOICES: [i64; 7] = [5000, 10_000, 20_000, 30_000, 60_000, 120_000, 180_000];
-
-#[derive(Clone, Copy)]
-struct Sample {
-    id: &'static str,
-    pid: u64,
-}
 
 #[expect(
     clippy::large_enum_variant,
@@ -198,43 +22,6 @@ pub(crate) enum Move {
     Call(Millis, Step),
     Restore(Millis),
     Damaged(Millis, Vec<Damage>),
-}
-
-pub(crate) struct World {
-    pub(crate) at: Millis,
-    pub(crate) quiet: bool,
-    pub(crate) discreet: bool,
-    pub(crate) sick: bool,
-    pub(crate) close: BubbleClose,
-}
-
-impl World {
-    pub(crate) fn follow(&mut self, step: &Step) {
-        let Step::Environment(change) = step else {
-            return;
-        };
-        if let Some(quiet) = change.quiet {
-            self.quiet = quiet;
-        }
-        if let Some(discreet) = change.discreet {
-            self.discreet = discreet;
-        }
-        if let Some(sick) = change.sick {
-            self.sick = sick;
-        }
-        if let Some(close) = change.close {
-            self.close = close;
-        }
-    }
-
-    pub(crate) fn environment(&self) -> EnvironmentChange {
-        EnvironmentChange {
-            quiet: Some(self.quiet),
-            discreet: Some(self.discreet),
-            sick: Some(self.sick),
-            close: Some(self.close),
-        }
-    }
 }
 
 pub(crate) struct Plan<'a> {
