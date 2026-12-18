@@ -1,7 +1,6 @@
-use super::model::{context_key, suspended_key};
 use super::{
     Effect, Engine, Entry, LoggedState, NoticeData, NoticeKind, ReplyBody, Session, SessionState,
-    announced, attention_key, find, find_mut, put, waits,
+    announced, attention_key, context_key, find, find_mut, put, suspended_key, waits,
 };
 use crate::js::present;
 use crate::reader::{HookEvent, ProcStat, ProcState, RegistryEntry};

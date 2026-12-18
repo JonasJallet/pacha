@@ -5,7 +5,8 @@ pub(super) use compose::Content;
 
 use super::{
     Bubble, BubbleClose, BubbleKind, Command, Effect, Engine, Entry, EnvironmentChange, Notice,
-    NoticeData, NoticeKind, Shown, announced, attention_key, find, find_mut, waits,
+    NoticeData, NoticeKind, Shown, announced, attention_key, find, find_mut, is_attention_key,
+    waits,
 };
 use crate::js::{present, utf16_len};
 use crate::time::Millis;
@@ -149,7 +150,7 @@ impl Engine {
             }
         }
         self.notices.retain(|notice| {
-            notice.key.starts_with("attn:")
+            is_attention_key(&notice.key)
                 || notice.created_at > at
                 || matches!(
                     notice.kind,
@@ -173,7 +174,7 @@ impl Engine {
         let Some(shown) = &self.shown else {
             return;
         };
-        if shown.key.starts_with("attn:")
+        if is_attention_key(&shown.key)
             && let Some(id) = shown.session_id.clone()
         {
             self.mark_seen(&id, at);
@@ -278,7 +279,7 @@ impl Engine {
                     why: "quiet mode",
                 });
             }
-            if !notice.key.starts_with("attn:") || notice.kind == NoticeKind::Done {
+            if !is_attention_key(&notice.key) || notice.kind == NoticeKind::Done {
                 self.drop_notice(&notice.key);
             }
         }

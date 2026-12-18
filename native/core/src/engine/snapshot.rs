@@ -1,6 +1,6 @@
 use super::{
     Engine, Notice, NoticeData, QuotaReading, QuotaReadings, Session, SessionState, announced,
-    attention_key, find, find_mut,
+    attention_key, find, find_mut, is_attention_key,
 };
 use crate::time::Millis;
 use serde::Serialize;
@@ -32,7 +32,7 @@ impl Engine {
             notices: self
                 .notices
                 .iter()
-                .filter(|notice| notice.key.starts_with("attn:"))
+                .filter(|notice| is_attention_key(&notice.key))
                 .cloned()
                 .collect(),
             quota: self.quota,

@@ -21,6 +21,7 @@ pub use snapshot::Snapshot;
 use crate::settings::{Phrases, Settings};
 use crate::text::Format;
 use crate::time::Millis;
+use model::{attention_key, context_key, is_attention_key, suspended_key};
 use std::collections::BTreeMap;
 
 const JOURNAL_MAX: usize = 200;
@@ -323,10 +324,6 @@ fn put<T>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> &str) {
         Some(slot) => *slot = item,
         None => list.push(item),
     }
-}
-
-fn attention_key(id: &str) -> String {
-    format!("attn:{id}")
 }
 
 fn waits(state: SessionState) -> bool {

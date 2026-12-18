@@ -175,6 +175,16 @@ pub struct Notice {
     pub vars: Vec<(String, String)>,
 }
 
+const ATTENTION: &str = "attn:";
+
+pub(super) fn attention_key(id: &str) -> String {
+    format!("{ATTENTION}{id}")
+}
+
+pub(super) fn is_attention_key(key: &str) -> bool {
+    key.starts_with(ATTENTION)
+}
+
 pub(super) fn suspended_key(id: &str) -> String {
     format!("suspended:{id}")
 }

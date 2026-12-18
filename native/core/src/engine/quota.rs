@@ -1,5 +1,6 @@
-use super::model::context_key;
-use super::{BubbleKind, Engine, NoticeData, NoticeKind, QuotaReading, QuotaReadings, find_mut};
+use super::{
+    BubbleKind, Engine, NoticeData, NoticeKind, QuotaReading, QuotaReadings, context_key, find_mut,
+};
 use crate::js::{number_to_string, present, round_half_up};
 use crate::reader::{Limit, Status};
 use crate::settings::QuotaSteps;
