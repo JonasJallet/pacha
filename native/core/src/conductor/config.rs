@@ -1,0 +1,131 @@
+use crate::host::{Host, HostError, Kind, Paths};
+use crate::js;
+use crate::settings::merge_phrases;
+use crate::text::Format;
+use serde_json::{Map, Value};
+
+pub const LANGUAGES: [&str; 3] = ["fr", "en", "ja"];
+pub const SOURCE_LANGUAGE: &str = "fr";
+pub const FALLBACK_LANGUAGE: &str = "en";
+pub const FALLBACK_HEALTH: [(&str, &str); 7] = [
+    ("safe", "safe mode"),
+    ("none", "no event received"),
+    ("last", "last event: {duration}"),
+    ("noRegistry", "session registry not found"),
+    ("lost", "events were lost while stopped"),
+    ("noErrors", "no errors"),
+    ("errors", "{n} error(s)"),
+];
+
+pub(super) const SMALL_MAX: usize = 65_536;
+const SNAPSHOT_MAX: usize = 1_048_576;
+const MARKER_MAX: usize = 64;
+
+pub fn system_language(locale: Option<&str>) -> &'static str {
+    let code = locale.map(|locale| js::head(locale, 2).to_lowercase());
+    LANGUAGES
+        .into_iter()
+        .find(|language| code.as_deref() == Some(*language))
+        .unwrap_or(FALLBACK_LANGUAGE)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Words {
+    pub(super) phrases: Map<String, Value>,
+    pub(super) format: Format,
+}
+
+#[derive(Debug)]
+pub(super) struct Start {
+    pub(super) defaults: Value,
+    pub(super) user_settings: Value,
+    pub(super) prefs: Value,
+    pub(super) saved: Value,
+    pub(super) registry: Option<Kind>,
+    pub(super) overflow: Option<Kind>,
+    pub(super) locale: Option<String>,
+    pub(super) language: Option<String>,
+    pub(super) names: Value,
+    pub(super) marker: Option<String>,
+}
+
+pub(super) fn read_json<H: Host>(host: &mut H, path: &str, max: usize) -> Result<Value, HostError> {
+    Ok(host
+        .read_bounded(path, max)?
+        .and_then(|text| js::parse(&text))
+        .unwrap_or(Value::Null))
+}
+
+pub(super) fn read_start<H: Host>(host: &mut H, paths: &Paths) -> Result<Start, HostError> {
+    let defaults = read_json(host, &format!("{}/settings.json", paths.data), SMALL_MAX);
+    let user_settings = read_json(host, &paths.user_settings, SMALL_MAX);
+    let prefs = read_json(host, &paths.prefs, SMALL_MAX);
+    let saved = read_json(host, &paths.snapshot, SNAPSHOT_MAX);
+    let registry = host.kind(&paths.registry);
+    let overflow = host.kind(&paths.overflow);
+    let locale = host.locale();
+    let language = host.default_language();
+    let names = read_json(host, &paths.names, SMALL_MAX);
+    let marker = host.read_bounded(&paths.marker, MARKER_MAX);
+    Ok(Start {
+        defaults: defaults?,
+        user_settings: user_settings?,
+        prefs: prefs?,
+        saved: saved?,
+        registry: registry?,
+        overflow: overflow?,
+        locale,
+        language,
+        names: names?,
+        marker: marker?,
+    })
+}
+
+pub(super) fn load_language<H: Host>(
+    host: &mut H,
+    paths: &Paths,
+    code: &str,
+) -> Result<Option<Words>, HostError> {
+    let read = |host: &mut H, path: String| read_json(host, &path, SMALL_MAX);
+    let source = read(
+        host,
+        format!("{}/languages/{SOURCE_LANGUAGE}.json", paths.data),
+    );
+    let shipped = if code == SOURCE_LANGUAGE {
+        Ok(Value::Null)
+    } else {
+        read(host, format!("{}/languages/{code}.json", paths.data))
+    };
+    let personal = read(host, format!("{}/language-{code}.json", paths.config));
+    Ok(layered(&source?, [&shipped?, &personal?]))
+}
+
+fn layered(source: &Value, layers: [&Value; 2]) -> Option<Words> {
+    let mut phrases = source.get("phrases")?.as_object()?.clone();
+    let mut format = clean_format(source.get("format"));
+    for layer in layers.into_iter().filter(|layer| layer.is_object()) {
+        phrases = merge_phrases(&phrases, layer.get("phrases").unwrap_or(&Value::Null));
+        format.extend(clean_format(layer.get("format")));
+    }
+    Some(Words {
+        phrases,
+        format: Format::read(&Value::Object(format)),
+    })
+}
+
+fn clean_format(format: Option<&Value>) -> Map<String, Value> {
+    let Some(format) = format.and_then(Value::as_object) else {
+        return Map::new();
+    };
+    format
+        .iter()
+        .filter(|(key, value)| match value {
+            Value::Array(parts) if key.as_str() == "quote" => {
+                parts.len() == 2 && parts.iter().all(Value::is_string)
+            }
+            Value::String(_) => key.as_str() != "quote",
+            _ => false,
+        })
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}

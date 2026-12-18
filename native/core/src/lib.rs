@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod brain;
 pub mod conductor;
 pub mod director;
 pub mod engine;
