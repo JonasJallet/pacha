@@ -1,0 +1,141 @@
+use crate::time::Millis;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Timer {
+    Engine,
+    Save,
+    Marker,
+    Registry,
+    Config,
+    Retry,
+    Status(String),
+}
+
+#[derive(Debug, Default)]
+pub struct Serial(u64);
+
+impl Serial {
+    pub(crate) fn fresh(&mut self) -> u64 {
+        self.0 = self.0.saturating_add(1);
+        self.0
+    }
+}
+
+#[derive(Debug)]
+struct Task {
+    timer: Timer,
+    at: Millis,
+    generation: u64,
+}
+
+#[derive(Debug, Default)]
+pub struct Deadlines {
+    tasks: Vec<Task>,
+    alarm: Option<(Millis, u64)>,
+    armed_for: Option<Millis>,
+    generations: u64,
+    arms: u64,
+    disarms: u64,
+    wakeups: u64,
+}
+
+impl Deadlines {
+    pub fn set(&mut self, timer: Timer, at: Millis, now: Millis, serial: &mut Serial) {
+        self.generations = self.generations.saturating_add(1);
+        let generation = self.generations;
+        match self.tasks.iter_mut().find(|task| task.timer == timer) {
+            Some(task) => {
+                task.at = at;
+                task.generation = generation;
+            }
+            None => self.tasks.push(Task {
+                timer,
+                at,
+                generation,
+            }),
+        }
+        self.arm(now, serial);
+    }
+
+    pub fn clear(&mut self, timer: &Timer, now: Millis, serial: &mut Serial) {
+        if self.remove(timer) {
+            self.arm(now, serial);
+        }
+    }
+
+    pub fn has(&self, timer: &Timer) -> bool {
+        self.tasks.iter().any(|task| task.timer == *timer)
+    }
+
+    pub fn armed(&self) -> Option<(Millis, u64)> {
+        self.alarm
+    }
+
+    pub fn arms(&self) -> u64 {
+        self.arms
+    }
+
+    pub fn disarms(&self) -> u64 {
+        self.disarms
+    }
+
+    pub fn wakeups(&self) -> u64 {
+        self.wakeups
+    }
+
+    pub fn ring(&mut self) -> Vec<(Timer, u64)> {
+        self.alarm = None;
+        self.armed_for = None;
+        self.wakeups = self.wakeups.saturating_add(1);
+        self.tasks
+            .iter()
+            .map(|task| (task.timer.clone(), task.generation))
+            .collect()
+    }
+
+    pub fn take_if_current(&mut self, timer: &Timer, generation: u64, now: Millis) -> bool {
+        let current = self
+            .tasks
+            .iter()
+            .any(|task| task.timer == *timer && task.generation == generation && task.at <= now);
+        if current {
+            self.remove(timer);
+        }
+        current
+    }
+
+    pub fn end_round(&mut self, now: Millis, serial: &mut Serial) {
+        self.arm(now, serial);
+    }
+
+    pub fn clear_all(&mut self) {
+        self.disarm();
+        self.armed_for = None;
+        self.tasks.clear();
+    }
+
+    fn remove(&mut self, timer: &Timer) -> bool {
+        let before = self.tasks.len();
+        self.tasks.retain(|task| task.timer != *timer);
+        self.tasks.len() != before
+    }
+
+    fn disarm(&mut self) {
+        if self.alarm.take().is_some() {
+            self.disarms = self.disarms.saturating_add(1);
+        }
+    }
+
+    fn arm(&mut self, now: Millis, serial: &mut Serial) {
+        let earliest = self.tasks.iter().map(|task| task.at).min();
+        if self.alarm.is_some() && earliest == self.armed_for {
+            return;
+        }
+        self.disarm();
+        self.armed_for = earliest;
+        if let Some(earliest) = earliest {
+            self.alarm = Some((earliest.max(now), serial.fresh()));
+            self.arms = self.arms.saturating_add(1);
+        }
+    }
+}
