@@ -150,10 +150,6 @@ fn is_decimal_literal(text: &str) -> bool {
     })
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "the 64-bit mantissa carries a sticky bit so the conversion rounds like JavaScript"
-)]
 fn radix_value(digits: &str, radix: u32) -> f64 {
     let bits = radix.trailing_zeros();
     let mut mantissa: u64 = 0;
@@ -171,7 +167,7 @@ fn radix_value(digits: &str, radix: u32) -> f64 {
     if sticky {
         mantissa |= 1;
     }
-    mantissa as f64 * 2f64.powi(shift)
+    exact_unsigned_f64(mantissa) * 2f64.powi(shift)
 }
 
 pub fn to_number(text: &str) -> f64 {
@@ -217,6 +213,13 @@ pub fn number(x: f64) -> Value {
 pub fn exact_f64(n: i64) -> f64 {
     let [h0, h1, h2, h3, l0, l1, l2, l3] = n.to_be_bytes();
     let high = i32::from_be_bytes([h0, h1, h2, h3]);
+    let low = u32::from_be_bytes([l0, l1, l2, l3]);
+    f64::from(high) * 4_294_967_296.0 + f64::from(low)
+}
+
+fn exact_unsigned_f64(n: u64) -> f64 {
+    let [h0, h1, h2, h3, l0, l1, l2, l3] = n.to_be_bytes();
+    let high = u32::from_be_bytes([h0, h1, h2, h3]);
     let low = u32::from_be_bytes([l0, l1, l2, l3]);
     f64::from(high) * 4_294_967_296.0 + f64::from(low)
 }
