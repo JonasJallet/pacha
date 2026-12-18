@@ -1,5 +1,5 @@
-use super::{A, B, T0, advance, bubbles, hook, new_engine, record, session, settings};
-use pacha_core::engine::EnvironmentChange;
+use super::{A, B, T0, advance, bubbles, hook, new_engine, permission, record, session, settings};
+use pacha_core::engine::{BubbleKind, Effect, EnvironmentChange};
 use pacha_core::reader::{HookEvent, RegistryEntry, last_ai_title};
 use serde_json::json;
 
@@ -18,6 +18,10 @@ fn discreet() -> EnvironmentChange {
         discreet: Some(true),
         ..EnvironmentChange::default()
     }
+}
+
+fn kinds(effects: &[Effect]) -> Vec<BubbleKind> {
+    bubbles(effects).iter().map(|bubble| bubble.kind).collect()
 }
 
 #[test]
@@ -175,4 +179,57 @@ fn a_bubble_about_a_renamed_session_uses_its_nickname() {
     );
     let bubble = bubbles(&advance(&mut engine, T0 + settings(json!({})).settle_ms))[0].clone();
     assert!(bubble.lines[0].contains("Boutique en ligne"));
+}
+
+#[test]
+fn a_title_for_an_unknown_session_changes_nothing() {
+    let settle = settings(json!({})).settle_ms;
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&permission(A), T0);
+    engine.drain_effects();
+    engine.session_title(B, "Invoice rewrite", T0 + settle);
+    assert_eq!(engine.drain_effects(), Vec::<Effect>::new());
+    let ids: Vec<String> = engine
+        .view(T0 + settle)
+        .sessions
+        .into_iter()
+        .map(|line| line.id)
+        .collect();
+    assert_eq!(ids, [A]);
+    engine.tick(T0 + settle);
+    assert_eq!(kinds(&engine.drain_effects()), [BubbleKind::Permission]);
+}
+
+#[test]
+fn a_blank_title_changes_nothing() {
+    let settle = settings(json!({})).settle_ms;
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&permission(A), T0);
+    engine.session_title(A, "Invoice rewrite", T0);
+    engine.drain_effects();
+    engine.session_title(A, " \n\t ", T0 + settle);
+    assert_eq!(engine.drain_effects(), Vec::<Effect>::new());
+    assert_eq!(
+        session(&engine, A, T0 + settle).unwrap().name,
+        "Invoice rewrite"
+    );
+    engine.tick(T0 + settle);
+    assert_eq!(kinds(&engine.drain_effects()), [BubbleKind::Permission]);
+}
+
+#[test]
+fn the_same_title_twice_changes_nothing() {
+    let settle = settings(json!({})).settle_ms;
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&permission(A), T0);
+    engine.session_title(A, "Invoice rewrite", T0);
+    engine.drain_effects();
+    engine.session_title(A, "Invoice rewrite", T0 + settle);
+    assert_eq!(engine.drain_effects(), Vec::<Effect>::new());
+    assert_eq!(
+        session(&engine, A, T0 + settle).unwrap().name,
+        "Invoice rewrite"
+    );
+    engine.tick(T0 + settle);
+    assert_eq!(kinds(&engine.drain_effects()), [BubbleKind::Permission]);
 }

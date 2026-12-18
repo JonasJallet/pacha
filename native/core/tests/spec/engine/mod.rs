@@ -1,15 +1,19 @@
 mod bubbles;
+mod cards;
 mod decisions;
 mod fuzz;
 mod names;
+mod notices;
 mod quota;
+mod reset_times;
 mod shapes;
 mod snapshot;
 mod states;
+mod turns;
 mod view;
 
 use crate::settings::{defaults, phrases};
-use pacha_core::engine::{Bubble, Effect, Engine, SessionLine};
+use pacha_core::engine::{Bubble, Effect, Engine, EnvironmentChange, SessionLine};
 use pacha_core::js;
 use pacha_core::reader::{HookEvent, RegistryEntry, Status};
 use pacha_core::settings::{Phrases, Settings};
@@ -94,6 +98,20 @@ pub(crate) fn bash(session_id: &str, command: &str) -> HookEvent {
 
 pub(crate) fn permission(session_id: &str) -> HookEvent {
     bash(session_id, "npm run build")
+}
+
+pub(crate) fn stop(session_id: &str, last_message: &str) -> HookEvent {
+    HookEvent {
+        last_message: Some(last_message.to_owned()),
+        ..hook(session_id, "Stop")
+    }
+}
+
+pub(crate) fn quiet(on: bool) -> EnvironmentChange {
+    EnvironmentChange {
+        quiet: Some(on),
+        ..EnvironmentChange::default()
+    }
 }
 
 pub(crate) fn record(session_id: &str, pid: u64) -> RegistryEntry {

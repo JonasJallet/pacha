@@ -300,3 +300,40 @@ fn the_state_is_written_with_the_keys_of_javascript() {
     assert_eq!(NoticeKind::QuotaBack.priority(), 35);
     assert_eq!(NoticeKind::Hello.priority(), 10);
 }
+
+#[test]
+fn bubble_variables_are_written_under_their_names() {
+    let notice = Notice {
+        key: "say:hookup".to_owned(),
+        kind: NoticeKind::Say,
+        due_at: T0 + Millis(100),
+        created_at: T0 + Millis(100),
+        muted: false,
+        priority: NoticeKind::Say.priority(),
+        sequence: 2,
+        session_id: None,
+        stage: 0,
+        phrase: Some(BubbleKind::HookupFailed),
+        vars: vec![(
+            "reason".to_owned(),
+            "the settings file is read-only".to_owned(),
+        )],
+    };
+    let at = 1_800_000_000_100_i64;
+    assert_eq!(
+        serde_json::to_value(notice).unwrap(),
+        json!({
+            "key": "say:hookup", "kind": "say", "dueAt": at, "createdAt": at, "muted": false,
+            "priority": 15, "sequence": 2, "sessionId": null, "stage": 0,
+            "phrase": "hookupFailed", "vars": {"reason": "the settings file is read-only"}
+        })
+    );
+}
+
+#[test]
+fn the_weekly_quota_kinds_are_written_in_camel_case() {
+    assert_eq!(
+        serde_json::to_value([BubbleKind::Quota7d, BubbleKind::Quota7dHigh]).unwrap(),
+        json!(["quota7d", "quota7dHigh"])
+    );
+}
