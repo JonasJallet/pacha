@@ -1,5 +1,8 @@
-use super::{A, B, T0, advance, bubbles, hook, new_engine, permission, record, session, settings};
-use pacha_core::engine::{BubbleKind, Effect, EnvironmentChange};
+use super::{
+    A, B, T0, advance, bubbles, discreet, hook, kinds, new_engine, permission, record, session,
+    settings,
+};
+use pacha_core::engine::{BubbleKind, Effect};
 use pacha_core::reader::{HookEvent, RegistryEntry, last_ai_title};
 use serde_json::json;
 
@@ -11,17 +14,6 @@ fn private(session_id: &str, pid: u64) -> RegistryEntry {
         name: Some("private-79".to_owned()),
         ..record(session_id, pid)
     }
-}
-
-fn discreet() -> EnvironmentChange {
-    EnvironmentChange {
-        discreet: Some(true),
-        ..EnvironmentChange::default()
-    }
-}
-
-fn kinds(effects: &[Effect]) -> Vec<BubbleKind> {
-    bubbles(effects).iter().map(|bubble| bubble.kind).collect()
 }
 
 #[test]
@@ -76,7 +68,7 @@ fn a_name_given_to_the_session_comes_before_the_title() {
 #[test]
 fn in_discreet_mode_the_folder_only() {
     let mut engine = new_engine(json!({}));
-    engine.set_environment(&discreet(), T0);
+    engine.set_environment(&discreet(true), T0);
     engine.registry_record(&private(A, 101), T0);
     engine.session_title(A, "Invoice rewrite for a private client", T0);
     assert_eq!(session(&engine, A, T0).unwrap().name, "private");
@@ -147,7 +139,7 @@ fn an_empty_nickname_gives_back_the_name_from_claude() {
 #[test]
 fn in_discreet_mode_the_nickname_is_hidden_like_the_titles() {
     let mut engine = new_engine(json!({}));
-    engine.set_environment(&discreet(), T0);
+    engine.set_environment(&discreet(true), T0);
     engine.registry_record(&private(A, 101), T0);
     engine.set_nickname(A, "Boutique en ligne");
     assert_eq!(session(&engine, A, T0).unwrap().name, "private");
@@ -197,7 +189,10 @@ fn a_title_for_an_unknown_session_changes_nothing() {
         .collect();
     assert_eq!(ids, [A]);
     engine.tick(T0 + settle);
-    assert_eq!(kinds(&engine.drain_effects()), [BubbleKind::Permission]);
+    assert_eq!(
+        kinds(&bubbles(&engine.drain_effects())),
+        [BubbleKind::Permission]
+    );
 }
 
 #[test]
@@ -214,7 +209,10 @@ fn a_blank_title_changes_nothing() {
         "Invoice rewrite"
     );
     engine.tick(T0 + settle);
-    assert_eq!(kinds(&engine.drain_effects()), [BubbleKind::Permission]);
+    assert_eq!(
+        kinds(&bubbles(&engine.drain_effects())),
+        [BubbleKind::Permission]
+    );
 }
 
 #[test]
@@ -231,5 +229,8 @@ fn the_same_title_twice_changes_nothing() {
         "Invoice rewrite"
     );
     engine.tick(T0 + settle);
-    assert_eq!(kinds(&engine.drain_effects()), [BubbleKind::Permission]);
+    assert_eq!(
+        kinds(&bubbles(&engine.drain_effects())),
+        [BubbleKind::Permission]
+    );
 }

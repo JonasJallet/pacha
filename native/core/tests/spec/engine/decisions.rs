@@ -1,4 +1,7 @@
-use super::{A, B, T0, advance, bubbles, hidden, hook, new_engine, record, settings, stamp};
+use super::{
+    A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, new_engine, question,
+    record, replies, settings, shown_at, stamp,
+};
 use pacha_core::engine::{
     Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange,
     ReplyBody, Verdict,
@@ -6,35 +9,6 @@ use pacha_core::engine::{
 use pacha_core::reader::{HookEvent, Line, Question, RegistryEntry, Request, RequestKind, Tone};
 use pacha_core::time::Millis;
 use serde_json::json;
-
-fn shown_at() -> Millis {
-    T0 + settings(json!({})).settle_ms
-}
-
-fn command() -> Request {
-    Request {
-        kind: RequestKind::Command,
-        lines: vec![Line {
-            text: "git push".to_owned(),
-            tone: Tone::Plain,
-        }],
-        questions: Vec::new(),
-        truncated: false,
-    }
-}
-
-fn question() -> Request {
-    Request {
-        kind: RequestKind::Question,
-        lines: Vec::new(),
-        questions: vec![Question {
-            question: "Je crée salut.txt ?".to_owned(),
-            labels: vec!["Oui".to_owned(), "Non".to_owned()],
-            multi_select: false,
-        }],
-        truncated: false,
-    }
-}
 
 fn ask(session_id: &str, request_id: &str, request: Request, tool: &str) -> HookEvent {
     HookEvent {
@@ -44,14 +18,6 @@ fn ask(session_id: &str, request_id: &str, request: Request, tool: &str) -> Hook
         request: Some(request),
         ..hook(session_id, "PermissionRequest")
     }
-}
-
-fn replies(effects: &[Effect]) -> Vec<Effect> {
-    effects
-        .iter()
-        .filter(|effect| matches!(effect, Effect::Reply { .. }))
-        .cloned()
-        .collect()
 }
 
 fn reply(request_id: &str, body: ReplyBody) -> Effect {
@@ -84,20 +50,6 @@ fn answer(request_id: &str, label: &str) -> Action {
     Action::Answer {
         request_id: request_id.to_owned(),
         label: label.to_owned(),
-    }
-}
-
-fn discreet() -> EnvironmentChange {
-    EnvironmentChange {
-        discreet: Some(true),
-        ..EnvironmentChange::default()
-    }
-}
-
-fn close(close: BubbleClose) -> EnvironmentChange {
-    EnvironmentChange {
-        close: Some(close),
-        ..EnvironmentChange::default()
     }
 }
 
@@ -327,11 +279,11 @@ fn a_plan_or_a_multi_select_menu_shows_no_decision() {
 #[test]
 fn in_discreet_mode_the_card_is_masked() {
     let mut engine = new_engine(json!({}));
-    engine.set_environment(&discreet(), T0);
+    engine.set_environment(&discreet(true), T0);
     let (_, shown) = shown_request(A, "r1", command(), "Bash", engine);
     assert!(shown[0].decision.as_ref().unwrap().masked);
     let mut question_engine = new_engine(json!({}));
-    question_engine.set_environment(&discreet(), T0);
+    question_engine.set_environment(&discreet(true), T0);
     assert_eq!(
         shown_request(A, "r1", question(), "AskUserQuestion", question_engine).1[0].decision,
         None
@@ -342,7 +294,7 @@ fn in_discreet_mode_the_card_is_masked() {
 fn turning_discreet_on_re_shows_the_decision_masked() {
     let defaults = settings(json!({}));
     let (mut engine, shown) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
-    engine.set_environment(&discreet(), shown_at() + Millis(1000));
+    engine.set_environment(&discreet(true), shown_at() + Millis(1000));
     let effects = advance(&mut engine, shown_at() + Millis(1000) + defaults.gap_ms);
     assert!(hidden(&effects).contains(&shown[0].id));
     let again = bubbles(&effects);

@@ -1,29 +1,17 @@
 use super::{
-    A, B, C, T0, advance, bubbles, french, hidden, new_engine, permission, record, settings, stamp,
-    stop,
+    A, B, C, T0, advance, bubbles, french, hidden, idle_since, kinds, new_engine, permission,
+    settings, stop,
 };
 use crate::settings::phrases;
 use pacha_core::engine::{
     Action, Bubble, BubbleKind, Choice, ChoiceAction, Command, Effect, Engine,
 };
-use pacha_core::reader::{HookEvent, RegistryEntry};
+use pacha_core::reader::HookEvent;
 use pacha_core::settings::Phrases;
 use pacha_core::time::Millis;
 use serde_json::json;
 
 const D: &str = "dddddddd-0000-4000-8000-000000000004";
-
-fn idle_since(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
-    RegistryEntry {
-        status: Some("idle".to_owned()),
-        status_updated_at: Some(stamp(at)),
-        ..record(session_id, pid)
-    }
-}
-
-fn kinds(shown: &[Bubble]) -> Vec<BubbleKind> {
-    shown.iter().map(|bubble| bubble.kind).collect()
-}
 
 #[test]
 fn the_hookup_update_choices_take_the_buttons_of_the_language() {

@@ -13,9 +13,13 @@ mod turns;
 mod view;
 
 use crate::settings::{defaults, phrases};
-use pacha_core::engine::{Bubble, Effect, Engine, EnvironmentChange, SessionLine};
+use pacha_core::engine::{
+    Bubble, BubbleClose, BubbleKind, Effect, Engine, EnvironmentChange, SessionLine,
+};
 use pacha_core::js;
-use pacha_core::reader::{HookEvent, RegistryEntry, Status};
+use pacha_core::reader::{
+    HookEvent, Line, Question, RegistryEntry, Request, RequestKind, Status, Tone,
+};
 use pacha_core::settings::{Phrases, Settings};
 use pacha_core::text::Format;
 use pacha_core::time::Millis;
@@ -25,6 +29,8 @@ pub(super) const T0: Millis = Millis(1_800_000_000_000);
 pub(super) const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 pub(super) const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 pub(super) const C: &str = "cccccccc-0000-4000-8000-000000000003";
+pub(super) const R1: Millis = Millis(T0.0 + 3 * 3_600_000);
+pub(super) const WEEK: Millis = Millis(T0.0 + 3 * 24 * 3_600_000);
 
 #[expect(
     clippy::unwrap_used,
@@ -114,6 +120,49 @@ pub(crate) fn quiet(on: bool) -> EnvironmentChange {
     }
 }
 
+pub(crate) fn discreet(on: bool) -> EnvironmentChange {
+    EnvironmentChange {
+        discreet: Some(on),
+        ..EnvironmentChange::default()
+    }
+}
+
+pub(crate) fn close(close: BubbleClose) -> EnvironmentChange {
+    EnvironmentChange {
+        close: Some(close),
+        ..EnvironmentChange::default()
+    }
+}
+
+pub(crate) fn shown_at() -> Millis {
+    T0 + settings(json!({})).settle_ms
+}
+
+pub(crate) fn command() -> Request {
+    Request {
+        kind: RequestKind::Command,
+        lines: vec![Line {
+            text: "git push".to_owned(),
+            tone: Tone::Plain,
+        }],
+        questions: Vec::new(),
+        truncated: false,
+    }
+}
+
+pub(crate) fn question() -> Request {
+    Request {
+        kind: RequestKind::Question,
+        lines: Vec::new(),
+        questions: vec![Question {
+            question: "Je crée salut.txt ?".to_owned(),
+            labels: vec!["Oui".to_owned(), "Non".to_owned()],
+            multi_select: false,
+        }],
+        truncated: false,
+    }
+}
+
 pub(crate) fn record(session_id: &str, pid: u64) -> RegistryEntry {
     RegistryEntry {
         pid,
@@ -126,6 +175,14 @@ pub(crate) fn record(session_id: &str, pid: u64) -> RegistryEntry {
         status_updated_at: Some(stamp(T0 - Millis(60_000))),
         proc_start: Some("1000".to_owned()),
         kind: Some("interactive".to_owned()),
+    }
+}
+
+pub(crate) fn idle_since(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
+    RegistryEntry {
+        status: Some("idle".to_owned()),
+        status_updated_at: Some(stamp(at)),
+        ..record(session_id, pid)
     }
 }
 
@@ -163,6 +220,18 @@ pub(crate) fn bubbles(effects: &[Effect]) -> Vec<Bubble> {
             Effect::Bubble(bubble) => Some(bubble.clone()),
             _ => None,
         })
+        .collect()
+}
+
+pub(crate) fn kinds(shown: &[Bubble]) -> Vec<BubbleKind> {
+    shown.iter().map(|bubble| bubble.kind).collect()
+}
+
+pub(crate) fn replies(effects: &[Effect]) -> Vec<Effect> {
+    effects
+        .iter()
+        .filter(|effect| matches!(effect, Effect::Reply { .. }))
+        .cloned()
         .collect()
 }
 

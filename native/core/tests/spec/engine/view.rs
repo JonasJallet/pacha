@@ -1,15 +1,8 @@
-use super::{A, B, C, T0, bash, hook, new_engine, record, session, stamp, status, utc};
+use super::{A, B, C, T0, bash, hook, new_engine, record, session, stamp, status, stop, utc};
 use pacha_core::engine::{Action, Badge, BadgeTone, Engine, EnvironmentChange, Mood, Pose};
 use pacha_core::reader::{HookEvent, ProcStat, ProcState, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::json;
-
-fn done(session_id: &str) -> HookEvent {
-    HookEvent {
-        last_message: Some("Done.".to_owned()),
-        ..hook(session_id, "Stop")
-    }
-}
 
 fn ids(engine: &Engine, at: Millis) -> Vec<String> {
     engine
@@ -66,7 +59,7 @@ fn a_waiting_session_puts_the_cat_on_the_lookout_with_an_urgent_badge() {
 #[test]
 fn a_done_session_not_yet_seen_gives_an_info_badge() {
     let mut engine = new_engine(json!({}));
-    engine.hook_event(&done(A), T0);
+    engine.hook_event(&stop(A, "Done."), T0);
     assert_eq!(
         engine.view(T0).badge,
         Some(Badge {
@@ -79,7 +72,7 @@ fn a_done_session_not_yet_seen_gives_an_info_badge() {
 #[test]
 fn the_badge_counts_what_waits_and_what_is_done_together_in_the_most_urgent_tone() {
     let mut engine = new_engine(json!({}));
-    engine.hook_event(&done(A), T0);
+    engine.hook_event(&stop(A, "Done."), T0);
     engine.hook_event(
         &HookEvent {
             error: Some("server_error".to_owned()),
@@ -115,7 +108,7 @@ fn a_seen_session_no_longer_counts_in_the_badge() {
 fn marking_everything_as_seen_empties_the_badge() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&bash(A, "ls"), T0);
-    engine.hook_event(&done(B), T0);
+    engine.hook_event(&stop(B, "Done."), T0);
     engine.action(&Action::SeenAll, T0 + Millis(1000));
     assert_eq!(engine.view(T0 + Millis(1000)).badge, None);
 }

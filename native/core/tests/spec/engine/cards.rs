@@ -1,14 +1,11 @@
-use super::{A, T0, advance, bubbles, hook, new_engine, settings};
-use pacha_core::engine::{
-    Action, Bubble, DecisionCard, Effect, Engine, EnvironmentChange, ReplyBody, Verdict,
+use super::{
+    A, T0, advance, bubbles, command, discreet, hook, new_engine, question, replies, settings,
+    shown_at,
 };
-use pacha_core::reader::{HookEvent, Line, Question, Request, RequestKind, Tone};
+use pacha_core::engine::{Action, Bubble, DecisionCard, Effect, Engine, ReplyBody, Verdict};
+use pacha_core::reader::{HookEvent, Line, Request, RequestKind, Tone};
 use pacha_core::time::Millis;
 use serde_json::json;
-
-fn shown_at() -> Millis {
-    T0 + settings(json!({})).settle_ms
-}
 
 fn line(text: &str, tone: Tone) -> Line {
     Line {
@@ -17,21 +14,13 @@ fn line(text: &str, tone: Tone) -> Line {
     }
 }
 
-fn request(kind: RequestKind, lines: Vec<Line>, questions: Vec<Question>) -> Request {
+fn request(kind: RequestKind, lines: Vec<Line>) -> Request {
     Request {
         kind,
         lines,
-        questions,
+        questions: Vec::new(),
         truncated: false,
     }
-}
-
-fn command() -> Request {
-    request(
-        RequestKind::Command,
-        vec![line("git push", Tone::Plain)],
-        Vec::new(),
-    )
 }
 
 fn card(kind: RequestKind, tool: &str, lines: Vec<Line>) -> DecisionCard {
@@ -82,21 +71,6 @@ fn reply(body: ReplyBody) -> Effect {
     }
 }
 
-fn replies(effects: &[Effect]) -> Vec<Effect> {
-    effects
-        .iter()
-        .filter(|effect| matches!(effect, Effect::Reply { .. }))
-        .cloned()
-        .collect()
-}
-
-fn discreet(on: bool) -> EnvironmentChange {
-    EnvironmentChange {
-        discreet: Some(on),
-        ..EnvironmentChange::default()
-    }
-}
-
 fn request_end(request_id: Option<&str>) -> HookEvent {
     HookEvent {
         request_id: request_id.map(str::to_owned),
@@ -107,7 +81,7 @@ fn request_end(request_id: Option<&str>) -> HookEvent {
 #[test]
 fn an_edit_request_shows_the_edit_card() {
     let lines = vec![line("- old", Tone::Removed), line("+ new", Tone::Added)];
-    let edit = request(RequestKind::Edit, lines.clone(), Vec::new());
+    let edit = request(RequestKind::Edit, lines.clone());
     let shown = ask(&mut new_engine(json!({})), edit, "Edit", "src/main.rs");
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].lines, ["Je peux modifier ce fichier ?"]);
@@ -120,7 +94,7 @@ fn an_edit_request_shows_the_edit_card() {
 #[test]
 fn a_write_request_shows_the_write_card() {
     let lines = vec![line("hello", Tone::Added)];
-    let write = request(RequestKind::Write, lines.clone(), Vec::new());
+    let write = request(RequestKind::Write, lines.clone());
     let shown = ask(&mut new_engine(json!({})), write, "Write", "notes.txt");
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].lines, ["Je peux créer ce fichier ?"]);
@@ -133,7 +107,7 @@ fn a_write_request_shows_the_write_card() {
 #[test]
 fn another_tool_request_shows_the_generic_card() {
     let lines = vec![line("https://example.com", Tone::Plain)];
-    let other = request(RequestKind::Other, lines.clone(), Vec::new());
+    let other = request(RequestKind::Other, lines.clone());
     let shown = ask(
         &mut new_engine(json!({})),
         other,
@@ -150,17 +124,8 @@ fn another_tool_request_shows_the_generic_card() {
 
 #[test]
 fn allow_or_deny_on_a_question_is_refused() {
-    let question = request(
-        RequestKind::Question,
-        Vec::new(),
-        vec![Question {
-            question: "Je crée salut.txt ?".to_owned(),
-            labels: vec!["Oui".to_owned(), "Non".to_owned()],
-            multi_select: false,
-        }],
-    );
     let mut engine = new_engine(json!({}));
-    let shown = ask(&mut engine, question, "AskUserQuestion", "");
+    let shown = ask(&mut engine, question(), "AskUserQuestion", "");
     assert!(shown[0].decision.is_some());
     decide(&mut engine, Verdict::Allow, shown_at() + Millis(1000));
     decide(&mut engine, Verdict::Deny, shown_at() + Millis(2000));
@@ -175,7 +140,7 @@ fn allow_or_deny_on_a_question_is_refused() {
 
 #[test]
 fn allow_or_deny_on_a_plan_is_refused() {
-    let plan = request(RequestKind::Plan, Vec::new(), Vec::new());
+    let plan = request(RequestKind::Plan, Vec::new());
     let mut engine = new_engine(json!({}));
     let shown = ask(&mut engine, plan, "ExitPlanMode", "");
     assert_eq!(shown[0].decision, None);
@@ -192,8 +157,12 @@ fn allow_or_deny_on_a_plan_is_refused() {
 
 #[test]
 fn an_answer_outside_a_question_is_refused() {
+    let carried = Request {
+        questions: question().questions,
+        ..command()
+    };
     let mut engine = new_engine(json!({}));
-    ask(&mut engine, command(), "Bash", "git push");
+    ask(&mut engine, carried, "Bash", "git push");
     answer(&mut engine, "Oui", shown_at() + Millis(1000));
     answer(&mut engine, "git push", shown_at() + Millis(1500));
     assert_eq!(engine.drain_effects(), Vec::<Effect>::new());

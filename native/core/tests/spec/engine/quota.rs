@@ -1,14 +1,13 @@
 use super::{
-    A, B, C, T0, advance, bubbles, hook, new_engine, record, settings, stamp, status, utc,
+    A, B, C, R1, T0, WEEK, advance, bubbles, hook, idle_since, kinds, new_engine, record, settings,
+    stamp, status, utc,
 };
-use pacha_core::engine::{Bubble, BubbleKind, EnvironmentChange};
-use pacha_core::reader::{HookEvent, Limit, ProcStat, ProcState, RegistryEntry, Status};
+use pacha_core::engine::{BubbleKind, EnvironmentChange};
+use pacha_core::reader::{HookEvent, Limit, ProcStat, ProcState, Status};
 use pacha_core::time::Millis;
 use serde_json::json;
 
-const R1: Millis = Millis(T0.0 + 3 * 3_600_000);
 const R2: Millis = Millis(R1.0 + 5 * 3_600_000);
-const WEEK: Millis = Millis(T0.0 + 3 * 24 * 3_600_000);
 
 #[expect(
     clippy::unnecessary_wraps,
@@ -21,22 +20,10 @@ fn five_hour(pct: f64, resets_at: Millis) -> Option<Limit> {
     })
 }
 
-fn kinds(shown: &[Bubble]) -> Vec<BubbleKind> {
-    shown.iter().map(|bubble| bubble.kind).collect()
-}
-
 fn rate_limit(session_id: &str) -> HookEvent {
     HookEvent {
         error: Some("rate_limit".to_owned()),
         ..hook(session_id, "StopFailure")
-    }
-}
-
-fn idle_since(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
-    RegistryEntry {
-        status: Some("idle".to_owned()),
-        status_updated_at: Some(stamp(at)),
-        ..record(session_id, pid)
     }
 }
 

@@ -1,13 +1,13 @@
-use super::{A, T0, advance, bubbles, french, new_engine, quiet, settings, stamp, status, utc};
+use super::{
+    A, R1, T0, WEEK, advance, bubbles, french, kinds, new_engine, quiet, settings, stamp, status,
+    utc,
+};
 use crate::settings::phrases;
 use pacha_core::engine::{Bubble, BubbleKind, Engine, Entry, NoticeKind};
 use pacha_core::reader::{Limit, Status};
 use pacha_core::settings::Phrases;
 use pacha_core::time::Millis;
 use serde_json::json;
-
-const R1: Millis = Millis(T0.0 + 3 * 3_600_000);
-const WEEK: Millis = Millis(T0.0 + 3 * 24 * 3_600_000);
 
 fn limit(pct: f64, resets_at: Option<Millis>) -> Limit {
     Limit {
@@ -30,10 +30,6 @@ fn seven_day(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: Milli
         ..status(A)
     };
     engine.status_info(Some(&line), &utc, at);
-}
-
-fn kinds(shown: &[Bubble]) -> Vec<BubbleKind> {
-    shown.iter().map(|bubble| bubble.kind).collect()
 }
 
 #[test]
@@ -63,7 +59,16 @@ fn the_five_hour_high_quota_text_names_its_reset_time() {
 }
 
 #[test]
-fn the_weekly_high_quota_text_names_its_reset_time() {
+fn the_weekly_high_quota_notice_carries_its_reset_time() {
+    let mut shipped = new_engine(json!({}));
+    seven_day(&mut shipped, 80.0, Some(WEEK), T0);
+    seven_day(&mut shipped, 92.0, Some(WEEK), T0 + Millis(1000));
+    let shown = bubbles(&advance(&mut shipped, T0 + Millis(20_000)));
+    assert_eq!(kinds(&shown), [BubbleKind::Quota7dHigh]);
+    assert_eq!(
+        shown[0].lines,
+        ["Attention, s'il te plaît : quota de 7 jours à 92 %."]
+    );
     let mut table = phrases();
     table["polite"]["quota7dHigh"] = json!("Quota de 7 jours à {pct} %, retour à {time}.");
     let (_, format) = french();

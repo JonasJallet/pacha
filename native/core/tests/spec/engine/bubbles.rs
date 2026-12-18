@@ -1,6 +1,6 @@
 use super::{
-    A, B, C, T0, advance, bash, bubbles, hidden, hook, new_engine, permission, record, reminders,
-    settings, stamp,
+    A, B, C, T0, advance, bash, bubbles, close, hidden, hook, idle_since, new_engine, permission,
+    quiet, record, reminders, settings, stamp, stop,
 };
 use crate::settings::phrases;
 use pacha_core::engine::{
@@ -14,25 +14,11 @@ use pacha_core::text::Format;
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
 
-fn stop(session_id: &str, last_message: &str) -> HookEvent {
-    HookEvent {
-        last_message: Some(last_message.to_owned()),
-        ..hook(session_id, "Stop")
-    }
-}
-
 fn busy(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
     RegistryEntry {
         status: Some("busy".to_owned()),
         status_updated_at: Some(stamp(at)),
         ..record(session_id, pid)
-    }
-}
-
-fn quiet(on: bool) -> EnvironmentChange {
-    EnvironmentChange {
-        quiet: Some(on),
-        ..EnvironmentChange::default()
     }
 }
 
@@ -42,21 +28,6 @@ fn waiting(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
         waiting_for: Some("dialog open".to_owned()),
         status_updated_at: Some(stamp(at)),
         ..record(session_id, pid)
-    }
-}
-
-fn idle(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
-    RegistryEntry {
-        status: Some("idle".to_owned()),
-        status_updated_at: Some(stamp(at)),
-        ..record(session_id, pid)
-    }
-}
-
-fn close(close: BubbleClose) -> EnvironmentChange {
-    EnvironmentChange {
-        close: Some(close),
-        ..EnvironmentChange::default()
     }
 }
 
@@ -574,7 +545,7 @@ fn turning_on_discreet_mode_removes_the_current_bubble_which_quotes_the_session(
 fn in_quiet_mode_a_session_idle_for_a_long_time_does_not_keep_the_engine_running() {
     let mut engine = new_engine(json!({}));
     engine.set_environment(&quiet(true), T0);
-    engine.registry_record(&idle(A, 111, T0 - Millis(8 * 3_600_000)), T0);
+    engine.registry_record(&idle_since(A, 111, T0 - Millis(8 * 3_600_000)), T0);
     engine.drain_effects();
     let mut wakeups = 0;
     while let Some(next) = engine.next_deadline()
@@ -591,7 +562,7 @@ fn in_quiet_mode_a_session_idle_for_a_long_time_does_not_keep_the_engine_running
 fn when_quiet_mode_ends_sessions_idle_for_a_long_time_are_reported() {
     let mut engine = new_engine(json!({}));
     engine.set_environment(&quiet(true), T0);
-    engine.registry_record(&idle(A, 111, T0 - Millis(8 * 3_600_000)), T0);
+    engine.registry_record(&idle_since(A, 111, T0 - Millis(8 * 3_600_000)), T0);
     advance(&mut engine, T0 + Millis(60_000));
     engine.set_environment(&quiet(false), T0 + Millis(60_000));
     let kinds: Vec<BubbleKind> = bubbles(&advance(&mut engine, T0 + Millis(70_000)))
@@ -727,7 +698,10 @@ fn a_refused_permission_gives_no_more_reminders() {
     engine.hook_event(&permission(A), T0);
     engine.registry_record(&waiting(A, 111, T0 + Millis(10)), T0 + Millis(10));
     advance(&mut engine, T0 + Millis(5000));
-    engine.registry_record(&idle(A, 111, T0 + Millis(20_000)), T0 + Millis(20_000));
+    engine.registry_record(
+        &idle_since(A, 111, T0 + Millis(20_000)),
+        T0 + Millis(20_000),
+    );
     let later: Vec<BubbleKind> = bubbles(&advance(&mut engine, T0 + Millis(4 * 3_600_000)))
         .iter()
         .map(|bubble| bubble.kind)
@@ -741,7 +715,7 @@ fn a_permission_requested_while_the_screen_was_locked_and_confirmed_by_the_regis
     let mut engine = new_engine(json!({}));
     engine.begin_replay();
     engine.hook_event(&permission(A), T0 - Millis(3_600_000));
-    engine.registry_record(&idle(B, 222, T0 - Millis(7_200_000)), T0);
+    engine.registry_record(&idle_since(B, 222, T0 - Millis(7_200_000)), T0);
     engine.registry_record(&waiting(A, 111, T0 - Millis(3_600_000) + Millis(50)), T0);
     engine.end_replay(T0);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(30_000)));
@@ -761,7 +735,7 @@ fn after_a_long_stop_an_old_question_the_user_has_answered_since_is_no_longer_an
     let mut engine = new_engine(json!({}));
     engine.begin_replay();
     engine.hook_event(&stop(A, "Shall we go on?"), T0 - Millis(3 * 3_600_000));
-    engine.registry_record(&idle(A, 111, T0 - Millis(2 * 3_600_000)), T0);
+    engine.registry_record(&idle_since(A, 111, T0 - Millis(2 * 3_600_000)), T0);
     engine.end_replay(T0);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(30_000)));
     let first_lines: Vec<&str> = shown
