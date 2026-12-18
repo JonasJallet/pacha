@@ -111,12 +111,8 @@ pub(crate) fn record(session_id: &str, pid: u64) -> RegistryEntry {
     }
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "the times of the tests stay far below 2^53, where a number is exact"
-)]
 pub(crate) fn stamp(at: Millis) -> f64 {
-    at.0 as f64
+    at.to_f64()
 }
 
 pub(crate) fn utc(_at: Millis) -> i32 {

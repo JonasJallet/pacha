@@ -98,12 +98,8 @@ pub(crate) fn draw_wider_moves(draw: &mut Draw, world: &World, plan: &Plan) -> (
     (at, vec![Move::Call(at, step)])
 }
 
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "the times of the draw stay far below 2^53, where a number is exact"
-)]
 fn stamp(at: Millis) -> f64 {
-    at.0 as f64
+    at.to_f64()
 }
 
 fn percent(draw: &mut Draw) -> f64 {
