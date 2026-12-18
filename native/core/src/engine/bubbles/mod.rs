@@ -28,42 +28,26 @@ impl Engine {
                 NoticeKind::Hookup,
                 at + settle,
                 BubbleKind::Hookup,
-                false,
             )),
             Command::HookupUpdate => Some((
                 "hookup",
                 NoticeKind::Hookup,
                 at + settle,
                 BubbleKind::HookupUpdate,
-                false,
             )),
-            Command::HookupDone => Some((
-                "say:hookup",
-                NoticeKind::Say,
-                at,
-                BubbleKind::HookupDone,
-                true,
-            )),
-            Command::HookupFailed => Some((
-                "say:hookup",
-                NoticeKind::Say,
-                at,
-                BubbleKind::HookupFailed,
-                true,
-            )),
-            Command::Test => Some(("test", NoticeKind::Test, at, BubbleKind::Test, false)),
-            Command::Hello => Some((
-                "hello",
-                NoticeKind::Hello,
-                at + settle,
-                BubbleKind::Hello,
-                false,
-            )),
-            Command::Sick => Some(("say:sick", NoticeKind::Say, at, BubbleKind::Sick, true)),
+            Command::HookupDone => {
+                Some(("say:hookup", NoticeKind::Say, at, BubbleKind::HookupDone))
+            }
+            Command::HookupFailed => {
+                Some(("say:hookup", NoticeKind::Say, at, BubbleKind::HookupFailed))
+            }
+            Command::Test => Some(("test", NoticeKind::Test, at, BubbleKind::Test)),
+            Command::Hello => Some(("hello", NoticeKind::Hello, at + settle, BubbleKind::Hello)),
+            Command::Sick => Some(("say:sick", NoticeKind::Say, at, BubbleKind::Sick)),
             Command::HookupLater => None,
         };
-        if let Some((key, kind, due_at, phrase, carries_vars)) = notice {
-            let vars = if carries_vars {
+        if let Some((key, kind, due_at, phrase)) = notice {
+            let vars = if kind == NoticeKind::Say {
                 vars.iter()
                     .map(|&(name, value)| (name.to_owned(), value.to_owned()))
                     .collect()
