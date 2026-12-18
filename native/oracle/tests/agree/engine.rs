@@ -369,13 +369,6 @@ fn some_hook(draw: &mut Draw, world: &World) -> Step {
     }
 }
 
-fn finish(counts: &Counts, name: &str, run: Run, seed: u32, minimums: &[(&str, u64)]) {
-    counts.report(name);
-    if run.covers(seed, SEQUENCES) {
-        counts.check(minimums);
-    }
-}
-
 #[test]
 fn the_engines_agree_on_random_event_sequences() {
     let run = Run::from_environment(SEED, SEQUENCES);
@@ -395,7 +388,7 @@ fn the_engines_agree_on_random_event_sequences() {
         let duel = Duel::start(place, tables, library.keys().to_vec());
         counts.merge(play(duel, &mut draw, draw_moves));
     }
-    finish(&counts, AGREE, run, SEED, MINIMUMS);
+    counts.close(AGREE, run.covers(SEED, SEQUENCES), MINIMUMS);
 }
 
 #[test]
@@ -426,7 +419,7 @@ fn the_engines_agree_on_random_worlds() {
             draw_wider_moves(draw, world, &plan)
         }));
     }
-    finish(&counts, WORLDS, run, WORLD_SEED, WORLD_MINIMUMS);
+    counts.close(WORLDS, run.covers(WORLD_SEED, SEQUENCES), WORLD_MINIMUMS);
 }
 
 #[test]

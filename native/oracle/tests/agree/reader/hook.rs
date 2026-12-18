@@ -1,5 +1,5 @@
 use super::tool_input::{tail_text, tool_input};
-use super::{LONE_HALVES, anything, emit, extras, finish, insert, junk_source, text_field};
+use super::{LONE_HALVES, anything, emit, extras, insert, junk_source, text_field};
 use crate::place::Counts;
 use pacha_core::js;
 use pacha_core::reader::parse_hook;
@@ -13,7 +13,7 @@ const MINIMUMS: &[(&str, u64)] = &[
     ("command", 121),
     ("salvaged", 299),
     ("raw salvaged text", 10),
-    ("salvaged past a backslash before a line end", 13),
+    ("salvaged past a backslash before a line end", 11),
     ("empty salvaged session", 9),
     ("lone half read", 647),
     ("agents", 58),
@@ -29,7 +29,7 @@ const MINIMUMS: &[(&str, u64)] = &[
     ("wide", 22),
     ("split", 13),
     ("labels", 16),
-    ("replace_all", 22),
+    ("replace_all", 20),
     ("sandbox line", 9),
     ("budget over several edits", 5),
 ];
@@ -302,6 +302,16 @@ fn raw_text(source: &str, answer: &Map<String, Value>) -> bool {
         })
 }
 
+fn escaped_line_end(source: &str) -> bool {
+    ESCAPED_LINE_ENDS.iter().any(|end| {
+        source.match_indices(end).any(|(at, _)| {
+            source
+                .get(..at)
+                .is_some_and(|head| head.chars().rev().take_while(|c| *c == '\\').count() % 2 == 0)
+        })
+    })
+}
+
 fn is_line(line: &Value, text: &str, tone: &str) -> bool {
     line.get("text") == Some(&json!(text)) && line.get("tone") == Some(&json!(tone))
 }
@@ -348,15 +358,17 @@ fn tally_request(counts: &mut Counts, request: &Map<String, Value>) {
     if removed >= 999 {
         counts.add("split");
     }
-    if lines
-        .iter()
-        .any(|line| is_line(line, "replace_all: true", "muted"))
+    if kind == Some("edit")
+        && lines
+            .iter()
+            .any(|line| is_line(line, "replace_all: true", "muted"))
     {
         counts.add("replace_all");
     }
-    if lines
-        .iter()
-        .any(|line| is_line(line, "dangerouslyDisableSandbox: true", "removed"))
+    if kind == Some("command")
+        && lines
+            .iter()
+            .any(|line| is_line(line, "dangerouslyDisableSandbox: true", "removed"))
     {
         counts.add("sandbox line");
     }
@@ -397,7 +409,7 @@ fn tally(counts: &mut Counts, source: &str, answer: &Value) {
         if raw_text(source, answer) {
             counts.add("raw salvaged text");
         }
-        if ESCAPED_LINE_ENDS.iter().any(|end| source.contains(end)) {
+        if escaped_line_end(source) {
             counts.add("salvaged past a backslash before a line end");
         }
     } else if LONE_HALVES.iter().any(|half| source.contains(half)) {
@@ -425,5 +437,5 @@ fn parse_hook_agrees() {
         tally(&mut counts, &source, &javascript);
         (json!(source), javascript, rust)
     });
-    finish(&counts, "parse_hook_agrees", covered, MINIMUMS);
+    counts.close("parse_hook_agrees", covered, MINIMUMS);
 }

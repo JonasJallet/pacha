@@ -1,4 +1,4 @@
-use super::{CASES, finish};
+use super::CASES;
 use crate::place::Counts;
 use pacha_core::reader::last_ai_title;
 use pacha_oracle::{Draw, Js, agree};
@@ -187,5 +187,5 @@ fn last_ai_title_agrees() {
         }
         (json!(source), javascript, rust)
     });
-    finish(&counts, "last_ai_title_agrees", covered, MINIMUMS);
+    counts.close("last_ai_title_agrees", covered, MINIMUMS);
 }

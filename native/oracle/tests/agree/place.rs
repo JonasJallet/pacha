@@ -145,6 +145,13 @@ impl Counts {
         }
     }
 
+    pub(crate) fn close(&self, name: &str, covered: bool, minimums: &[(&str, u64)]) {
+        self.report(name);
+        if covered {
+            self.check(minimums);
+        }
+    }
+
     pub(crate) fn check(&self, minimums: &[(&str, u64)]) {
         let missed: Vec<String> = minimums
             .iter()

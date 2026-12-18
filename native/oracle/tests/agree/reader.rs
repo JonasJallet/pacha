@@ -265,13 +265,6 @@ pub(super) fn readable(counts: &mut Counts, answer: &Value) {
     }
 }
 
-pub(super) fn finish(counts: &Counts, name: &str, covered: bool, minimums: &[(&str, u64)]) {
-    counts.report(name);
-    if covered {
-        counts.check(minimums);
-    }
-}
-
 #[test]
 fn parse_registry_agrees() {
     let js = Js::new();
@@ -283,7 +276,7 @@ fn parse_registry_agrees() {
         readable(&mut counts, &javascript);
         (json!(source), javascript, rust)
     });
-    finish(&counts, "parse_registry_agrees", covered, REGISTRY_MINIMUMS);
+    counts.close("parse_registry_agrees", covered, REGISTRY_MINIMUMS);
 }
 
 #[test]
@@ -318,5 +311,5 @@ fn parse_status_agrees() {
             json!([rust, rust_times]),
         )
     });
-    finish(&counts, "parse_status_agrees", covered, STATUS_MINIMUMS);
+    counts.close("parse_status_agrees", covered, STATUS_MINIMUMS);
 }

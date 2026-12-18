@@ -1,4 +1,4 @@
-use super::{CASES, finish, readable};
+use super::{CASES, readable};
 use crate::place::Counts;
 use pacha_core::js;
 use pacha_core::reader::parse_proc_stat;
@@ -90,5 +90,5 @@ fn parse_proc_stat_agrees() {
             json!([rust, rust_parent]),
         )
     });
-    finish(&counts, "parse_proc_stat_agrees", covered, MINIMUMS);
+    counts.close("parse_proc_stat_agrees", covered, MINIMUMS);
 }

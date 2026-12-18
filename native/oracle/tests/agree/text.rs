@@ -515,9 +515,9 @@ fn local_offset(js: &Js, at: i64) -> i64 {
 }
 
 fn local_midnight(js: &Js, at: i64) -> i64 {
-    let day_start = (at + local_offset(js, at) * 60_000).div_euclid(DAY) * DAY;
-    let guess = day_start - local_offset(js, at) * 60_000;
-    day_start - local_offset(js, guess) * 60_000
+    let offset = local_offset(js, at) * 60_000;
+    let day_start = (at + offset).div_euclid(DAY) * DAY;
+    day_start - local_offset(js, day_start - offset) * 60_000
 }
 
 #[test]
@@ -574,10 +574,7 @@ fn message_agrees(
         }
         (json!(input), javascript, rust(&input))
     });
-    counts.report(name);
-    if covered {
-        counts.check(minimums);
-    }
+    counts.close(name, covered, minimums);
 }
 
 #[test]
