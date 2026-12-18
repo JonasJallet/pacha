@@ -19,83 +19,102 @@ const _: () = assert!(
         == BOOT_END_WITHOUT_REGISTRY
 );
 
-#[expect(dead_code, reason = "measured for the effects of a later task")]
+#[expect(dead_code, reason = "used by the _checkProcess continuation, Task 7")]
 pub(crate) const CHECK_PROCESS_CALL: u32 = 1;
-#[expect(dead_code, reason = "measured for the effects of a later task")]
+#[expect(dead_code, reason = "used by the _checkProcess continuation, Task 7")]
 pub(crate) const CHECK_PROCESS_RESULT: u32 = 4;
-#[expect(dead_code, reason = "measured for the effects of a later task")]
+#[expect(dead_code, reason = "used by the _checkProcess continuation, Task 7")]
 pub(crate) const CHECK_PROCESS_ERROR: u32 = 5;
-#[expect(dead_code, reason = "measured for the effects of a later task")]
+#[expect(dead_code, reason = "used by the reply continuation of _apply, Task 7")]
 pub(crate) const REPLY_CALL: u32 = 1;
-#[expect(dead_code, reason = "measured for the effects of a later task")]
+#[expect(dead_code, reason = "used by the reply continuation of _apply, Task 7")]
 pub(crate) const REPLY_ERROR: u32 = 4;
-#[expect(dead_code, reason = "measured for the effects of a later task")]
+#[expect(dead_code, reason = "used by the _readStatus continuation, Task 7")]
 pub(crate) const STATUS_RESULT: u32 = 1;
-#[expect(dead_code, reason = "measured for the effects of a later task")]
+#[expect(dead_code, reason = "used by the _readStatus continuation, Task 7")]
 pub(crate) const STATUS_ERROR: u32 = 2;
-#[expect(dead_code, reason = "measured for the event chain of a later task")]
+#[expect(dead_code, reason = "used by the _consume chain, Task 7")]
 pub(crate) const CONSUME_READ: u32 = 1;
-#[expect(dead_code, reason = "measured for the event chain of a later task")]
+#[expect(dead_code, reason = "used by the _consume chain, Task 7")]
 pub(crate) const CONSUME_PLAY: u32 = 2;
-#[expect(dead_code, reason = "measured for the event chain of a later task")]
+#[expect(dead_code, reason = "used by the _consume chain, Task 7")]
 pub(crate) const CONSUME_REMOVE_ERROR: u32 = 3;
-#[expect(dead_code, reason = "measured for the event chain of a later task")]
+#[expect(dead_code, reason = "used by the _consume chain, Task 7")]
 pub(crate) const CONSUME_READ_ERROR: u32 = 4;
-#[expect(dead_code, reason = "measured for the event chain of a later task")]
+#[expect(dead_code, reason = "used by the _consume chain, Task 7")]
 pub(crate) const CONSUME_NEXT_READ: u32 = 5;
-#[expect(dead_code, reason = "measured for the event chain of a later task")]
+#[expect(
+    dead_code,
+    reason = "used by the _consume retry after Timer::Retry, Task 7"
+)]
 pub(crate) const RETRY_READ: u32 = 1;
-#[expect(dead_code, reason = "measured for the event chain of a later task")]
+#[expect(
+    dead_code,
+    reason = "used by the _consume retry after Timer::Retry, Task 7"
+)]
 pub(crate) const RETRY_PLAY: u32 = 2;
-#[expect(dead_code, reason = "measured for the event chain of a later task")]
+#[expect(
+    dead_code,
+    reason = "used by _readBacklog then _scanRegistry in _boot, Task 7"
+)]
 pub(crate) const BOOT_SCAN_AFTER_BACKLOG: u32 = 4;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_RECORD: u32 = 1;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_SECOND_READ: u32 = 3;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_SECOND_RECORD: u32 = 4;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_PUMP: u32 = 6;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_PROCESS_CALL: u32 = 7;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_PROCESS_RESULT: u32 = 10;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_GONE: u32 = 1;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_ERROR: u32 = 3;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_NEXT_READ_WITHOUT_TITLE: u32 = 2;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by _readTitle in _flushRegistry, Task 7")]
 pub(crate) const FLUSH_TITLE_WARNING: u32 = 2;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _scanRegistry continuation, Task 7")]
 pub(crate) const SCAN_FIRST_READ: u32 = 1;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _scanRegistry continuation, Task 7")]
 pub(crate) const SCAN_RECORD: u32 = 2;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _scanRegistry continuation, Task 7")]
 pub(crate) const SCAN_AFTER_TITLE: u32 = 4;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by the _scanRegistry continuation, Task 7")]
 pub(crate) const SCAN_AFTER_RECORD: u32 = 3;
-#[expect(dead_code, reason = "measured for the registry of a later task")]
+#[expect(dead_code, reason = "used by _readTitle in _scanRegistry, Task 7")]
 pub(crate) const SCAN_TITLE_WARNING: u32 = 3;
-#[expect(dead_code, reason = "measured for the configuration of a later task")]
-pub(crate) const RELOAD_READS: u32 = 1;
-#[expect(dead_code, reason = "measured for the configuration of a later task")]
-pub(crate) const RELOAD_APPLY: u32 = 6;
-#[expect(dead_code, reason = "measured for the configuration of a later task")]
-pub(crate) const RELOAD_ERROR: u32 = 5;
-#[expect(dead_code, reason = "measured for the configuration of a later task")]
+#[expect(
+    dead_code,
+    reason = "used by the stop file check of _reloadConfig, Task 8"
+)]
+pub(crate) const RELOAD_KIND_ERROR: u32 = 2;
+#[expect(
+    dead_code,
+    reason = "used by the stop file check of _reloadConfig, Task 8"
+)]
 pub(crate) const RELOAD_STOP: u32 = 1;
-#[expect(dead_code, reason = "measured for the language of a later task")]
+#[expect(dead_code, reason = "used by _reloadConfig, Task 9")]
+pub(crate) const RELOAD_READS: u32 = 1;
+#[expect(dead_code, reason = "used by _reloadConfig, Task 9")]
+pub(crate) const RELOAD_APPLY: u32 = 6;
+#[expect(dead_code, reason = "used by _reloadConfig, Task 9")]
+pub(crate) const RELOAD_SETTINGS_ERROR: u32 = 5;
+#[expect(dead_code, reason = "used by _reloadConfig, Task 9")]
+pub(crate) const RELOAD_LANGUAGE_ERROR: u32 = 7;
+#[expect(dead_code, reason = "used by _switchLanguage, Task 12")]
 pub(crate) const SWITCH_LANGUAGE_APPLY: u32 = 4;
-#[expect(dead_code, reason = "measured for the language of a later task")]
+#[expect(dead_code, reason = "used by _switchLanguage, Task 12")]
 pub(crate) const SWITCH_LANGUAGE_ERROR: u32 = 5;
-#[expect(dead_code, reason = "measured for the hookup of a later task")]
+#[expect(dead_code, reason = "used by _hookup, Task 11")]
 pub(crate) const HOOKUP_RESULT: u32 = 1;
-#[expect(dead_code, reason = "measured for the hookup of a later task")]
+#[expect(dead_code, reason = "used by _askHookup, Task 11")]
 pub(crate) const ASK_HOOKUP_RESULT: u32 = 1;
-#[expect(dead_code, reason = "measured for the hookup of a later task")]
+#[expect(dead_code, reason = "used by _askHookup, Task 11")]
 pub(crate) const ASK_HOOKUP_ERROR: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

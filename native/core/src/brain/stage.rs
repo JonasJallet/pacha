@@ -110,7 +110,6 @@ impl Stage {
         if same_due(next, self.due) {
             return;
         }
-        self.alarm = None;
         self.due = next;
         self.alarm = next
             .and_then(|next| due_time(next, at))

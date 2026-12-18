@@ -40,11 +40,10 @@ pub(crate) fn world() -> Memory {
 }
 
 pub(crate) fn boot(prepare: impl FnOnce(&mut Memory)) -> Brain<Memory> {
-    let mut world = world();
-    world.mkdir(&PATHS.runtime);
-    prepare(&mut world);
-    let now = world.time();
-    Brain::start(world, PATHS.clone(), "test", now)
+    boot_first(|world| {
+        world.mkdir(&PATHS.runtime);
+        prepare(world);
+    })
 }
 
 pub(crate) fn boot_first(prepare: impl FnOnce(&mut Memory)) -> Brain<Memory> {
