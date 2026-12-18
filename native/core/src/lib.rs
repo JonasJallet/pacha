@@ -2,7 +2,9 @@
 
 pub mod director;
 pub mod engine;
+pub mod host;
 pub mod js;
+pub mod memory;
 pub mod reader;
 pub mod settings;
 pub mod text;
