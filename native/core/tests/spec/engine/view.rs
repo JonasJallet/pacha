@@ -1,4 +1,4 @@
-use super::{A, B, C, T0, hook, new_engine, permission, record, session, stamp, status, utc};
+use super::{A, B, C, T0, bash, hook, new_engine, record, session, stamp, status, utc};
 use pacha_core::engine::{Action, Badge, BadgeTone, Engine, EnvironmentChange, Mood, Pose};
 use pacha_core::reader::{HookEvent, ProcStat, ProcState, RegistryEntry, Status};
 use pacha_core::time::Millis;
@@ -25,15 +25,15 @@ fn the_panel_lists_first_what_waits_for_an_answer_then_what_is_working_then_what
     let mut engine = new_engine(json!({}));
     engine.registry_record(&record(A, 111), T0);
     engine.hook_event(&hook(B, "UserPromptSubmit"), T0);
-    engine.hook_event(&permission(C), T0);
+    engine.hook_event(&bash(C, "ls"), T0);
     assert_eq!(ids(&engine, T0), [C, B, A]);
 }
 
 #[test]
 fn among_the_waiting_sessions_the_oldest_comes_first() {
     let mut engine = new_engine(json!({}));
-    engine.hook_event(&permission(A), T0 + Millis(5000));
-    engine.hook_event(&permission(B), T0);
+    engine.hook_event(&bash(A, "ls"), T0 + Millis(5000));
+    engine.hook_event(&bash(B, "ls"), T0);
     assert_eq!(ids(&engine, T0 + Millis(6000)), [B, A]);
 }
 
@@ -50,7 +50,7 @@ fn when_everything_is_idle_the_cat_is_hidden_and_has_no_badge() {
 #[test]
 fn a_waiting_session_puts_the_cat_on_the_lookout_with_an_urgent_badge() {
     let mut engine = new_engine(json!({}));
-    engine.hook_event(&permission(A), T0);
+    engine.hook_event(&bash(A, "ls"), T0);
     let view = engine.view(T0);
     assert_eq!(view.pose, Pose::Peek);
     assert_eq!(
@@ -99,7 +99,7 @@ fn the_badge_counts_what_waits_and_what_is_done_together_in_the_most_urgent_tone
 #[test]
 fn a_seen_session_no_longer_counts_in_the_badge() {
     let mut engine = new_engine(json!({}));
-    engine.hook_event(&permission(A), T0);
+    engine.hook_event(&bash(A, "ls"), T0);
     engine.action(
         &Action::Seen {
             session_id: A.to_owned(),
@@ -114,7 +114,7 @@ fn a_seen_session_no_longer_counts_in_the_badge() {
 #[test]
 fn marking_everything_as_seen_empties_the_badge() {
     let mut engine = new_engine(json!({}));
-    engine.hook_event(&permission(A), T0);
+    engine.hook_event(&bash(A, "ls"), T0);
     engine.hook_event(&done(B), T0);
     engine.action(&Action::SeenAll, T0 + Millis(1000));
     assert_eq!(engine.view(T0 + Millis(1000)).badge, None);
@@ -123,7 +123,7 @@ fn marking_everything_as_seen_empties_the_badge() {
 #[test]
 fn each_panel_line_gives_the_state_and_since_when() {
     let mut engine = new_engine(json!({}));
-    engine.hook_event(&permission(A), T0);
+    engine.hook_event(&bash(A, "ls"), T0);
     let line = session(&engine, A, T0 + Millis(3 * 60_000)).unwrap();
     assert_eq!(line.label, "attend ta permission");
     assert_eq!(line.since_text, "3 min");
@@ -170,7 +170,7 @@ fn a_suspended_session_says_so_in_its_label() {
 #[test]
 fn a_permission_that_became_uncertain_changes_its_label_and_leaves_the_badge() {
     let mut engine = new_engine(json!({"staleMs": 1000}));
-    engine.hook_event(&permission(A), T0);
+    engine.hook_event(&bash(A, "ls"), T0);
     engine.tick(T0 + Millis(1001));
     let view = engine.view(T0 + Millis(1001));
     assert_eq!(view.sessions[0].label, "attendait une permission ?");
@@ -237,7 +237,7 @@ fn the_mood_rises_with_the_number_of_reminders() {
     let mut engine = new_engine(json!({
         "remind": {"permission": [1000, 2000], "question": [], "failed": []}
     }));
-    engine.hook_event(&permission(A), T0);
+    engine.hook_event(&bash(A, "ls"), T0);
     engine.registry_record(
         &RegistryEntry {
             status: Some("waiting".to_owned()),
