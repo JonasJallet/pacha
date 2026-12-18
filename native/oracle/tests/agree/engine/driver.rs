@@ -13,6 +13,12 @@ pub(super) const DRIVER: &str = r"
         return clock(this.getTime()) % 60;
     };
     const environment = change => (change.closeMs === 'auto' ? {...change, closeMs: undefined} : change);
+    let numbered = 0;
+    const log = Engine.prototype._log;
+    Engine.prototype._log = function (...entry) {
+        numbered += 1;
+        return log.apply(this, entry);
+    };
     let kept = null;
     let engine = null;
     const observe = at => ({
@@ -95,6 +101,9 @@ pub(super) const DRIVER: &str = r"
         },
         journal() {
             return engine.journal();
+        },
+        numbered() {
+            return numbered;
         },
     };
 })();

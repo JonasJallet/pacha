@@ -5,7 +5,15 @@ use serde_json::{Map, Value, json};
 
 const CASES: usize = 3000;
 
-const EXTRA_SETTING_KEYS: &[&str] = &["unknown", "__proto__", "toString", "other", ""];
+const EXTRA_SETTING_KEYS: &[&str] = &[
+    "unknown",
+    "__proto__",
+    "toString",
+    "other",
+    "",
+    "constructor",
+    "valueOf",
+];
 
 const EXTRA_GROUPS: &[&str] = &[
     "labels",

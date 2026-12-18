@@ -1,11 +1,52 @@
 use super::tool_input::{tail_text, tool_input};
-use super::{LONE_HALVES, anything, emit, extras, insert, junk_source, text_field};
+use super::{LONE_HALVES, anything, emit, extras, finish, insert, junk_source, text_field};
+use crate::place::Counts;
+use pacha_core::js;
 use pacha_core::reader::parse_hook;
 use pacha_oracle::{Draw, Js, agree};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
 
 const HOOK_CASES: usize = 5000;
+
+const MINIMUMS: &[(&str, u64)] = &[
+    ("null", 345),
+    ("command", 121),
+    ("salvaged", 299),
+    ("raw salvaged text", 10),
+    ("salvaged past a backslash before a line end", 13),
+    ("empty salvaged session", 9),
+    ("lone half read", 647),
+    ("agents", 58),
+    ("tasks", 430),
+    ("command request", 123),
+    ("edit", 120),
+    ("write", 68),
+    ("question", 63),
+    ("plan", 55),
+    ("other", 315),
+    ("truncated", 131),
+    ("full", 16),
+    ("wide", 22),
+    ("split", 13),
+    ("labels", 16),
+    ("replace_all", 22),
+    ("sandbox line", 9),
+    ("budget over several edits", 5),
+];
+
+const MAX_LINES: usize = 2000;
+
+const SALVAGED: &[&str] = &[
+    "sessionId",
+    "event",
+    "cwd",
+    "title",
+    "notificationType",
+    "error",
+    "requestId",
+];
+
+const ESCAPED_LINE_ENDS: &[&str] = &["\\\n", "\\\r", "\\\u{2028}", "\\\u{2029}"];
 
 const HOOK_SESSION: &str = "3980c3b7-8b21-4be9-b8ca-0be6ced79e75";
 
@@ -180,10 +221,14 @@ const BROKEN_HOOKS: &[&str] = &[
     "{\"session_id\":\"\\u0000\",\"pacha_request\":\"\\ud83d\\ude00 r\"",
     "{\"session_id\":\"\\ud83d\\ud83d\",\"session_title\":\"\u{2028}\"",
     "{\"hook_event_name\":\"Stop\",\"session_id\":\"s\"\u{a0}",
+    "{\"session_id\":\"s\",\"cwd\":\"a\\\rb\",\"cwd\":\"/c\"",
+    "{\"session_id\":\"x\\\u{2028}y\",\"session_id\":\"z\"",
+    "{\"session_id\":\"\",\"cwd\":\"/x\",\"session_id\":\"later\"",
+    "{\"session_id\":\"s\\x\",\"error\":\"\u{1}\"",
 ];
 
 fn junk_hook(draw: &mut Draw) -> String {
-    match draw.below(6) {
+    match draw.below(9) {
         0 => junk_source(draw),
         1 => (*draw.pick(&[
             "null",
@@ -200,8 +245,8 @@ fn junk_hook(draw: &mut Draw) -> String {
             r#"{"session_id":"s","hook_event_name":"Stop","last_assistant_message":"done \ud800"}"#
                 .to_owned()
         }
-        3 => (*draw.pick(BROKEN_HOOKS)).to_owned(),
-        4 => {
+        3..=6 => (*draw.pick(BROKEN_HOOKS)).to_owned(),
+        7 => {
             let count = *draw.pick(&[39, 40, 41]);
             format!("{{\"session_id\":\"{}\"", "😀".repeat(count))
         }
@@ -247,58 +292,76 @@ fn units(value: Option<&Value>) -> usize {
         .map_or(0, |text| text.encode_utf16().count())
 }
 
-fn tally(seen: &mut BTreeMap<&'static str, usize>, source: &str, answer: &Value) {
-    let mut note = |name: &'static str| *seen.entry(name).or_default() += 1;
-    let Some(answer) = answer.as_object() else {
-        note("null");
-        return;
-    };
-    if answer.contains_key("command") {
-        note("command");
-        return;
-    }
-    let count = |name: &str| answer.get(name).and_then(Value::as_f64).unwrap_or(0.0);
-    if answer.get("partial") == Some(&json!(true)) {
-        note("salvaged");
-    } else if LONE_HALVES.iter().any(|half| source.contains(half)) {
-        note("lone half read");
-    }
-    if count("backgroundAgents") > 0.0 {
-        note("agents");
-    }
-    if count("backgroundTasks") > 0.0 {
-        note("tasks");
-    }
-    let Some(request) = answer.get("request").and_then(Value::as_object) else {
-        return;
-    };
-    match request.get("kind").and_then(Value::as_str) {
-        Some("question") => note("question"),
-        Some("plan") => note("plan"),
-        Some("command") => note("command request"),
-        Some("edit") => note("edit"),
-        Some("write") => note("write"),
-        _ => note("other"),
+fn raw_text(source: &str, answer: &Map<String, Value>) -> bool {
+    SALVAGED
+        .iter()
+        .filter_map(|name| answer.get(*name).and_then(Value::as_str))
+        .any(|value| {
+            let quoted = format!("\"{value}\"");
+            source.contains(&quoted) && js::parse(&quoted).is_none()
+        })
+}
+
+fn is_line(line: &Value, text: &str, tone: &str) -> bool {
+    line.get("text") == Some(&json!(text)) && line.get("tone") == Some(&json!(tone))
+}
+
+fn shared_budget(lines: &[Value]) -> bool {
+    let tones: Vec<&str> = lines
+        .iter()
+        .filter_map(|line| line.get("tone").and_then(Value::as_str))
+        .collect();
+    let lines_in = |wanted: &str| tones.iter().filter(|tone| **tone == wanted).count();
+    let room = MAX_LINES.saturating_sub(lines_in("muted"));
+    let removed = room.div_ceil(2);
+    let second_edit = tones.windows(2).any(|pair| pair == ["added", "removed"]);
+    second_edit && (lines_in("removed") == removed || lines_in("added") == room - removed)
+}
+
+fn tally_request(counts: &mut Counts, request: &Map<String, Value>) {
+    let kind = request.get("kind").and_then(Value::as_str);
+    match kind {
+        Some("question") => counts.add("question"),
+        Some("plan") => counts.add("plan"),
+        Some("command") => counts.add("command request"),
+        Some("edit") => counts.add("edit"),
+        Some("write") => counts.add("write"),
+        _ => counts.add("other"),
     }
     if request.get("truncated") == Some(&json!(true)) {
-        note("truncated");
+        counts.add("truncated");
     }
     let lines = request
         .get("lines")
         .and_then(Value::as_array)
         .map_or_default(Vec::as_slice);
-    if lines.len() >= 1999 {
-        note("full");
+    if lines.len() >= MAX_LINES - 1 {
+        counts.add("full");
     }
     if lines.iter().any(|line| units(line.get("text")) >= 11_996) {
-        note("wide");
+        counts.add("wide");
     }
     let removed = lines
         .iter()
         .filter(|line| line.get("tone") == Some(&json!("removed")))
         .count();
     if removed >= 999 {
-        note("split");
+        counts.add("split");
+    }
+    if lines
+        .iter()
+        .any(|line| is_line(line, "replace_all: true", "muted"))
+    {
+        counts.add("replace_all");
+    }
+    if lines
+        .iter()
+        .any(|line| is_line(line, "dangerouslyDisableSandbox: true", "removed"))
+    {
+        counts.add("sandbox line");
+    }
+    if kind == Some("edit") && shared_budget(lines) {
+        counts.add("budget over several edits");
     }
     let labelled = request
         .get("questions")
@@ -312,42 +375,55 @@ fn tally(seen: &mut BTreeMap<&'static str, usize>, source: &str, answer: &Value)
             })
         });
     if labelled {
-        note("labels");
+        counts.add("labels");
+    }
+}
+
+fn tally(counts: &mut Counts, source: &str, answer: &Value) {
+    let Some(answer) = answer.as_object() else {
+        counts.add("null");
+        if js::parse(source).is_none() && source.contains("\"session_id\":\"\"") {
+            counts.add("empty salvaged session");
+        }
+        return;
+    };
+    if answer.contains_key("command") {
+        counts.add("command");
+        return;
+    }
+    let count = |name: &str| answer.get(name).and_then(Value::as_f64).unwrap_or(0.0);
+    if answer.get("partial") == Some(&json!(true)) {
+        counts.add("salvaged");
+        if raw_text(source, answer) {
+            counts.add("raw salvaged text");
+        }
+        if ESCAPED_LINE_ENDS.iter().any(|end| source.contains(end)) {
+            counts.add("salvaged past a backslash before a line end");
+        }
+    } else if LONE_HALVES.iter().any(|half| source.contains(half)) {
+        counts.add("lone half read");
+    }
+    if count("backgroundAgents") > 0.0 {
+        counts.add("agents");
+    }
+    if count("backgroundTasks") > 0.0 {
+        counts.add("tasks");
+    }
+    if let Some(request) = answer.get("request").and_then(Value::as_object) {
+        tally_request(counts, request);
     }
 }
 
 #[test]
 fn parse_hook_agrees() {
     let js = Js::new();
-    let mut seen = BTreeMap::new();
-    if agree("parse_hook_agrees", 75, HOOK_CASES, |draw| {
+    let mut counts = Counts::default();
+    let covered = agree("parse_hook_agrees", 75, HOOK_CASES, |draw| {
         let source = hook_source(draw);
         let javascript = js.call("reader.parseHook", &[json!(source)]).unwrap();
         let rust = serde_json::to_value(parse_hook(&source)).unwrap();
-        tally(&mut seen, &source, &javascript);
+        tally(&mut counts, &source, &javascript);
         (json!(source), javascript, rust)
-    }) {
-        for (name, minimum) in [
-            ("null", 358),
-            ("command", 121),
-            ("salvaged", 286),
-            ("lone half read", 648),
-            ("agents", 58),
-            ("tasks", 430),
-            ("command request", 123),
-            ("edit", 120),
-            ("write", 68),
-            ("question", 63),
-            ("plan", 55),
-            ("other", 314),
-            ("truncated", 131),
-            ("full", 16),
-            ("wide", 22),
-            ("split", 13),
-            ("labels", 16),
-        ] {
-            let count = seen.get(name).copied().unwrap_or(0);
-            assert!(count >= minimum, "only {count} cases of {name}: {seen:?}");
-        }
-    }
+    });
+    finish(&counts, "parse_hook_agrees", covered, MINIMUMS);
 }

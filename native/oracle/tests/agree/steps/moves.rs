@@ -24,6 +24,8 @@ pub(crate) enum Move {
     Damaged(Millis, Vec<Damage>),
 }
 
+const SOON: u32 = 8000;
+
 pub(crate) struct Plan<'a> {
     pub(crate) library: &'a Library,
     pub(crate) untimed: bool,
@@ -48,6 +50,11 @@ pub(crate) fn draw_moves(draw: &mut Draw, world: &World) -> (Millis, Vec<Move>) 
         90..93 => command(draw),
         93..96 => Step::Refresh,
         _ => return (at, restore(draw, world, at)),
+    };
+    let at = if matches!(step, Step::Act(Action::BubbleClosed)) {
+        world.at + Millis(i64::from(jump % SOON) + 1)
+    } else {
+        at
     };
     (at, vec![Move::Call(at, step)])
 }
@@ -104,6 +111,14 @@ fn stamp(at: Millis) -> f64 {
 
 fn percent(draw: &mut Draw) -> f64 {
     f64::from(draw.below(10_001)) / 100.0
+}
+
+fn context_percent(draw: &mut Draw) -> f64 {
+    match draw.below(10) {
+        0 | 1 => 95.0 + f64::from(draw.below(501)) / 100.0,
+        2 | 3 => 70.0 + f64::from(draw.below(2500)) / 100.0,
+        _ => percent(draw),
+    }
 }
 
 fn rising(draw: &mut Draw, at: Millis, span: i64) -> f64 {
@@ -274,10 +289,10 @@ fn status(draw: &mut Draw, session: Sample, at: Millis) -> Step {
         at - Millis(60_000)
     };
     let session_name = draw.chance(30).then(|| format!("Name {SECRET}"));
-    let context_pct = draw.chance(80).then(|| percent(draw));
+    let context_pct = draw.chance(80).then(|| context_percent(draw));
     let five_hour = draw.chance(80).then(|| Limit {
         pct: percent(draw),
-        resets_at: draw.chance(90).then(|| stamp(window)),
+        resets_at: draw.chance(50).then(|| stamp(window)),
     });
     let seven_day = draw.chance(50).then(|| Limit {
         pct: if draw.chance(20) {
@@ -285,7 +300,7 @@ fn status(draw: &mut Draw, session: Sample, at: Millis) -> Step {
         } else {
             percent(draw)
         },
-        resets_at: Some(stamp(at + Millis(24 * HOUR))),
+        resets_at: Some(stamp(Millis((at.0.div_euclid(DAY) + 1) * DAY))),
     });
     let info = Status {
         session_id: session.id.to_owned(),
@@ -315,9 +330,9 @@ fn wider_status(draw: &mut Draw, session: Sample, at: Millis, untimed: bool) -> 
         pct: rising(draw, at, FIVE_HOURS),
         resets_at: (!untimed && draw.chance(90)).then(|| stamp(window)),
     });
-    let seven_day = draw.chance(50).then(|| Limit {
+    let seven_day = draw.chance(80).then(|| Limit {
         pct: if draw.chance(15) {
-            100.0
+            *draw.pick(&[80.0, 100.0])
         } else {
             rising(draw, at, DAY)
         },

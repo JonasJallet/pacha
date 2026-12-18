@@ -1,6 +1,6 @@
 use crate::place::Counts;
 use crate::steps::Step;
-use pacha_core::engine::{Action, BubbleClose, Entry};
+use pacha_core::engine::{Action, BubbleClose, Entry, LoggedState};
 use pacha_core::settings::{Phrases, Settings};
 use pacha_core::text::one_line;
 use pacha_core::time::Millis;
@@ -21,6 +21,7 @@ pub(super) struct Tally {
     pub(super) fixed_close: bool,
     card: bool,
     pub(super) replaying: bool,
+    asked_again: Option<String>,
 }
 
 impl Tally {
@@ -49,6 +50,11 @@ impl Tally {
                     self.add("answer on a non-question");
                 }
             }
+            Step::Hook(event) if event.event == "PermissionRequest" => {
+                self.asked_again = session(before, &event.session_id)
+                    .filter(|session| state(session) == Some("permission"))
+                    .map(|_| event.session_id.clone());
+            }
             Step::Hook(event) if event.event == "RequestEnd" => {
                 let holding = session(before, &event.session_id)
                     .and_then(|session| session.pointer("/request/id"))
@@ -62,14 +68,22 @@ impl Tally {
                     _ => {}
                 }
             }
+            Step::Record(record) if record.proc_start.is_none() => {
+                let started = session(before, &record.session_id)
+                    .and_then(|session| session.get("procStart"))
+                    .is_some_and(Value::is_string);
+                if started {
+                    self.add("records dropping the start time");
+                }
+            }
             Step::Title(id, title) => {
                 let clean = one_line(title);
-                let known = session(before, id)
-                    .and_then(|session| session.get("aiTitle"))
-                    .and_then(Value::as_str);
+                let Some(known) = session(before, id) else {
+                    return;
+                };
                 if clean.is_empty() {
                     self.add("blank titles");
-                } else if known == Some(clean.as_str()) {
+                } else if known.get("aiTitle").and_then(Value::as_str) == Some(clean.as_str()) {
                     self.add("repeated titles");
                 }
             }
@@ -141,6 +155,11 @@ impl Tally {
         if busy_with_agents(after) {
             self.add("busy panels with agents");
         }
+        if let Some(id) = self.asked_again.take()
+            && scene.entries.iter().any(|entry| asked_anew(entry, &id))
+        {
+            self.add("permission asked again");
+        }
         for entry in scene.entries {
             self.entry(entry);
         }
@@ -205,6 +224,22 @@ impl Tally {
         };
         self.add(&format!("journal {what}"));
     }
+}
+
+fn asked_anew(entry: &Entry, id: &str) -> bool {
+    matches!(
+        entry,
+        Entry::State {
+            session,
+            state: LoggedState::Permission,
+            why: "permission request",
+            ..
+        } if session == id
+    )
+}
+
+fn state(session: &Value) -> Option<&str> {
+    session.get("state").and_then(Value::as_str)
 }
 
 fn sessions(observation: &Value) -> impl Iterator<Item = &Value> {

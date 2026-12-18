@@ -49,8 +49,7 @@ struct Duel {
     rust: Value,
     tally: Tally,
     keys: Vec<String>,
-    journal_seen: usize,
-    journal_last: Option<Entry>,
+    numbered: u64,
 }
 
 impl Duel {
@@ -90,8 +89,7 @@ impl Duel {
             rust: Value::Null,
             tally: Tally::default(),
             keys,
-            journal_seen: 0,
-            journal_last: None,
+            numbered: 0,
         }
     }
 
@@ -101,6 +99,7 @@ impl Duel {
             matches!(step, Step::Configure(..)).then(|| json!({"op": "configure", "at": at}));
         let shown = brief.as_ref().unwrap_or(&op);
         let javascript = self.step(&op, shown);
+        let numbered = self.entries_numbered(shown);
         let place = self.place;
         place.guard(
             || json!({"op": "tally", "step": shown}),
@@ -112,7 +111,7 @@ impl Duel {
                 self.keep(settings.as_ref(), phrases.as_ref(), format.as_ref());
             }
             let rust = self.observe(at);
-            (rust, self.fresh())
+            (rust, self.fresh(numbered))
         })
         .unwrap_or_else(|message| place.panicked(shown, &message));
         if matches!(step, Step::BeginReplay) {
@@ -162,22 +161,23 @@ impl Duel {
         })
     }
 
-    fn fresh(&mut self) -> Vec<Entry> {
+    fn entries_numbered(&self, shown: &Value) -> u64 {
+        let place = self.place;
+        self.js
+            .call("__drive.numbered", &[])
+            .unwrap_or_else(|message| place.threw(shown, &message))
+            .as_u64()
+            .unwrap_or_default()
+    }
+
+    fn fresh(&mut self, numbered: u64) -> Vec<Entry> {
+        let added = usize::try_from(numbered.saturating_sub(self.numbered)).unwrap_or(usize::MAX);
+        self.numbered = numbered;
         let journal = self.engine.journal();
-        let start = if journal.len() > self.journal_seen {
-            self.journal_seen
-        } else {
-            self.journal_last.as_ref().map_or(0, |last| {
-                journal
-                    .iter()
-                    .rposition(|entry| entry == last)
-                    .map_or(0, |index| index + 1)
-            })
-        };
-        let fresh = journal.get(start..).unwrap_or_default().to_vec();
-        self.journal_seen = journal.len();
-        self.journal_last = journal.last().cloned();
-        fresh
+        journal
+            .get(journal.len().saturating_sub(added)..)
+            .unwrap_or_default()
+            .to_vec()
     }
 
     fn settle(
@@ -236,8 +236,6 @@ impl Duel {
             self.phrases.clone(),
             self.format.clone(),
         );
-        self.journal_seen = 0;
-        self.journal_last = None;
         self.tally.fixed_close = false;
         self.tally.replaying = false;
     }
@@ -249,6 +247,7 @@ impl Duel {
         let theirs = self.javascript.get("snapshot").cloned().unwrap_or_default();
         let op = json!({"op": "restore", "at": at, "snapshot": ours});
         let javascript = self.step(&op, &shown);
+        self.numbered = self.entries_numbered(&shown);
         let place = self.place;
         let rust = guarded(|| {
             self.fresh_engine();
@@ -269,6 +268,7 @@ impl Duel {
         }
         let op = json!({"op": "restore", "at": at, "snapshot": copy});
         let javascript = self.step(&op, &shown);
+        self.numbered = self.entries_numbered(&shown);
         let place = self.place;
         let rust = guarded(|| {
             self.fresh_engine();

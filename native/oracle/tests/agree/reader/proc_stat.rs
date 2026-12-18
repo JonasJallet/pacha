@@ -1,8 +1,11 @@
-use super::CASES;
+use super::{CASES, finish, readable};
+use crate::place::Counts;
 use pacha_core::js;
 use pacha_core::reader::parse_proc_stat;
 use pacha_oracle::{Draw, Js, agree};
 use serde_json::json;
+
+const MINIMUMS: &[(&str, u64)] = &[("readable", 837), ("unreadable", 662)];
 
 const STATES: &[&str] = &[
     "R", "S", "T", "t", "Z", "X", "x", "D", "I", "", "TT", "Tt", " ",
@@ -65,8 +68,8 @@ fn stat_source(draw: &mut Draw) -> String {
 #[test]
 fn parse_proc_stat_agrees() {
     let js = Js::new();
-    let mut read = 0;
-    if agree("parse_proc_stat_agrees", 73, CASES, |draw| {
+    let mut counts = Counts::default();
+    let covered = agree("parse_proc_stat_agrees", 73, CASES, |draw| {
         let source = stat_source(draw);
         let javascript = js.call("reader.parseProcStat", &[json!(source)]).unwrap();
         let parent = js
@@ -80,15 +83,12 @@ fn parse_proc_stat_agrees() {
             .as_ref()
             .map(|stat| stat.ppid.map_or("NaN".to_owned(), js::number_to_string));
         let rust = serde_json::to_value(&stat).unwrap();
-        if !javascript.is_null() {
-            read += 1;
-        }
+        readable(&mut counts, &javascript);
         (
             json!(source),
             json!([javascript, parent]),
             json!([rust, rust_parent]),
         )
-    }) {
-        assert!(read >= 837, "only {read} readable cases");
-    }
+    });
+    finish(&counts, "parse_proc_stat_agrees", covered, MINIMUMS);
 }

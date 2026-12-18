@@ -3,12 +3,17 @@ mod proc_stat;
 mod title;
 mod tool_input;
 
+use crate::place::Counts;
 use pacha_core::js;
 use pacha_core::reader::{Limit, parse_registry, parse_status};
 use pacha_oracle::{Draw, Js, agree};
 use serde_json::{Map, Value, json};
 
 const CASES: usize = 3000;
+
+const REGISTRY_MINIMUMS: &[(&str, u64)] = &[("readable", 376), ("unreadable", 1124)];
+
+const STATUS_MINIMUMS: &[(&str, u64)] = &[("readable", 762), ("unreadable", 738)];
 
 const MARKER: char = '\u{e000}';
 
@@ -252,28 +257,40 @@ fn status_source(draw: &mut Draw) -> String {
     maybe_break(draw, source)
 }
 
+pub(super) fn readable(counts: &mut Counts, answer: &Value) {
+    if answer.is_null() {
+        counts.add("unreadable");
+    } else {
+        counts.add("readable");
+    }
+}
+
+pub(super) fn finish(counts: &Counts, name: &str, covered: bool, minimums: &[(&str, u64)]) {
+    counts.report(name);
+    if covered {
+        counts.check(minimums);
+    }
+}
+
 #[test]
 fn parse_registry_agrees() {
     let js = Js::new();
-    let mut read = 0;
-    if agree("parse_registry_agrees", 71, CASES, |draw| {
+    let mut counts = Counts::default();
+    let covered = agree("parse_registry_agrees", 71, CASES, |draw| {
         let source = registry_source(draw);
         let javascript = js.call("reader.parseRegistry", &[json!(source)]).unwrap();
         let rust = serde_json::to_value(parse_registry(&source)).unwrap();
-        if !javascript.is_null() {
-            read += 1;
-        }
+        readable(&mut counts, &javascript);
         (json!(source), javascript, rust)
-    }) {
-        assert!(read >= 376, "only {read} readable cases");
-    }
+    });
+    finish(&counts, "parse_registry_agrees", covered, REGISTRY_MINIMUMS);
 }
 
 #[test]
 fn parse_status_agrees() {
     let js = Js::new();
-    let mut read = 0;
-    if agree("parse_status_agrees", 72, CASES, |draw| {
+    let mut counts = Counts::default();
+    let covered = agree("parse_status_agrees", 72, CASES, |draw| {
         let source = status_source(draw);
         let javascript = js.call("reader.parseStatus", &[json!(source)]).unwrap();
         let reset_times = js
@@ -294,15 +311,12 @@ fn parse_status_agrees() {
             .as_ref()
             .map(|status| json!([shown(&status.five_hour), shown(&status.seven_day)]));
         let rust = serde_json::to_value(&status).unwrap();
-        if !javascript.is_null() {
-            read += 1;
-        }
+        readable(&mut counts, &javascript);
         (
             json!(source),
             json!([javascript, reset_times]),
             json!([rust, rust_times]),
         )
-    }) {
-        assert!(read >= 762, "only {read} readable cases");
-    }
+    });
+    finish(&counts, "parse_status_agrees", covered, STATUS_MINIMUMS);
 }

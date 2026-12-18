@@ -1,7 +1,19 @@
-use super::CASES;
+use super::{CASES, finish};
+use crate::place::Counts;
 use pacha_core::reader::last_ai_title;
 use pacha_oracle::{Draw, Js, agree};
 use serde_json::json;
+
+const MINIMUMS: &[(&str, u64)] = &[
+    ("readable", 604),
+    ("accepted at the limit", 124),
+    ("rejected past the limit", 244),
+    ("backslash before a line end at the limit", 44),
+];
+
+const REPEATS: usize = 400;
+
+const LINE_ENDS: &[&str] = &["\n", "\r", "\u{2028}", "\u{2029}"];
 
 const TITLE_PIECES: &[&str] = &[
     "a",
@@ -82,7 +94,12 @@ fn title_line(draw: &mut Draw) -> String {
     format!("{open}\"aiTitle\"{colon}\"{value}{close}")
 }
 
-fn edge_line(draw: &mut Draw) -> String {
+struct Edge {
+    repetitions: usize,
+    broken: bool,
+}
+
+fn edge_line(draw: &mut Draw) -> (String, Edge) {
     let target = 398 + usize::try_from(draw.below(5)).unwrap_or(0);
     let plain = *draw.pick(&["a", "é", "b"]);
     let mut pieces: Vec<&str> = Vec::new();
@@ -109,15 +126,26 @@ fn edge_line(draw: &mut Draw) -> String {
         };
         let tail = pieces.split_off(at.min(pieces.len()));
         let emoji = if draw.chance(50) { "😀" } else { plain };
+        used += emoji.encode_utf16().count();
         pieces.push(emoji);
         pieces.extend(tail);
     }
-    format!("{{\"aiTitle\":\"{}\"}}", pieces.concat())
+    let broken = draw.chance(10);
+    if broken {
+        pieces.push("\\");
+        pieces.push(*draw.pick(LINE_ENDS));
+    }
+    let edge = Edge {
+        repetitions: used,
+        broken,
+    };
+    (format!("{{\"aiTitle\":\"{}\"}}", pieces.concat()), edge)
 }
 
-fn title_text(draw: &mut Draw) -> String {
+fn title_text(draw: &mut Draw) -> (String, Option<Edge>) {
     if draw.chance(30) {
-        return edge_line(draw);
+        let (line, edge) = edge_line(draw);
+        return (line, Some(edge));
     }
     let lines = draw.below(5) + u32::from(draw.chance(95));
     let mut out = Vec::new();
@@ -128,38 +156,36 @@ fn title_text(draw: &mut Draw) -> String {
             out.push((*draw.pick(OTHER_LINES)).to_owned());
         }
     }
-    out.join(*draw.pick(&["\n", "\n", " ", ""]))
+    (out.join(*draw.pick(&["\n", "\n", " ", ""])), None)
 }
 
 #[test]
 fn last_ai_title_agrees() {
     let js = Js::new();
-    let mut read = 0;
-    let mut at_edge = 0;
-    let mut crossed = 0;
-    if agree("last_ai_title_agrees", 74, CASES, |draw| {
-        let source = title_text(draw);
+    let mut counts = Counts::default();
+    let covered = agree("last_ai_title_agrees", 74, CASES, |draw| {
+        let (source, edge) = title_text(draw);
         let javascript = js.call("reader.lastAiTitle", &[json!(source)]).unwrap();
         let rust = serde_json::to_value(last_ai_title(&source)).unwrap();
         if !javascript.is_null() {
-            read += 1;
+            counts.add("readable");
         }
-        let units = source.encode_utf16().count();
-        match javascript
+        if javascript
             .as_str()
-            .map(|title| title.encode_utf16().count())
+            .is_some_and(|title| (399..=400).contains(&title.encode_utf16().count()))
         {
-            Some(399 | 400) => at_edge += 1,
-            None if (411..=420).contains(&units) => crossed += 1,
+            counts.add("accepted at the limit");
+        }
+        match edge {
+            Some(edge) if javascript.is_null() && edge.broken => {
+                counts.add("backslash before a line end at the limit");
+            }
+            Some(edge) if javascript.is_null() && edge.repetitions > REPEATS => {
+                counts.add("rejected past the limit");
+            }
             _ => {}
         }
         (json!(source), javascript, rust)
-    }) {
-        assert!(read >= 623, "only {read} readable cases");
-        assert!(at_edge >= 139, "only {at_edge} accepted cases at the limit");
-        assert!(
-            crossed >= 82,
-            "only {crossed} rejected cases past the limit"
-        );
-    }
+    });
+    finish(&counts, "last_ai_title_agrees", covered, MINIMUMS);
 }

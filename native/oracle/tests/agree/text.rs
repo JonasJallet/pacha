@@ -1,3 +1,4 @@
+use crate::place::Counts;
 use pacha_core::text::{self, Format};
 use pacha_core::time::{self, Millis};
 use pacha_oracle::{Draw, Js, agree};
@@ -6,6 +7,19 @@ use serde_json::{Value, json};
 const CASES: usize = 2000;
 
 const MESSAGE_CASES: usize = 3000;
+
+const SENTENCE_MINIMUMS: &[(&str, u64)] = &[("a sentence", 1460), ("no sentence", 39)];
+
+const QUESTION_MINIMUMS: &[(&str, u64)] = &[("a question", 222), ("no question", 1277)];
+
+const QUESTION_END_MINIMUMS: &[(&str, u64)] =
+    &[("ends with a question", 221), ("ends otherwise", 1279)];
+
+const DURATION_EDGES: &[i64] = &[3_600_000, 86_400_000, 172_800_000];
+
+const DAY: i64 = 86_400_000;
+
+const SHIFT_BEFORE_1970: i64 = 4_102_444_800_000;
 
 const PATH_PIECES: &[&str] = &[
     "/", "/", "\\", "\\", "C:", "c:", "D:/", "\\\\", "//", "a", "b", "dev", "x y", " ", ".", "..",
@@ -111,6 +125,8 @@ const SPANS: &[&str] = &[
     "\u{1}00\u{1}",
     "\u{1}99999999999999999999\u{1}",
     "`\u{1}0\u{1}`",
+    "`a`1\u{1}",
+    "\u{1}0\u{1}1\u{1}",
 ];
 
 const ENDS: &[&str] = &[
@@ -472,6 +488,9 @@ fn format_duration_agrees() {
         } else {
             format_value(draw)
         };
+        if draw.chance(30) {
+            duration = *draw.pick(DURATION_EDGES) + *draw.pick(&[-1_i64, 0, 1]);
+        }
         (
             json!([duration, value]),
             js.call("text.formatDuration", &[json!(duration), value.clone()])
@@ -484,6 +503,23 @@ fn format_duration_agrees() {
     });
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "an interpreter that gives no local offset is a mistake in the test"
+)]
+fn local_offset(js: &Js, at: i64) -> i64 {
+    js.eval(&format!("-new Date({at}).getTimezoneOffset()"))
+        .unwrap()
+        .as_i64()
+        .unwrap()
+}
+
+fn local_midnight(js: &Js, at: i64) -> i64 {
+    let day_start = (at + local_offset(js, at) * 60_000).div_euclid(DAY) * DAY;
+    let guess = day_start - local_offset(js, at) * 60_000;
+    day_start - local_offset(js, guess) * 60_000
+}
+
 #[test]
 fn format_clock_agrees() {
     let js = Js::new();
@@ -494,11 +530,15 @@ fn format_clock_agrees() {
         if draw.chance(30) {
             at = at / 60_000 * 60_000;
         }
-        let offset = js
-            .eval(&format!("-new Date({at}).getTimezoneOffset()"))
-            .unwrap()
-            .as_i64()
-            .unwrap();
+        if draw.chance(10) {
+            at -= SHIFT_BEFORE_1970;
+        }
+        match draw.below(10) {
+            0 | 1 => at = at.div_euclid(60_000) * 60_000 + 59_999,
+            2 | 3 => at = local_midnight(&js, at) + *draw.pick(&[-1_i64, 0, 1]),
+            _ => {}
+        }
+        let offset = local_offset(&js, at);
         (
             json!([at, offset]),
             js.call("text.formatClock", &[json!(at)]).unwrap(),
@@ -510,41 +550,68 @@ fn format_clock_agrees() {
     });
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "an answer the interpreter cannot give is a mistake in the test"
+)]
+fn message_agrees(
+    name: &str,
+    seed: u32,
+    path: &str,
+    rust: impl Fn(&str) -> Value,
+    [found, empty]: [&str; 2],
+    minimums: &[(&str, u64)],
+) {
+    let js = Js::new();
+    let mut counts = Counts::default();
+    let covered = agree(name, seed, MESSAGE_CASES, |draw| {
+        let input = message(draw);
+        let javascript = js.call(path, &[json!(input)]).unwrap();
+        if javascript == json!("") || javascript == json!(false) {
+            counts.add(empty);
+        } else {
+            counts.add(found);
+        }
+        (json!(input), javascript, rust(&input))
+    });
+    counts.report(name);
+    if covered {
+        counts.check(minimums);
+    }
+}
+
 #[test]
 fn last_sentence_agrees() {
-    let js = Js::new();
-    agree("last_sentence_agrees", 4010, MESSAGE_CASES, |draw| {
-        let input = message(draw);
-        (
-            json!(input),
-            js.call("text.lastSentence", &[json!(input)]).unwrap(),
-            json!(text::last_sentence(&input)),
-        )
-    });
+    message_agrees(
+        "last_sentence_agrees",
+        4010,
+        "text.lastSentence",
+        |input| json!(text::last_sentence(input)),
+        ["a sentence", "no sentence"],
+        SENTENCE_MINIMUMS,
+    );
 }
 
 #[test]
 fn final_question_agrees() {
-    let js = Js::new();
-    agree("final_question_agrees", 4011, MESSAGE_CASES, |draw| {
-        let input = message(draw);
-        (
-            json!(input),
-            js.call("text.finalQuestion", &[json!(input)]).unwrap(),
-            json!(text::final_question(&input)),
-        )
-    });
+    message_agrees(
+        "final_question_agrees",
+        4011,
+        "text.finalQuestion",
+        |input| json!(text::final_question(input)),
+        ["a question", "no question"],
+        QUESTION_MINIMUMS,
+    );
 }
 
 #[test]
 fn ends_with_question_agrees() {
-    let js = Js::new();
-    agree("ends_with_question_agrees", 4012, MESSAGE_CASES, |draw| {
-        let input = message(draw);
-        (
-            json!(input),
-            js.call("text.endsWithQuestion", &[json!(input)]).unwrap(),
-            json!(text::ends_with_question(&input)),
-        )
-    });
+    message_agrees(
+        "ends_with_question_agrees",
+        4012,
+        "text.endsWithQuestion",
+        |input| json!(text::ends_with_question(input)),
+        ["ends with a question", "ends otherwise"],
+        QUESTION_END_MINIMUMS,
+    );
 }
