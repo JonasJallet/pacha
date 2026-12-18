@@ -11,6 +11,37 @@ use std::collections::BTreeMap;
 
 pub const T0: Millis = Millis(1_800_000_000_000);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    Kind,
+    EnsureFolder,
+    ReadBounded,
+    ReadTail,
+    WriteText,
+    Remove,
+    List,
+    Watch,
+    ProcessInfo,
+    Reply,
+}
+
+impl Operation {
+    fn name(self) -> &'static str {
+        match self {
+            Operation::Kind => "kind",
+            Operation::EnsureFolder => "ensureFolder",
+            Operation::ReadBounded => "readBounded",
+            Operation::ReadTail => "readTail",
+            Operation::WriteText => "writeText",
+            Operation::Remove => "remove",
+            Operation::List => "list",
+            Operation::Watch => "watch",
+            Operation::ProcessInfo => "processInfo",
+            Operation::Reply => "reply",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Stored {
     text: String,
@@ -24,7 +55,7 @@ pub struct Memory {
     files: BTreeMap<String, Stored>,
     folders: BTreeMap<String, u64>,
     order: u64,
-    rules: Vec<(String, String)>,
+    rules: Vec<(Operation, String)>,
     watches: Vec<(WatchId, String)>,
     last_watch: u64,
     changes: Vec<Change>,
@@ -186,8 +217,8 @@ impl Memory {
         std::mem::take(&mut self.changes)
     }
 
-    pub fn fail(&mut self, operation: &str, prefix: &str) {
-        self.rules.push((operation.to_owned(), prefix.to_owned()));
+    pub fn fail(&mut self, operation: Operation, prefix: &str) {
+        self.rules.push((operation, prefix.to_owned()));
     }
 
     pub fn heal(&mut self) {
@@ -225,7 +256,7 @@ impl Memory {
     pub fn write_reply(&mut self, runtime: &str, id: &str, body: &Value) -> Result<(), HostError> {
         let folder = format!("{runtime}/requests");
         let path = format!("{folder}/{id}.json");
-        self.access("reply", &path)?;
+        self.access(Operation::Reply, &path)?;
         self.mkdir(&folder);
         self.store(&path, &js::stringify(body), self.time);
         Ok(())
@@ -276,13 +307,14 @@ impl Memory {
         }
     }
 
-    fn access(&self, operation: &str, path: &str) -> Result<(), HostError> {
+    fn access(&self, operation: Operation, path: &str) -> Result<(), HostError> {
         let hit = self
             .rules
             .iter()
-            .any(|(rule, prefix)| rule == operation && path.starts_with(prefix.as_str()));
+            .any(|(rule, prefix)| *rule == operation && path.starts_with(prefix.as_str()));
         if hit {
-            return Err(HostError(format!("simulated failure: {operation} {path}")));
+            let name = operation.name();
+            return Err(HostError(format!("simulated failure: {name} {path}")));
         }
         Ok(())
     }
@@ -302,7 +334,7 @@ impl Host for Memory {
     }
 
     fn kind(&mut self, path: &str) -> Result<Option<Kind>, HostError> {
-        self.access("kind", path)?;
+        self.access(Operation::Kind, path)?;
         if self.folders.contains_key(path) {
             return Ok(Some(Kind::Folder));
         }
@@ -310,13 +342,13 @@ impl Host for Memory {
     }
 
     fn ensure_folder(&mut self, path: &str) -> Result<(), HostError> {
-        self.access("ensureFolder", path)?;
+        self.access(Operation::EnsureFolder, path)?;
         self.mkdir(path);
         Ok(())
     }
 
     fn read_bounded(&mut self, path: &str, max: usize) -> Result<Option<String>, HostError> {
-        self.access("readBounded", path)?;
+        self.access(Operation::ReadBounded, path)?;
         self.reads = self.reads.saturating_add(1);
         Ok(self
             .files
@@ -325,7 +357,7 @@ impl Host for Memory {
     }
 
     fn read_tail(&mut self, path: &str, max: usize) -> Result<Option<String>, HostError> {
-        self.access("readTail", path)?;
+        self.access(Operation::ReadTail, path)?;
         Ok(self.files.get(path).map(|file| {
             if max == 0 {
                 file.text.clone()
@@ -336,7 +368,7 @@ impl Host for Memory {
     }
 
     fn write_text(&mut self, path: &str, text: &str) -> Result<(), HostError> {
-        self.access("writeText", path)?;
+        self.access(Operation::WriteText, path)?;
         if !self.folders.contains_key(parent_of(path).as_ref()) {
             return Err(HostError(format!("missing folder for {path}")));
         }
@@ -345,13 +377,13 @@ impl Host for Memory {
     }
 
     fn remove(&mut self, path: &str) -> Result<(), HostError> {
-        self.access("remove", path)?;
+        self.access(Operation::Remove, path)?;
         self.files.remove(path);
         Ok(())
     }
 
     fn list(&mut self, path: &str) -> Result<Vec<Entry>, HostError> {
-        self.access("list", path)?;
+        self.access(Operation::List, path)?;
         let files = self
             .files
             .iter()
@@ -380,7 +412,7 @@ impl Host for Memory {
     }
 
     fn watch(&mut self, folder: &str) -> Result<WatchId, HostError> {
-        self.access("watch", folder)?;
+        self.access(Operation::Watch, folder)?;
         self.last_watch = self.last_watch.saturating_add(1);
         let watch = WatchId(self.last_watch);
         self.watches.push((watch, folder.to_owned()));
@@ -392,7 +424,7 @@ impl Host for Memory {
     }
 
     fn process_info(&mut self, pid: u64) -> Result<Option<ProcStat>, HostError> {
-        self.access("processInfo", &pid.to_string())?;
+        self.access(Operation::ProcessInfo, &pid.to_string())?;
         Ok(self
             .processes
             .get(&pid)

@@ -1,7 +1,7 @@
 use pacha_core::engine::ReplyBody;
-use pacha_core::host::{Change, ChangeKind, Entry, Host, HostError, Kind, WatchId};
+use pacha_core::host::{Change, ChangeKind, Entry, Host, HostError, Kind, Paths, WatchId};
 use pacha_core::js;
-use pacha_core::memory::{Memory, T0};
+use pacha_core::memory::{Memory, Operation, T0};
 use pacha_core::reader::{ProcStat, ProcState};
 use pacha_core::time::Millis;
 use serde_json::json;
@@ -148,7 +148,7 @@ fn a_failure_rule_hits_its_operation_under_its_prefix() {
     let mut world = Memory::new(T0);
     world.put("/run/pacha/events/e.json", "E");
     world.put("/config/pacha/prefs.json", "P");
-    world.fail("readBounded", "/run/pacha");
+    world.fail(Operation::ReadBounded, "/run/pacha");
     assert_eq!(
         world.read_bounded("/run/pacha/events/e.json", 10),
         Err(failure(
@@ -165,7 +165,7 @@ fn a_failure_rule_hits_its_operation_under_its_prefix() {
         Ok(Some("P".to_owned()))
     );
     assert_eq!(world.kind("/run/pacha"), Ok(Some(Kind::Folder)));
-    world.fail("remove", "/run/pacha/events");
+    world.fail(Operation::Remove, "/run/pacha/events");
     assert_eq!(
         world.remove("/run/pacha/events/e.json"),
         Err(failure(
@@ -313,14 +313,14 @@ fn a_file_removed_then_written_again_moves_to_the_end() {
 #[test]
 fn watching_and_reading_a_process_can_fail_too() {
     let mut world = Memory::new(T0);
-    world.fail("watch", "/run/pacha");
+    world.fail(Operation::Watch, "/run/pacha");
     assert_eq!(
         world.watch("/run/pacha/events"),
         Err(failure("simulated failure: watch /run/pacha/events"))
     );
     assert_eq!(world.watched(), Vec::<&str>::new());
     assert_eq!(world.watch("/home/.claude/sessions"), Ok(WatchId(1)));
-    world.fail("processInfo", "12");
+    world.fail(Operation::ProcessInfo, "12");
     assert_eq!(
         world.process_info(12),
         Err(failure("simulated failure: processInfo 12"))
@@ -376,7 +376,7 @@ fn a_reply_is_written_as_a_request_file() {
         world.text("/run/pacha/requests/Not_An_Id.json"),
         Some(r#"{"decision":"gone"}"#)
     );
-    world.fail("reply", "/run/pacha/requests");
+    world.fail(Operation::Reply, "/run/pacha/requests");
     assert_eq!(
         world.reply("/run/pacha", "r78", &ReplyBody::Allow),
         Err(failure(
@@ -384,4 +384,35 @@ fn a_reply_is_written_as_a_request_file() {
         ))
     );
     assert!(!world.has("/run/pacha/requests/r78.json"));
+}
+
+#[test]
+fn the_paths_derive_like_the_desk() {
+    let paths = Paths::new(
+        "/run/pacha",
+        "/config/pacha",
+        "/state/pacha",
+        "/home/.claude/sessions",
+        "/app/data",
+    );
+    let expected = json!({
+        "runtime": "/run/pacha",
+        "config": "/config/pacha",
+        "state": "/state/pacha",
+        "events": "/run/pacha/events",
+        "status": "/run/pacha/status",
+        "snapshot": "/run/pacha/state.json",
+        "health": "/run/pacha/health.json",
+        "overflow": "/run/pacha/overflow",
+        "marker": "/state/pacha/starting",
+        "stop": "/config/pacha/stop",
+        "prefs": "/config/pacha/prefs.json",
+        "names": "/state/pacha/names.json",
+        "userSettings": "/config/pacha/settings.json",
+        "registry": "/home/.claude/sessions",
+        "data": "/app/data",
+    });
+    let written = serde_json::to_value(&paths).unwrap();
+    assert_eq!(written, expected);
+    assert_eq!(written.to_string(), expected.to_string());
 }
