@@ -188,6 +188,8 @@ fn once_destroyed_it_disarms_everything_and_runs_nothing_more() {
     clock.now = Millis(2000);
     clock.fire(|_, timer| calls.push(timer.clone()));
     assert_eq!(calls, Vec::<Timer>::new());
+    assert_eq!(clock.deadlines.wakeups(), 1);
+    assert_eq!(clock.deadlines.armed(), None);
 }
 
 #[test]
@@ -198,6 +200,7 @@ fn a_task_cleared_during_the_round_does_not_run() {
     clock.set(Timer::Save, 1500);
     clock.ring(|clock, timer| {
         calls.push(timer.clone());
+        clock.clear(&Timer::Status("unknown".to_owned()));
         clock.clear(&Timer::Save);
     });
     assert_eq!(calls, [Timer::Engine]);
@@ -234,6 +237,7 @@ fn the_save_due_with_the_engine_is_not_scheduled_twice() {
     let mut save_pending = Vec::new();
     clock.set(Timer::Engine, 1500);
     clock.set(Timer::Save, 1500);
+    clock.set(Timer::Engine, 1500);
     clock.ring(|clock, timer| {
         calls.push(timer.clone());
         if *timer == Timer::Engine {
@@ -247,4 +251,5 @@ fn the_save_due_with_the_engine_is_not_scheduled_twice() {
     assert_eq!(calls, [Timer::Engine, Timer::Save]);
     assert!(!clock.deadlines.has(&Timer::Save));
     assert_eq!(clock.deadlines.armed(), None);
+    assert_eq!(clock.deadlines.arms(), 1);
 }
