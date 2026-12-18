@@ -227,7 +227,6 @@ fn exact_unsigned_f64(n: u64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::js::parse;
     use serde_json::json;
 
     #[test]
@@ -312,7 +311,6 @@ mod tests {
         assert_eq!(number_to_string(123e-20), "1.23e-18");
         assert_eq!(number_to_string(-1.5e-9), "-1.5e-9");
         assert!(round_half_up(-0.2).is_sign_negative());
-        assert_eq!(parse(r#""😀""#), Some(json!("😀")));
     }
 
     #[test]

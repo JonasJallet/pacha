@@ -154,6 +154,7 @@ mod tests {
         );
         assert_eq!(parse(r#""\udc00😀""#), Some(json!("\u{fffd}😀")));
         assert_eq!(parse(r#""\\ud800""#), Some(json!("\\ud800")));
+        assert_eq!(parse(r#""😀""#), Some(json!("😀")));
         assert_eq!(parse("{"), None);
     }
 
