@@ -74,15 +74,7 @@ const _: () = assert!(
         && CONSUME_REMOVE_ERROR - CONSUME_PLAY == UNAWAITED_ERROR
         && RETRY_PLAY - RETRY_READ == CONSUME_PLAY - CONSUME_READ
 );
-#[expect(
-    dead_code,
-    reason = "used by the stop file check of _reloadConfig, Task 8"
-)]
 pub(crate) const RELOAD_KIND_ERROR: u32 = 2;
-#[expect(
-    dead_code,
-    reason = "used by the stop file check of _reloadConfig, Task 8"
-)]
 pub(crate) const RELOAD_STOP: u32 = 1;
 #[expect(dead_code, reason = "used by _reloadConfig, Task 9")]
 pub(crate) const RELOAD_READS: u32 = 1;
@@ -115,6 +107,7 @@ pub(crate) enum Step {
     Queued(MarkerOperation),
     QueueFree,
     Fatal(String),
+    StopRequested,
     BacklogListed {
         pruned: bool,
         entries: Vec<Entry>,

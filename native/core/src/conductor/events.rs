@@ -65,7 +65,7 @@ impl<H: Host> Conductor<H> {
                 }
             }
             Origin::Registry => self.on_registry_change(stage, change.name, now),
-            Origin::Config => {}
+            Origin::Config => self.on_config_change(stage, &change.name, now),
         }
     }
 

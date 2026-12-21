@@ -1,7 +1,11 @@
-use crate::host::{Host, HostError, Kind, Paths};
+use super::later::{RELOAD_KIND_ERROR, RELOAD_STOP, Step};
+use super::{Conductor, Timer};
+use crate::brain::Stage;
+use crate::host::{Host, HostError, Kind, Level, Paths};
 use crate::js;
 use crate::settings::merge_phrases;
 use crate::text::Format;
+use crate::time::Millis;
 use serde_json::{Map, Value};
 
 pub const LANGUAGES: [&str; 3] = ["fr", "en", "ja"];
@@ -20,6 +24,8 @@ pub const FALLBACK_HEALTH: [(&str, &str); 7] = [
 pub(super) const SMALL_MAX: usize = 65_536;
 const SNAPSHOT_MAX: usize = 1_048_576;
 const MARKER_MAX: usize = 64;
+const CONFIG_FILES: [&str; 2] = ["settings.json", "stop"];
+const RELOAD_DELAY: Millis = Millis(400);
 
 pub fn system_language(locale: Option<&str>) -> &'static str {
     let code = locale.map(|locale| js::head(locale, 2).to_lowercase());
@@ -113,6 +119,12 @@ fn layered(source: &Value, layers: [&Value; 2]) -> Option<Words> {
     })
 }
 
+fn is_user_language(name: &str) -> bool {
+    name.strip_prefix("language-")
+        .and_then(|rest| rest.strip_suffix(".json"))
+        .is_some_and(|code| code.len() == 2 && code.bytes().all(|byte| byte.is_ascii_lowercase()))
+}
+
 fn clean_format(format: Option<&Value>) -> Map<String, Value> {
     let Some(format) = format.and_then(Value::as_object) else {
         return Map::new();
@@ -128,4 +140,29 @@ fn clean_format(format: Option<&Value>) -> Map<String, Value> {
         })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect()
+}
+
+impl<H: Host> Conductor<H> {
+    pub(super) fn on_config_change(&mut self, stage: &mut Stage, name: &str, now: Millis) {
+        if CONFIG_FILES.contains(&name) || is_user_language(name) {
+            self.deadlines
+                .set(Timer::Config, now + RELOAD_DELAY, now, &mut stage.serial);
+        }
+    }
+
+    pub(super) fn reload_config(&mut self) {
+        match self.host.kind(&self.paths.stop) {
+            Ok(Some(_)) => self.later.push(RELOAD_STOP, Step::StopRequested),
+            Ok(None) => {}
+            Err(error) => self.later.push(RELOAD_KIND_ERROR, Step::Failed(error.0)),
+        }
+    }
+
+    pub(super) fn stop_requested(&mut self, stage: &mut Stage, now: Millis) {
+        if self.alive {
+            self.host
+                .log(Level::Info, "[pacha] stop requested by the stop file");
+            self.stop(stage, now);
+        }
+    }
 }

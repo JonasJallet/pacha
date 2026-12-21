@@ -8,7 +8,7 @@ mod prefs;
 mod registry;
 
 pub use config::{FALLBACK_HEALTH, FALLBACK_LANGUAGE, LANGUAGES, SOURCE_LANGUAGE, system_language};
-pub use deadlines::{Deadlines, Serial, Timer};
+pub use deadlines::{Deadlines, Serial, Spin, Timer};
 pub use health::Health;
 pub use prefs::{Home, ViewPrefs};
 
@@ -39,6 +39,7 @@ const ERRORS_STOP: u64 = 25;
 const ERRORS_LOGGED: u64 = 10;
 const ERROR_MAX: usize = 300;
 const UNREADABLE: &str = "unreadable cat data files";
+const SLOWED: &str = "deadlines too close together: engine slowed down";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Origin {
@@ -64,6 +65,7 @@ pub(crate) struct Conductor<H: Host> {
     viewing: bool,
     engine: Option<Engine>,
     deadlines: Deadlines,
+    spin: Spin,
     settings: Map<String, Value>,
     words: Option<Words>,
     watches: Vec<(WatchId, Origin)>,
@@ -119,6 +121,7 @@ impl<H: Host> Conductor<H> {
             viewing: false,
             engine: None,
             deadlines: Deadlines::default(),
+            spin: Spin::default(),
             settings: Map::new(),
             words: None,
             watches: Vec::new(),
@@ -180,6 +183,7 @@ impl<H: Host> Conductor<H> {
         self.replaying = false;
         self.errors = 0;
         self.last_error = None;
+        self.spin = Spin::default();
         self.safe = false;
         self.manual_quiet = false;
         self.health = Health::new(now);
@@ -418,16 +422,27 @@ impl<H: Host> Conductor<H> {
         for effect in engine.drain_effects() {
             self.apply(stage, effect, now);
         }
-        let Some(engine) = self.engine.as_ref() else {
+        let Some(next) = self.engine.as_ref().map(Engine::next_deadline) else {
             return;
         };
-        match engine.next_deadline() {
-            None => self.deadlines.clear(&Timer::Engine, now, &mut stage.serial),
-            Some(next) => self
-                .deadlines
-                .set(Timer::Engine, next, now, &mut stage.serial),
+        match next {
+            None => {
+                self.deadlines.clear(&Timer::Engine, now, &mut stage.serial);
+                self.spin = Spin::default();
+            }
+            Some(next) => {
+                let (mut at, slowed) = self.spin.next(next, now);
+                if slowed {
+                    self.on_error(stage, SLOWED, now);
+                    at = self.spin.deadline(next, now);
+                }
+                self.deadlines
+                    .set(Timer::Engine, at, now, &mut stage.serial);
+            }
         }
-        if self.viewing {
+        if self.viewing
+            && let Some(engine) = self.engine.as_ref()
+        {
             let view = engine.view(now);
             let health = self.describe_health(now);
             stage.update(Board { view, health }, now);
@@ -505,7 +520,7 @@ impl<H: Host> Conductor<H> {
             Timer::Registry => self.flush_registry(stage, now),
             Timer::Retry => self.later.push(RETRY_READ, Step::Retried),
             Timer::Status(session_id) => self.read_status(session_id),
-            Timer::Config => {}
+            Timer::Config => self.reload_config(),
         }
     }
 
@@ -549,6 +564,7 @@ impl<H: Host> Conductor<H> {
             }
             Step::QueueFree => self.marker.free(&mut self.later),
             Step::Fatal(message) => self.fatal(stage, &message, now),
+            Step::StopRequested => self.stop_requested(stage, now),
             Step::BacklogListed { pruned, entries } => self.backlog_listed(pruned, entries),
             Step::RegistryScan { pruned } => self.scan_registry(pruned),
             Step::RegistryListed { pruned, entries } => {

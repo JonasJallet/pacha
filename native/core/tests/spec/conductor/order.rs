@@ -1,8 +1,9 @@
 use super::{A, PATHS, advance, boot, deliver, hook, outputs, process, record, running};
 use pacha_core::brain::Output;
+use pacha_core::engine::Mood;
 use pacha_core::host::ChangeKind;
 use pacha_core::js;
-use pacha_core::memory::T0;
+use pacha_core::memory::{Operation, T0};
 use pacha_core::reader::ProcState;
 use serde_json::{Value, json};
 
@@ -117,5 +118,50 @@ fn a_status_read_in_the_same_round_as_the_engine_reaches_it_after_the_tick() {
     );
     let (_, errors, last_error) = running(&brain);
     assert_eq!(errors, 0, "{last_error:?}");
+    brain.stop(brain.host().time());
+}
+
+#[test]
+fn a_fifth_write_error_makes_the_cat_sick_after_the_pump() {
+    let mut brain = boot(|_| {});
+    brain.host_mut().fail(Operation::WriteText, &PATHS.health);
+    let dump = r#"{"pacha":"dump"}"#;
+    for n in 1..=4 {
+        brain
+            .host_mut()
+            .drop_file(&PATHS.events, &format!("{n}.json"), dump);
+    }
+    deliver(&mut brain);
+    advance(&mut brain, 100);
+    let (_, errors, _) = running(&brain);
+    assert_eq!(errors, 4);
+    outputs(&mut brain);
+    brain.host_mut().drop_file(&PATHS.events, "5.json", dump);
+    deliver(&mut brain);
+    advance(&mut brain, 100);
+    let seen = outputs(&mut brain);
+    assert_eq!(
+        calls(&seen),
+        [
+            "update([], badge=null)",
+            "showBubble(sick, id=1, session=undefined)",
+            "update([], badge=null)",
+        ]
+    );
+    let moods: Vec<Mood> = seen
+        .iter()
+        .filter_map(|output| match output {
+            Output::View(board) => Some(board.view.mood),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(moods, [Mood::Calm, Mood::Sick]);
+    let (alive, errors, last_error) = running(&brain);
+    assert_eq!(errors, 5);
+    assert_eq!(
+        last_error.as_deref(),
+        Some("simulated failure: writeText /run/pacha/health.json")
+    );
+    assert!(alive);
     brain.stop(brain.host().time());
 }

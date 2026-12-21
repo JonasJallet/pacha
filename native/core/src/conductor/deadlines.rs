@@ -1,5 +1,9 @@
 use crate::time::Millis;
 
+const CLOSE: Millis = Millis(20);
+const TOLERATED: u32 = 20;
+const SLOWED: Millis = Millis(5000);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Timer {
     Engine,
@@ -18,6 +22,28 @@ impl Serial {
     pub(crate) fn fresh(&mut self) -> u64 {
         self.0 = self.0.saturating_add(1);
         self.0
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Spin(u32);
+
+impl Spin {
+    pub fn next(&mut self, next: Millis, time: Millis) -> (Millis, bool) {
+        self.0 = if next - time < CLOSE {
+            self.0.saturating_add(1)
+        } else {
+            0
+        };
+        (self.deadline(next, time), self.0 == TOLERATED + 1)
+    }
+
+    pub fn deadline(&self, next: Millis, time: Millis) -> Millis {
+        if self.0 > TOLERATED {
+            time + SLOWED
+        } else {
+            next
+        }
     }
 }
 
@@ -137,5 +163,54 @@ impl Deadlines {
             self.alarm = Some((earliest.max(now), serial.fresh()));
             self.arms = self.arms.saturating_add(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NEAR: Millis = Millis(1);
+    const FIVE_SECONDS: Millis = Millis(5000);
+
+    #[test]
+    fn an_engine_that_keeps_asking_to_run_again_is_slowed_down() {
+        let mut spin = Spin::default();
+        let mut time = Millis(1_800_000_000_000);
+        for _ in 0..20 {
+            assert_eq!(spin.next(time + NEAR, time), (time + NEAR, false));
+            assert_eq!(spin.deadline(time + NEAR, time), time + NEAR);
+            time = time + NEAR;
+        }
+        assert_eq!(
+            spin.next(time + NEAR, time),
+            (time + FIVE_SECONDS, true),
+            "twenty close wakeups are tolerated"
+        );
+        assert_eq!(spin.deadline(time + NEAR, time), time + FIVE_SECONDS);
+        time = time + FIVE_SECONDS;
+        assert_eq!(
+            spin.next(time + NEAR, time),
+            (time + FIVE_SECONDS, false),
+            "then the engine is not woken again before five seconds"
+        );
+        assert_eq!(
+            spin.next(time + Millis(19), time),
+            (time + FIVE_SECONDS, false)
+        );
+        assert_eq!(
+            spin.next(time + Millis(20), time),
+            (time + Millis(20), false),
+            "a deadline twenty ms ahead starts the count again"
+        );
+        for _ in 0..20 {
+            assert_eq!(spin.next(time + NEAR, time), (time + NEAR, false));
+        }
+        assert_eq!(spin.next(time + NEAR, time), (time + FIVE_SECONDS, true));
+        assert_eq!(
+            spin.next(time - Millis(3), time),
+            (time + FIVE_SECONDS, false),
+            "a deadline already past is close too"
+        );
     }
 }

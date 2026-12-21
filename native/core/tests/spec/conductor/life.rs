@@ -1,0 +1,230 @@
+use super::{
+    A, PATHS, advance, boot, boot_first, deliver, hook, kinds, last_board, outputs, running,
+};
+use pacha_core::brain::{Brain, Output, Probe};
+use pacha_core::engine::Mood;
+use pacha_core::host::{ChangeKind, Level};
+use pacha_core::memory::{Memory, Operation, T0};
+use serde_json::json;
+
+fn stops(outputs: &[Output]) -> usize {
+    outputs
+        .iter()
+        .filter(|output| matches!(output, Output::Stopped))
+        .count()
+}
+
+fn logged(brain: &Brain<Memory>, level: Level, text: &str) -> bool {
+    brain
+        .host()
+        .logs()
+        .iter()
+        .any(|(at, line)| *at == level && line.contains(text))
+}
+
+#[expect(
+    clippy::panic,
+    reason = "a cat gone before the test reads it is a broken test"
+)]
+fn probe_counts(brain: &Brain<Memory>) -> (bool, usize, usize) {
+    match brain.probe() {
+        Probe::Running {
+            safe,
+            alarms,
+            watches,
+            ..
+        } => (safe, alarms, watches),
+        Probe::Gone => panic!("the cat is gone"),
+    }
+}
+
+fn drop_prompts(brain: &mut Brain<Memory>, numbers: std::ops::RangeInclusive<u32>) {
+    let prompt = hook(A, "UserPromptSubmit", json!({"prompt": "x"}));
+    for n in numbers {
+        brain
+            .host_mut()
+            .drop_file(&PATHS.events, &format!("{n}.json"), &prompt);
+    }
+    deliver(brain);
+    advance(brain, 100);
+}
+
+#[test]
+fn the_stop_file_prevents_any_start() {
+    let mut brain = boot(|world| world.put(&PATHS.stop, ""));
+    let seen = outputs(&mut brain);
+    assert!(
+        !seen
+            .iter()
+            .any(|output| matches!(output, Output::Create(_))),
+        "no view"
+    );
+    let (alive, _, _) = running(&brain);
+    assert!(!alive);
+    assert!(!brain.host().has(&PATHS.events), "nothing is created");
+    assert_eq!(brain.host().watched(), Vec::<&str>::new());
+    assert_eq!(stops(&seen), 1);
+    assert!(logged(&brain, Level::Info, "stopped: the file"));
+}
+
+#[test]
+fn the_stop_file_dropped_while_running_stops_the_cat() {
+    let mut brain = boot(|_| {});
+    brain.host_mut().drop_file(&PATHS.config, "stop", "");
+    deliver(&mut brain);
+    advance(&mut brain, 300);
+    let (alive, _, _) = running(&brain);
+    assert!(alive, "not before the batching delay");
+    advance(&mut brain, 200);
+    let (alive, _, _) = running(&brain);
+    assert!(!alive);
+    let seen = outputs(&mut brain);
+    assert!(seen.contains(&Output::Destroy));
+    assert_eq!(brain.host().watched(), Vec::<&str>::new());
+    let (_, alarms, _) = probe_counts(&brain);
+    assert_eq!(alarms, 0, "no timer left");
+    assert_eq!(brain.next_deadline(), None);
+    assert_eq!(stops(&seen), 1);
+    assert!(
+        brain.host().json(&PATHS.health).is_some(),
+        "last state written"
+    );
+    assert!(
+        !brain.host().has(&PATHS.marker),
+        "clean stop: marker removed"
+    );
+}
+
+#[test]
+fn the_start_marker_is_set_then_removed_after_ten_seconds() {
+    let mut brain = boot(|_| {});
+    assert_eq!(
+        brain.host().text(&PATHS.marker),
+        Some(T0.0.to_string().as_str())
+    );
+    advance(&mut brain, 9000);
+    assert!(brain.host().has(&PATHS.marker));
+    advance(&mut brain, 1500);
+    assert!(!brain.host().has(&PATHS.marker));
+    brain.stop(brain.host().time());
+}
+
+#[test]
+fn after_an_interrupted_start_the_next_one_is_in_safe_mode() {
+    let mut first = boot_first(|_| {});
+    let mut brain = Brain::start(first.host().clone(), PATHS.clone(), "test", T0);
+    let seen = outputs(&mut brain);
+    let (safe, _, _) = probe_counts(&brain);
+    assert!(safe);
+    let created = seen.iter().find_map(|output| match output {
+        Output::Create(creation) => Some(creation.safe),
+        _ => None,
+    });
+    assert_eq!(created, Some(true));
+    assert!(logged(&brain, Level::Warn, "safe mode"));
+    let health = &last_board(&seen).expect("a view").health;
+    assert!(health.contains("mode sans échec"), "{health}");
+    brain.stop(T0);
+    let mut next = Brain::start(brain.host().clone(), PATHS.clone(), "test", T0);
+    let (safe, _, _) = probe_counts(&next);
+    assert!(!safe, "after a clean stop, the next start is normal");
+    next.stop(T0);
+    first.stop(T0);
+}
+
+#[test]
+fn in_safe_mode_no_hello_even_on_the_first_start() {
+    let mut brain = boot_first(|world| world.put(&PATHS.marker, "1"));
+    let (safe, _, _) = probe_counts(&brain);
+    assert!(safe);
+    advance(&mut brain, 2000);
+    let seen = outputs(&mut brain);
+    assert_eq!(kinds(&seen), Vec::<&str>::new());
+    brain.stop(brain.host().time());
+}
+
+#[test]
+fn five_errors_make_the_cat_sick_twenty_five_stop_it() {
+    let mut brain = boot(|_| {});
+    brain.host_mut().fail(Operation::Remove, &PATHS.events);
+    drop_prompts(&mut brain, 1..=4);
+    let mut seen = outputs(&mut brain);
+    let (_, errors, _) = running(&brain);
+    assert_eq!(errors, 4);
+    assert!(!last_board(&seen).expect("a view").view.sick);
+    drop_prompts(&mut brain, 5..=5);
+    seen.extend(outputs(&mut brain));
+    let (_, errors, _) = running(&brain);
+    assert_eq!(errors, 5);
+    let state = &last_board(&seen).expect("a view").view;
+    assert!(state.sick);
+    assert_eq!(state.mood, Mood::Sick);
+    assert_eq!(
+        kinds(&seen),
+        ["sick"],
+        "the cat says it cannot see well anymore"
+    );
+    drop_prompts(&mut brain, 6..=24);
+    seen.extend(outputs(&mut brain));
+    let (alive, errors, _) = running(&brain);
+    assert_eq!(errors, 24);
+    assert!(alive);
+    drop_prompts(&mut brain, 25..=25);
+    seen.extend(outputs(&mut brain));
+    let (alive, errors, _) = running(&brain);
+    assert_eq!(errors, 25);
+    assert!(!alive);
+    assert!(seen.contains(&Output::Destroy));
+    assert!(logged(&brain, Level::Warn, "too many errors"));
+    assert_eq!(stops(&seen), 1);
+}
+
+#[test]
+fn a_failing_host_is_counted_not_propagated() {
+    let mut brain = boot(|_| {});
+    brain.host_mut().fail(Operation::Remove, &PATHS.events);
+    brain
+        .host_mut()
+        .drop_file(&PATHS.events, "1.json", r#"{"pacha":"test"}"#);
+    deliver(&mut brain);
+    advance(&mut brain, 100);
+    let (alive, errors, last_error) = running(&brain);
+    assert_eq!(errors, 1);
+    assert_eq!(
+        last_error.as_deref(),
+        Some("simulated failure: remove /run/pacha/events/1.json")
+    );
+    assert!(alive);
+    brain.stop(brain.host().time());
+}
+
+#[test]
+fn a_stop_right_after_the_start_is_not_an_error() {
+    let mut brain = boot(|_| {});
+    let (_, errors, last_error) = running(&brain);
+    brain.stop(T0);
+    let seen = outputs(&mut brain);
+    assert_eq!(errors, 0, "{last_error:?}");
+    assert!(!logged(&brain, Level::Warn, "[pacha] error"));
+    assert_eq!(brain.host().failures().len(), 0);
+    assert_eq!(stops(&seen), 1);
+}
+
+#[test]
+fn a_watched_folder_that_disappears_is_no_longer_watched() {
+    let mut brain = boot(|_| {});
+    assert!(brain.host().watched().contains(&PATHS.registry.as_str()));
+    let (_, _, watches) = probe_counts(&brain);
+    assert_eq!(watches, 3);
+    brain.host_mut().rmdir(&PATHS.registry);
+    brain
+        .host_mut()
+        .emit(&PATHS.registry, "sessions", ChangeKind::Gone);
+    deliver(&mut brain);
+    assert!(!brain.host().watched().contains(&PATHS.registry.as_str()));
+    let (_, _, watches) = probe_counts(&brain);
+    assert_eq!(watches, 2);
+    let (_, errors, _) = running(&brain);
+    assert_eq!(errors, 0);
+    brain.stop(brain.host().time());
+}
