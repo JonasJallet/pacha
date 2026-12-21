@@ -1,10 +1,15 @@
 mod deadlines;
+mod events;
+mod order;
 mod start;
 
-use pacha_core::brain::{Brain, Input, Output};
+use pacha_core::brain::{Board, Brain, Input, Output, Probe};
+use pacha_core::conductor::Health;
+use pacha_core::engine::SessionLine;
 use pacha_core::host::Paths;
 use pacha_core::memory::{Memory, T0};
 use pacha_core::time::Millis;
+use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
 
 pub(crate) static PATHS: LazyLock<Paths> = LazyLock::new(|| {
@@ -16,6 +21,9 @@ pub(crate) static PATHS: LazyLock<Paths> = LazyLock::new(|| {
         "/app/data",
     )
 });
+
+pub(crate) const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+pub(crate) const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 
 const SETTINGS: &str = include_str!("../../../../../data/settings.json");
 const LANGUAGES: [(&str, &str); 3] = [
@@ -66,6 +74,13 @@ pub(crate) fn advance(brain: &mut Brain<Memory>, ms: i64) {
     brain.host_mut().set_time(target);
 }
 
+pub(crate) fn deliver(brain: &mut Brain<Memory>) {
+    let now = brain.host().time();
+    for change in brain.host_mut().take_changes() {
+        brain.handle(Input::Changed(change), now);
+    }
+}
+
 pub(crate) fn outputs(brain: &mut Brain<Memory>) -> Vec<Output> {
     std::iter::from_fn(|| brain.poll_output()).collect()
 }
@@ -78,4 +93,76 @@ pub(crate) fn kinds(outputs: &[Output]) -> Vec<&'static str> {
             _ => None,
         })
         .collect()
+}
+
+pub(crate) fn last_board(outputs: &[Output]) -> Option<&Board> {
+    outputs.iter().rev().find_map(|output| match output {
+        Output::View(board) => Some(board),
+        _ => None,
+    })
+}
+
+pub(crate) fn session_of<'a>(outputs: &'a [Output], id: &str) -> Option<&'a SessionLine> {
+    last_board(outputs)?
+        .view
+        .sessions
+        .iter()
+        .find(|line| line.id == id)
+}
+
+#[expect(
+    clippy::panic,
+    reason = "a cat gone before the test reads it is a broken test"
+)]
+pub(crate) fn running(brain: &Brain<Memory>) -> (bool, u64, Option<String>) {
+    match brain.probe() {
+        Probe::Running {
+            alive,
+            errors,
+            last_error,
+            ..
+        } => (alive, errors, last_error),
+        Probe::Gone => panic!("the cat is gone"),
+    }
+}
+
+#[expect(
+    clippy::panic,
+    reason = "a cat gone before the test reads it is a broken test"
+)]
+pub(crate) fn health(brain: &Brain<Memory>) -> Health {
+    match brain.probe() {
+        Probe::Running { health, .. } => health,
+        Probe::Gone => panic!("the cat is gone"),
+    }
+}
+
+fn with_fields(mut base: Map<String, Value>, fields: Value) -> String {
+    if let Value::Object(fields) = fields {
+        base.extend(fields);
+    }
+    Value::Object(base).to_string()
+}
+
+pub(crate) fn hook(session_id: &str, event: &str, fields: Value) -> String {
+    let mut base = Map::new();
+    base.insert("session_id".to_owned(), json!(session_id));
+    base.insert("cwd".to_owned(), json!("/home/x/Dev/shop"));
+    base.insert("hook_event_name".to_owned(), json!(event));
+    with_fields(base, fields)
+}
+
+pub(crate) fn record(session_id: &str, pid: u64, fields: Value) -> String {
+    let mut base = Map::new();
+    base.insert("pid".to_owned(), json!(pid));
+    base.insert("sessionId".to_owned(), json!(session_id));
+    base.insert("cwd".to_owned(), json!("/home/x/Dev/shop"));
+    base.insert("name".to_owned(), json!(format!("shop-{pid}")));
+    base.insert("nameSource".to_owned(), json!("derived"));
+    base.insert("status".to_owned(), json!("idle"));
+    base.insert("waitingFor".to_owned(), Value::Null);
+    base.insert("statusUpdatedAt".to_owned(), json!(T0.0 - 1000));
+    base.insert("procStart".to_owned(), json!("1000"));
+    base.insert("kind".to_owned(), json!("interactive"));
+    with_fields(base, fields)
 }

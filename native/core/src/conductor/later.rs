@@ -1,3 +1,8 @@
+use super::events::Event;
+use super::registry::Records;
+use crate::engine::ReplyBody;
+use crate::host::Entry;
+use crate::reader::ProcStat;
 use std::collections::VecDeque;
 
 pub(crate) const QUEUED_FIRST: u32 = 1;
@@ -19,75 +24,56 @@ const _: () = assert!(
         == BOOT_END_WITHOUT_REGISTRY
 );
 
-#[expect(dead_code, reason = "used by the _checkProcess continuation, Task 7")]
 pub(crate) const CHECK_PROCESS_CALL: u32 = 1;
-#[expect(dead_code, reason = "used by the _checkProcess continuation, Task 7")]
 pub(crate) const CHECK_PROCESS_RESULT: u32 = 4;
-#[expect(dead_code, reason = "used by the _checkProcess continuation, Task 7")]
 pub(crate) const CHECK_PROCESS_ERROR: u32 = 5;
-#[expect(dead_code, reason = "used by the reply continuation of _apply, Task 7")]
 pub(crate) const REPLY_CALL: u32 = 1;
-#[expect(dead_code, reason = "used by the reply continuation of _apply, Task 7")]
 pub(crate) const REPLY_ERROR: u32 = 4;
-#[expect(dead_code, reason = "used by the _readStatus continuation, Task 7")]
 pub(crate) const STATUS_RESULT: u32 = 1;
-#[expect(dead_code, reason = "used by the _readStatus continuation, Task 7")]
 pub(crate) const STATUS_ERROR: u32 = 2;
-#[expect(dead_code, reason = "used by the _consume chain, Task 7")]
 pub(crate) const CONSUME_READ: u32 = 1;
-#[expect(dead_code, reason = "used by the _consume chain, Task 7")]
 pub(crate) const CONSUME_PLAY: u32 = 2;
-#[expect(dead_code, reason = "used by the _consume chain, Task 7")]
 pub(crate) const CONSUME_REMOVE_ERROR: u32 = 3;
-#[expect(dead_code, reason = "used by the _consume chain, Task 7")]
 pub(crate) const CONSUME_READ_ERROR: u32 = 4;
-#[expect(dead_code, reason = "used by the _consume chain, Task 7")]
 pub(crate) const CONSUME_NEXT_READ: u32 = 5;
-#[expect(
-    dead_code,
-    reason = "used by the _consume retry after Timer::Retry, Task 7"
-)]
 pub(crate) const RETRY_READ: u32 = 1;
-#[expect(
-    dead_code,
-    reason = "used by the _consume retry after Timer::Retry, Task 7"
-)]
 pub(crate) const RETRY_PLAY: u32 = 2;
-#[expect(
-    dead_code,
-    reason = "used by _readBacklog then _scanRegistry in _boot, Task 7"
-)]
 pub(crate) const BOOT_SCAN_AFTER_BACKLOG: u32 = 4;
-#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_RECORD: u32 = 1;
-#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_SECOND_READ: u32 = 3;
-#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_SECOND_RECORD: u32 = 4;
-#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_PUMP: u32 = 6;
-#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_PROCESS_CALL: u32 = 7;
-#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_PROCESS_RESULT: u32 = 10;
-#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_GONE: u32 = 1;
-#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_ERROR: u32 = 3;
-#[expect(dead_code, reason = "used by the _flushRegistry continuation, Task 7")]
 pub(crate) const FLUSH_NEXT_READ_WITHOUT_TITLE: u32 = 2;
-#[expect(dead_code, reason = "used by _readTitle in _flushRegistry, Task 7")]
 pub(crate) const FLUSH_TITLE_WARNING: u32 = 2;
-#[expect(dead_code, reason = "used by the _scanRegistry continuation, Task 7")]
 pub(crate) const SCAN_FIRST_READ: u32 = 1;
-#[expect(dead_code, reason = "used by the _scanRegistry continuation, Task 7")]
 pub(crate) const SCAN_RECORD: u32 = 2;
-#[expect(dead_code, reason = "used by the _scanRegistry continuation, Task 7")]
 pub(crate) const SCAN_AFTER_TITLE: u32 = 4;
-#[expect(dead_code, reason = "used by the _scanRegistry continuation, Task 7")]
 pub(crate) const SCAN_AFTER_RECORD: u32 = 3;
-#[expect(dead_code, reason = "used by _readTitle in _scanRegistry, Task 7")]
 pub(crate) const SCAN_TITLE_WARNING: u32 = 3;
+pub(crate) const RECORD_RESUME: u32 = FLUSH_RECORD;
+pub(crate) const TITLE_RESUME: u32 = FLUSH_TITLE_WARNING - FLUSH_RECORD;
+pub(crate) const AFTER_TITLE: u32 = FLUSH_SECOND_READ - FLUSH_TITLE_WARNING;
+pub(crate) const AFTER_RECORD: u32 = FLUSH_NEXT_READ_WITHOUT_TITLE - FLUSH_RECORD;
+pub(crate) const FLUSH_READ_ERROR: u32 = FLUSH_ERROR - FLUSH_GONE;
+
+const _: () = assert!(
+    SCAN_RECORD - SCAN_FIRST_READ == RECORD_RESUME
+        && SCAN_TITLE_WARNING - SCAN_RECORD == TITLE_RESUME
+        && SCAN_AFTER_TITLE - SCAN_TITLE_WARNING == AFTER_TITLE
+        && SCAN_AFTER_RECORD - SCAN_RECORD == AFTER_RECORD
+        && SCAN_FIRST_READ == BOOT_REGISTRY_LISTED - BOOT_REGISTRY_SCAN
+        && FLUSH_GONE == RECORD_RESUME
+        && FLUSH_SECOND_RECORD == FLUSH_SECOND_READ + RECORD_RESUME
+        && FLUSH_PUMP == 2 * FLUSH_SECOND_READ
+        && FLUSH_PROCESS_CALL == FLUSH_PUMP + CHECK_PROCESS_CALL
+        && FLUSH_PROCESS_RESULT == FLUSH_PUMP + CHECK_PROCESS_RESULT
+        && CONSUME_REMOVE_ERROR - CONSUME_PLAY == UNAWAITED_ERROR
+        && RETRY_PLAY - RETRY_READ == CONSUME_PLAY - CONSUME_READ
+);
 #[expect(
     dead_code,
     reason = "used by the stop file check of _reloadConfig, Task 8"
@@ -123,17 +109,62 @@ pub(crate) enum MarkerOperation {
     Remove,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Step {
     Failed(String),
     Queued(MarkerOperation),
     QueueFree,
     Fatal(String),
-    BacklogListed { pruned: bool },
-    RegistryScan { pruned: bool },
-    RegistryListed { pruned: bool },
-    RegistryDone { pruned: bool },
-    BootEnd { pruned: bool },
+    BacklogListed {
+        pruned: bool,
+        entries: Vec<Entry>,
+    },
+    RegistryScan {
+        pruned: bool,
+    },
+    RegistryListed {
+        pruned: bool,
+        entries: Vec<Entry>,
+    },
+    RecordRead {
+        records: Records,
+        name: String,
+        text: Option<String>,
+    },
+    TitleRead {
+        records: Records,
+        session_id: String,
+        tail: Result<Option<String>, String>,
+    },
+    NextRecord(Records),
+    RegistryDone {
+        pruned: bool,
+    },
+    BootEnd {
+        pruned: bool,
+    },
+    CheckProcess(u64),
+    ProcessInfo {
+        pid: u64,
+        info: Option<ProcStat>,
+    },
+    Reply {
+        request_id: String,
+        body: ReplyBody,
+    },
+    Status(Option<String>),
+    Consume(Event),
+    Consumed {
+        event: Event,
+        text: Option<String>,
+    },
+    Retried,
+    Reread {
+        event: Event,
+        text: String,
+        again: Option<String>,
+    },
+    ConsumeFailed(String),
 }
 
 #[derive(Debug)]

@@ -131,18 +131,17 @@ impl<H: Host> Brain<H> {
         }
     }
 
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "the inputs other than the timer are consumed by later tasks"
-    )]
     pub fn handle(&mut self, input: Input, now: Millis) {
         if self.gone {
             return;
         }
         match input {
             Input::Timer => self.ring(now),
-            Input::Changed(_)
-            | Input::Action(_)
+            Input::Changed(change) => {
+                self.conductor.changed(&mut self.stage, change, now);
+                self.conductor.drain(&mut self.stage, now);
+            }
+            Input::Action(_)
             | Input::Gesture(_)
             | Input::Pointer(_)
             | Input::Play(_)

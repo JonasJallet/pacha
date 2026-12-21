@@ -1,9 +1,11 @@
 mod config;
 mod deadlines;
+mod events;
 mod health;
 mod later;
 mod names;
 mod prefs;
+mod registry;
 
 pub use config::{FALLBACK_HEALTH, FALLBACK_LANGUAGE, LANGUAGES, SOURCE_LANGUAGE, system_language};
 pub use deadlines::{Deadlines, Serial, Timer};
@@ -11,24 +13,26 @@ pub use health::Health;
 pub use prefs::{Home, ViewPrefs};
 
 use crate::brain::{Board, Creation, Probe, Stage};
-use crate::engine::{BubbleClose, Command, Effect, Engine, EnvironmentChange};
+use crate::engine::{BubbleClose, Command, Effect, Engine, EnvironmentChange, ReplyBody};
 use crate::host::{Host, HostError, Kind, Level, Paths, WatchId};
 use crate::js;
 use crate::settings::{Phrases, Settings, merge_settings};
 use crate::time::Millis;
 use config::{Start, Words, load_language, read_start};
+use events::Chain;
 use later::{
     BOOT_BACKLOG_LISTED, BOOT_END, BOOT_FATAL_AWAITED, BOOT_FATAL_SYNC, BOOT_REGISTRY_DONE,
-    BOOT_REGISTRY_LISTED, BOOT_REGISTRY_SCAN, Later, MarkerOperation, MarkerQueue, Step,
-    UNAWAITED_ERROR,
+    CHECK_PROCESS_CALL, Later, MarkerOperation, MarkerQueue, REPLY_CALL, REPLY_ERROR, RETRY_READ,
+    Step, UNAWAITED_ERROR,
 };
-use names::{NAMES_TOUCH_MS, Nickname, kept_names, names_pruned};
+use names::{NAMES_TOUCH_MS, Nickname, is_session_id, kept_names, names_pruned};
 use prefs::{VIEW_LANGUAGE, valid_home, valid_language};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 const MARKER_MS: Millis = Millis(10_000);
 const SAVE_MS: Millis = Millis(2000);
+const STATUS_DELAY: Millis = Millis(1200);
 const ERRORS_SICK: u64 = 5;
 const ERRORS_STOP: u64 = 25;
 const ERRORS_LOGGED: u64 = 10;
@@ -76,6 +80,8 @@ pub(crate) struct Conductor<H: Host> {
     default_language: String,
     later: Later,
     marker: MarkerQueue,
+    chain: Chain,
+    registry_pending: Vec<String>,
 }
 
 fn json_text<T: Serialize>(value: &T) -> Option<String> {
@@ -129,6 +135,8 @@ impl<H: Host> Conductor<H> {
             default_language: VIEW_LANGUAGE.to_owned(),
             later: Later::default(),
             marker: MarkerQueue::default(),
+            chain: Chain::default(),
+            registry_pending: Vec::new(),
         }
     }
 
@@ -166,6 +174,8 @@ impl<H: Host> Conductor<H> {
         self.released = false;
         self.deadlines = Deadlines::default();
         self.watches.clear();
+        self.chain = Chain::default();
+        self.registry_pending.clear();
         self.replaying = false;
         self.errors = 0;
         self.last_error = None;
@@ -298,42 +308,11 @@ impl<H: Host> Conductor<H> {
             }
         }
         match self.host.list(&self.paths.events) {
-            Ok(_) => self
+            Ok(entries) => self
                 .later
-                .push(BOOT_BACKLOG_LISTED, Step::BacklogListed { pruned }),
+                .push(BOOT_BACKLOG_LISTED, Step::BacklogListed { pruned, entries }),
             Err(error) => self.later.push(BOOT_FATAL_AWAITED, Step::Fatal(error.0)),
         }
-    }
-
-    fn scan_registry(&mut self, pruned: bool) {
-        if !self.alive {
-            return;
-        }
-        if !self.health.registry_found {
-            let hops = BOOT_REGISTRY_DONE - BOOT_REGISTRY_LISTED;
-            self.later.push(hops, Step::RegistryDone { pruned });
-            return;
-        }
-        match self.host.list(&self.paths.registry) {
-            Ok(_) => {
-                let hops = BOOT_REGISTRY_LISTED - BOOT_REGISTRY_SCAN;
-                self.later.push(hops, Step::RegistryListed { pruned });
-            }
-            Err(error) => self.later.push(BOOT_FATAL_AWAITED, Step::Fatal(error.0)),
-        }
-    }
-
-    fn registry_listed(&mut self, pruned: bool, now: Millis) {
-        if !self.alive {
-            return;
-        }
-        let Some(engine) = self.engine.as_mut() else {
-            return;
-        };
-        engine.registry_sync(&[], now);
-        self.health.last_registry_at = Some(now);
-        let hops = BOOT_REGISTRY_DONE - BOOT_REGISTRY_LISTED;
-        self.later.push(hops, Step::RegistryDone { pruned });
     }
 
     fn end_boot(&mut self, stage: &mut Stage, pruned: bool, now: Millis) {
@@ -458,18 +437,45 @@ impl<H: Host> Conductor<H> {
         }
     }
 
-    #[expect(
-        clippy::unused_self,
-        reason = "the effects that touch the conductor are routed here by a later task"
-    )]
     fn apply(&mut self, stage: &mut Stage, effect: Effect, now: Millis) {
         match effect {
             Effect::Bubble(bubble) => stage.show_bubble(bubble, now),
             Effect::HideBubble { id } => stage.hide_bubble(id, now),
-            Effect::CheckProcess { .. }
-            | Effect::Reply { .. }
-            | Effect::ReadStatus { .. }
-            | Effect::Forget { .. } => {}
+            Effect::CheckProcess { pid } => {
+                self.later.push(CHECK_PROCESS_CALL, Step::CheckProcess(pid));
+            }
+            Effect::Reply { request_id, body } => {
+                self.later
+                    .push(REPLY_CALL, Step::Reply { request_id, body });
+            }
+            Effect::ReadStatus { session_id } => {
+                if is_session_id(&session_id) {
+                    let timer = Timer::Status(session_id);
+                    self.deadlines
+                        .set(timer, now + STATUS_DELAY, now, &mut stage.serial);
+                }
+            }
+            Effect::Forget { session_id } => self.forget(stage, session_id, now),
+        }
+    }
+
+    fn forget(&mut self, stage: &mut Stage, session_id: String, now: Millis) {
+        self.touch_names(std::slice::from_ref(&session_id), false, now);
+        if !is_session_id(&session_id) {
+            return;
+        }
+        let path = format!("{}/{session_id}.json", self.paths.status);
+        self.deadlines
+            .clear(&Timer::Status(session_id), now, &mut stage.serial);
+        if let Err(error) = self.host.remove(&path) {
+            self.later.push(UNAWAITED_ERROR, Step::Failed(error.0));
+        }
+    }
+
+    fn reply(&mut self, request_id: &str, body: &ReplyBody) {
+        if let Err(error) = self.host.reply(&self.paths.runtime, request_id, body) {
+            self.later
+                .push(REPLY_ERROR - REPLY_CALL, Step::Failed(error.0));
         }
     }
 
@@ -495,7 +501,10 @@ impl<H: Host> Conductor<H> {
             }
             Timer::Save => self.save(now),
             Timer::Marker => self.marker.queue(MarkerOperation::Remove, &mut self.later),
-            Timer::Registry | Timer::Config | Timer::Retry | Timer::Status(_) => {}
+            Timer::Registry => self.flush_registry(stage, now),
+            Timer::Retry => self.later.push(RETRY_READ, Step::Retried),
+            Timer::Status(session_id) => self.read_status(session_id),
+            Timer::Config => {}
         }
     }
 
@@ -539,14 +548,22 @@ impl<H: Host> Conductor<H> {
             }
             Step::QueueFree => self.marker.free(&mut self.later),
             Step::Fatal(message) => self.fatal(stage, &message, now),
-            Step::BacklogListed { pruned } => {
-                if self.alive {
-                    let hops = BOOT_REGISTRY_SCAN - BOOT_BACKLOG_LISTED;
-                    self.later.push(hops, Step::RegistryScan { pruned });
-                }
-            }
+            Step::BacklogListed { pruned, entries } => self.backlog_listed(pruned, entries),
             Step::RegistryScan { pruned } => self.scan_registry(pruned),
-            Step::RegistryListed { pruned } => self.registry_listed(pruned, now),
+            Step::RegistryListed { pruned, entries } => {
+                self.registry_listed(stage, pruned, entries, now);
+            }
+            Step::RecordRead {
+                records,
+                name,
+                text,
+            } => self.record_read(stage, records, &name, text, now),
+            Step::TitleRead {
+                records,
+                session_id,
+                tail,
+            } => self.title_read(records, &session_id, tail, now),
+            Step::NextRecord(records) => self.next_record(stage, records, now),
             Step::RegistryDone { pruned } => {
                 if self.alive {
                     let hops = BOOT_END - BOOT_REGISTRY_DONE;
@@ -554,6 +571,17 @@ impl<H: Host> Conductor<H> {
                 }
             }
             Step::BootEnd { pruned } => self.end_boot(stage, pruned, now),
+            Step::CheckProcess(pid) => self.check_process(pid),
+            Step::ProcessInfo { pid, info } => self.process_read(stage, pid, info.as_ref(), now),
+            Step::Reply { request_id, body } => self.reply(&request_id, &body),
+            Step::Status(text) => self.status_read(stage, text.as_deref(), now),
+            Step::Consume(event) => self.consume(event),
+            Step::Consumed { event, text } => self.consumed(stage, event, text, now),
+            Step::Retried => self.retried(),
+            Step::Reread { event, text, again } => {
+                self.reread(stage, &event, &text, again.as_deref(), now);
+            }
+            Step::ConsumeFailed(message) => self.consume_failed(message),
         }
     }
 }

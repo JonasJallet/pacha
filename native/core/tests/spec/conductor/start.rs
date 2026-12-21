@@ -1,20 +1,18 @@
-use super::{PATHS, advance, boot, boot_first, kinds, outputs, world_without_registry};
-use pacha_core::brain::{Board, Brain, Creation, Output, Probe};
+use super::{
+    A, B, PATHS, advance, boot, boot_first, deliver, health, hook, kinds, last_board, outputs,
+    record, running, session_of, world_without_registry,
+};
+use pacha_core::brain::{Brain, Creation, Output};
 use pacha_core::conductor::Home;
-use pacha_core::engine::Pose;
+use pacha_core::engine::{BadgeTone, Pose, SessionState};
 use pacha_core::memory::{Memory, T0};
+use pacha_core::reader::{ProcStat, ProcState};
+use pacha_core::time::Millis;
 use serde_json::json;
 
 fn created(outputs: &[Output]) -> Option<&Creation> {
     outputs.iter().find_map(|output| match output {
         Output::Create(creation) => Some(creation),
-        _ => None,
-    })
-}
-
-fn last_board(outputs: &[Output]) -> Option<&Board> {
-    outputs.iter().rev().find_map(|output| match output {
-        Output::View(board) => Some(board),
         _ => None,
     })
 }
@@ -36,20 +34,8 @@ fn sorted(folders: &[&str]) -> Vec<String> {
     folders
 }
 
-#[expect(
-    clippy::panic,
-    reason = "a cat gone before the test reads it is a broken test"
-)]
-fn running(brain: &Brain<Memory>) -> (bool, u64, Option<String>) {
-    match brain.probe() {
-        Probe::Running {
-            alive,
-            errors,
-            last_error,
-            ..
-        } => (alive, errors, last_error),
-        Probe::Gone => panic!("the cat is gone"),
-    }
+fn state_of(outputs: &[Output], id: &str) -> Option<SessionState> {
+    session_of(outputs, id).map(|line| line.state)
 }
 
 #[test]
@@ -151,4 +137,258 @@ fn the_user_settings_and_preferences_are_read_at_start() {
     assert!(state.discreet);
     assert!(state.quiet);
     brain.stop(T0);
+}
+
+#[test]
+fn the_session_title_comes_from_the_end_of_its_transcript() {
+    let journal = format!("/home/.claude/projects/-home-x-Dev-private/{A}.jsonl");
+    let mut brain = boot(|world| {
+        world.put(
+            &format!("{}/101.json", PATHS.registry),
+            &record(
+                A,
+                101,
+                json!({"cwd": "/home/x/Dev/private", "name": "private-79"}),
+            ),
+        );
+        world.put(
+            &journal,
+            &format!(
+                "{{\"type\":\"user\"}}\n{{\"type\":\"ai-title\",\"aiTitle\":\"Invoice redesign\",\"sessionId\":\"{A}\"}}\n"
+            ),
+        );
+    });
+    let seen = outputs(&mut brain);
+    let line = session_of(&seen, A);
+    assert_eq!(
+        line.map(|line| line.name.as_str()),
+        Some("Invoice redesign"),
+        "{line:?}"
+    );
+    brain.stop(T0);
+}
+
+#[test]
+fn without_a_transcript_the_session_keeps_its_folder_name() {
+    let mut brain = boot(|world| {
+        world.put(
+            &format!("{}/101.json", PATHS.registry),
+            &record(
+                A,
+                101,
+                json!({"cwd": "/home/x/Dev/private", "name": "private-79"}),
+            ),
+        );
+    });
+    let seen = outputs(&mut brain);
+    assert_eq!(
+        session_of(&seen, A).map(|line| line.name.as_str()),
+        Some("private")
+    );
+    let (_, errors, _) = running(&brain);
+    assert_eq!(errors, 0);
+    brain.stop(T0);
+}
+
+#[test]
+fn after_a_stop_no_summary_the_waiting_session_gets_its_bubble() {
+    let mut brain = boot(|world| {
+        world.put_at(
+            &format!("{}/1.json", PATHS.events),
+            &hook(A, "UserPromptSubmit", json!({"prompt": "x"})),
+            T0 - Millis(60_000),
+        );
+        world.put_at(
+            &format!("{}/2.json", PATHS.events),
+            &hook(A, "Stop", json!({"last_assistant_message": "Done."})),
+            T0 - Millis(30_000),
+        );
+        world.put_at(
+            &format!("{}/3.json", PATHS.events),
+            &hook(
+                B,
+                "PermissionRequest",
+                json!({"tool_name": "Bash", "tool_input": {"command": "ls"}}),
+            ),
+            T0 - Millis(20_000),
+        );
+        world.put(
+            &format!("{}/101.json", PATHS.registry),
+            &record(A, 101, json!({"statusUpdatedAt": T0.0 - 30_000})),
+        );
+        world.put(
+            &format!("{}/102.json", PATHS.registry),
+            &record(
+                B,
+                102,
+                json!({"status": "waiting", "waitingFor": "permission prompt", "statusUpdatedAt": T0.0 - 20_000}),
+            ),
+        );
+    });
+    let mut seen = outputs(&mut brain);
+    assert_eq!(
+        kinds(&seen),
+        Vec::<&str>::new(),
+        "nothing comes out during the replay"
+    );
+    assert_eq!(health(&brain).events, 3);
+    assert_eq!(
+        [1, 2, 3].map(|n| brain.host().has(&format!("{}/{n}.json", PATHS.events))),
+        [false, false, false],
+        "events read then removed"
+    );
+    assert_eq!(state_of(&seen, A), Some(SessionState::Done));
+    assert_eq!(state_of(&seen, B), Some(SessionState::Permission));
+    advance(&mut brain, 1000);
+    seen.extend(outputs(&mut brain));
+    assert_eq!(kinds(&seen), ["permission"]);
+    let badge = last_board(&seen).and_then(|board| board.view.badge);
+    assert_eq!(badge.map(|badge| badge.count), Some(2));
+    let (_, errors, last_error) = running(&brain);
+    assert_eq!(errors, 0, "{last_error:?}");
+    brain.stop(brain.host().time());
+}
+
+#[test]
+fn the_fresher_registry_corrects_what_old_events_say() {
+    let mut brain = boot(|world| {
+        world.put_at(
+            &format!("{}/1.json", PATHS.events),
+            &hook(
+                A,
+                "PermissionRequest",
+                json!({"tool_name": "Bash", "tool_input": {"command": "ls"}}),
+            ),
+            T0 - Millis(600_000),
+        );
+        world.put(
+            &format!("{}/101.json", PATHS.registry),
+            &record(
+                A,
+                101,
+                json!({"status": "idle", "statusUpdatedAt": T0.0 - 5000}),
+            ),
+        );
+    });
+    let seen = outputs(&mut brain);
+    assert_eq!(
+        state_of(&seen, A),
+        Some(SessionState::Done),
+        "the permission from ten minutes ago is no longer pending"
+    );
+    brain.stop(T0);
+}
+
+#[test]
+fn pending_events_are_played_from_oldest_to_newest() {
+    let mut brain = boot(|world| {
+        world.put_at(
+            &format!("{}/9.json", PATHS.events),
+            &hook(A, "UserPromptSubmit", json!({"prompt": "x"})),
+            T0 - Millis(50_000),
+        );
+        world.put_at(
+            &format!("{}/1.json", PATHS.events),
+            &hook(A, "Stop", json!({"last_assistant_message": "Finished."})),
+            T0 - Millis(10_000),
+        );
+    });
+    let seen = outputs(&mut brain);
+    assert_eq!(state_of(&seen, A), Some(SessionState::Done));
+    brain.stop(T0);
+}
+
+#[test]
+fn a_registry_session_whose_process_is_gone_is_forgotten() {
+    let mut brain = boot(|world| {
+        world.put(
+            &format!("{}/101.json", PATHS.registry),
+            &record(A, 101, json!({"status": "busy"})),
+        );
+        world.set_process(
+            101,
+            Some(ProcStat {
+                state: ProcState::Missing,
+                start_time: String::new(),
+                ppid: None,
+            }),
+        );
+    });
+    let seen = outputs(&mut brain);
+    assert!(last_board(&seen).is_some(), "a view");
+    assert_eq!(session_of(&seen, A), None);
+    brain.stop(T0);
+}
+
+#[test]
+fn an_unknown_start_time_does_not_make_the_session_forgotten() {
+    let mut brain = boot(|world| {
+        world.put(
+            &format!("{}/101.json", PATHS.registry),
+            &record(A, 101, json!({"status": "busy"})),
+        );
+        world.set_process(
+            101,
+            Some(ProcStat {
+                state: ProcState::Running,
+                start_time: String::new(),
+                ppid: None,
+            }),
+        );
+    });
+    let seen = outputs(&mut brain);
+    assert_eq!(state_of(&seen, A), Some(SessionState::Busy));
+    brain.stop(T0);
+}
+
+#[test]
+fn the_state_carries_over_from_one_start_to_the_next() {
+    let mut brain = boot(|_| {});
+    brain.host_mut().drop_file(
+        &PATHS.events,
+        "1.json",
+        &hook(A, "UserPromptSubmit", json!({"prompt": "x"})),
+    );
+    deliver(&mut brain);
+    advance(&mut brain, 100);
+    let seen = outputs(&mut brain);
+    assert_eq!(state_of(&seen, A), Some(SessionState::Busy));
+    let now = brain.host().time();
+    brain.stop(now);
+    assert!(
+        brain.host().json(&PATHS.snapshot).is_some(),
+        "state saved on stop"
+    );
+    let mut next = Brain::start(brain.host().clone(), PATHS.clone(), "test", now);
+    let seen = outputs(&mut next);
+    assert_eq!(state_of(&seen, A), Some(SessionState::Busy));
+    next.stop(now);
+}
+
+#[test]
+fn an_event_dropped_while_running_makes_the_cat_speak() {
+    let mut brain = boot(|_| {});
+    brain.host_mut().drop_file(
+        &PATHS.events,
+        "1.json",
+        &hook(A, "UserPromptSubmit", json!({"prompt": "x"})),
+    );
+    brain.host_mut().drop_file(
+        &PATHS.events,
+        "2.json",
+        &hook(
+            A,
+            "PermissionRequest",
+            json!({"tool_name": "Bash", "tool_input": {"command": "npm test"}}),
+        ),
+    );
+    deliver(&mut brain);
+    advance(&mut brain, 1000);
+    let seen = outputs(&mut brain);
+    assert_eq!(kinds(&seen), ["permission"]);
+    let badge = last_board(&seen).and_then(|board| board.view.badge);
+    assert_eq!(badge.map(|badge| badge.tone), Some(BadgeTone::Urgent));
+    assert!(!brain.host().has(&format!("{}/1.json", PATHS.events)));
+    assert_eq!(health(&brain).events, 2);
+    brain.stop(brain.host().time());
 }
