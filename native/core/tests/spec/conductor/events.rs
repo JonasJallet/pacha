@@ -348,6 +348,12 @@ fn a_session_id_that_is_not_an_identifier_reads_no_status_file() {
     let (_, errors, last_error) = running(&brain);
     assert_eq!(errors, 0, "nothing read or removed: {last_error:?}");
     brain.stop(brain.host().time());
+    let report = brain.host().json(&PATHS.health).expect("health.json");
+    assert_eq!(
+        report["timerWakeups"],
+        json!(1),
+        "the save only, no status timer"
+    );
 }
 
 #[test]

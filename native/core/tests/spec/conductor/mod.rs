@@ -8,6 +8,7 @@ use pacha_core::conductor::Health;
 use pacha_core::engine::SessionLine;
 use pacha_core::host::Paths;
 use pacha_core::memory::{Memory, T0};
+use pacha_core::reader::{ProcStat, ProcState};
 use pacha_core::time::Millis;
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
@@ -165,4 +166,12 @@ pub(crate) fn record(session_id: &str, pid: u64, fields: Value) -> String {
     base.insert("procStart".to_owned(), json!("1000"));
     base.insert("kind".to_owned(), json!("interactive"));
     with_fields(base, fields)
+}
+
+pub(crate) fn process(state: ProcState) -> ProcStat {
+    ProcStat {
+        state,
+        start_time: String::new(),
+        ppid: None,
+    }
 }

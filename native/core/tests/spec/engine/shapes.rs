@@ -185,16 +185,18 @@ fn the_journal_and_the_counters_are_written_with_the_keys_of_javascript() {
         },
     ];
     let at = 1_800_000_000_000_i64;
+    let expected = json!([
+        {"at": at, "what": "state", "session": A, "state": "uncertain", "why": "unconfirmed wait"},
+        {"at": at, "what": "skipped", "session": A, "why": "event after the session ended"},
+        {"at": at, "what": "skipped", "kind": "permission", "session": A, "why": "unconfirmed wait"},
+        {"at": at, "what": "muted", "kind": "quotaBack", "session": null, "why": "quiet mode"},
+        {"at": at, "what": "bubble", "kind": "doneMany", "session": null, "stage": 0},
+        {"at": at, "what": "seen", "session": A}
+    ]);
     assert_eq!(
-        serde_json::to_value(journal).unwrap(),
-        json!([
-            {"what": "state", "at": at, "session": A, "state": "uncertain", "why": "unconfirmed wait"},
-            {"what": "skipped", "at": at, "session": A, "why": "event after the session ended"},
-            {"what": "skipped", "at": at, "kind": "permission", "session": A, "why": "unconfirmed wait"},
-            {"what": "muted", "at": at, "kind": "quotaBack", "session": null, "why": "quiet mode"},
-            {"what": "bubble", "at": at, "kind": "doneMany", "session": null, "stage": 0},
-            {"what": "seen", "at": at, "session": A}
-        ])
+        serde_json::to_string(&journal).unwrap(),
+        expected.to_string(),
+        "the keys in the order of _log: at, what, then the fields"
     );
     let stats = Stats {
         events: 3,

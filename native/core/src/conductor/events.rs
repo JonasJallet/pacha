@@ -3,7 +3,7 @@ use super::later::{
     CONSUME_PLAY, CONSUME_READ, CONSUME_READ_ERROR, CONSUME_REMOVE_ERROR, RETRY_PLAY, RETRY_READ,
     Step,
 };
-use super::{Conductor, Origin, Timer};
+use super::{Conductor, JSON, Origin, Timer};
 use crate::brain::Stage;
 use crate::engine::{Action, Command};
 use crate::host::{Change, ChangeKind, Entry, Host};
@@ -17,7 +17,6 @@ const BACKLOG_MAX: usize = 400;
 const COMMAND_MAX_AGE: Millis = Millis(15_000);
 const HOOK_CAP: usize = 250_000;
 const RETRY_MS: Millis = Millis(150);
-const JSON: &str = ".json";
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Event {

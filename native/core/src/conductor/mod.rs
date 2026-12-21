@@ -33,6 +33,7 @@ use serde_json::{Map, Value};
 const MARKER_MS: Millis = Millis(10_000);
 const SAVE_MS: Millis = Millis(2000);
 const STATUS_DELAY: Millis = Millis(1200);
+pub(super) const JSON: &str = ".json";
 const ERRORS_SICK: u64 = 5;
 const ERRORS_STOP: u64 = 25;
 const ERRORS_LOGGED: u64 = 10;

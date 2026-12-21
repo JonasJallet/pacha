@@ -4,7 +4,7 @@ use super::later::{
     BOOT_REGISTRY_SCAN, CHECK_PROCESS_CALL, CHECK_PROCESS_ERROR, CHECK_PROCESS_RESULT,
     FLUSH_READ_ERROR, RECORD_RESUME, STATUS_ERROR, STATUS_RESULT, Step, TITLE_RESUME,
 };
-use super::{Conductor, Timer};
+use super::{Conductor, JSON, Timer};
 use crate::brain::Stage;
 use crate::host::{Entry, Host, Level};
 use crate::reader::{ProcStat, RegistryEntry, last_ai_title, parse_registry, parse_status};
@@ -14,7 +14,6 @@ use std::collections::VecDeque;
 const REGISTRY_BATCH: Millis = Millis(120);
 const SCAN_MAX: usize = 200;
 const TITLE_TAIL: usize = 65_536;
-const JSON: &str = ".json";
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Batch {

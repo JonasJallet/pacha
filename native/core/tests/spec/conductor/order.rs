@@ -1,9 +1,9 @@
-use super::{A, PATHS, advance, boot, deliver, hook, outputs, record, running};
+use super::{A, PATHS, advance, boot, deliver, hook, outputs, process, record, running};
 use pacha_core::brain::Output;
 use pacha_core::host::ChangeKind;
 use pacha_core::js;
 use pacha_core::memory::T0;
-use pacha_core::reader::{ProcStat, ProcState};
+use pacha_core::reader::ProcState;
 use serde_json::{Value, json};
 
 fn calls(outputs: &[Output]) -> Vec<String> {
@@ -45,14 +45,7 @@ fn calls(outputs: &[Output]) -> Vec<String> {
 fn a_dead_process_hides_a_bubble_shown_in_the_same_pump() {
     let mut brain = boot(|world| {
         world.put(&PATHS.user_settings, r#"{"settleMs":0}"#);
-        world.set_process(
-            101,
-            Some(ProcStat {
-                state: ProcState::Missing,
-                start_time: String::new(),
-                ppid: None,
-            }),
-        );
+        world.set_process(101, Some(process(ProcState::Missing)));
     });
     outputs(&mut brain);
     brain.host_mut().put(

@@ -2,6 +2,7 @@ use crate::js::serialize_number;
 use crate::js::serialize_optional_number;
 use crate::reader::{Line, RequestKind};
 use crate::time::Millis;
+use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 
 use super::model::{NoticeKind, SessionState};
@@ -243,12 +244,7 @@ pub struct Stats {
     pub notices: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(
-    tag = "what",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
     State {
         at: Millis,
@@ -258,7 +254,6 @@ pub enum Entry {
     },
     Skipped {
         at: Millis,
-        #[serde(skip_serializing_if = "Option::is_none")]
         kind: Option<NoticeKind>,
         session: String,
         why: &'static str,
@@ -279,6 +274,70 @@ pub enum Entry {
         at: Millis,
         session: String,
     },
+}
+
+impl Serialize for Entry {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        match self {
+            Entry::State {
+                at,
+                session,
+                state,
+                why,
+            } => {
+                map.serialize_entry("at", at)?;
+                map.serialize_entry("what", "state")?;
+                map.serialize_entry("session", session)?;
+                map.serialize_entry("state", state)?;
+                map.serialize_entry("why", why)?;
+            }
+            Entry::Skipped {
+                at,
+                kind,
+                session,
+                why,
+            } => {
+                map.serialize_entry("at", at)?;
+                map.serialize_entry("what", "skipped")?;
+                if let Some(kind) = kind {
+                    map.serialize_entry("kind", kind)?;
+                }
+                map.serialize_entry("session", session)?;
+                map.serialize_entry("why", why)?;
+            }
+            Entry::Muted {
+                at,
+                kind,
+                session,
+                why,
+            } => {
+                map.serialize_entry("at", at)?;
+                map.serialize_entry("what", "muted")?;
+                map.serialize_entry("kind", kind)?;
+                map.serialize_entry("session", session)?;
+                map.serialize_entry("why", why)?;
+            }
+            Entry::Bubble {
+                at,
+                kind,
+                session,
+                stage,
+            } => {
+                map.serialize_entry("at", at)?;
+                map.serialize_entry("what", "bubble")?;
+                map.serialize_entry("kind", kind)?;
+                map.serialize_entry("session", session)?;
+                map.serialize_entry("stage", stage)?;
+            }
+            Entry::Seen { at, session } => {
+                map.serialize_entry("at", at)?;
+                map.serialize_entry("what", "seen")?;
+                map.serialize_entry("session", session)?;
+            }
+        }
+        map.end()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

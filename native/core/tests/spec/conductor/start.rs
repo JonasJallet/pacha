@@ -1,12 +1,12 @@
 use super::{
     A, B, PATHS, advance, boot, boot_first, deliver, health, hook, kinds, last_board, outputs,
-    record, running, session_of, world_without_registry,
+    process, record, running, session_of, world_without_registry,
 };
 use pacha_core::brain::{Brain, Creation, Output};
 use pacha_core::conductor::Home;
 use pacha_core::engine::{BadgeTone, Pose, SessionState};
 use pacha_core::memory::{Memory, T0};
-use pacha_core::reader::{ProcStat, ProcState};
+use pacha_core::reader::ProcState;
 use pacha_core::time::Millis;
 use serde_json::json;
 
@@ -305,14 +305,7 @@ fn a_registry_session_whose_process_is_gone_is_forgotten() {
             &format!("{}/101.json", PATHS.registry),
             &record(A, 101, json!({"status": "busy"})),
         );
-        world.set_process(
-            101,
-            Some(ProcStat {
-                state: ProcState::Missing,
-                start_time: String::new(),
-                ppid: None,
-            }),
-        );
+        world.set_process(101, Some(process(ProcState::Missing)));
     });
     let seen = outputs(&mut brain);
     assert!(last_board(&seen).is_some(), "a view");
@@ -327,14 +320,7 @@ fn an_unknown_start_time_does_not_make_the_session_forgotten() {
             &format!("{}/101.json", PATHS.registry),
             &record(A, 101, json!({"status": "busy"})),
         );
-        world.set_process(
-            101,
-            Some(ProcStat {
-                state: ProcState::Running,
-                start_time: String::new(),
-                ppid: None,
-            }),
-        );
+        world.set_process(101, Some(process(ProcState::Running)));
     });
     let seen = outputs(&mut brain);
     assert_eq!(state_of(&seen, A), Some(SessionState::Busy));
