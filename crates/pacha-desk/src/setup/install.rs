@@ -1,106 +1,10 @@
-#![expect(
-    clippy::indexing_slicing,
-    reason = "moved from pacha-puppet unchanged, reshaped with the workspace layout"
-)]
-
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub use pacha_core::host::Wiring;
 use serde_json::{Map, Value, json};
 
-pub const EVENTS: [&str; 7] = [
-    "SessionStart",
-    "UserPromptSubmit",
-    "PermissionRequest",
-    "Notification",
-    "Stop",
-    "StopFailure",
-    "SessionEnd",
-];
-
-const WAITING: &str = "PermissionRequest";
-const WAIT_SECONDS: u64 = 600;
-const WAIT_FLAG: &str = "--wait";
-
-pub struct Setup {
-    pub exe: PathBuf,
-    pub settings: PathBuf,
-    pub config: PathBuf,
-    pub windows: bool,
-}
-
-impl Setup {
-    fn hook(&self) -> Value {
-        let exe = self.exe.to_string_lossy();
-        if self.windows {
-            json!({"type": "command", "command": exe, "args": ["hook"], "async": true})
-        } else {
-            json!({"type": "command", "command": format!("{} hook", quote(&exe)), "async": true})
-        }
-    }
-
-    fn hook_for(&self, event: &str) -> Value {
-        if event != WAITING {
-            return self.hook();
-        }
-        let exe = self.exe.to_string_lossy();
-        if self.windows {
-            json!({"type": "command", "command": exe, "args": ["hook", WAIT_FLAG], "timeout": WAIT_SECONDS})
-        } else {
-            json!({"type": "command", "command": format!("{} hook {WAIT_FLAG}", quote(&exe)), "timeout": WAIT_SECONDS})
-        }
-    }
-
-    fn bar(&self) -> Option<String> {
-        (!self.windows).then(|| format!("{} statusline", quote(&self.exe.to_string_lossy())))
-    }
-
-    fn original_file(&self) -> PathBuf {
-        self.config.join("statusline-original")
-    }
-}
-
-fn quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
-}
-
-pub fn is_ours(hook: &Value) -> bool {
-    let Some(command) = hook.get("command").and_then(Value::as_str) else {
-        return false;
-    };
-    let named = |path: &str| {
-        path.rsplit(['/', '\\'])
-            .next()
-            .is_some_and(|name| name.starts_with("pacha"))
-    };
-    if hook.get("args") == Some(&json!(["hook"]))
-        || hook.get("args") == Some(&json!(["hook", WAIT_FLAG]))
-    {
-        return named(command);
-    }
-    let trimmed = command.trim_end();
-    let program = trimmed
-        .strip_suffix(" hook")
-        .or_else(|| trimmed.strip_suffix(" hook --wait"));
-    program.is_some_and(|program| named(program.trim_matches(['\'', '"'])))
-}
-
-fn waits(hook: &Value) -> bool {
-    let flagged = hook.get("args") == Some(&json!(["hook", WAIT_FLAG]))
-        || hook
-            .get("command")
-            .and_then(Value::as_str)
-            .is_some_and(|command| command.trim_end().ends_with(" hook --wait"));
-    is_ours(hook)
-        && flagged
-        && hook.get("async").is_none_or(|flag| flag == false)
-        && hook["timeout"] == WAIT_SECONDS
-}
-
-fn is_our_bar(command: &str) -> bool {
-    command.contains("pacha") && command.trim_end().ends_with(" statusline")
-}
+use super::program::{packaged, place_program};
+use super::wiring::{EVENTS, Setup, Wiring, is_our_bar, is_ours, wiring};
 
 fn read(path: &Path) -> Result<String, String> {
     let text =
@@ -341,46 +245,6 @@ pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
     Ok(report)
 }
 
-pub fn wiring(settings: &Path) -> Wiring {
-    if !settings.parent().is_some_and(Path::is_dir) {
-        return Wiring::Absent;
-    }
-    let Ok(raw) = std::fs::read_to_string(settings) else {
-        return Wiring::Unhooked;
-    };
-    let Ok(value) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) else {
-        return Wiring::Unhooked;
-    };
-    let wired = EVENTS.iter().all(|event| {
-        value["hooks"][*event].as_array().is_some_and(|groups| {
-            groups.iter().any(|group| {
-                group["hooks"]
-                    .as_array()
-                    .is_some_and(|hooks| hooks.iter().any(is_ours))
-            })
-        })
-    });
-    if !wired {
-        return Wiring::Unhooked;
-    }
-    let waits = value["hooks"][WAITING].as_array().is_some_and(|groups| {
-        groups.iter().any(|group| {
-            group["hooks"]
-                .as_array()
-                .is_some_and(|hooks| hooks.iter().any(waits))
-        })
-    });
-    if waits {
-        Wiring::Hooked
-    } else {
-        Wiring::Outdated
-    }
-}
-
-pub fn packaged(exe: &Path) -> bool {
-    cfg!(unix) && exe.starts_with("/usr")
-}
-
 pub fn hookup(
     current: &Path,
     installed: &Path,
@@ -490,50 +354,4 @@ pub fn uninstall(setup: &Setup) -> Result<Vec<String>, String> {
     ));
     let _ = std::fs::remove_file(setup.original_file());
     Ok(report)
-}
-
-fn sibling(path: &Path, label: &str) -> PathBuf {
-    match path.extension() {
-        Some(extension) => path.with_extension(format!("{label}.{}", extension.to_string_lossy())),
-        None => path.with_extension(label),
-    }
-}
-
-pub fn place_program(current: &Path, target: &Path, windows: bool) -> Result<Vec<String>, String> {
-    if current == target {
-        return Ok(vec![format!("already in place: {}", target.display())]);
-    }
-    let folder = target.parent().ok_or("installation folder not found")?;
-    std::fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-    let temporary = sibling(target, "new");
-    let placed = (|| -> Result<(), String> {
-        std::fs::copy(current, &temporary)
-            .map_err(|error| format!("copying {}: {error}", current.display()))?;
-        let stuck = |error: std::io::Error| {
-            format!(
-                "{}: {error} (stop the cat with \"pacha stop\", then try again)",
-                target.display()
-            )
-        };
-        if windows && target.exists() {
-            let old = sibling(target, "old");
-            let _ = std::fs::remove_file(&old);
-            std::fs::rename(target, &old).map_err(stuck)?;
-        }
-        std::fs::rename(&temporary, target).map_err(stuck)
-    })();
-    if placed.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    placed?;
-    Ok(vec![target.display().to_string()])
-}
-
-pub fn remove_program(target: &Path) -> Result<bool, String> {
-    let _ = std::fs::remove_file(sibling(target, "old"));
-    match std::fs::remove_file(target) {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(format!("{}: {error}", target.display())),
-    }
 }
