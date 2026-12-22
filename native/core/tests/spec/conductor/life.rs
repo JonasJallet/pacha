@@ -233,12 +233,15 @@ fn a_burst_of_close_deadlines_slows_the_engine_down() {
         last_error.as_deref(),
         Some("deadlines too close together: engine slowed down")
     );
+    stops(&mut brain, 42..=42);
+    let (_, errors, _) = running(&brain);
+    assert_eq!(errors, 1, "the next close pump adds no error");
     outputs(&mut brain);
     advance(&mut brain, 4900);
     assert_eq!(
         views(&outputs(&mut brain)),
         0,
-        "the engine waits five seconds"
+        "the engine waits five seconds, after the next close pump too"
     );
     advance(&mut brain, 200);
     assert_eq!(views(&outputs(&mut brain)), 1);

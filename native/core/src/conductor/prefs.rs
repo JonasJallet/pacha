@@ -175,21 +175,24 @@ impl<H: Host> Conductor<H> {
     fn act(&mut self, stage: &mut Stage, action: Action, now: Millis) {
         match action {
             Action::Seen { session_id } => {
-                self.engine_act(Some(engine::Action::Seen { session_id }), now);
+                self.engine_act(&engine::Action::Seen { session_id }, now);
             }
-            Action::SeenAll => self.engine_act(Some(engine::Action::SeenAll), now),
-            Action::BubbleClosed { .. } => self.engine_act(Some(engine::Action::BubbleClosed), now),
+            Action::SeenAll => self.engine_act(&engine::Action::SeenAll, now),
+            Action::BubbleClosed { .. } => self.engine_act(&engine::Action::BubbleClosed, now),
             Action::BubbleHover { on } => {
-                self.engine_act(Some(engine::Action::BubbleHover { on }), now);
+                self.engine_act(&engine::Action::BubbleHover { on }, now);
             }
-            Action::Pet => self.engine_act(Some(engine::Action::Pet), now),
-            Action::Decide { request_id, value } => {
-                let decided =
-                    verdict(&value).map(|value| engine::Action::Decide { request_id, value });
-                self.engine_act(decided, now);
-            }
+            Action::Pet => self.engine_act(&engine::Action::Pet, now),
+            Action::Decide { request_id, value } => match verdict(&value) {
+                Some(value) => self.engine_act(&engine::Action::Decide { request_id, value }, now),
+                None => {
+                    if let Some(engine) = self.engine.as_mut() {
+                        engine.tick(now);
+                    }
+                }
+            },
             Action::Answer { request_id, label } => {
-                self.engine_act(Some(engine::Action::Answer { request_id, label }), now);
+                self.engine_act(&engine::Action::Answer { request_id, label }, now);
             }
             Action::Quiet { value } => self.set_preference("quiet", Value::Bool(value), now),
             Action::Discreet { value } => {
@@ -230,13 +233,9 @@ impl<H: Host> Conductor<H> {
         }
     }
 
-    fn engine_act(&mut self, action: Option<engine::Action>, now: Millis) {
-        let Some(engine) = self.engine.as_mut() else {
-            return;
-        };
-        match action {
-            Some(action) => engine.action(&action, now),
-            None => engine.tick(now),
+    fn engine_act(&mut self, action: &engine::Action, now: Millis) {
+        if let Some(engine) = self.engine.as_mut() {
+            engine.action(action, now);
         }
     }
 

@@ -432,11 +432,10 @@ impl<H: Host> Conductor<H> {
                 self.spin = Spin::default();
             }
             Some(next) => {
-                let (mut at, slowed) = self.spin.next(next, now);
-                if slowed {
+                if self.spin.next(next, now) {
                     self.on_error(stage, RUNAWAY, now);
-                    at = self.spin.deadline(next, now);
                 }
+                let at = self.spin.deadline(next, now);
                 self.deadlines
                     .set(Timer::Engine, at, now, &mut stage.serial);
             }

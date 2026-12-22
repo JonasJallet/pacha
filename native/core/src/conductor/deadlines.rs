@@ -29,13 +29,13 @@ impl Serial {
 pub struct Spin(u32);
 
 impl Spin {
-    pub fn next(&mut self, next: Millis, time: Millis) -> (Millis, bool) {
+    pub fn next(&mut self, next: Millis, time: Millis) -> bool {
         self.0 = if next - time < CLOSE {
             self.0.saturating_add(1)
         } else {
             0
         };
-        (self.deadline(next, time), self.0 == TOLERATED + 1)
+        self.0 == TOLERATED + 1
     }
 
     pub fn deadline(&self, next: Millis, time: Millis) -> Millis {
@@ -173,46 +173,51 @@ mod tests {
     const NEAR: Millis = Millis(1);
     const FIVE_SECONDS: Millis = Millis(5000);
 
+    fn pumped(spin: &mut Spin, next: Millis, time: Millis) -> (Millis, bool) {
+        let slowed = spin.next(next, time);
+        (spin.deadline(next, time), slowed)
+    }
+
     #[test]
     fn an_engine_that_keeps_asking_to_run_again_is_slowed_down() {
         let mut spin = Spin::default();
         let mut time = Millis(1_800_000_000_000);
         for _ in 0..20 {
-            assert_eq!(spin.next(time + NEAR, time), (time + NEAR, false));
+            assert_eq!(pumped(&mut spin, time + NEAR, time), (time + NEAR, false));
             assert_eq!(spin.deadline(time + NEAR, time), time + NEAR);
             time = time + NEAR;
         }
         assert_eq!(
-            spin.next(time + NEAR, time),
+            pumped(&mut spin, time + NEAR, time),
             (time + FIVE_SECONDS, true),
             "twenty close wakeups are tolerated"
         );
         assert_eq!(spin.deadline(time + NEAR, time), time + FIVE_SECONDS);
         time = time + FIVE_SECONDS;
         assert_eq!(
-            spin.next(time + NEAR, time),
+            pumped(&mut spin, time + NEAR, time),
             (time + FIVE_SECONDS, false),
             "then the engine is not woken again before five seconds"
         );
         assert_eq!(
-            spin.next(time + Millis(19), time),
+            pumped(&mut spin, time + Millis(19), time),
             (time + FIVE_SECONDS, false)
         );
         assert_eq!(
-            spin.next(time + Millis(20), time),
+            pumped(&mut spin, time + Millis(20), time),
             (time + Millis(20), false),
             "a deadline twenty ms ahead starts the count again"
         );
         for _ in 0..20 {
-            assert_eq!(spin.next(time + NEAR, time), (time + NEAR, false));
+            assert_eq!(pumped(&mut spin, time + NEAR, time), (time + NEAR, false));
         }
         assert_eq!(
-            spin.next(time - Millis(3), time),
+            pumped(&mut spin, time - Millis(3), time),
             (time + FIVE_SECONDS, true),
             "a deadline already past is close too"
         );
         assert_eq!(
-            spin.next(time + Millis(100), time),
+            pumped(&mut spin, time + Millis(100), time),
             (time + Millis(100), false),
             "the pump of a fifth error can start the count again"
         );
