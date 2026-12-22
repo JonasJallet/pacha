@@ -21,6 +21,12 @@ pub(super) struct WorkAreas {
     areas: Vec<(i32, i32, u32, u32)>,
 }
 
+struct Opened<'a> {
+    window: &'a winit::window::Window,
+    size: winit::dpi::PhysicalSize<u32>,
+    scale: f64,
+}
+
 fn seen_by_winit(window: &winit::window::Window) -> Vec<Seen> {
     let primary = window
         .primary_monitor()
@@ -50,6 +56,33 @@ fn seen_by_winit(window: &winit::window::Window) -> Vec<Seen> {
             }
         })
         .collect()
+}
+
+fn less_the_work_areas(
+    monitors: Vec<Seen>,
+    scale: f64,
+    announced: &[(i32, i32, u32, u32)],
+) -> Vec<Found> {
+    let mut found = Vec::new();
+    for monitor in monitors {
+        let (origin, size) = ((monitor.left, monitor.top), (monitor.width, monitor.height));
+        let insets = reserved(origin, size, scale, announced);
+        let screen = work_screen(origin, size, insets, scale);
+        found.push(Found {
+            area: Area {
+                name: monitor.name,
+                left: screen.left,
+                top: screen.top,
+                width: screen.width,
+                height: screen.height,
+                primary: monitor.primary,
+            },
+            origin,
+            size,
+            insets,
+        });
+    }
+    found
 }
 
 impl Stage {
@@ -92,7 +125,6 @@ impl Stage {
         None
     }
 
-    #[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
     pub(super) fn place(&mut self, frame: &eframe::Frame) {
         let Some(window) = frame.winit_window() else {
             return;
@@ -106,6 +138,48 @@ impl Stage {
         let monitors = self
             .read_monitors(now)
             .unwrap_or_else(|| seen_by_winit(window));
+        let announced = self.read_work_areas(&monitors, scale, now);
+        let found = less_the_work_areas(monitors, scale, &announced);
+        self.keep_screens(&found);
+        let key = format!(
+            "{}x{} {:?} {:?} {}",
+            size.width,
+            size.height,
+            self.areas,
+            self.home,
+            (scale * 1000.0) as i64
+        );
+        if self.placed_for.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        let Some((area, fraction)) = home_area(&self.areas, self.home.as_ref()) else {
+            return;
+        };
+        let Some(found) = found.iter().find(|known| known.area.name == area.name) else {
+            return;
+        };
+        let screen = work_screen(found.origin, found.size, found.insets, scale);
+        self.screen_name = Some(area.name.clone());
+        self.screen = Some(screen);
+        self.stop_games_of_other_screens();
+        self.put_window(
+            &Opened {
+                window,
+                size,
+                scale,
+            },
+            found,
+            fraction,
+        );
+        self.placed_for = Some(key);
+    }
+
+    fn read_work_areas(
+        &mut self,
+        monitors: &[Seen],
+        scale: f64,
+        now: f64,
+    ) -> Vec<(i32, i32, u32, u32)> {
         let geometry = format!(
             "{scale} {}",
             monitors
@@ -133,35 +207,18 @@ impl Stage {
             });
             self.area_reads += 1;
         }
-        let announced = self
-            .work_cache
+        self.work_cache
             .as_ref()
-            .map_or_default(|known| known.areas.clone());
-        let mut found = Vec::new();
-        for monitor in monitors {
-            let (origin, size) = ((monitor.left, monitor.top), (monitor.width, monitor.height));
-            let insets = reserved(origin, size, scale, &announced);
-            let screen = work_screen(origin, size, insets, scale);
-            found.push(Found {
-                area: Area {
-                    name: monitor.name,
-                    left: screen.left,
-                    top: screen.top,
-                    width: screen.width,
-                    height: screen.height,
-                    primary: monitor.primary,
-                },
-                origin,
-                size,
-                insets,
-            });
-        }
+            .map_or_default(|known| known.areas.clone())
+    }
+
+    fn keep_screens(&mut self, found: &[Found]) {
         let areas: Vec<Area> = found.iter().map(|found| found.area.clone()).collect();
         if areas != self.areas {
             if self.trace {
                 for Found {
                     area, origin, size, ..
-                } in &found
+                } in found
                 {
                     note(&format!(
                         "screen {} {}x{}+{}+{}{}",
@@ -176,26 +233,9 @@ impl Stage {
             }
             self.areas = areas;
         }
-        let key = format!(
-            "{}x{} {:?} {:?} {}",
-            size.width,
-            size.height,
-            self.areas,
-            self.home,
-            (scale * 1000.0) as i64
-        );
-        if self.placed_for.as_deref() == Some(key.as_str()) {
-            return;
-        }
-        let Some((area, fraction)) = home_area(&self.areas, self.home.as_ref()) else {
-            return;
-        };
-        let Some(found) = found.iter().find(|known| known.area.name == area.name) else {
-            return;
-        };
-        let screen = work_screen(found.origin, found.size, found.insets, scale);
-        self.screen_name = Some(area.name.clone());
-        self.screen = Some(screen);
+    }
+
+    fn stop_games_of_other_screens(&mut self) {
         if self
             .yarn
             .as_ref()
@@ -226,6 +266,14 @@ impl Stage {
                 game.motion = Motion::still((x, ground));
             }
         }
+    }
+
+    fn put_window(&mut self, opened: &Opened, found: &Found, fraction: Option<f32>) {
+        let &Opened {
+            window,
+            size,
+            scale,
+        } = opened;
         let strip = self
             .game
             .as_ref()
@@ -252,11 +300,10 @@ impl Stage {
             egui::pos2(x as f32 / scale, y as f32 / scale),
             egui::vec2(size.width as f32 / scale, size.height as f32 / scale),
         ));
-        self.placed_for = Some(key);
         if self.trace {
             note(&format!(
                 "window {}x{} placed at {x},{y} (screen {} {}x{})",
-                size.width, size.height, area.name, found.size.0, found.size.1
+                size.width, size.height, found.area.name, found.size.0, found.size.1
             ));
         }
     }
