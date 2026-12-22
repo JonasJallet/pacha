@@ -16,9 +16,9 @@ use std::sync::Arc;
 
 use pacha_puppet::anim::{FADE_OUT, Player};
 use pacha_puppet::builtin;
-use pacha_puppet::paint::{Painter, View, locate};
-use pacha_puppet::skin::{Ease, Layer, Model, Values};
-use resvg::tiny_skia::Pixmap;
+use pacha_puppet::paint::{Painter, Quad, View, assemble, draw_quads, locate};
+use pacha_puppet::skin::{Curve, Ease, Layer, Model, Values};
+use resvg::tiny_skia::{Pixmap, Transform};
 
 fn model() -> Arc<Model> {
     Arc::new(Model::parse(builtin::RIG, builtin::MOVES).expect("the shipped cat parses"))
@@ -139,6 +139,87 @@ fn a_faulty_file_is_refused_with_the_reason() {
         Model::parse(rig, typo).is_err(),
         "an unknown key in a pose is a typo"
     );
+}
+
+#[test]
+fn a_player_without_its_rest_pose_rests_each_part() {
+    let mut model = Model::parse(builtin::RIG, builtin::MOVES).expect("the shipped cat parses");
+    model.rest_pose = "nowhere".to_string();
+    let expected: Vec<Values> = model.parts.iter().map(|part| part.rest).collect();
+    let player = Player::new(Arc::new(model));
+    assert_eq!(player.values(0.0), expected);
+}
+
+#[test]
+fn what_is_missing_is_left_out() {
+    let model = model();
+    let painter = Painter::new(builtin::ART, &model).expect("the drawing is prepared");
+    let sprites = painter.sprites(&model, 0.25);
+    let view = View::framed(0.25, 0.0, 0.0, false);
+    let loaf = model.pose("loaf").expect("pose");
+    let head = model.part("head").expect("head");
+    let short = &loaf[..head];
+    let mut hidden = loaf.to_vec();
+    let mut still = loaf.to_vec();
+    for index in head..loaf.len() {
+        hidden[index].o = 0.0;
+        still[index] = Values::REST;
+    }
+    let image_of = |values: &[Values]| {
+        let mut pixmap = Pixmap::new(200, 200).expect("image");
+        painter.paint(&model, values, &view, &mut pixmap);
+        pixmap.data().to_vec()
+    };
+    assert_eq!(image_of(short), image_of(&hidden), "short values, painted");
+
+    let shown = |values: &[Values]| -> Vec<usize> {
+        assemble(&model, values, &view, &sprites)
+            .iter()
+            .map(|quad| quad.sprite)
+            .collect()
+    };
+    assert_ne!(shown(short), [] as [usize; 0]);
+    assert_eq!(shown(short), shown(&hidden), "short values, assembled");
+
+    let point = (268.0, 92.0);
+    assert_eq!(
+        locate(&model, short, head, point),
+        locate(&model, &still, head, point),
+        "short values, located"
+    );
+    assert_eq!(
+        locate(&model, loaf, model.parts.len(), point),
+        point,
+        "a part out of range"
+    );
+
+    let lost = Quad {
+        sprite: sprites.items.len(),
+        transform: Transform::from_translate(7.0, 9.0),
+        alpha: 1.0,
+    };
+    assert_eq!(
+        lost.corners(&sprites),
+        [(7.0, 9.0); 4],
+        "the corners of a sprite out of range"
+    );
+    let quads = assemble(&model, loaf, &view, &sprites);
+    let drawn = |quads: &[Quad]| {
+        let mut pixmap = Pixmap::new(200, 200).expect("image");
+        draw_quads(quads, &sprites, &mut pixmap);
+        pixmap.data().to_vec()
+    };
+    let mixed: Vec<Quad> = std::iter::once(lost).chain(quads.iter().copied()).collect();
+    assert_eq!(drawn(&mixed), drawn(&quads), "a sprite out of range, drawn");
+
+    for times in [Vec::new(), vec![0.0, 1.0]] {
+        let empty = Curve::Keys {
+            values: Vec::new(),
+            times,
+            ease: Ease::Lin,
+        };
+        assert_eq!(empty.sample(0.5), 0.0, "a curve without keys");
+    }
 }
 
 #[test]

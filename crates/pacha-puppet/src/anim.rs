@@ -28,9 +28,10 @@ pub struct Player {
 impl Player {
     pub fn new(model: Arc<Model>) -> Player {
         let pose = model.rest_pose.clone();
-        let values = model
-            .pose(&pose)
-            .map_or_else(|| vec![Values::REST; model.parts.len()], <[Values]>::to_vec);
+        let values = model.pose(&pose).map_or_else(
+            || model.parts.iter().map(|part| part.rest).collect(),
+            <[Values]>::to_vec,
+        );
         Player {
             model,
             pose,
