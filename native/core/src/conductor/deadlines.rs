@@ -206,11 +206,16 @@ mod tests {
         for _ in 0..20 {
             assert_eq!(spin.next(time + NEAR, time), (time + NEAR, false));
         }
-        assert_eq!(spin.next(time + NEAR, time), (time + FIVE_SECONDS, true));
         assert_eq!(
             spin.next(time - Millis(3), time),
-            (time + FIVE_SECONDS, false),
+            (time + FIVE_SECONDS, true),
             "a deadline already past is close too"
         );
+        assert_eq!(
+            spin.next(time + Millis(100), time),
+            (time + Millis(100), false),
+            "the pump of a fifth error can start the count again"
+        );
+        assert_eq!(spin.deadline(time + NEAR, time), time + NEAR);
     }
 }

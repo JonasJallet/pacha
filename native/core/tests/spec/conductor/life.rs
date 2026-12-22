@@ -4,6 +4,7 @@ use super::{
 use pacha_core::brain::{Brain, Output, Probe};
 use pacha_core::engine::Mood;
 use pacha_core::host::{ChangeKind, Level};
+use pacha_core::js;
 use pacha_core::memory::{Memory, Operation, T0};
 use serde_json::json;
 
@@ -11,6 +12,13 @@ fn stops(outputs: &[Output]) -> usize {
     outputs
         .iter()
         .filter(|output| matches!(output, Output::Stopped))
+        .count()
+}
+
+fn views(outputs: &[Output]) -> usize {
+    outputs
+        .iter()
+        .filter(|output| matches!(output, Output::View(_)))
         .count()
 }
 
@@ -199,12 +207,88 @@ fn a_failing_host_is_counted_not_propagated() {
 }
 
 #[test]
+fn a_last_error_cut_inside_a_character_ends_with_a_replacement_character() {
+    let mut brain = boot(|_| {});
+    brain.host_mut().fail(Operation::Remove, &PATHS.events);
+    let name = format!("{}\u{1F600}.json", "x".repeat(255));
+    brain
+        .host_mut()
+        .drop_file(&PATHS.events, &name, r#"{"pacha":"test"}"#);
+    deliver(&mut brain);
+    advance(&mut brain, 100);
+    let cut = format!(
+        "simulated failure: remove /run/pacha/events/{}\u{FFFD}",
+        "x".repeat(255)
+    );
+    assert_eq!(js::utf16_len(&cut), 300);
+    let (alive, errors, last_error) = running(&brain);
+    assert_eq!(errors, 1);
+    assert_eq!(last_error.as_deref(), Some(cut.as_str()));
+    assert!(alive);
+    let warning = brain
+        .host()
+        .logs()
+        .iter()
+        .rev()
+        .find(|(level, _)| *level == Level::Warn)
+        .map(|(_, line)| line.as_str());
+    assert_eq!(warning, Some(format!("[pacha] error 1: {cut}").as_str()));
+    brain.stop(brain.host().time());
+}
+
+#[test]
+fn a_burst_of_close_deadlines_slows_the_engine_down() {
+    let mut brain = boot(|world| world.put(&PATHS.user_settings, r#"{"settleMs":10}"#));
+    let stops = |brain: &mut Brain<Memory>, numbers: std::ops::RangeInclusive<u32>| {
+        let stop = hook(A, "Stop", json!({}));
+        for n in numbers {
+            brain
+                .host_mut()
+                .drop_file(&PATHS.events, &format!("{n}.json"), &stop);
+        }
+        deliver(brain);
+    };
+    stops(&mut brain, 1..=20);
+    brain.host_mut().drop_file(
+        &PATHS.events,
+        "prompt.json",
+        &hook(A, "UserPromptSubmit", json!({"prompt": "x"})),
+    );
+    deliver(&mut brain);
+    let (_, errors, last_error) = running(&brain);
+    assert_eq!(
+        errors, 0,
+        "a pump without a deadline starts the count again: {last_error:?}"
+    );
+    stops(&mut brain, 21..=40);
+    let (_, errors, last_error) = running(&brain);
+    assert_eq!(errors, 0, "{last_error:?}");
+    stops(&mut brain, 41..=41);
+    let (_, errors, last_error) = running(&brain);
+    assert_eq!(errors, 1);
+    assert_eq!(
+        last_error.as_deref(),
+        Some("deadlines too close together: engine slowed down")
+    );
+    outputs(&mut brain);
+    advance(&mut brain, 4900);
+    assert_eq!(
+        views(&outputs(&mut brain)),
+        0,
+        "the engine waits five seconds"
+    );
+    advance(&mut brain, 200);
+    assert_eq!(views(&outputs(&mut brain)), 1);
+    brain.stop(brain.host().time());
+}
+
+#[test]
 fn a_stop_right_after_the_start_is_not_an_error() {
     let mut brain = boot(|_| {});
     let (_, errors, last_error) = running(&brain);
+    assert_eq!(errors, 0, "{last_error:?}");
     brain.stop(T0);
     let seen = outputs(&mut brain);
-    assert_eq!(errors, 0, "{last_error:?}");
     assert!(!logged(&brain, Level::Warn, "[pacha] error"));
     assert_eq!(brain.host().failures().len(), 0);
     assert_eq!(stops(&seen), 1);

@@ -39,7 +39,7 @@ const ERRORS_STOP: u64 = 25;
 const ERRORS_LOGGED: u64 = 10;
 const ERROR_MAX: usize = 300;
 const UNREADABLE: &str = "unreadable cat data files";
-const SLOWED: &str = "deadlines too close together: engine slowed down";
+const RUNAWAY: &str = "deadlines too close together: engine slowed down";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Origin {
@@ -377,7 +377,7 @@ impl<H: Host> Conductor<H> {
 
     pub(crate) fn on_error(&mut self, stage: &mut Stage, message: &str, now: Millis) {
         self.errors = self.errors.saturating_add(1);
-        let last = js::head(message, ERROR_MAX).to_owned();
+        let last = js::slice_units(message, ERROR_MAX);
         if self.errors <= ERRORS_LOGGED {
             let text = format!("[pacha] error {}: {last}", self.errors);
             self.host.log(Level::Warn, &text);
@@ -408,7 +408,7 @@ impl<H: Host> Conductor<H> {
     fn fatal(&mut self, stage: &mut Stage, message: &str, now: Millis) {
         let text = format!("[pacha] cannot start: {message}");
         self.host.log(Level::Error, &text);
-        self.last_error = Some(js::head(message, ERROR_MAX).to_owned());
+        self.last_error = Some(js::slice_units(message, ERROR_MAX));
         self.stop(stage, now);
     }
 
@@ -433,7 +433,7 @@ impl<H: Host> Conductor<H> {
             Some(next) => {
                 let (mut at, slowed) = self.spin.next(next, now);
                 if slowed {
-                    self.on_error(stage, SLOWED, now);
+                    self.on_error(stage, RUNAWAY, now);
                     at = self.spin.deadline(next, now);
                 }
                 self.deadlines
