@@ -156,7 +156,7 @@ fn runs(command: &str, verb: &str) -> bool {
     })
 }
 
-pub(super) fn calls_our_bar(command: &str) -> bool {
+pub fn calls_our_bar(command: &str) -> bool {
     runs(command, "statusline")
 }
 
@@ -193,7 +193,7 @@ pub fn wiring(settings: &Path, present: impl Fn(&Path) -> bool) -> Wiring {
     }
 }
 
-fn has_hook(settings: &Value, event: &str, wanted: impl Fn(&Value) -> bool) -> bool {
+pub fn has_hook(settings: &Value, event: &str, wanted: impl Fn(&Value) -> bool) -> bool {
     settings
         .get("hooks")
         .and_then(|hooks| hooks.get(event))

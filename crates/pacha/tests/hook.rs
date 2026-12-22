@@ -64,7 +64,11 @@ impl Home {
 
     fn hold(&self) -> std::fs::File {
         let lock = std::fs::File::create(self.state().join("pacha.lock")).unwrap();
-        lock.try_lock().unwrap();
+        let start = Instant::now();
+        while lock.try_lock().is_err() {
+            assert!(start.elapsed() < Duration::from_secs(2), "the lock is free");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         lock
     }
 
@@ -149,6 +153,18 @@ fn permission_as_deep_as(depth: usize) -> Value {
 
 fn output(child: Child) -> String {
     String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+}
+
+#[cfg(unix)]
+fn mode(path: &std::path::Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[cfg(unix)]
+fn set_mode(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
 fn allow_the_request(home: &Home) -> Value {
@@ -321,4 +337,161 @@ fn a_permission_request_as_deep_as_the_core_reads_waits_for_its_card() {
     let texts = deeper.event_texts();
     assert_eq!(texts.len(), 1, "left as it came, without waiting");
     assert!(!texts[0].contains("pacha_request"));
+}
+
+#[test]
+fn the_hook_never_waits_for_a_request_without_a_session() {
+    for session in [json!(null), json!(""), json!(5)] {
+        let home = Home::new();
+        let _lock = home.hold();
+        let start = Instant::now();
+        let mut payload = permission();
+        payload["session_id"] = session.clone();
+        assert_eq!(output(home.hook(20000, &payload)), "");
+        assert!(start.elapsed() < Duration::from_secs(2), "{session}");
+        assert!(
+            !home.event_texts()[0].contains("pacha_request"),
+            "{session}"
+        );
+    }
+}
+
+#[test]
+fn the_hook_leaves_when_another_cat_takes_over() {
+    let home = Home::new();
+    let lock = home.hold();
+    let start = Instant::now();
+    let child = home.hook(20000, &permission());
+    home.events_written(1);
+    drop(lock);
+    let next = home.hold();
+    next.set_modified(std::time::SystemTime::now() + Duration::from_secs(5))
+        .unwrap();
+    assert_eq!(output(child), "");
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        start.elapsed()
+    );
+    let events = home.events_written(2);
+    assert!(
+        events
+            .iter()
+            .any(|event| event["hook_event_name"] == "RequestEnd")
+    );
+}
+
+#[test]
+fn the_hook_leaves_without_a_word_when_the_cat_stops() {
+    let home = Home::new();
+    let lock = home.hold();
+    let start = Instant::now();
+    let child = home.hook(20000, &permission());
+    home.events_written(1);
+    drop(lock);
+    assert_eq!(output(child), "");
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        start.elapsed()
+    );
+    assert_eq!(home.event_files().len(), 1, "nobody left to tell");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_exchange_folder_that_is_a_link_gets_nothing() {
+    for name in ["pacha", "events", "requests", "status"] {
+        let home = Home::new();
+        let _lock = home.hold();
+        let folder = match name {
+            "pacha" => home.runtime(),
+            inside => home.runtime().join(inside),
+        };
+        let elsewhere = home.0.join("elsewhere");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::rename(&folder, &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+        let start = Instant::now();
+        assert_eq!(output(home.hook(20000, &permission())), "", "{name}");
+        assert!(start.elapsed() < Duration::from_secs(2), "{name}");
+        assert_eq!(home.event_files(), Vec::<PathBuf>::new(), "{name}");
+        let id = "aaaaaaaa-0000-4000-8000-000000000001";
+        output(home.run(&["statusline"], 0, &json!({"session_id": id})));
+        let kept = home.runtime().join("status").join(format!("{id}.json"));
+        assert!(!kept.exists(), "{name}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_status_line_that_calls_the_cat_back_runs_once() {
+    let home = Home::new();
+    let config = home.paths().config;
+    let count = home.0.join("count");
+    let script = format!(
+        "echo x >> '{count}'; [ $(wc -l < '{count}') -lt 5 ] && '{exe}' statusline; true",
+        count = count.display(),
+        exe = env!("CARGO_BIN_EXE_pacha"),
+    );
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("statusline-original"), script).unwrap();
+    let status = json!({"session_id": "aaaaaaaa-0000-4000-8000-000000000001"});
+    output(home.run(&["statusline"], 0, &status));
+    assert_eq!(std::fs::read_to_string(&count).unwrap(), "x\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_hook_never_waits_for_an_event_it_cannot_write() {
+    let home = Home::new();
+    let _lock = home.hold();
+    set_mode(&home.events(), 0o500);
+    if std::fs::write(home.events().join("probe"), "").is_ok() {
+        return;
+    }
+    let start = Instant::now();
+    assert_eq!(output(home.hook(20000, &permission())), "");
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_open_exchange_folder_is_closed_before_anything_is_written() {
+    let home = Home::new();
+    let _lock = home.hold();
+    set_mode(&home.events(), 0o777);
+    set_mode(&home.runtime(), 0o777);
+    let stop =
+        json!({"session_id": "aaaaaaaa-0000-4000-8000-000000000001", "hook_event_name": "Stop"});
+    assert_eq!(output(home.hook(20000, &stop)), "");
+    assert_eq!(mode(&home.runtime()), 0o700);
+    assert_eq!(mode(&home.events()), 0o700);
+    assert_eq!(home.event_files().len(), 1);
+}
+
+#[test]
+fn no_detail_of_a_request_is_kept_while_the_cat_is_away() {
+    let home = Home::new();
+    assert_eq!(output(home.hook(20000, &permission())), "");
+    let texts = home.event_texts();
+    assert_eq!(texts.len(), usize::from(home.paths().volatile));
+    assert!(
+        texts.iter().all(|text| !text.contains("git push")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn a_status_line_before_the_first_start_creates_nothing() {
+    let home = Home::new();
+    let _lock = home.hold();
+    std::fs::remove_dir_all(home.runtime()).unwrap();
+    let status = json!({"session_id": "aaaaaaaa-0000-4000-8000-000000000001"});
+    output(home.run(&["statusline"], 0, &status));
+    assert!(!home.runtime().exists());
 }

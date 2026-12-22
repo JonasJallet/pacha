@@ -11,9 +11,10 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use pacha_core::ids::SessionId;
+use pacha_core::text::{one_line, visible};
 use pacha_desk::files::write_text;
 use pacha_desk::paths::Paths;
-use pacha_desk::setup::{self, EVENTS, Setup, is_ours};
+use pacha_desk::setup::{self, EVENTS, Setup, calls_our_bar, has_hook, is_our_bar, is_ours};
 use pacha_desk::startup::{Startup, hidden};
 use serde_json::Value;
 
@@ -37,6 +38,8 @@ Usage: pacha [COMMAND]
   stop              stops the cat and keeps it from starting again
   start             lifts the stop and starts the cat again
   hook, statusline  called by Claude Code, not by hand";
+
+const INNER_BAR: &str = "PACHA_STATUSLINE";
 
 fn setup_for(paths: &Paths, exe: PathBuf) -> Setup {
     Setup {
@@ -67,7 +70,7 @@ pub(crate) fn install(paths: &Paths, args: &[String]) -> i32 {
     let dry = args.iter().any(|arg| arg == "--dry-run");
     let target = Startup::from_env().installed_exe();
     let copied = (|| -> Result<Vec<String>, String> {
-        let current = std::env::current_exe().map_err(|error| error.to_string())?;
+        let current = setup::current().map_err(|error| error.to_string())?;
         if dry && current != target {
             return Ok(vec![format!("(dry run) copy to {}", target.display())]);
         }
@@ -115,24 +118,23 @@ pub(crate) fn install(paths: &Paths, args: &[String]) -> i32 {
 }
 
 pub(crate) fn uninstall(paths: &Paths) -> i32 {
-    let target = Startup::from_env().installed_exe();
+    let startup = Startup::from_env();
+    let target = startup.installed_exe();
     let setup = setup_for(paths, target.clone());
     let ok = show("Claude Code settings", setup::uninstall(&setup));
     show(
         "Launch at login",
-        Startup::from_env()
-            .set(&target, false)
-            .map(|line| vec![line]),
+        startup.set(&target, false).map(|line| vec![line]),
     );
-    let still_called = std::fs::read_to_string(&setup.settings)
-        .is_ok_and(|text| text.contains(&*target.to_string_lossy()));
-    if still_called {
+    let kept = std::fs::read_to_string(&setup.settings)
+        .is_ok_and(|text| still_called(&text, &target, &startup.home));
+    if kept {
         println!(
             "• Program kept: Claude Code's settings still call it ({}).",
             target.display()
         );
         println!("  Once the settings are fixed, run \"pacha uninstall\" again to finish.");
-    } else if ok && std::env::current_exe().ok().as_ref() != Some(&target) {
+    } else if ok && setup::current().ok().as_ref() != Some(&target) {
         match setup::remove_program(&target) {
             Ok(true) => println!("• Program removed: {}", target.display()),
             Ok(false) => {}
@@ -149,17 +151,35 @@ pub(crate) fn uninstall(paths: &Paths) -> i32 {
     i32::from(!ok)
 }
 
+fn still_called(settings: &str, target: &Path, home: &Path) -> bool {
+    let plain = |text: &str| text.replace(r"\\", r"\").replace('\\', "/");
+    let inside = target.strip_prefix(home).unwrap_or(target);
+    plain(settings).contains(&plain(&inside.to_string_lossy()))
+}
+
+fn keep_status(paths: &Paths, input: &str) {
+    let Ok(status) = serde_json::from_str::<Value>(input) else {
+        return;
+    };
+    let id = status
+        .get("session_id")
+        .and_then(Value::as_str)
+        .filter(|id| SessionId::from(*id).names_a_file());
+    if let Some(id) = id
+        && paths.refused().is_none()
+        && (paths.volatile || paths.running())
+    {
+        let file = paths.runtime.join("status").join(format!("{id}.json"));
+        let _ = write_text(&file.to_string_lossy(), input);
+    }
+}
+
 pub(crate) fn statusline(paths: &Paths) -> i32 {
     let mut input = String::new();
     let _ = std::io::stdin().take(1_048_576).read_to_string(&mut input);
-    if let Ok(status) = serde_json::from_str::<Value>(&input) {
-        let valid = |id: &&str| SessionId::from(*id).names_a_file();
-        if let Some(id) = status["session_id"].as_str().filter(valid) {
-            let folder = paths.runtime.join("status");
-            if folder.is_dir() && (paths.volatile || paths.running()) {
-                let _ = write_text(&folder.join(format!("{id}.json")).to_string_lossy(), &input);
-            }
-        }
+    keep_status(paths, &input);
+    if std::env::var_os(INNER_BAR).is_some() {
+        return 0;
     }
     let Ok(original) = std::fs::read_to_string(paths.config.join("statusline-original")) else {
         return 0;
@@ -172,6 +192,7 @@ pub(crate) fn statusline(paths: &Paths) -> i32 {
         ("/bin/sh", "-c")
     };
     let Ok(mut child) = hidden(Command::new(shell.0).arg(shell.1).arg(&original))
+        .env(INNER_BAR, "1")
         .stdin(Stdio::piped())
         .spawn()
     else {
@@ -187,9 +208,28 @@ pub(crate) fn statusline(paths: &Paths) -> i32 {
         .unwrap_or(0)
 }
 
+fn shown(text: &str) -> String {
+    one_line(&visible(text))
+}
+
+fn refusal(paths: &Paths) -> Option<String> {
+    paths.refused().map(|error| shown(&error))
+}
+
+fn exchange(paths: &Paths) -> Option<String> {
+    let error = refusal(paths)?;
+    Some(format!(
+        "  exchange folder:      refused, no event gets through ({error})"
+    ))
+}
+
 fn send(paths: &Paths, command: &str, argument: &str) -> i32 {
     if paths.config.join("stop").exists() {
         eprintln!("The cat is stopped (\"pacha start\" to restart it).");
+        return 1;
+    }
+    if let Some(error) = refusal(paths) {
+        eprintln!("The exchange folder is refused, the cat hears nothing ({error}).");
         return 1;
     }
     let events = paths.runtime.join("events");
@@ -216,6 +256,9 @@ fn send(paths: &Paths, command: &str, argument: &str) -> i32 {
 }
 
 fn health_report(paths: &Paths) -> Option<Value> {
+    if paths.refused().is_some() {
+        return None;
+    }
     let health = paths.runtime.join("health.json");
     let before = std::fs::metadata(&health)
         .and_then(|meta| meta.modified())
@@ -282,16 +325,19 @@ fn on_off(paths: &Paths, command: &str, argument: Option<&String>) -> i32 {
     }
 }
 
-fn status(paths: &Paths, version: &str) -> i32 {
-    println!("Pacha {version}");
-    let alive = paths.running();
-    println!(
-        "  running:              {}",
-        if alive { "yes" } else { "no" }
-    );
-    if paths.config.join("stop").exists() {
-        println!("  stop requested:       yes (\"pacha start\" to lift it)");
+fn bar_state(settings: &Value) -> &'static str {
+    let command = settings
+        .get("statusLine")
+        .and_then(|bar| bar.get("command"))
+        .and_then(Value::as_str);
+    match command {
+        Some(command) if is_our_bar(command) => "wrapped (quotas and context)",
+        Some(command) if calls_our_bar(command) => "inside another command (quotas and context)",
+        _ => "not wrapped (no quota, no context)",
     }
+}
+
+fn show_installation(paths: &Paths) {
     let setup = setup_for(paths, Startup::from_env().installed_exe());
     println!(
         "  installed program:    {}",
@@ -301,81 +347,125 @@ fn status(paths: &Paths, version: &str) -> i32 {
             "no (\"pacha install\")".into()
         }
     );
-    match std::fs::read_to_string(&setup.settings)
+    let settings = std::fs::read_to_string(&setup.settings)
         .ok()
-        .and_then(|text| serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok())
-    {
-        Some(settings) => {
-            let wired = EVENTS
-                .iter()
-                .filter(|event| {
-                    settings["hooks"][**event].as_array().is_some_and(|groups| {
-                        groups.iter().any(|group| {
-                            group["hooks"]
-                                .as_array()
-                                .is_some_and(|hooks| hooks.iter().any(is_ours))
-                        })
-                    })
-                })
-                .count();
-            println!(
-                "  event scripts:        {wired} of {} in Claude Code's settings",
-                EVENTS.len()
-            );
-            let bar = settings["statusLine"]["command"]
-                .as_str()
-                .is_some_and(|command| command.contains("pacha"));
-            println!(
-                "  status line:          {}",
-                if bar {
-                    "wrapped (quotas and context)"
-                } else {
-                    "not wrapped (no quota, no context)"
-                }
-            );
-        }
-        None => println!(
+        .and_then(|text| serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok());
+    let Some(settings) = settings else {
+        println!(
             "  Claude Code settings: not found or unreadable ({})",
             setup.settings.display()
-        ),
-    }
+        );
+        return;
+    };
+    let wired = EVENTS
+        .iter()
+        .filter(|event| has_hook(&settings, event, is_ours))
+        .count();
+    println!(
+        "  event scripts:        {wired} of {} in Claude Code's settings",
+        EVENTS.len()
+    );
+    println!("  status line:          {}", bar_state(&settings));
+}
+
+fn sound_player() -> String {
     let reader = pacha_desk::sound::pick(
         std::env::var_os("PACHA_SOUND_PLAYER").map(PathBuf::from),
         pacha_desk::sound::on_path,
     );
-    let reader = match reader {
+    match reader {
         Some(reader) => reader.name(),
         None if cfg!(windows) => "PlaySound".into(),
         None => "none, the cat stays silent".into(),
-    };
-    println!("  sound player:         {reader}");
-    if !alive {
-        return 0;
     }
-    if let Some(report) = health_report(paths) {
-        println!(
-            "  errors:               {}{}",
-            report["errors"],
-            report["lastError"]
-                .as_str()
-                .map_or_default(|error| format!(" (last: {error})"))
-        );
-        println!("  events received:      {}", report["events"]);
-        let sessions = report["view"]["sessions"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        println!("  sessions:             {}", sessions.len());
-        for session in sessions.iter().take(12) {
-            println!(
-                "    - {}: {} ({})",
-                session["name"].as_str().unwrap_or("?"),
-                session["label"].as_str().unwrap_or("?"),
-                session["sinceText"].as_str().unwrap_or("")
-            );
-        }
+}
+
+fn last_error(error: &str) -> String {
+    format!(" (last: {})", shown(error))
+}
+
+fn session_line(session: &Value) -> String {
+    let field = |key: &str, missing: &str| {
+        shown(session.get(key).and_then(Value::as_str).unwrap_or(missing))
+    };
+    format!(
+        "    - {}: {} ({})",
+        field("name", "?"),
+        field("label", "?"),
+        field("sinceText", "")
+    )
+}
+
+fn show_health(report: &Value) {
+    let count = |key: &str| report.get(key).unwrap_or(&Value::Null);
+    println!(
+        "  errors:               {}{}",
+        count("errors"),
+        report
+            .get("lastError")
+            .and_then(Value::as_str)
+            .map_or_default(last_error)
+    );
+    println!("  events received:      {}", count("events"));
+    let sessions = report
+        .get("view")
+        .and_then(|view| view.get("sessions"))
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    println!("  sessions:             {}", sessions.len());
+    for session in sessions.iter().take(12) {
+        println!("{}", session_line(session));
+    }
+}
+
+fn status(paths: &Paths, version: &str) -> i32 {
+    println!("Pacha {version}");
+    let alive = paths.running();
+    println!(
+        "  running:              {}",
+        if alive { "yes" } else { "no" }
+    );
+    if let Some(line) = exchange(paths) {
+        println!("{line}");
+    }
+    if paths.config.join("stop").exists() {
+        println!("  stop requested:       yes (\"pacha start\" to lift it)");
+    }
+    show_installation(paths);
+    println!("  sound player:         {}", sound_player());
+    if alive && let Some(report) = health_report(paths) {
+        show_health(&report);
     }
     0
+}
+
+fn start(paths: &Paths) -> i32 {
+    let _ = std::fs::remove_file(paths.config.join("stop"));
+    if paths.running() {
+        println!("The cat is already running.");
+        return 0;
+    }
+    if let Some(error) = refusal(paths) {
+        eprintln!("The exchange folder is refused, the cat cannot start ({error}).");
+        return 1;
+    }
+    let started = setup::current().and_then(|exe| {
+        Command::new(exe)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+    });
+    match started {
+        Ok(_) => {
+            println!("The cat is started again.");
+            0
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            1
+        }
+    }
 }
 
 pub(crate) fn gesture(paths: &Paths, version: &str, command: &str, args: &[String]) -> Option<i32> {
@@ -403,29 +493,118 @@ pub(crate) fn gesture(paths: &Paths, version: &str, command: &str, args: &[Strin
                 }
             }
         }
-        "start" => {
-            let _ = std::fs::remove_file(paths.config.join("stop"));
-            if paths.running() {
-                println!("The cat is already running.");
-                return Some(0);
-            }
-            let exe = std::env::current_exe().ok()?;
-            match Command::new(exe)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-            {
-                Ok(_) => {
-                    println!("The cat is started again.");
-                    0
-                }
-                Err(error) => {
-                    eprintln!("{error}");
-                    1
-                }
-            }
-        }
+        "start" => start(paths),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_status_lines_show_no_raw_control_character() {
+        let session =
+            json!({"name": "a\u{1b}[2J\u{feff}b", "label": "x\u{202e}", "sinceText": "1 min"});
+        assert_eq!(
+            session_line(&session),
+            "    - a‹U+001B›[2J‹U+FEFF›b: x‹U+202E› (1 min)"
+        );
+        assert_eq!(
+            last_error("bad\u{1b}[2J\nfile"),
+            " (last: bad‹U+001B›[2J file)"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_exchange_folder_is_told() {
+        let root = std::env::temp_dir().join(format!("pacha-status-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let run = root.join("run").display().to_string();
+        let paths = Paths::from_env(&root, |name| {
+            (name == "XDG_RUNTIME_DIR").then(|| run.clone())
+        });
+        assert_eq!(exchange(&paths), None);
+        assert!(!paths.runtime.exists());
+        std::fs::create_dir_all(&paths.runtime).unwrap();
+        assert_eq!(exchange(&paths), None);
+        std::fs::rename(&paths.runtime, root.join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(root.join("elsewhere"), &paths.runtime).unwrap();
+        let told = format!(
+            "  exchange folder:      refused, no event gets through ({}: not a folder of this user)",
+            paths.runtime.display()
+        );
+        assert_eq!(exchange(&paths), Some(told));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_leaves_a_refused_exchange_folder_alone() {
+        let root = std::env::temp_dir().join(format!("pacha-command-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let run = root.join("run").display().to_string();
+        let paths = Paths::from_env(&root, |name| {
+            (name == "XDG_RUNTIME_DIR").then(|| run.clone())
+        });
+        let elsewhere = root.join("elsewhere");
+        std::fs::create_dir_all(elsewhere.join("events")).unwrap();
+        std::fs::write(elsewhere.join("health.json"), r#"{"bubble":true}"#).unwrap();
+        std::fs::create_dir_all(paths.runtime.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &paths.runtime).unwrap();
+        let _lock = paths.take().unwrap();
+        for command in ["pet", "test", "seen"] {
+            assert_eq!(send(&paths, command, ""), 1, "{command}");
+        }
+        assert_eq!(health_report(&paths), None);
+        assert_eq!(
+            std::fs::read_dir(elsewhere.join("events")).unwrap().count(),
+            0
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_status_names_our_bar_and_no_other() {
+        let ours = "'/usr/bin/pacha' statusline";
+        let inside = format!("~/hud.sh | {ours}");
+        for (command, said) in [
+            (json!(ours), "wrapped (quotas and context)"),
+            (json!(inside), "inside another command (quotas and context)"),
+            (
+                json!("~/pacha-theme/bar.sh"),
+                "not wrapped (no quota, no context)",
+            ),
+            (json!(null), "not wrapped (no quota, no context)"),
+        ] {
+            let settings = json!({"statusLine": {"command": command}});
+            assert_eq!(bar_state(&settings), said, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_program_written_with_a_tilde_is_still_called() {
+        let home = Path::new("/home/x");
+        let target = home.join(".local/share/pacha/pacha");
+        for (command, called) in [
+            ("'/home/x/.local/share/pacha/pacha' statusline", true),
+            ("~/.local/share/pacha/pacha statusline | sed s/a/b/", true),
+            ("$HOME/.local/share/pacha/pacha statusline", true),
+            ("/usr/bin/pacha statusline", false),
+            ("", false),
+        ] {
+            let settings = json!({"statusLine": {"command": command}}).to_string();
+            assert_eq!(still_called(&settings, &target, home), called, "{command}");
+        }
+        assert!(!still_called("", &target, home));
+        let windows = r"C:\Users\x\AppData\Local\pacha\pacha.exe";
+        let settings = json!({"command": windows, "args": ["hook"]}).to_string();
+        assert!(still_called(
+            &settings,
+            Path::new(windows),
+            Path::new(r"C:\Users\x")
+        ));
+    }
 }

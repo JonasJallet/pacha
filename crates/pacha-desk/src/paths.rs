@@ -1,11 +1,16 @@
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
-use crate::files::{EMBEDDED, failure, write_text};
+use crate::files::{EMBEDDED, failure, private_folder, write_text};
+use crate::request::REQUESTS;
 
 pub const XDG: bool = cfg!(all(unix, not(target_os = "macos")));
 const CLAUDE_MEMO: &str = "claude-dir";
 pub const NAME: &str = "pacha";
 pub const LOCK: &str = "pacha.lock";
+const LOCK_TRIES: usize = 10;
+const LOCK_PAUSE: Duration = Duration::from_millis(30);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Paths {
@@ -94,17 +99,49 @@ impl Paths {
     }
 
     pub fn running(&self) -> bool {
-        self.held(LOCK)
+        self.cat().is_some()
     }
 
-    pub fn held(&self, lock: &str) -> bool {
-        match std::fs::File::open(self.state.join(lock)) {
-            Ok(lock) => matches!(
-                lock.try_lock_shared(),
-                Err(std::fs::TryLockError::WouldBlock)
-            ),
-            Err(_) => false,
+    pub fn cat(&self) -> Option<SystemTime> {
+        let lock = File::open(self.state.join(LOCK)).ok()?;
+        match lock.try_lock_shared() {
+            Err(TryLockError::WouldBlock) => lock.metadata().ok()?.modified().ok(),
+            _ => None,
         }
+    }
+
+    pub fn take(&self) -> Result<File, String> {
+        std::fs::create_dir_all(&self.state)
+            .map_err(|error| failure(&self.state.to_string_lossy(), &error))?;
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.state.join(LOCK))
+            .map_err(|error| error.to_string())?;
+        let mut tries = 0;
+        while lock.try_lock().is_err() {
+            if tries == LOCK_TRIES {
+                return Err("the cat is already running (only one at a time)".into());
+            }
+            tries += 1;
+            std::thread::sleep(LOCK_PAUSE);
+        }
+        let _ = lock.set_modified(SystemTime::now());
+        Ok(lock)
+    }
+
+    pub fn refused(&self) -> Option<String> {
+        let inside = |name: &str| self.runtime.join(name);
+        [
+            self.runtime.clone(),
+            inside("events"),
+            inside(REQUESTS),
+            inside("status"),
+        ]
+        .iter()
+        .filter(|folder| std::fs::symlink_metadata(folder).is_ok())
+        .find_map(|folder| private_folder(folder).err())
     }
 
     pub fn for_brain(&self) -> pacha_core::host::Paths {

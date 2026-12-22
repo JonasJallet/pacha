@@ -163,6 +163,60 @@ fn a_running_cat_is_recognized_by_its_lock() {
     );
 }
 
+#[test]
+fn two_cats_in_a_row_are_told_apart() {
+    let scratch = Scratch::new();
+    let paths = layout(&scratch);
+    assert_eq!(paths.cat(), None, "no lock: no cat");
+    let first = paths.take().unwrap();
+    let a = paths.cat().expect("the first cat");
+    drop(first);
+    assert!(
+        patiently(|| paths.cat().is_none().then_some(())).is_some(),
+        "the first cat has stopped"
+    );
+    std::thread::sleep(Duration::from_millis(20));
+    let _second = paths.take().unwrap();
+    let b = paths.cat().expect("the second cat");
+    assert_ne!(a, b);
+}
+
+#[test]
+fn a_second_start_does_not_pass_for_a_new_cat() {
+    let scratch = Scratch::new();
+    let paths = layout(&scratch);
+    let _cat = paths.take().unwrap();
+    let taken = paths.cat();
+    assert!(taken.is_some());
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(
+        paths.take().map(drop),
+        Err("the cat is already running (only one at a time)".to_owned())
+    );
+    assert_eq!(paths.cat(), taken);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_refused_folder_of_the_exchange_is_named() {
+    for name in ["run", "run/events", "run/requests", "run/status"] {
+        let scratch = Scratch::new();
+        let paths = layout(&scratch);
+        assert_eq!(paths.refused(), None);
+        assert!(!paths.runtime.exists(), "nothing is created");
+        let folder = scratch.0.join(name);
+        let elsewhere = scratch.0.join("elsewhere");
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(paths.refused(), None, "{name}");
+        std::fs::rename(&folder, &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+        let told = format!("{}: not a folder of this user", folder.display());
+        assert_eq!(paths.refused(), Some(told));
+        std::fs::remove_dir(&elsewhere).unwrap();
+        assert!(paths.refused().is_some(), "{name}, a dead link");
+    }
+}
+
 fn patiently<T>(mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
     let limit = Instant::now() + Duration::from_secs(2);
     loop {

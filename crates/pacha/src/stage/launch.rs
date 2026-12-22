@@ -1,9 +1,8 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use eframe::egui;
 use pacha_core::brain::WindowSettings;
-use pacha_desk::paths::{LOCK, Paths};
+use pacha_desk::paths::Paths;
 use pacha_desk::sound;
 use pacha_puppet::builtin;
 use pacha_puppet::skin::Model;
@@ -18,7 +17,7 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
         note("the cat is stopped: \"pacha start\" to restart it");
         return Ok(());
     }
-    let instance = take_the_lock(&paths)?;
+    let instance = paths.take()?;
     let model = Arc::new(Model::parse(builtin::RIG, builtin::MOVES)?);
     let look = Look::from(&WindowSettings::read(&Map::new()));
     let reader = sound::pick(
@@ -41,25 +40,6 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
         }),
     )
     .map_err(|error| error.to_string())
-}
-
-fn take_the_lock(paths: &Paths) -> Result<std::fs::File, String> {
-    std::fs::create_dir_all(&paths.state)
-        .map_err(|error| format!("{}: {error}", paths.state.display()))?;
-    let instance =
-        std::fs::File::create(paths.state.join(LOCK)).map_err(|error| error.to_string())?;
-    let mut held = instance.try_lock().is_ok();
-    for _ in 0..10 {
-        if held {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(30));
-        held = instance.try_lock().is_ok();
-    }
-    if !held {
-        return Err("the cat is already running (only one at a time)".into());
-    }
-    Ok(instance)
 }
 
 fn window_options(size: egui::Vec2) -> eframe::NativeOptions {

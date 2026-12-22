@@ -1,13 +1,13 @@
 use std::io::{Read, Write};
 use std::path::Path;
+use std::time::SystemTime;
 
 use pacha_core::ids::RequestId;
 use pacha_desk::files::write_text;
 use pacha_desk::paths::Paths;
-use pacha_desk::request;
-use serde_json::json;
+use pacha_desk::request::{self, MAX_CHARS};
+use serde_json::{Value, json};
 
-const MAX_CHARS: usize = 250_000;
 const MAX_PENDING: usize = 300;
 
 pub(crate) fn run(paths: &Paths, wait: bool) {
@@ -17,61 +17,80 @@ pub(crate) fn run(paths: &Paths, wait: bool) {
         .read_to_end(&mut bytes);
     let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
     let events = paths.runtime.join("events");
-    if read.is_err() || bytes.is_empty() || !events.is_dir() {
+    if read.is_err() || bytes.is_empty() || !events.is_dir() || paths.refused().is_some() {
         return;
     }
-    if !paths.volatile && !paths.running() {
+    let cat = paths.cat();
+    if cat.is_none() && !paths.volatile {
         return;
     }
-    let pending = std::fs::read_dir(&events).map_or(0, |entries| {
-        entries
-            .flatten()
-            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".json"))
-            .count()
-    });
-    if pending >= MAX_PENDING {
+    if pending(&events) >= MAX_PENDING {
         let _ = std::fs::File::create(paths.runtime.join("overflow"));
         return;
     }
     let text = String::from_utf8_lossy(&bytes);
-    let data = if wait {
-        request::read_payload(&text)
-    } else {
-        None
-    };
-    if let Some(data) = data.filter(|data| data["hook_event_name"] == "PermissionRequest")
-        && paths.running()
-        && let Some(id) = ask(&events, &text)
-    {
-        let tool = data["tool_name"].as_str().unwrap_or("");
-        match request::wait_reply(&paths.runtime, &id, request::wait_limit(), || {
-            paths.running()
-        })
-        .and_then(|reply| request::decision_output(tool, &data["tool_input"], &reply))
-        {
-            Some(output) => println!("{output}"),
-            None if paths.running() => {
-                let end = json!({"session_id": data["session_id"], "hook_event_name": "RequestEnd", "pacha_request": id});
-                deposit(&events, &end.to_string());
-            }
-            None => {}
+    let Some(cat) = cat else {
+        if let Some(text) = request::without_details(&text) {
+            let _ = deposit(&events, &text);
         }
         return;
+    };
+    let permission = if wait { permission(&text) } else { None };
+    if let Some(data) = permission
+        && let Some(id) = ask(&events, &text)
+    {
+        answer(paths, cat, &data, &id);
+        return;
     }
-    deposit(&events, &text);
+    let _ = deposit(&events, &text);
+}
+
+fn pending(events: &Path) -> usize {
+    std::fs::read_dir(events).map_or(0, |entries| {
+        entries
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".json"))
+            .count()
+    })
+}
+
+fn permission(text: &str) -> Option<Value> {
+    let data = request::read_payload(text)?;
+    let filled = |key: &str| {
+        data.get(key)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+    };
+    filled("session_id")?;
+    (filled("hook_event_name")? == "PermissionRequest").then_some(data)
 }
 
 fn ask(events: &Path, text: &str) -> Option<RequestId> {
     let id = request::new_id();
-    deposit(events, &request::tag_payload(text, &id)?);
+    deposit(events, &request::tag_payload(text, &id)?).ok()?;
     Some(id)
 }
 
-fn deposit(events: &Path, text: &str) {
+fn answer(paths: &Paths, cat: SystemTime, data: &Value, id: &RequestId) {
+    let tool = data.get("tool_name").and_then(Value::as_str).unwrap_or("");
+    let input = data.get("tool_input").unwrap_or(&Value::Null);
+    let output = request::wait_reply(&paths.runtime, id, request::wait_limit(), || {
+        paths.cat() == Some(cat)
+    })
+    .and_then(|reply| request::decision_output(tool, input, &reply));
+    if let Some(output) = output {
+        println!("{output}");
+    } else if paths.running() {
+        let end = json!({"session_id": data.get("session_id"), "hook_event_name": "RequestEnd", "pacha_request": id});
+        let _ = deposit(&paths.runtime.join("events"), &end.to_string());
+    }
+}
+
+fn deposit(events: &Path, text: &str) -> Result<(), String> {
     let payload: String = text.chars().take(MAX_CHARS).collect();
-    let stamp = std::time::SystemTime::now()
+    let stamp = SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
     let name = events.join(format!("{}-{stamp}.json", std::process::id()));
-    let _ = write_text(&name.to_string_lossy(), &payload);
+    write_text(&name.to_string_lossy(), &payload)
 }

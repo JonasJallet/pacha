@@ -55,10 +55,12 @@ fn declared() -> Paths {
 fn detach() -> bool {
     use std::io::IsTerminal;
     use std::process::{Command, Stdio};
-    if !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal()) {
+    if paths().refused().is_some()
+        || !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal())
+    {
         return false;
     }
-    let Ok(exe) = std::env::current_exe() else {
+    let Ok(exe) = pacha_desk::setup::current() else {
         return false;
     };
     let mut command = Command::new(exe);
