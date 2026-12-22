@@ -26,3 +26,7 @@ pub fn file(code: &str) -> Option<&'static str> {
         .find(|language| language.code == code)
         .map(|language| language.file)
 }
+
+pub fn is_choice(value: &str) -> bool {
+    value == "auto" || file(value).is_some()
+}

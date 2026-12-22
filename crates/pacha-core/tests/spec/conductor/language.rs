@@ -521,3 +521,11 @@ fn quotes_are_a_pair_of_texts() {
         );
     }
 }
+
+#[test]
+fn only_auto_or_a_listed_code_can_be_chosen() {
+    assert!(languages::is_choice("auto"));
+    assert!(languages::is_choice("ja"));
+    assert!(!languages::is_choice("klingon"));
+    assert!(!languages::is_choice(""));
+}

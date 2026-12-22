@@ -72,7 +72,7 @@ impl Prefs {
             discreet: value["discreet"].as_bool().unwrap_or(false),
             language: value["language"]
                 .as_str()
-                .filter(|code| *code == "auto" || languages::file(code).is_some())
+                .filter(|code| languages::is_choice(code))
                 .map_or(defaults.language, String::from),
             language_shown: value["languageShown"]
                 .as_str()

@@ -18,6 +18,7 @@ use crate::engine::{Command, Effect, Engine, EnvironmentChange, ReplyBody};
 use crate::host::{Host, HostError, Kind, Level, Paths, WatchId};
 use crate::ids::{RequestId, SessionId};
 use crate::js;
+use crate::languages;
 use crate::settings::{Phrases, Settings, merge_settings};
 use crate::time::Millis;
 use config::{Start, Words, load_language, read_start};
@@ -28,7 +29,7 @@ use later::{
     Step, UNAWAITED_ERROR,
 };
 use names::{NAMES_TOUCH_MS, Named, kept_names, names_pruned};
-use prefs::{VIEW_LANGUAGE, bubble_close, valid_home, valid_language};
+use prefs::{VIEW_LANGUAGE, bubble_close, valid_home};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -226,7 +227,7 @@ impl<H: Host> Conductor<H> {
         self.default_language = start
             .language
             .clone()
-            .filter(|language| valid_language(language))
+            .filter(|language| languages::is_choice(language))
             .unwrap_or_else(|| VIEW_LANGUAGE.to_owned());
         self.prefs = start.prefs.as_object().cloned().unwrap_or_default();
         let code = self.language();

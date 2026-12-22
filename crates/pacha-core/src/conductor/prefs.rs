@@ -50,10 +50,6 @@ fn pref_name(value: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte == b'-')
 }
 
-pub(super) fn valid_language(value: &str) -> bool {
-    value == "auto" || languages::file(value).is_some()
-}
-
 fn valid_pref(key: &str, value: &Value) -> bool {
     match key {
         "coat" | "pattern" => value.as_str().is_some_and(pref_name),
@@ -67,7 +63,7 @@ fn valid_pref(key: &str, value: &Value) -> bool {
                     .as_f64()
                     .is_some_and(|close| CLOSE_CHOICES.contains(&close))
         }
-        "language" => value.as_str().is_some_and(valid_language),
+        "language" => value.as_str().is_some_and(languages::is_choice),
         _ => false,
     }
 }
@@ -233,7 +229,7 @@ impl<H: Host> Conductor<H> {
             Action::Hookup => self.hookup(now),
             Action::HookupLater => self.hookup_later(now),
             Action::Language { value } => {
-                if valid_language(&value) {
+                if languages::is_choice(&value) {
                     self.switch_language(value, now);
                 }
             }
