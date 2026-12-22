@@ -7,8 +7,9 @@ use super::live::{
     Live, ball, board, bubble, climb, creation, leap, played, prefs, run, settings, sit, traced,
     untimed,
 };
-use super::{Look, Motion};
 use crate::floor::Home;
+use crate::stage::motion::Motion;
+use crate::stage::window::Look;
 
 const LOST: [f64; 3] = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
 const ROLL: [[f64; 3]; 3] = [[0.0, 10.0, 0.0], [100.0, 20.0, 30.0], [200.0, 30.0, 60.0]];

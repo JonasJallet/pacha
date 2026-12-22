@@ -1,0 +1,272 @@
+use eframe::egui;
+use pacha_puppet::builtin;
+use pacha_puppet::coat::Coats;
+use pacha_puppet::texts::Texts;
+use serde_json::json;
+
+use crate::stage::panel::{PANEL_WIDTH, startup_note};
+use crate::stage::prefs::Prefs;
+use crate::stage::settings::{
+    CLAUDE_MASCOT, CLOSE_CHOICES, PageView, close_index, close_label, close_step, mascot_pixmap,
+    settings,
+};
+use crate::stage::widgets::{icon_scale, panel_icons};
+
+fn page(prefs: &serde_json::Value) -> PageView {
+    let coats = Coats::parse(builtin::COATS).unwrap();
+    PageView {
+        coats: Vec::new(),
+        prefs: Prefs::from(prefs, &coats),
+        volume: 50,
+        startup_on: false,
+        startup_note: None,
+        version: "0.7.0",
+        flags: Vec::new(),
+        mascot: None,
+    }
+}
+
+fn page_controls(view: &PageView) -> Vec<String> {
+    page_rects(view)
+        .into_iter()
+        .map(|(label, _)| label)
+        .collect()
+}
+
+fn page_rects(view: &PageView) -> Vec<(String, egui::Rect)> {
+    let texts = Texts::new("fr");
+    let ctx = egui::Context::default();
+    let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+    let mut rects = Vec::new();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        rects = settings(ui, view, 150.0, &texts, &icons).controls;
+    });
+    output.textures_delta.clear();
+    rects
+}
+
+#[test]
+fn the_close_step_stays_within_the_choices() {
+    assert_eq!(close_step(0, -1), 0);
+    assert_eq!(close_step(0, 1), 1);
+    assert_eq!(close_step(3, -1), 2);
+    assert_eq!(
+        close_step(CLOSE_CHOICES.len() - 1, 1),
+        CLOSE_CHOICES.len() - 1
+    );
+}
+
+#[test]
+fn the_panel_icons_are_rendered_at_twice_their_drawn_size() {
+    let ctx = egui::Context::default();
+    let (handles, _) = panel_icons(&ctx, icon_scale(1.0)).expect("panel icons");
+    assert!(
+        handles.iter().all(|handle| handle.size() == [36, 36]),
+        "{:?}",
+        handles
+            .iter()
+            .map(eframe::egui::TextureHandle::size)
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn the_version_sits_at_the_bottom_right() {
+    let rects = page_rects(&page(&json!({"hooked": true})));
+    let version = rects
+        .iter()
+        .find(|(label, _)| label == "version 0.7.0")
+        .map(|(_, rect)| *rect)
+        .expect("version");
+    let lowest = rects
+        .iter()
+        .filter(|(label, _)| label != "version 0.7.0")
+        .map(|(_, rect)| rect.bottom())
+        .fold(0.0, f32::max);
+    assert!(
+        version.top() >= lowest - 1.0,
+        "{version:?} below every control ({lowest})"
+    );
+    assert!(
+        version.right() > PANEL_WIDTH - 30.0 && version.left() > PANEL_WIDTH / 2.0,
+        "{version:?} on the right"
+    );
+}
+
+#[test]
+fn the_back_button_mirrors_the_cross() {
+    let rects = page_rects(&page(&json!({"hooked": true})));
+    let find = |label: &str| {
+        rects
+            .iter()
+            .find(|(known, _)| known == label)
+            .map_or_else(|| panic!("{label} in {rects:?}"), |(_, rect)| *rect)
+    };
+    let (back, close) = (find("Retour"), find("Fermer"));
+    assert!(
+        (back.width() - 22.0).abs() < 0.5 && (back.height() - 22.0).abs() < 0.5,
+        "{back:?}"
+    );
+    assert!((back.center().x - 20.0).abs() < 0.5, "{back:?}");
+    assert!(
+        (back.center().y - close.center().y).abs() < 0.5,
+        "{back:?} on the line of {close:?}"
+    );
+}
+
+#[test]
+fn the_settings_register_every_control() {
+    let labels = page_controls(&page(&json!({"hooked": true})));
+    for label in [
+        "Lancer à l'ouverture de session",
+        "Mode discret",
+        "Sons",
+        "Volume",
+        "Plus court",
+        "Plus long",
+        "Branché sur Claude Code",
+        "Retour",
+    ] {
+        assert!(
+            labels.iter().any(|known| known == label),
+            "{label} in {labels:?}"
+        );
+    }
+    assert!(
+        !labels.iter().any(|known| known == "Mettre à jour"),
+        "{labels:?}"
+    );
+}
+
+#[test]
+fn an_outdated_wiring_shows_the_update_button() {
+    let labels = page_controls(&page(&json!({"hooked": true, "outdated": true})));
+    assert!(
+        labels.iter().any(|known| known == "Mettre à jour"),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|known| known == "Branché sur Claude Code"),
+        "{labels:?}"
+    );
+}
+
+#[test]
+fn the_closing_steps() {
+    assert_eq!(CLOSE_CHOICES.len(), 8);
+    assert_eq!(CLOSE_CHOICES[0], Some(5000));
+    assert_eq!(CLOSE_CHOICES[7], None);
+    let (fr, en, ja) = (Texts::new("fr"), Texts::new("en"), Texts::new("ja"));
+    assert_eq!(
+        [
+            close_label(&fr, Some(5000)),
+            close_label(&fr, Some(60_000)),
+            close_label(&fr, None)
+        ],
+        ["5 s", "1 min", "Jamais"]
+    );
+    assert_eq!(
+        [
+            close_label(&en, Some(30_000)),
+            close_label(&en, Some(180_000)),
+            close_label(&en, None)
+        ],
+        ["30 s", "3 min", "Never"]
+    );
+    assert_eq!(
+        [
+            close_label(&ja, Some(5000)),
+            close_label(&ja, Some(120_000)),
+            close_label(&ja, None)
+        ],
+        ["5秒", "2分", "しない"]
+    );
+    assert_eq!(close_index(Some(10_000)), 1);
+    assert_eq!(close_index(None), 7);
+    assert_eq!(close_index(Some(12_345)), 1, "a value off the steps: 10 s");
+}
+
+#[test]
+fn a_startup_request_without_effect_is_said() {
+    let fr = Texts::new("fr");
+    assert_eq!(startup_note(&fr, true, true, Ok("launched".into())), None);
+    assert_eq!(startup_note(&fr, false, false, Ok("nothing".into())), None);
+    assert_eq!(
+        startup_note(&fr, true, false, Err("refused".into())).as_deref(),
+        Some("refused")
+    );
+    let silent =
+        startup_note(&Texts::new("fr"), true, false, Ok("launched".into())).expect("a note");
+    assert!(silent.contains("pas pris"), "{silent}");
+    let silent =
+        startup_note(&Texts::new("en"), true, false, Ok("launched".into())).expect("a note");
+    assert!(silent.contains("did not accept"), "{silent}");
+}
+
+#[test]
+fn the_claude_code_character_follows_its_logo() {
+    assert_eq!(
+        CLAUDE_MASCOT.len(),
+        5,
+        "two character rows for the body, half a row for the legs"
+    );
+    assert!(
+        CLAUDE_MASCOT.iter().all(|row| row.len() == 18),
+        "nine characters of two pixels"
+    );
+    for row in CLAUDE_MASCOT {
+        assert_eq!(
+            row.chars().rev().collect::<String>().as_str(),
+            row,
+            "symmetric: {row}"
+        );
+    }
+    let count = |mark: char| {
+        CLAUDE_MASCOT
+            .iter()
+            .map(|row| row.chars().filter(|c| *c == mark).count())
+            .sum::<usize>()
+    };
+    assert_eq!(count('o'), 2, "two eyes");
+    assert_eq!(
+        CLAUDE_MASCOT[4].chars().filter(|c| *c == '#').count(),
+        4,
+        "four legs"
+    );
+    assert_eq!(
+        CLAUDE_MASCOT[2].chars().position(|c| c == '#'),
+        Some(1),
+        "the arms stick out of the body"
+    );
+}
+
+#[test]
+fn the_character_is_painted_without_seams() {
+    let pixmap = mascot_pixmap(24).expect("painted");
+    assert_eq!(pixmap.height(), 24);
+    assert_eq!(pixmap.width(), 44, "18 columns of 2.4 pixels, rounded up");
+    for x in 3..40 {
+        let alpha = pixmap.pixel(x, 12).unwrap().alpha();
+        assert!(alpha > 230, "seam at x = {x} (opacity {alpha})");
+    }
+    let eye = pixmap.pixel((5.5 * 2.4) as u32, 7).unwrap().demultiply();
+    assert!(eye.red() < 120, "eye: {eye:?}");
+    let body = pixmap.pixel(20, 7).unwrap().demultiply();
+    assert!(body.red() > 180 && body.blue() < 120, "body: {body:?}");
+}
+
+#[test]
+fn every_coat_and_every_pattern_has_its_name_in_every_language() {
+    let coats = Coats::parse(builtin::COATS).unwrap();
+    for code in ["fr", "en", "ja"] {
+        let texts = Texts::new(code);
+        for id in coats.names() {
+            assert!(texts.has(&format!("coat.{id}")), "{code} coat.{id}");
+        }
+        for (id, _, _) in builtin::PATTERNS {
+            assert!(texts.has(&format!("pattern.{id}")), "{code} pattern.{id}");
+        }
+    }
+}

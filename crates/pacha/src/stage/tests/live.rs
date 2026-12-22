@@ -13,8 +13,11 @@ use pacha_puppet::builtin;
 use pacha_puppet::skin::Model;
 use serde_json::Value;
 
-use super::{Game, MIDDLE, Motion, NOTES, Renaming, Stage, Yarn, view_trace};
 use crate::floor::{Area, Home, home_after, terrain};
+use crate::stage::board::Renaming;
+use crate::stage::games::{Game, Yarn};
+use crate::stage::motion::{MIDDLE, Motion};
+use crate::stage::{NOTES, Stage, view_trace};
 use crate::voice::Voice;
 
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
