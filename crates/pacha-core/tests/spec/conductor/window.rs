@@ -1,4 +1,4 @@
-use super::{A, PATHS, act, advance, boot, deliver, hook, outputs, running, session_of};
+use super::{A, PATHS, act, advance, boot, bubbles, deliver, hook, outputs, running, session_of};
 use pacha_core::brain::{Action, Brain, Output};
 use pacha_core::engine::Verdict;
 use pacha_core::host::ChangeKind;
@@ -86,6 +86,18 @@ fn an_answer_chosen_on_a_card_is_written_back_with_its_label() {
             r#"{"decision":"answer","label":"Oui"}"#.to_owned()
         )]
     );
+    brain.stop(brain.host().time());
+}
+
+#[test]
+fn a_command_of_another_tool_asks_with_the_name_of_the_tool() {
+    let mut brain = boot(|_| {});
+    ask(&mut brain, "mcp__prod-db__run", &json!({"command": "ls"}));
+    let seen = outputs(&mut brain);
+    let bubble = bubbles(&seen).last().copied().expect("a bubble");
+    assert_eq!(bubble.lines, ["Je peux utiliser mcp__prod-db__run ?"]);
+    let card = bubble.decision.as_ref().expect("a card");
+    assert_eq!(card.lines[0].text, "command: ls");
     brain.stop(brain.host().time());
 }
 

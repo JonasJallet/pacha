@@ -35,9 +35,9 @@ fn an_edit_request_shows_the_path_the_removed_lines_then_the_added_lines() {
         request.lines,
         [
             line("/home/x/a.rs", Tone::Muted),
-            line("let a = 1;", Tone::Removed),
-            line("let b = 2;", Tone::Removed),
-            line("let a = 3;", Tone::Added),
+            line("- let a = 1;", Tone::Removed),
+            line("- let b = 2;", Tone::Removed),
+            line("+ let a = 3;", Tone::Added),
         ]
     );
     let multi = request_of(&hook(json!({
@@ -48,10 +48,10 @@ fn an_edit_request_shows_the_path_the_removed_lines_then_the_added_lines() {
         multi.lines,
         [
             line("/home/x/a.rs", Tone::Muted),
-            line("a", Tone::Removed),
-            line("b", Tone::Added),
-            line("c", Tone::Removed),
-            line("d", Tone::Added),
+            line("- a", Tone::Removed),
+            line("+ b", Tone::Added),
+            line("- c", Tone::Removed),
+            line("+ d", Tone::Added),
         ]
     );
 }
@@ -136,12 +136,11 @@ fn a_tool_with_a_command_shows_its_other_fields() {
     let request = request_of(&hook(
         json!({"hook_event_name": "PermissionRequest", "tool_name": "mcp__ssh__run", "tool_input": {"command": "uptime", "host": "prod-1", "description": "Load"}}),
     ));
+    assert_eq!(request.kind, RequestKind::Other);
     assert_eq!(
         request.lines,
-        [
-            line("uptime", Tone::Plain),
-            line("host: prod-1", Tone::Muted)
-        ]
+        ["command: uptime", "host: prod-1", "description: Load"]
+            .map(|text| line(text, Tone::Plain))
     );
 }
 
@@ -153,8 +152,8 @@ fn a_bash_request_shows_a_sandbox_escape() {
     assert_eq!(
         request.lines,
         [
-            line("ls ~", Tone::Plain),
             line("dangerouslyDisableSandbox: true", Tone::Removed),
+            line("ls ~", Tone::Plain),
         ]
     );
 }
@@ -170,8 +169,8 @@ fn an_edit_replacing_every_occurrence_says_so() {
         [
             line("/home/x/a.rs", Tone::Muted),
             line("replace_all: true", Tone::Muted),
-            line("a", Tone::Removed),
-            line("b", Tone::Added),
+            line("- a", Tone::Removed),
+            line("+ b", Tone::Added),
         ]
     );
 }
@@ -186,7 +185,7 @@ fn an_edit_keeps_its_added_lines_after_many_removed_ones() {
         request
             .lines
             .iter()
-            .any(|line| line.tone == Tone::Added && line.text == "new line"),
+            .any(|line| line.tone == Tone::Added && line.text == "+ new line"),
         "the added line is shown"
     );
     assert!(request.truncated);

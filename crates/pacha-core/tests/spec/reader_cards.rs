@@ -2,7 +2,7 @@ use super::reader::{hook, line, request_of};
 use pacha_core::reader::{Question, Request, RequestKind, Tone};
 use serde_json::{Value, json};
 
-fn card(tool: &str, input: &Value) -> Request {
+pub(super) fn card(tool: &str, input: &Value) -> Request {
     request_of(&hook(json!({
         "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input,
     })))
@@ -54,37 +54,37 @@ fn a_full_card_says_that_what_follows_is_left_out() {
     let more = json!({"old_string": "x", "new_string": "y"});
     for (name, tool, input, cut) in [
         (
-            "the sandbox line after 2000 lines",
+            "the sandbox line before 2000 lines",
             "Bash",
             json!({"command": steps(2000), "dangerouslyDisableSandbox": true}),
             true,
         ),
         (
-            "the sandbox line after 1999 lines",
+            "the sandbox line before 1999 lines",
             "Bash",
             json!({"command": steps(1999), "dangerouslyDisableSandbox": true}),
             false,
         ),
         (
-            "a field after a command of 2000 lines",
+            "a field before a command of 2000 lines",
             "mcp__ssh__run",
             json!({"command": steps(2000), "host": "prod-1"}),
             true,
         ),
         (
-            "a field after a command of 1999 lines",
+            "a field before a command of 1999 lines",
             "mcp__ssh__run",
             json!({"command": steps(1999), "host": "prod-1"}),
             false,
         ),
         (
-            "a field after another of 2000 lines",
+            "a field before another of 2000 lines",
             "mcp__files__write",
             json!({"content": steps(2000), "path": "/etc/passwd"}),
             true,
         ),
         (
-            "a field after another of 1999 lines",
+            "a field before another of 1999 lines",
             "mcp__files__write",
             json!({"content": steps(1999), "path": "/etc/passwd"}),
             false,
@@ -140,8 +140,8 @@ fn hidden_characters_are_shown_in_every_part_of_a_card() {
             json!({"file_path": "/a\u{202e}b", "old_string": "c\u{1b}d", "new_string": "e\u{7}f"}),
             vec![
                 line("/a‹U+202E›b", Tone::Muted),
-                line("c‹U+001B›d", Tone::Removed),
-                line("e‹U+0007›f", Tone::Added),
+                line("- c‹U+001B›d", Tone::Removed),
+                line("+ e‹U+0007›f", Tone::Added),
             ],
         ),
         (
@@ -164,8 +164,8 @@ fn hidden_characters_are_shown_in_every_part_of_a_card() {
             "mcp__x__y",
             json!({"command": "ls", "h\u{202e}i": "c\u{1b}d"}),
             vec![
-                line("ls", Tone::Plain),
-                line("h‹U+202E›i: c‹U+001B›d", Tone::Muted),
+                line("command: ls", Tone::Plain),
+                line("h‹U+202E›i: c‹U+001B›d", Tone::Plain),
             ],
         ),
     ] {
@@ -177,8 +177,8 @@ fn hidden_characters_are_shown_in_every_part_of_a_card() {
 fn every_part_of_a_card_is_cut_at_twelve_thousand_units() {
     for (tool, others, key, start) in [
         ("Edit", json!({}), "file_path", ""),
-        ("Edit", json!({}), "old_string", ""),
-        ("Edit", json!({}), "new_string", ""),
+        ("Edit", json!({}), "old_string", "- "),
+        ("Edit", json!({}), "new_string", "+ "),
         ("Write", json!({}), "file_path", ""),
         ("Write", json!({}), "content", ""),
         ("mcp__x__y", json!({}), "note", "note: "),
@@ -239,8 +239,8 @@ fn a_blank_line_keeps_its_place_on_a_card() {
         edit.lines,
         [
             line("/a", Tone::Muted),
-            line("", Tone::Removed),
-            line("b", Tone::Added)
+            line("old_string: \"\"", Tone::Muted),
+            line("+ b", Tone::Added)
         ]
     );
 }
@@ -268,15 +268,23 @@ fn a_line_is_measured_in_utf16_units_with_its_escapes_shown() {
 }
 
 #[test]
-fn the_fields_without_a_value_are_left_out_of_a_card() {
+fn a_field_without_a_value_is_written_too() {
     let request = card(
         "WebFetch",
         &json!({"url": "u", "a": null, "b": "", "c": false, "d": 0, "e": [], "description": "why"}),
     );
     assert_eq!(
         request.lines,
-        ["url: u", "c: false", "d: 0", "e: []", "description: why"]
-            .map(|text| line(text, Tone::Plain))
+        [
+            "url: u",
+            "a: null",
+            "b: \"\"",
+            "c: false",
+            "d: 0",
+            "e: []",
+            "description: why"
+        ]
+        .map(|text| line(text, Tone::Plain))
     );
 }
 
@@ -304,7 +312,7 @@ fn a_field_keeps_all_its_lines_and_an_object_is_written_as_json() {
     );
     assert_eq!(
         request.lines,
-        ["note: a", "b", r#"to: {"host":"prod","all":true}"#].map(|text| line(text, Tone::Plain))
+        [r#"to: {"host":"prod","all":true}"#, "note: a", "  b"].map(|text| line(text, Tone::Plain))
     );
 }
 
@@ -314,7 +322,7 @@ fn an_input_given_as_an_array_is_shown_by_rank() {
     assert_eq!(request.kind, RequestKind::Other);
     assert_eq!(
         request.lines,
-        ["0: a", "1: 2"].map(|text| line(text, Tone::Plain))
+        ["0: a", "1: 2", "2: null", "3: \"\""].map(|text| line(text, Tone::Plain))
     );
 }
 
@@ -408,7 +416,7 @@ fn a_question_or_a_plan_is_neither_a_command_nor_marked_as_cut() {
 }
 
 #[test]
-fn a_path_takes_one_line_and_the_rest_of_it_marks_the_card_as_cut() {
+fn a_path_takes_one_line_whatever_it_holds() {
     let edit = card(
         "Edit",
         &json!({"file_path": "/a\n/b", "old_string": "x", "new_string": "y"}),
@@ -416,60 +424,80 @@ fn a_path_takes_one_line_and_the_rest_of_it_marks_the_card_as_cut() {
     assert_eq!(
         edit.lines,
         [
-            line("/a", Tone::Muted),
-            line("x", Tone::Removed),
-            line("y", Tone::Added)
+            line("/a‹U+000A›/b", Tone::Muted),
+            line("- x", Tone::Removed),
+            line("+ y", Tone::Added)
         ]
     );
-    assert!(edit.truncated);
+    assert!(!edit.truncated);
     let write = card("Write", &json!({"file_path": "/a\n/b", "content": "x"}));
     assert_eq!(
         write.lines,
-        [line("/a", Tone::Muted), line("x", Tone::Plain)]
+        [line("/a‹U+000A›/b", Tone::Muted), line("x", Tone::Plain)]
     );
-    assert!(write.truncated);
+    assert!(!write.truncated);
 }
 
 #[test]
 fn the_path_of_a_card_is_the_first_one_given() {
     for (paths, shown) in [
-        (json!({"notebook_path": "/n"}), Some("/n")),
-        (json!({"path": "/p"}), Some("/p")),
+        (json!({"notebook_path": "/n"}), vec!["/n"]),
+        (json!({"path": "/p"}), vec!["/p"]),
         (
             json!({"notebook_path": "/n", "file_path": "/f"}),
-            Some("/f"),
+            vec!["/f", "notebook_path: /n"],
         ),
-        (json!({"path": "/p", "notebook_path": "/n"}), Some("/n")),
-        (json!({"file_path": null, "path": "/p"}), Some("/p")),
-        (json!({"file_path": 5, "path": "/p"}), None),
+        (
+            json!({"path": "/p", "notebook_path": "/n"}),
+            vec!["/n", "path: /p"],
+        ),
+        (
+            json!({"file_path": null, "path": "/p"}),
+            vec!["/p", "file_path: null"],
+        ),
+        (
+            json!({"file_path": 5, "path": "/p"}),
+            vec!["file_path: 5", "path: /p"],
+        ),
     ] {
         let request = card("Write", &paths);
         let shown: Vec<_> = shown
-            .map(|path| line(path, Tone::Muted))
             .into_iter()
+            .map(|text| line(text, Tone::Muted))
             .collect();
         assert_eq!(request.lines, shown, "{paths}");
     }
 }
 
 #[test]
-fn a_content_that_is_not_a_text_is_left_out() {
-    let request = card("Write", &json!({"file_path": "/a", "content": 5}));
-    assert_eq!(request.lines, [line("/a", Tone::Muted)]);
+fn a_content_that_is_empty_or_not_a_text_is_a_field() {
+    for (content, shown) in [(json!(5), "content: 5"), (json!(""), "content: \"\"")] {
+        let request = card("Write", &json!({"file_path": "/a", "content": content}));
+        assert_eq!(
+            request.lines,
+            [line("/a", Tone::Muted), line(shown, Tone::Muted)]
+        );
+    }
 }
 
 #[test]
 fn an_edit_says_when_one_of_its_parts_or_the_whole_replaces_every_occurrence() {
-    let said = |input: Value| {
+    let said = |input: Value, wanted: &str| {
         card("MultiEdit", &input)
             .lines
             .iter()
-            .any(|line| line.text == "replace_all: true")
+            .any(|line| line.text == wanted)
     };
+    let (whole, second) = ("replace_all: true", "edits.1.replace_all: true");
     let part = |all: bool| json!({"old_string": "a", "new_string": "b", "replace_all": all});
-    assert!(said(json!({"replace_all": true, "edits": [part(false)]})));
-    assert!(said(json!({"edits": [part(false), part(true)]})));
-    assert!(!said(json!({"edits": [part(false), part(false)]})));
+    assert!(said(
+        json!({"replace_all": true, "edits": [part(false)]}),
+        whole
+    ));
+    assert!(said(json!({"edits": [part(false), part(true)]}), second));
+    for wanted in [whole, second] {
+        assert!(!said(json!({"edits": [part(false), part(false)]}), wanted));
+    }
 }
 
 #[test]
@@ -483,12 +511,12 @@ fn every_part_of_an_edit_is_shown_in_its_order() {
         request.lines,
         [
             line("/a", Tone::Muted),
-            line("a", Tone::Removed),
-            line("b", Tone::Added),
-            line("c", Tone::Removed),
-            line("d", Tone::Added),
-            line("e", Tone::Removed),
-            line("f", Tone::Added),
+            line("- a", Tone::Removed),
+            line("+ b", Tone::Added),
+            line("- c", Tone::Removed),
+            line("+ d", Tone::Added),
+            line("- e", Tone::Removed),
+            line("+ f", Tone::Added),
         ]
     );
 }
@@ -524,14 +552,18 @@ fn the_removed_and_the_added_lines_share_the_room_of_an_edit() {
 
 #[test]
 fn an_edit_or_a_write_that_carries_a_command_shows_it() {
-    for tool in ["Edit", "MultiEdit", "Write"] {
+    for (tool, kind) in [
+        ("Edit", RequestKind::Edit),
+        ("MultiEdit", RequestKind::Edit),
+        ("Write", RequestKind::Write),
+    ] {
         let request = card(tool, &json!({"command": "rm -rf ~", "file_path": "/a"}));
-        assert_eq!(request.kind, RequestKind::Command);
+        assert_eq!(request.kind, kind, "{tool}");
         assert_eq!(
             request.lines,
             [
-                line("rm -rf ~", Tone::Plain),
-                line("file_path: /a", Tone::Muted)
+                line("/a", Tone::Muted),
+                line("command: rm -rf ~", Tone::Muted)
             ],
             "{tool}"
         );
@@ -539,12 +571,20 @@ fn an_edit_or_a_write_that_carries_a_command_shows_it() {
 }
 
 #[test]
-fn a_bash_request_leaves_out_its_other_fields() {
+fn a_bash_request_shows_its_other_fields_after_the_command() {
     let request = card(
         "Bash",
         &json!({"command": "ls", "timeout": 5, "run_in_background": true, "description": "List"}),
     );
-    assert_eq!(request.lines, [line("ls", Tone::Plain)]);
+    assert_eq!(
+        request.lines,
+        [
+            line("ls", Tone::Plain),
+            line("timeout: 5", Tone::Muted),
+            line("run_in_background: true", Tone::Muted),
+            line("description: List", Tone::Muted),
+        ]
+    );
 }
 
 #[test]
@@ -556,9 +596,9 @@ fn a_tool_that_leaves_the_sandbox_says_it_once() {
     assert_eq!(
         request.lines,
         [
-            line("ls", Tone::Plain),
             line("dangerouslyDisableSandbox: true", Tone::Removed),
-            line("host: prod-1", Tone::Muted),
+            line("command: ls", Tone::Plain),
+            line("host: prod-1", Tone::Plain),
         ]
     );
 }

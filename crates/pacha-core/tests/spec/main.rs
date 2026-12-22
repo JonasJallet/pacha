@@ -8,6 +8,8 @@ mod ids;
 mod js;
 mod named;
 mod reader;
+mod reader_card_attacks;
+mod reader_card_fields;
 mod reader_cards;
 mod reader_cut_events;
 mod reader_fields;

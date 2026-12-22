@@ -2,12 +2,22 @@ use crate::js;
 use crate::reader::{
     Line, Question, Request, RequestKind, Tone, inner, is_object_or_array, is_true, string,
 };
-use crate::text::{one_line, visible};
-use serde_json::{Map, Value};
+use crate::text::{one_line, truncate, visible, written_out};
+use serde_json::{Map, Value, json};
 
 const MAX_LINES: usize = 2000;
 const MAX_LINE: usize = 12_000;
 const MAX_LABEL: usize = 80;
+const MOST_FIELDS: usize = 1_000;
+const SHORT: usize = 240;
+const CUT_HERE: &str = " …";
+const BEFORE_CUT: usize = MAX_LINE - 2;
+const SANDBOX: &str = "dangerouslyDisableSandbox";
+const PATHS: [&str; 3] = ["file_path", "notebook_path", "path"];
+const HALVES: [(&str, &str, Tone); 2] = [
+    ("old_string", "- ", Tone::Removed),
+    ("new_string", "+ ", Tone::Added),
+];
 
 fn entries(data: &Value) -> Vec<(String, &Value)> {
     match data {
@@ -24,6 +34,105 @@ fn entries(data: &Value) -> Vec<(String, &Value)> {
     }
 }
 
+fn text_in<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
+    string(inner(Some(data), key)).filter(|text| !text.is_empty())
+}
+
+fn on_one_line(text: &str) -> String {
+    text.replace('\n', &written_out('\n'))
+}
+
+fn name_text(name: &str) -> String {
+    let rest = name.trim_start_matches(js::is_space);
+    let margin: String = name
+        .chars()
+        .take_while(|c| js::is_space(*c))
+        .map(written_out)
+        .collect();
+    format!("{margin}{}", on_one_line(rest))
+}
+
+fn value_text(value: &Value) -> String {
+    match value {
+        Value::String(text) if !text.is_empty() => text.clone(),
+        other => js::stringify(other),
+    }
+}
+
+struct Field {
+    text: String,
+    tone: Tone,
+}
+
+impl Field {
+    fn new(name: &str, value: &Value, tone: Tone) -> Field {
+        let name = name_text(name);
+        let value = value_text(value).replace('\n', "\n  ");
+        Field {
+            text: format!("{name}: {value}"),
+            tone,
+        }
+    }
+
+    fn is_short(&self) -> bool {
+        !self.text.contains('\n') && js::utf16_len(&visible(&self.text)) <= SHORT
+    }
+}
+
+fn named(data: &Value, prefix: &str, skip: &[&str], flag: Option<&str>, tone: Tone) -> Vec<Field> {
+    entries(data)
+        .into_iter()
+        .filter(|(key, value)| {
+            let quiet = flag == Some(key.as_str()) && **value == Value::Bool(false);
+            !quiet && !skip.contains(&key.as_str())
+        })
+        .map(|(key, value)| Field::new(&format!("{prefix}{key}"), value, tone))
+        .collect()
+}
+
+struct Half<'a> {
+    key: &'static str,
+    text: &'a str,
+    sign: &'static str,
+    tone: Tone,
+}
+
+fn halves_of(edit: &Value) -> Vec<Half<'_>> {
+    HALVES
+        .into_iter()
+        .filter_map(|(key, sign, tone)| {
+            text_in(edit, key).map(|text| Half {
+                key,
+                text,
+                sign,
+                tone,
+            })
+        })
+        .collect()
+}
+
+fn path_of(data: &Value) -> Option<(&'static str, &str)> {
+    let given = |key: &&str| inner(Some(data), key).is_some_and(|value| !value.is_null());
+    let key = PATHS.into_iter().find(given)?;
+    Some((key, text_in(data, key)?))
+}
+
+struct Share {
+    room: usize,
+    waiting: usize,
+}
+
+impl Share {
+    fn allowance(&mut self) -> usize {
+        self.waiting = self.waiting.saturating_sub(1);
+        self.room.saturating_sub(self.waiting).max(1).min(self.room)
+    }
+
+    fn spend(&mut self, lines: usize) {
+        self.room = self.room.saturating_sub(lines);
+    }
+}
+
 struct Lines {
     lines: Vec<Line>,
     cut: bool,
@@ -34,48 +143,104 @@ impl Lines {
         MAX_LINES.saturating_sub(self.lines.len())
     }
 
-    fn add(&mut self, value: Option<&Value>, tone: Tone, room: usize) -> usize {
-        match value {
-            Some(Value::String(text)) => self.add_text(text, tone, room),
-            _ => 0,
-        }
-    }
-
-    fn add_text(&mut self, text: &str, tone: Tone, room: usize) -> usize {
+    fn add_text(
+        &mut self,
+        text: &str,
+        sign: &str,
+        tone: Tone,
+        room: usize,
+        followed: bool,
+    ) -> usize {
+        let mut pieces = text.split('\n').peekable();
         let mut kept = 0;
-        for piece in text.split('\n') {
-            if kept == room {
-                self.cut = true;
-                break;
-            }
-            let shown = visible(piece);
-            let text = if js::utf16_len(&shown) > MAX_LINE {
-                self.cut = true;
-                js::head(&shown, MAX_LINE).to_owned()
-            } else {
-                shown
-            };
-            self.lines.push(Line { text, tone });
+        while kept < room
+            && let Some(piece) = pieces.next()
+        {
             kept += 1;
+            let shown = visible(&format!("{sign}{piece}"));
+            let goes_on = pieces.peek().is_some();
+            let stops = goes_on && kept == room;
+            let cut = stops || js::utf16_len(&shown) > MAX_LINE;
+            let text = if cut && (followed || (goes_on && !stops)) {
+                format!("{}{CUT_HERE}", js::head(&shown, BEFORE_CUT))
+            } else {
+                js::head(&shown, MAX_LINE).to_owned()
+            };
+            self.cut |= cut;
+            self.lines.push(Line { text, tone });
         }
+        self.cut |= pieces.peek().is_some();
         kept
     }
 
-    fn fill_text(&mut self, text: &str, tone: Tone) {
-        let room = self.room();
-        self.add_text(text, tone, room);
+    fn sorted(&mut self, fields: Vec<Field>) -> (Vec<Field>, Vec<Field>) {
+        let (mut short, mut long): (Vec<_>, Vec<_>) = fields.into_iter().partition(Field::is_short);
+        self.cut |= short.len() + long.len() > MOST_FIELDS;
+        short.truncate(MOST_FIELDS);
+        long.truncate(MOST_FIELDS.saturating_sub(short.len()));
+        (short, long)
     }
 
-    fn fields(&mut self, data: &Value, skip: &[&str], tone: Tone) {
-        for (key, value) in entries(data) {
-            if skip.contains(&key.as_str()) || value.is_null() || value.as_str() == Some("") {
-                continue;
-            }
-            let shown = match value {
-                Value::String(text) => format!("{key}: {text}"),
-                other => format!("{key}: {}", js::stringify(other)),
+    fn fields(&mut self, fields: &[Field], later: usize) {
+        let mut share = Share {
+            room: self.room(),
+            waiting: fields.len() + later,
+        };
+        for field in fields {
+            let room = share.allowance();
+            let followed = share.waiting > 0 || field.text.split('\n').count() > room;
+            let kept = self.add_text(&field.text, "", field.tone, room, followed);
+            share.spend(kept);
+        }
+    }
+
+    fn body(&mut self, text: &str, later: usize) {
+        let mut share = Share {
+            room: self.room(),
+            waiting: later + 1,
+        };
+        self.add_text(text, "", Tone::Plain, share.allowance(), later > 0);
+    }
+
+    fn halves(&mut self, halves: &[Half<'_>], later: usize) {
+        let room = self.room().saturating_sub(later);
+        let count = |tone| halves.iter().filter(|half| half.tone == tone).count();
+        let mut removed = Share {
+            room: room.div_ceil(2),
+            waiting: count(Tone::Removed),
+        };
+        let mut added = Share {
+            room: room / 2,
+            waiting: count(Tone::Added),
+        };
+        for (index, half) in halves.iter().enumerate() {
+            let share = if half.tone == Tone::Removed {
+                &mut removed
+            } else {
+                &mut added
             };
-            self.fill_text(&shown, tone);
+            let followed = later > 0 || index + 1 < halves.len();
+            let kept = self.add_text(half.text, half.sign, half.tone, share.allowance(), followed);
+            share.spend(kept);
+        }
+    }
+
+    fn sandbox(&mut self, data: &Value) {
+        let flag = inner(Some(data), SANDBOX).filter(|value| **value != Value::Bool(false));
+        let Some(value) = flag else {
+            return;
+        };
+        let said = visible(&format!("{SANDBOX}: {}", on_one_line(&value_text(value))));
+        self.cut |= js::utf16_len(&said) > SHORT;
+        self.lines.push(Line {
+            text: truncate(&said, SHORT),
+            tone: Tone::Removed,
+        });
+    }
+
+    fn path(&mut self, path: Option<(&str, &str)>, later: usize) {
+        if let Some((_, path)) = path {
+            self.add_text(&on_one_line(path), "", Tone::Muted, 1, later > 0);
         }
     }
 }
@@ -121,28 +286,63 @@ fn questions_of(data: &Value) -> Vec<Question> {
     }
 }
 
-fn describe_edit(lines: &mut Lines, data: &Value, path: Option<&Value>) {
-    lines.add(path, Tone::Muted, 1);
-    let edits: Vec<&Value> = match inner(Some(data), "edits") {
-        Some(Value::Array(items)) => items
-            .iter()
-            .filter(|edit| is_object_or_array(edit))
-            .collect(),
-        _ => vec![data],
-    };
-    let replaces = |edit: &Value| is_true(inner(Some(edit), "replace_all"));
-    if replaces(data) || edits.iter().any(|edit| replaces(edit)) {
-        lines.fill_text("replace_all: true", Tone::Muted);
+fn describe_command(card: &mut Lines, data: &Value, command: &str, flag: Option<&str>) {
+    let fields = named(data, "", &[SANDBOX, "command"], flag, Tone::Muted);
+    let (short, long) = card.sorted(fields);
+    card.body(command, short.len() + long.len());
+    card.fields(&short, long.len());
+    card.fields(&long, 0);
+}
+
+fn describe_edit(card: &mut Lines, data: &Value, flag: Option<&str>) {
+    let path = path_of(data);
+    let edits = inner(Some(data), "edits")
+        .and_then(Value::as_array)
+        .filter(|edits| !edits.is_empty());
+    let mut halves = halves_of(data);
+    let mut skip = vec![SANDBOX];
+    skip.extend(path.map(|(key, _)| key));
+    skip.extend(halves.iter().map(|half| half.key));
+    skip.extend(edits.map(|_| "edits"));
+    let mut fields = named(data, "", &skip, flag, Tone::Muted);
+    for (index, edit) in edits.into_iter().flatten().enumerate() {
+        let name = format!("edits.{index}");
+        if edit.as_object().is_some_and(|edit| !edit.is_empty()) {
+            let own = halves_of(edit);
+            let skip: Vec<&str> = own.iter().map(|half| half.key).collect();
+            fields.extend(named(edit, &format!("{name}."), &skip, flag, Tone::Muted));
+            halves.extend(own);
+        } else {
+            fields.push(Field::new(&name, edit, Tone::Muted));
+        }
     }
-    let room = lines.room();
-    let mut removed_left = room.div_ceil(2);
-    let mut added_left = room.saturating_sub(removed_left);
-    for edit in edits {
-        let removed = lines.add(inner(Some(edit), "old_string"), Tone::Removed, removed_left);
-        removed_left = removed_left.saturating_sub(removed);
-        let added = lines.add(inner(Some(edit), "new_string"), Tone::Added, added_left);
-        added_left = added_left.saturating_sub(added);
+    let (short, long) = card.sorted(fields);
+    card.path(path, short.len() + halves.len() + long.len());
+    card.fields(&short, halves.len() + long.len());
+    card.halves(&halves, long.len());
+    card.fields(&long, 0);
+}
+
+fn describe_write(card: &mut Lines, data: &Value, flag: Option<&str>) {
+    let path = path_of(data);
+    let content = text_in(data, "content");
+    let mut skip = vec![SANDBOX];
+    skip.extend(path.map(|(key, _)| key));
+    skip.extend(content.map(|_| "content"));
+    let (short, long) = card.sorted(named(data, "", &skip, flag, Tone::Muted));
+    let body = usize::from(content.is_some());
+    card.path(path, short.len() + body + long.len());
+    card.fields(&short, body + long.len());
+    if let Some(content) = content {
+        card.body(content, long.len());
     }
+    card.fields(&long, 0);
+}
+
+fn describe_other(card: &mut Lines, data: &Value, flag: Option<&str>) {
+    let (short, long) = card.sorted(named(data, "", &[SANDBOX], flag, Tone::Plain));
+    card.fields(&short, long.len());
+    card.fields(&long, 0);
 }
 
 pub(crate) fn describe_request(
@@ -150,10 +350,15 @@ pub(crate) fn describe_request(
     input: Option<&Value>,
     clipped: bool,
 ) -> Request {
-    let empty = Value::Object(Map::new());
+    let made = match input {
+        Some(value) if !value.is_null() && !is_object_or_array(value) => {
+            json!({"tool_input": value})
+        }
+        _ => Value::Object(Map::new()),
+    };
     let data = input
         .filter(|value| is_object_or_array(value))
-        .unwrap_or(&empty);
+        .unwrap_or(&made);
     let bare = |kind, questions| Request {
         kind,
         lines: Vec::new(),
@@ -165,42 +370,34 @@ pub(crate) fn describe_request(
         Some("ExitPlanMode") => return bare(RequestKind::Plan, Vec::new()),
         _ => {}
     }
-    let mut lines = Lines {
+    let mut card = Lines {
         lines: Vec::new(),
         cut: clipped,
     };
-    let path = ["file_path", "notebook_path", "path"]
-        .into_iter()
-        .find_map(|key| inner(Some(data), key).filter(|value| !value.is_null()));
-    let kind = if let Some(command) = string(inner(Some(data), "command")) {
-        lines.fill_text(command, Tone::Plain);
-        if is_true(inner(Some(data), "dangerouslyDisableSandbox")) {
-            lines.fill_text("dangerouslyDisableSandbox: true", Tone::Removed);
-        }
-        if tool != Some("Bash") {
-            lines.fields(
-                data,
-                &["command", "description", "dangerouslyDisableSandbox"],
-                Tone::Muted,
-            );
-        }
+    card.sandbox(data);
+    let flag = match tool {
+        Some("Bash") => Some("run_in_background"),
+        Some("Edit" | "MultiEdit") => Some("replace_all"),
+        _ => None,
+    };
+    let command = text_in(data, "command").filter(|_| tool == Some("Bash"));
+    let kind = if let Some(command) = command {
+        describe_command(&mut card, data, command, flag);
         RequestKind::Command
     } else if matches!(tool, Some("Edit" | "MultiEdit")) {
-        describe_edit(&mut lines, data, path);
+        describe_edit(&mut card, data, flag);
         RequestKind::Edit
     } else if tool == Some("Write") {
-        lines.add(path, Tone::Muted, 1);
-        let room = lines.room();
-        lines.add(inner(Some(data), "content"), Tone::Plain, room);
+        describe_write(&mut card, data, flag);
         RequestKind::Write
     } else {
-        lines.fields(data, &[], Tone::Plain);
+        describe_other(&mut card, data, flag);
         RequestKind::Other
     };
     Request {
         kind,
-        lines: lines.lines,
+        lines: card.lines,
         questions: Vec::new(),
-        truncated: lines.cut,
+        truncated: card.cut,
     }
 }
