@@ -33,7 +33,7 @@ fn valid_nickname(value: &str) -> Option<String> {
 
 #[expect(
     clippy::float_cmp,
-    reason = "the version is a JSON number compared with ===, as conductor.js does"
+    reason = "the version is a JSON number compared by exact equality"
 )]
 fn saved_names(saved: &Value) -> Option<&Map<String, Value>> {
     if saved.get("version")?.as_f64()? != f64::from(NAMES_VERSION) {
@@ -71,10 +71,7 @@ pub(super) fn names_pruned(saved: &Value, kept: usize) -> bool {
 }
 
 impl<H: Host> Conductor<H> {
-    #[expect(
-        clippy::float_cmp,
-        reason = "seenAt is compared with !==, as conductor.js does"
-    )]
+    #[expect(clippy::float_cmp, reason = "seenAt is compared by exact inequality")]
     pub(super) fn touch_names(&mut self, ids: &[String], changed: bool, now: Millis) {
         self.names_touched_at = now;
         let seen = js::exact_f64(now.0);

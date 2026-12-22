@@ -1,6 +1,3 @@
-[graph]
-exclude = ["pacha-oracle"]
-
 [advisories]
 version = 2
 yanked = "deny"

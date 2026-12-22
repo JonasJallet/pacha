@@ -31,7 +31,7 @@ impl Clock {
 
     #[expect(
         clippy::expect_used,
-        reason = "ringing with no alarm armed is a broken test, as with the fake clock of scheduler.test.js"
+        reason = "ringing with no alarm armed is a broken test"
     )]
     fn ring(&mut self, act: impl FnMut(&mut Clock, &Timer)) {
         let (at, _) = self.deadlines.armed().expect("an armed alarm");

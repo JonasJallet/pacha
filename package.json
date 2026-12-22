@@ -1,6 +1,0 @@
-{
-  "name": "pacha",
-  "private": true,
-  "description": "A desktop cat that watches over your Claude Code sessions.",
-  "type": "module"
-}

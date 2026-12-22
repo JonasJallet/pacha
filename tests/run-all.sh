@@ -8,19 +8,12 @@ step() {
     shift
     "$@" || failed=$((failed + 1))
 }
-step "Core under gjs" gjs -m "$root/tests/core/run.js"
-if command -v node >/dev/null; then
-    step "Core under node" node "$root/tests/core/run.js"
-else
-    echo
-    echo "══ Core under node: node is missing, series skipped"
-fi
 if [[ ! -x ${CARGO:-$HOME/.cargo/bin/cargo} ]]; then
     echo
     echo "══ Program: cargo is missing, series skipped"
     exit $(( failed > 0 ))
 fi
-step "Workspace: program, Rust core and its oracle against the JavaScript core" "$root/tools/cargo-capped.sh" test
+step "Workspace: program and Rust core" "$root/tools/cargo-capped.sh" test
 step "Program: build" "$root/tools/cargo-capped.sh" build -p pacha
 step "Program: commands (fake home folder)" "$root/tests/native/test.sh"
 step ".deb package (unpacked, not installed)" "$root/tests/package/test.sh"

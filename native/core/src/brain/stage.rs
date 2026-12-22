@@ -23,7 +23,7 @@ fn read_like_json(point: Option<Point>) -> (Option<f64>, f64) {
 
 #[expect(
     clippy::float_cmp,
-    reason = "the director's deadline is compared as host.js compares it, with ==="
+    reason = "the director's deadline is compared by exact float equality"
 )]
 fn same_due(next: Option<f64>, due: Option<f64>) -> bool {
     match (next, due) {

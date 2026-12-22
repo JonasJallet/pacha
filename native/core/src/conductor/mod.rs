@@ -51,7 +51,7 @@ enum Origin {
 
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "each flag is one of the state fields of conductor.js"
+    reason = "each flag is an independent field of the conductor state"
 )]
 pub(crate) struct Conductor<H: Host> {
     host: H,
