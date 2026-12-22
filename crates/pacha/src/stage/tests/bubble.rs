@@ -1,5 +1,6 @@
 use eframe::egui;
 use pacha_core::brain::Action;
+use pacha_core::reader::{Hook, parse_hook};
 use pacha_puppet::texts::Texts;
 use serde_json::json;
 
@@ -452,4 +453,83 @@ fn the_fade_of_a_closed_card_goes_once_its_end_is_reached() {
     assert!(more_below(160.0, 60.0, 48.0));
     assert!(!more_below(160.0, 112.0, 48.0));
     assert!(!more_below(48.0, 0.0, 48.0));
+}
+
+fn read_on_screen(galley: &egui::Galley) -> String {
+    let mut read = String::new();
+    for row in &galley.rows {
+        let inked: Vec<_> = row
+            .glyphs
+            .iter()
+            .filter(|glyph| glyph.advance_width > 0.0)
+            .collect();
+        assert!(
+            inked.is_sorted_by(|left, right| left.pos.x < right.pos.x),
+            "glyphs are listed from left to right"
+        );
+        read.extend(inked.iter().map(|glyph| glyph.chr));
+    }
+    read
+}
+
+#[test]
+fn egui_draws_a_command_reversed_after_a_letter_written_from_right_to_left() {
+    let ctx = egui::Context::default();
+    for (letter, expected) in [
+        ('\u{61c}', "cat note.txt # x hs ;'' :"),
+        ('\u{5d0}', "cat note.txt # x hs ;'\u{5d0}' :"),
+    ] {
+        let mut read = String::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let galley = ui.ctx().fonts_mut(|fonts| {
+                fonts.layout_no_wrap(
+                    format!(": '{letter}'; sh x # txt.eton tac"),
+                    egui::FontId::monospace(13.0),
+                    egui::Color32::BLACK,
+                )
+            });
+            read = read_on_screen(&galley);
+        });
+        output.textures_delta.clear();
+        assert_eq!(read, expected, "U+{:04x}", u32::from(letter));
+    }
+}
+
+#[test]
+fn a_card_reads_in_order_after_a_letter_written_from_right_to_left() {
+    let texts = Texts::new("fr");
+    for (letter, escape) in [
+        ('\u{61c}', r"\u061c"),
+        ('\u{5d0}', r"\u05d0"),
+        ('\u{627}', r"\u0627"),
+        ('\u{10d00}', r"\u10d00"),
+    ] {
+        let event = json!({"session_id": "s1", "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+            "tool_input": {"command": format!(": '{letter}'; sh x # txt.eton tac")}});
+        let Some(Hook::Event(event)) = parse_hook(&event.to_string()) else {
+            panic!("an event");
+        };
+        let request = event.request.expect("a request");
+        let data =
+            json!({"decision": {"requestId": "r1", "kind": "command", "lines": request.lines}});
+        let mut bubble = decision_bubble(0, false);
+        bubble.decision = decision(&data);
+        let (_, shapes, _) =
+            shapes_of(|ui, icons| speech(ui, &bubble, 150.0, &texts, icons).controls);
+        let card = shapes
+            .iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(text) if text.galley.text().contains("sh x") => {
+                    Some(&text.galley)
+                }
+                _ => None,
+            })
+            .expect("the text of the card");
+        assert_eq!(
+            read_on_screen(card),
+            format!(": '{escape}'; sh x # txt.eton tac"),
+            "U+{:04x}",
+            u32::from(letter)
+        );
+    }
 }
