@@ -1,5 +1,5 @@
 use crate::brain::{RUN_CAT, START, Scene, fresh};
-use crate::conductor::{A, B, SETTINGS};
+use crate::conductor::{A, B, SETTINGS, deliver};
 use pacha_core::brain::{Action, Input};
 use pacha_core::js::{self, JSON_DEPTH};
 use pacha_core::memory::Memory;
@@ -53,6 +53,13 @@ fn registry_record(depth: usize) -> String {
     )
 }
 
+fn personal_language(depth: usize) -> String {
+    format!(
+        r#"{{"phrases": {{"polite": {{"ask.other": ["Deep ask?", {}]}}}}}}"#,
+        nested(depth - 4)
+    )
+}
+
 fn with_deep_key(object: &str) -> String {
     let rest = object.trim_start().strip_prefix('{').unwrap_or_default();
     format!("{{\"deep\":{},{rest}", nested(JSON_DEPTH - 1))
@@ -68,7 +75,19 @@ fn deep_world() -> Memory {
         Millis(0),
     );
     world.put(&RUN_CAT.user_settings, &with_deep_key(r#"{"height": 140}"#));
-    world.put(&RUN_CAT.prefs, &with_deep_key(r#"{"quiet": false}"#));
+    world.put(
+        &RUN_CAT.prefs,
+        &with_deep_key(r#"{"quiet": false, "language": "fr"}"#),
+    );
+    world.put(
+        &format!("{}/language-fr.json", RUN_CAT.config),
+        &personal_language(JSON_DEPTH),
+    );
+    let status = json!({"session_id": A, "context_window": {"used_percentage": 42}});
+    world.put(
+        &format!("{}/{A}.json", RUN_CAT.status),
+        &with_deep_key(&status.to_string()),
+    );
     let names = json!({"version": 1, "names": {A: {"name": NICKNAME, "seenAt": START.0 - 1000}}});
     world.put(&RUN_CAT.names, &with_deep_key(&names.to_string()));
     let saved = json!({"version": 1, "sessions": [{
@@ -89,6 +108,24 @@ fn deep_world() -> Memory {
         }),
     );
     world
+}
+
+fn live_run(scene: &mut Scene) {
+    scene.advance(12_000);
+    scene.drop_event("1.json", &permission_request(JSON_DEPTH));
+    scene.advance(10_000);
+    scene.drop_event("2.json", &question_request(JSON_DEPTH));
+    scene.advance(10_000);
+    scene.send(Input::Action(Action::Sound { value: false }));
+    scene.send(Input::Action(Action::MenuOpened));
+    scene.advance(10_000);
+    let reloaded = with_deep_key(r#"{"height": 150}"#);
+    scene
+        .brain
+        .host_mut()
+        .drop_file(&RUN_CAT.config, "settings.json", &reloaded);
+    deliver(&mut scene.brain);
+    scene.advance(10_000);
 }
 
 fn shows_bubble(scene: &Scene, wanted: impl Fn(&Value) -> bool) -> bool {
@@ -151,53 +188,83 @@ fn a_permission_request_as_deep_as_the_bound_is_read_and_described_whole() {
     });
 }
 
+fn assert_requests_described(scene: &Scene) {
+    let described = shows_bubble(scene, |bubble| {
+        let lines = bubble.pointer("/decision/lines").and_then(Value::as_array);
+        lines.is_some_and(|lines| {
+            lines.iter().any(|line| {
+                line["text"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with("payload: [["))
+            })
+        })
+    });
+    assert!(described, "{:?}", scene.methods());
+    let asked = shows_bubble(scene, |bubble| {
+        bubble.pointer("/decision/choices") == Some(&json!(["Yes deep", "No"]))
+            && bubble["lines"]
+                .as_array()
+                .is_some_and(|lines| lines.iter().any(|line| line == "Deep?"))
+    });
+    assert!(asked, "{:?}", scene.bubbles());
+    let worded = shows_bubble(scene, |bubble| {
+        bubble["lines"]
+            .as_array()
+            .is_some_and(|lines| lines.iter().any(|line| line == "Deep ask?"))
+    });
+    assert!(worded, "{:?}", scene.bubbles());
+}
+
+fn assert_settings_read_and_reloaded(scene: &Scene) {
+    let height =
+        |settings: Option<&Value>| settings.and_then(|settings| settings["height"].as_f64());
+    assert_eq!(
+        height(
+            scene
+                .calls("create")
+                .first()
+                .map(|create| &create["settings"])
+        ),
+        Some(140.0)
+    );
+    assert_eq!(height(scene.last("applySettings")), Some(150.0));
+    let settings = scene.brain.settings();
+    assert!(
+        settings
+            .and_then(|settings| settings.get("deep"))
+            .is_some_and(Value::is_array)
+    );
+    assert_eq!(
+        settings
+            .and_then(|settings| settings.get("height"))
+            .and_then(Value::as_f64),
+        Some(150.0)
+    );
+}
+
+fn assert_files_read(scene: &Scene) {
+    let deep_key = format!("\"deep\":{}", nested(JSON_DEPTH - 1));
+    let prefs = scene.world().text(&RUN_CAT.prefs).unwrap_or_default();
+    assert!(prefs.contains(&deep_key), "{}", prefs.len());
+    assert!(prefs.contains("\"sound\":false"));
+    let line = |id: &str, key: &str| session_line(scene, id).map(|line| line[key].clone());
+    assert_eq!(line(A, "nickname"), Some(json!(NICKNAME)));
+    assert_eq!(line(B, "name"), Some(json!("garden")));
+    assert_eq!(line(A, "contextPct"), Some(json!(42)));
+    let snapshot = scene.world().text(&RUN_CAT.snapshot).unwrap_or_default();
+    assert!(snapshot.contains(B) && !snapshot.contains("\"deep\""));
+    assert!(snapshot.contains(r#""procStart":"1000""#), "{snapshot}");
+}
+
 #[test]
 fn a_brain_fed_files_and_an_event_as_deep_as_the_bound_runs_on_a_small_stack() {
     on_small_stack(|| {
         let mut scene = Scene::start(deep_world());
-        scene.advance(12_000);
-        scene.drop_event("1.json", &permission_request(JSON_DEPTH));
-        scene.advance(10_000);
-        scene.drop_event("2.json", &question_request(JSON_DEPTH));
-        scene.advance(10_000);
-        scene.send(Input::Action(Action::Sound { value: false }));
-        scene.advance(10_000);
+        live_run(&mut scene);
         assert_eq!(scene.calls("create").len(), 1);
-        let described = shows_bubble(&scene, |bubble| {
-            bubble["decision"]["lines"].as_array().is_some_and(|lines| {
-                lines.iter().any(|line| {
-                    line["text"]
-                        .as_str()
-                        .is_some_and(|text| text.starts_with("payload: [["))
-                })
-            })
-        });
-        assert!(described, "{:?}", scene.methods());
-        let asked = shows_bubble(&scene, |bubble| {
-            bubble["decision"]["choices"] == json!(["Yes deep", "No"])
-                && bubble["lines"]
-                    .as_array()
-                    .is_some_and(|lines| lines.iter().any(|line| line == "Deep?"))
-        });
-        assert!(asked, "{:?}", scene.bubbles());
-        let settings = scene.brain.settings().unwrap();
-        assert!(settings.get("deep").is_some_and(Value::is_array));
-        assert_eq!(settings.get("height").and_then(Value::as_f64), Some(140.0));
-        let deep_key = format!("\"deep\":{}", nested(JSON_DEPTH - 1));
-        let prefs = scene.world().text(&RUN_CAT.prefs).unwrap_or_default();
-        assert!(prefs.contains(&deep_key), "{}", prefs.len());
-        assert!(prefs.contains("\"sound\":false"));
-        assert_eq!(
-            session_line(&scene, A).map(|line| &line["nickname"]),
-            Some(&json!(NICKNAME))
-        );
-        assert_eq!(
-            session_line(&scene, B).map(|line| &line["name"]),
-            Some(&json!("garden"))
-        );
-        let snapshot = scene.world().text(&RUN_CAT.snapshot).unwrap_or_default();
-        assert!(snapshot.contains(B) && !snapshot.contains("\"deep\""));
-        assert!(snapshot.contains(r#""procStart":"1000""#), "{snapshot}");
+        assert_requests_described(&scene);
+        assert_settings_read_and_reloaded(&scene);
+        assert_files_read(&scene);
         let probe = scene.probe();
         assert_eq!(probe["errors"], 0, "{:?}", scene.world().logs());
         scene.stop();
