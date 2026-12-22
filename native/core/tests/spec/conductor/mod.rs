@@ -8,6 +8,7 @@ mod language;
 mod life;
 mod names;
 mod order;
+mod paths;
 mod prefs;
 mod start;
 mod window;
