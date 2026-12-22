@@ -1,15 +1,16 @@
 use super::commands::send;
 use super::hookup::unhooked;
-use super::names::{names_text, with_a};
+use super::names::{DAY, names_text, rename, with_a};
 use super::window::drop_event;
 use super::{
-    A, B, PATHS, act, advance, boot, boot_first, deliver, health, hook, kinds, logged, outputs,
-    running, session_of, world_without_registry,
+    A, B, PATHS, act, advance, boot, boot_first, health, hook, kinds, logged, outputs, running,
+    session_of, world_without_registry,
 };
 use pacha_core::brain::{Action, Brain, Input, Output};
 use pacha_core::director::{Animation, CatCommand, Gesture};
 use pacha_core::host::Level;
 use pacha_core::memory::{Memory, T0};
+use pacha_core::time::Millis;
 use serde_json::json;
 
 fn finished_turn() -> Brain<Memory> {
@@ -57,7 +58,7 @@ fn without_a_registry_folder_the_sessions_it_remembers_are_kept() {
 
 #[test]
 fn a_nickname_too_old_is_also_dropped_from_names_json() {
-    let old = names_text(&[(B, "Boutique", T0.0 - 31 * 24 * 3600 * 1000)]);
+    let old = names_text(&[(B, "Boutique", T0.0 - 31 * DAY)]);
     let mut brain = boot(|world| world.put(&PATHS.names, &old));
     assert_eq!(
         brain.host().text(&PATHS.names),
@@ -104,13 +105,7 @@ fn a_session_without_a_proper_identifier_cannot_be_renamed() {
     let mut brain = boot(|_| {});
     drop_event(&mut brain, "1.json", &hook("short", "Stop", json!({})));
     advance(&mut brain, 2000);
-    act(
-        &mut brain,
-        Action::Rename {
-            session_id: "short".to_owned(),
-            name: "Boutique".to_owned(),
-        },
-    );
+    rename(&mut brain, "short", "Boutique");
     let seen = outputs(&mut brain);
     assert_eq!(
         session_of(&seen, "short").map(|line| line.name.as_str()),
@@ -172,10 +167,17 @@ fn answered_later_the_hookup_question_goes_away() {
 #[test]
 fn a_command_it_does_not_know_does_nothing() {
     let mut brain = boot(|_| {});
+    advance(&mut brain, 20_000);
+    outputs(&mut brain);
     send(&mut brain, 1, "frobnicate", None);
-    advance(&mut brain, 2000);
     let seen = outputs(&mut brain);
-    assert_eq!(kinds(&seen), Vec::<&str>::new());
+    assert!(matches!(seen.as_slice(), [Output::View(_)]), "{seen:?}");
+    assert_eq!(
+        brain.next_deadline(),
+        Some(brain.host().time() + Millis(2000))
+    );
+    let (_, errors, last_error) = running(&brain);
+    assert_eq!(errors, 0, "{last_error:?}");
     assert!(
         !brain
             .host()
@@ -193,7 +195,6 @@ fn under_the_pointer_the_awake_cat_tilts_its_head() {
         &hook(A, "UserPromptSubmit", json!({"prompt": "x"})),
     );
     advance(&mut brain, 5000);
-    deliver(&mut brain);
     outputs(&mut brain);
     let now = brain.host().time();
     brain.handle(Input::Gesture(Gesture::Hover), now);

@@ -4,7 +4,7 @@ use pacha_core::memory::{Memory, T0};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
 
-const DAY: i64 = 24 * 3600 * 1000;
+pub(super) const DAY: i64 = 24 * 3600 * 1000;
 const HOUR: i64 = 3600 * 1000;
 
 pub(super) fn with_a(world: &mut Memory) {
@@ -14,7 +14,7 @@ pub(super) fn with_a(world: &mut Memory) {
     );
 }
 
-fn rename(brain: &mut Brain<Memory>, session_id: &str, name: &str) {
+pub(super) fn rename(brain: &mut Brain<Memory>, session_id: &str, name: &str) {
     act(
         brain,
         Action::Rename {
