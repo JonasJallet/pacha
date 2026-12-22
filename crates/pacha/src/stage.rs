@@ -5321,6 +5321,9 @@ fn settings(
 mod live;
 
 #[cfg(test)]
+mod obeys;
+
+#[cfg(test)]
 mod tests {
     use super::{
         BELOW, Bubble, CARD_CLOSED, CARD_OPEN, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP,
