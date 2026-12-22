@@ -143,24 +143,26 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 ```bash
 tests/run-all.sh                  # everything, lightest first (--no-shell to stop before the test Shell), fails without cargo
 
-tools/cargo-capped.sh test        # the whole workspace (1,048 tests): the program, then pacha-core (below);
+tools/cargo-capped.sh test        # the whole workspace (1,288 tests): the program, then pacha-core (below);
                                   #   only the program: test -p pacha -p pacha-desk -p pacha-lib.
-                                  #   The program (295): `pacha` (143: window, bubble, settings, screens, floor, font, veil, voice, yarn,
-                                  #   board and nicknames 135, the hook 7, the numbers 1), `pacha-desk` (88: desk 16, host 8,
+                                  #   The program (299): `pacha` (147: window, bubble, settings, screens, floor, font, veil, voice, yarn,
+                                  #   board and nicknames 138, the hook 8, the numbers 1), `pacha-desk` (88: desk 16, host 8,
                                   #   loop 9, answers and reading of requests 11, startup 10, installer and hookup 34) and
-                                  #   `pacha-lib` (64: puppet 38, languages and flags 9, coats 6, sounds 11)
+                                  #   `pacha-lib` (64: puppet, ball and icons 38, languages and flags 9, coats 6, sounds 11)
 tools/cargo-capped.sh test -p pacha-core
-                                  # the brain (692: 31 in the library, 661 in `tests/spec`): text, settings and
-                                  #   reader (99, 82 of them ported from the JavaScript core of 0.9), JavaScript's rules it follows, the
-                                  #   clock and the random source (28, 3 of them own: the cut characters, the whole-number
-                                  #   bound and the float conversion of `js::exact_f64`), the engine (239: 195 ported from the
-                                  #   JavaScript core, 44 of its own, 31 of them pinning paths no test covered), the ball of
-                                  #   yarn (8, all ported), the director (137: 120 ported from the JavaScript core, 17 of its own),
-                                  #   the Host port and the in-memory host (14), the conductor (131: 82 ported from the
-                                  #   JavaScript conductor's tests, 10 from its scheduler's, 20 from the language files, 19 of its
-                                  #   own), the brain (33: 24 scenes taken from the former native/lib/tests/brain.rs, 6 of
-                                  #   its own, 3 on the window's typed settings) and the JSON depth bound (3, in a 512 KiB
-                                  #   thread)
+                                  # the brain (989: 32 in the library, 957 in `tests/spec`), many of them ported from the
+                                  #   JavaScript core of 0.9:
+                                  #   - 99: reading what Claude Code leaves, the settings, the text shown
+                                  #   - 28: the rules kept from JavaScript, the clock, the random draws
+                                  #   - 253: sessions, bubbles, requests and quota (the engine)
+                                  #   - 22: how the ball of yarn rolls
+                                  #   - 375: how the cat moves and plays (the director)
+                                  #   - 162: start, rereading the disk, settings and failures (the conductor)
+                                  #   - 33: the whole brain, from what the window sends to what it gets back
+                                  #   - 14: the `Host` port and the in-memory host
+                                  #   - 3: deeply nested JSON, in a 512 KiB thread
+                                  #   About 230 of the director's and the conductor's (the `*_paths` and `*_guards`
+                                  #   files) pin single lines: most were written because changing one failed no test
 tests/native/test.sh              # its commands, without a screen, in a fake home folder (62)
 tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed, and the licences it carries (34)
 tools/check-targets.sh            # type check for Windows and macOS
@@ -199,7 +201,6 @@ Coming from 0.9, a user can notice that:
 - “Seen”, “All seen”, `pacha seen`, and a permission bubble without a card that closes hand the question back to Claude Code at once. 0.9 kept the hook waiting, up to 590 s.
 - On a card, a click on “Seen” begun in the first half second is ignored. 0.9 took it.
 - A game started while the cat lands begins when the landing ends. In 0.9 the ball of yarn froze, and the laser ran during the landing then stopped.
-- A decision for another session than the one on the card brings that card back afterwards, where 0.9 dropped it. The window's buttons only answer the card on screen.
 
 In the files and logs:
 
