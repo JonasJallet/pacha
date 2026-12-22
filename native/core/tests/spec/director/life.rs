@@ -38,7 +38,7 @@ pub(super) fn new_director(settings: DirectorSettings, seed: u32) -> Director {
     Director::new(settings, seed, false)
 }
 
-fn cue(id: u64, kind: CueKind, mood: CueMood) -> Cue {
+pub(super) fn cue(id: u64, kind: CueKind, mood: CueMood) -> Cue {
     Cue { id, kind, mood }
 }
 

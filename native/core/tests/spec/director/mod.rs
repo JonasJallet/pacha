@@ -1,3 +1,5 @@
+mod attitude_paths;
+mod carry_paths;
 mod laser;
 mod life;
 mod numbers;
