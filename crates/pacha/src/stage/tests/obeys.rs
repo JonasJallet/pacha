@@ -1,3 +1,4 @@
+use eframe::egui;
 use pacha_core::brain::Output;
 use pacha_core::director::{Animation, CatCommand, Ease, Side, Sound};
 use pacha_puppet::anim::Player;
@@ -10,6 +11,7 @@ use super::live::{
 use crate::floor::Home;
 use crate::stage::motion::Motion;
 use crate::stage::window::Look;
+use crate::yarn::BallView;
 
 const LOST: [f64; 3] = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
 const ROLL: [[f64; 3]; 3] = [[0.0, 10.0, 0.0], [100.0, 20.0, 30.0], [200.0, 30.0, 60.0]];
@@ -202,6 +204,8 @@ fn an_accepted_game_starts_and_a_refused_one_is_forgotten() {
     live.order(CatCommand::Playing, 1.0);
     assert!(live.stage.game.is_some() && live.stage.offered.is_none());
     assert!(!live.stage.menu);
+    let veil = live.stage.veil.as_ref().map(|veil| veil.size);
+    assert_eq!(veil, Some((1920.0, 1080.0)), "playing: the whole strip");
     assert_eq!(untimed(live.notes()), ["game: started"]);
     live.stage.offered = Some(live.laser((400.0, 0.0)));
     live.stage.step(&live.ctx);
@@ -214,7 +218,16 @@ fn an_accepted_game_starts_and_a_refused_one_is_forgotten() {
     live.rest();
     live.stage.yarn_offered = Some(live.wool((400.0, 0.0)));
     live.stage.menu = true;
+    live.stage.ball_angle = 2.0;
+    live.stage.ball_mark = Some(3.0);
+    live.stage.ball_view = Some(BallView {
+        window: egui::pos2(100.0, 200.0),
+        offset: egui::vec2(3.0, 4.0),
+    });
     live.order(CatCommand::YarnPlaying, 1.0);
+    assert_eq!(live.stage.ball_angle, 0.0, "yarnPlaying: a ball at rest");
+    assert_eq!(live.stage.ball_mark, None, "yarnPlaying: a ball at rest");
+    assert_eq!(live.stage.ball_view, None, "yarnPlaying: a ball at rest");
     assert!(live.stage.yarn.is_some() && live.stage.yarn_offered.is_none());
     assert!(!live.stage.menu);
     assert_eq!(live.notes(), ["yarn: started"]);
@@ -232,8 +245,22 @@ fn the_end_of_a_run_remembers_the_new_place() {
     let mut live = Live::new();
     live.play((400.0, 0.0));
     live.order(run(900.0, 0.0, 0.0), 1.0);
+    let right = Some(Side::Right);
+    live.order(CatCommand::Wall { side: right }, 1.0);
+    live.stage.offered = Some(live.laser((400.0, 0.0)));
+    let game = live.stage.game.as_mut().unwrap();
+    game.dot = Some(egui::pos2(100.0, 200.0));
+    assert!(game.wall.is_some() && game.tilt.is_some());
     live.notes();
     live.order(played(700.0), 1.0);
+    let game = live.stage.game.as_ref().unwrap();
+    assert_eq!(game.wall, None, "played: off the wall");
+    assert_eq!(game.tilt, None, "played: on its feet");
+    assert_eq!(game.dot, None, "played: no dot left");
+    assert!(live.stage.offered.is_none(), "played: nothing offered");
+    let size = live.stage.look.window(&live.stage.model);
+    let veil = live.stage.veil.as_ref().map(|veil| veil.size);
+    assert_eq!(veil, Some((size.x, size.y)), "played: the small window");
     assert_eq!(live.stage.home, Some(live.home_at(900.0)));
     assert_eq!(live.saved_home(), Some(live.home_at(900.0)));
     assert!(live.stage.game.as_ref().is_some_and(|game| game.over));
@@ -366,7 +393,29 @@ fn told(command: &CatCommand, scene: Scene) -> &'static [&'static str] {
     }
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
+fn the_clicks_follow_the_cat_of_a_yarn_game_at_once() {
+    let pose = sit(0.2, Ease::Inout);
+    let turn = CatCommand::Face { right: true };
+    for yarn in [true, false] {
+        for command in [&pose, &turn] {
+            let mut live = Live::new();
+            if yarn {
+                live.spin((400.0, 0.0));
+            } else {
+                live.play((400.0, 0.0));
+            }
+            live.stage.shape_at = 5.0;
+            live.order(command.clone(), 6.0);
+            let wanted = if yarn { f64::NEG_INFINITY } else { 5.0 };
+            assert_eq!(live.stage.shape_at, wanted, "{command:?}, yarn {yarn}");
+        }
+    }
+}
+
 fn commands_act_beside_their_trace(live: &mut Live) {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    the_clicks_follow_the_cat_of_a_yarn_game_at_once();
     live.play((400.0, 0.0));
     for right in [true, false] {
         let command = CatCommand::Face { right };
