@@ -20,14 +20,11 @@ pub(crate) fn face(bytes: &[u8], index: u32) -> Option<u32> {
     (index == 0).then_some(0)
 }
 
-#[cfg(unix)]
 fn map(path: &Path) -> Option<Blob> {
-    let mapped = crate::platform::map_file(path)?;
-    Some(Arc::new(mapped))
-}
-
-#[cfg(not(unix))]
-fn map(path: &Path) -> Option<Blob> {
+    #[cfg(unix)]
+    if let Some(mapped) = crate::platform::map_file(path) {
+        return Some(Arc::new(mapped));
+    }
     let bytes = std::fs::read(path).ok().filter(|bytes| !bytes.is_empty())?;
     Some(Arc::new(bytes))
 }
@@ -125,6 +122,29 @@ mod tests {
         assert!(is_font(b"ttcf\0\x02\0\0"));
         assert!(is_font(b"\0\x01\0\0\0\x10"));
         assert!(is_font(b"OTTO\0\x0a"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_font_that_others_than_root_can_change_is_copied() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let folder = std::env::temp_dir().join(format!("pacha-fonts-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("mine.ttf");
+        let font = b"\0\x01\0\0 and the rest of the face";
+        std::fs::write(&path, font).unwrap();
+        let run_by_root = std::fs::metadata(&path).unwrap().uid() == 0;
+        for (mode, mapped) in [(0o644, run_by_root), (0o666, false)] {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(
+                crate::platform::map_file(&path).is_some(),
+                mapped,
+                "{mode:o}: its bytes could change under the program"
+            );
+            let (blob, index) = from_path(&path, 0).expect("the copy of the font");
+            assert_eq!(((*blob).as_ref(), index), (font.as_slice(), 0), "{mode:o}");
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

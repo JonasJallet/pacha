@@ -30,9 +30,9 @@ unsafe impl Sync for Mapped {}
 impl AsRef<[u8]> for Mapped {
     fn as_ref(&self) -> &[u8] {
         // SAFETY: pointer and length come from a successful mmap that stays mapped until drop,
-        // which cannot run while self is borrowed. The bytes stay put as long as the file is
-        // replaced rather than rewritten in place. map_file cannot check it and relies on its only
-        // caller, fonts::map, which gives font files, and packages update those by replacing them.
+        // which cannot run while self is borrowed. map_file has checked that root alone can write
+        // the file, so the bytes stay put as long as root replaces it rather than rewrites it in
+        // place, which is how packages update what they install.
         unsafe { std::slice::from_raw_parts(self.pointer, self.length) }
     }
 }
@@ -47,10 +47,19 @@ impl Drop for Mapped {
     }
 }
 
+fn root_alone_can_write(owner: u32, mode: u32) -> bool {
+    owner == 0 && mode & 0o022 == 0
+}
+
 pub(crate) fn map_file(path: &Path) -> Option<Mapped> {
     use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
     let file = std::fs::File::open(path).ok()?;
-    let length = usize::try_from(file.metadata().ok()?.len())
+    let metadata = file.metadata().ok()?;
+    if !root_alone_can_write(metadata.uid(), metadata.mode()) {
+        return None;
+    }
+    let length = usize::try_from(metadata.len())
         .ok()
         .filter(|length| *length > 0)?;
     // SAFETY: a read-only private mapping of an open file, with a non-zero length and no fixed
@@ -72,4 +81,26 @@ pub(crate) fn map_file(path: &Path) -> Option<Mapped> {
         pointer: pointer as *const u8,
         length,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{map_file, root_alone_can_write};
+    use std::path::Path;
+
+    #[test]
+    fn only_a_file_that_root_alone_can_write_is_mapped() {
+        assert!(root_alone_can_write(0, 0o100_644));
+        assert!(root_alone_can_write(0, 0o100_555));
+        assert!(!root_alone_can_write(1000, 0o100_644), "another owner");
+        assert!(!root_alone_can_write(0, 0o100_664), "its group writes");
+        assert!(!root_alone_can_write(0, 0o100_646), "anyone writes");
+
+        let shell = Path::new("/bin/sh");
+        let mapped = map_file(shell).expect("the shell belongs to root");
+        assert!(
+            mapped.as_ref() == std::fs::read(shell).unwrap(),
+            "the whole file, byte for byte"
+        );
+    }
 }
