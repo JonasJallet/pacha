@@ -28,6 +28,7 @@ impl Folder {
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::SeqCst)
         ));
+        let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         Folder(folder)
     }
@@ -62,7 +63,12 @@ impl Live {
         #[cfg(all(unix, not(target_os = "macos")))]
         let voice = Voice::in_memory(paths.state.join("sounds"));
         #[cfg(not(all(unix, not(target_os = "macos"))))]
-        let voice = Voice::new(paths.state.join("sounds"), None);
+        let voice = Voice::new(
+            paths.state.join("sounds"),
+            Some(pacha_puppet::sound::Reader::Custom(
+                folder.0.join("no-player"),
+            )),
+        );
         let stage = Stage::new(&ctx, &paths, "0.0.0", instance, model, voice).unwrap();
         let mut live = Live { stage, ctx, folder };
         live.stage.startup = Startup {
@@ -171,6 +177,13 @@ impl Live {
         )
         .unwrap()
     }
+
+    pub(super) fn saved_home(&self) -> Option<Home> {
+        let file = self.folder.0.join("config").join("prefs.json");
+        let text = std::fs::read_to_string(file).ok()?;
+        let prefs: Value = serde_json::from_str(&text).unwrap();
+        Home::from(&prefs["home"])
+    }
 }
 
 fn call(output: Output) -> (&'static str, Value) {
@@ -185,17 +198,17 @@ pub(super) fn traced(output: Output) -> Option<String> {
     view_trace(method, &data)
 }
 
-pub(super) fn settings(height: f64) -> WindowSettings {
+pub(super) fn settings(height: f64, margin_right: f64, margin_bottom: f64) -> WindowSettings {
     WindowSettings {
         height,
-        margin_right: 48.0,
-        margin_bottom: 0.0,
+        margin_right,
+        margin_bottom,
     }
 }
 
-pub(super) fn prefs() -> ViewPrefs {
+pub(super) fn prefs(coat: &str) -> ViewPrefs {
     ViewPrefs {
-        coat: Some("siamese".into()),
+        coat: Some(coat.into()),
         pattern: None,
         sound: true,
         volume: 50.0,
@@ -209,15 +222,15 @@ pub(super) fn prefs() -> ViewPrefs {
     }
 }
 
-pub(super) fn creation() -> Creation {
+pub(super) fn creation(settings: WindowSettings, safe: bool, coat: &str) -> Creation {
     Creation {
-        settings: settings(130.0),
-        safe: false,
+        settings,
+        safe,
         home: Some(conductor::Home {
             screen: None,
             fraction: 0.5,
         }),
-        prefs: prefs(),
+        prefs: prefs(coat),
     }
 }
 
@@ -285,9 +298,9 @@ pub(super) fn played(x: f64) -> CatCommand {
     CatCommand::Played { catches: 2, x }
 }
 
-pub(super) fn ball(middle: [f64; 3]) -> CatCommand {
+pub(super) fn ball(path: [[f64; 3]; 3]) -> CatCommand {
     CatCommand::Ball {
-        path: vec![[0.0, 10.0, 0.0], middle, [200.0, 30.0, 0.0]],
+        path: path.to_vec(),
     }
 }
 

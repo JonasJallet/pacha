@@ -7,8 +7,11 @@ use super::live::{
     Live, ball, board, bubble, climb, creation, leap, played, prefs, run, settings, sit, traced,
     untimed,
 };
+use super::{Look, Motion};
+use crate::floor::Home;
 
 const LOST: [f64; 3] = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+const ROLL: [[f64; 3]; 3] = [[0.0, 10.0, 0.0], [100.0, 20.0, 30.0], [200.0, 30.0, 60.0]];
 
 #[test]
 fn every_output_leaves_the_same_trace_line() {
@@ -20,15 +23,15 @@ fn every_output_leaves_the_same_trace_line() {
         (Output::Destroy, "view: destroy null"),
         (Output::HideBubble(7), "view: hideBubble 7"),
         (
-            Output::Settings(settings(130.0)),
+            Output::Settings(settings(130.0, 48.0, 0.0)),
             r#"view: applySettings {"height":130,"marginRight":48,"marginBottom":0}"#,
         ),
         (
-            Output::Prefs(prefs()),
+            Output::Prefs(prefs("siamese")),
             r#"view: applyPrefs {"coat":"siamese","pattern":null,"sound":true,"volume":50,"closeMs":null,"language":"auto","hooked":true,"outdated":false,"discreet":false,"languageShown":"fr","#,
         ),
         (
-            Output::Create(creation()),
+            Output::Create(creation(settings(130.0, 48.0, 0.0), false, "siamese")),
             r#"view: create {"settings":{"height":130,"marginRight":48,"marginBottom":0},"safe":false,"home":{"screen":null,"fraction":0.5},"prefs":{"coat":"siamese","pattern":null,"sound""#,
         ),
         (
@@ -38,6 +41,25 @@ fn every_output_leaves_the_same_trace_line() {
     ] {
         assert_eq!(traced(output).as_deref(), Some(line));
     }
+
+    let mut live = Live::new();
+    let sent = creation(settings(200.0, 30.0, 7.0), true, "ginger");
+    live.show(Output::Create(sent));
+    let home = Home {
+        screen: None,
+        fraction: 0.5,
+    };
+    assert!(live.stage.safe);
+    assert_eq!(live.stage.home, Some(home));
+    assert_eq!(live.stage.prefs.coat, "ginger");
+    assert_eq!(live.stage.look.height, 200.0);
+    live.stage.placed_for = Some("DP-1".into());
+    live.show(Output::ResetHome);
+    assert_eq!(live.stage.home, None);
+    assert_eq!(live.stage.placed_for, None);
+    assert!(!live.stage.quit);
+    live.show(Output::Destroy);
+    assert!(live.stage.quit);
 }
 
 fn runs_and_leaps_without_a_number(live: &mut Live, start: fn(&mut Live, (f32, f32)), who: &str) {
@@ -60,10 +82,35 @@ fn runs_and_leaps_without_a_number(live: &mut Live, start: fn(&mut Live, (f32, f
     }
 }
 
+fn runs_and_leaps_with_their_numbers(live: &mut Live, start: fn(&mut Live, (f32, f32))) {
+    let lost = f64::NAN;
+    for (command, to, peak, seconds) in [
+        (run(500.0, 80.0, 0.5), (500.0, 80.0), 0.0, 0.5),
+        (run(500.0, lost, 0.5), (500.0, 0.0), 0.0, 0.5),
+        (run(500.0, -5.0, -0.5), (500.0, 0.0), 0.0, 0.0),
+        (leap(500.0, 80.0, 0.5, 40.0), (500.0, 80.0), 40.0, 0.5),
+        (leap(lost, lost, lost, 40.0), (400.0, 0.0), 40.0, 0.0),
+        (leap(500.0, 80.0, 0.5, -40.0), (500.0, 80.0), 0.0, 0.5),
+    ] {
+        start(live, (400.0, 120.0));
+        live.order(command.clone(), 1.0);
+        let motion = Motion {
+            from: (400.0, 120.0),
+            to,
+            peak,
+            start: 1.0,
+            seconds,
+            fall: false,
+        };
+        assert_eq!(live.motion(), motion, "{command:?}");
+    }
+}
+
 #[test]
 fn a_run_without_a_number_stays_on_the_spot() {
     let mut live = Live::new();
     runs_and_leaps_without_a_number(&mut live, Live::play, "game");
+    runs_and_leaps_with_their_numbers(&mut live, Live::play);
 }
 
 #[test]
@@ -87,11 +134,12 @@ fn a_climb_without_a_height_keeps_its_own() {
 fn the_yarn_run_follows_the_same_numbers() {
     let mut live = Live::new();
     runs_and_leaps_without_a_number(&mut live, Live::spin, "yarn");
+    runs_and_leaps_with_their_numbers(&mut live, Live::spin);
     for command in [
         run(500.0, 0.0, 0.5),
         leap(500.0, 0.0, 0.5, 40.0),
         climb(80.0, 0.5),
-        ball([100.0, 20.0, 0.0]),
+        ball(ROLL),
     ] {
         live.spin((400.0, 0.0));
         live.stage.dirty = false;
@@ -101,22 +149,33 @@ fn the_yarn_run_follows_the_same_numbers() {
         live.order(command.clone(), 1.0);
         assert!(live.stage.dirty, "{command:?}, inside the play strip");
     }
+    for command in [sit(0.2, Ease::Inout), CatCommand::Face { right: true }] {
+        live.spin((400.0, 0.0));
+        live.stage.dirty = false;
+        live.order(command.clone(), 1.0);
+        assert!(live.stage.dirty, "{command:?}, the drawing changes");
+    }
 }
 
 #[test]
 fn a_ball_path_drops_the_points_without_a_number() {
     let mut live = Live::new();
-    for lost in [
-        [f64::NAN, 20.0, 0.0],
-        [100.0, f64::NAN, 0.0],
-        [100.0, 90.0, f64::NAN],
+    for (point, end, seconds) in [
+        (1, (30.0, 60.0), "0.20"),
+        (2, (20.0, 30.0), "0.10"),
+        (0, (30.0, 60.0), "0.20"),
     ] {
-        live.spin((400.0, 0.0));
-        live.order(ball(lost), 1.0);
-        let ball = live.stage.yarn.as_ref().unwrap().ball.as_ref().unwrap();
-        assert_eq!(ball.at(1.1), (20.0, 0.0), "{lost:?}");
-        assert_eq!(ball.at(1.2), (30.0, 0.0), "{lost:?}");
-        assert_eq!(live.notes(), ["ball: rolls for 0.20 s"], "{lost:?}");
+        for number in 0..3 {
+            let mut path = ROLL;
+            path[point][number] = f64::NAN;
+            live.spin((400.0, 0.0));
+            live.order(ball(path), 1.0);
+            let rolling = live.stage.yarn.as_ref().unwrap().ball.as_ref().unwrap();
+            assert_eq!(rolling.at(1.1), (20.0, 30.0), "{path:?}");
+            assert_eq!(rolling.at(1.2), end, "{path:?}");
+            let told = [format!("ball: rolls for {seconds} s")];
+            assert_eq!(live.notes(), told, "{path:?}");
+        }
     }
 }
 
@@ -173,8 +232,9 @@ fn the_end_of_a_run_remembers_the_new_place() {
     live.play((400.0, 0.0));
     live.order(run(900.0, 0.0, 0.0), 1.0);
     live.notes();
-    live.order(played(900.0), 1.0);
+    live.order(played(700.0), 1.0);
     assert_eq!(live.stage.home, Some(live.home_at(900.0)));
+    assert_eq!(live.saved_home(), Some(live.home_at(900.0)));
     assert!(live.stage.game.as_ref().is_some_and(|game| game.over));
     assert_eq!(
         untimed(live.notes()),
@@ -183,8 +243,9 @@ fn the_end_of_a_run_remembers_the_new_place() {
 
     let mut live = Live::new();
     live.play((400.0, 0.0));
-    live.order(played(400.0), 1.0);
+    live.order(played(700.0), 1.0);
     assert_eq!(live.stage.home, None);
+    assert_eq!(live.saved_home(), None);
     assert!(live.stage.game.as_ref().is_some_and(|game| game.over));
     assert_eq!(
         untimed(live.notes()),
@@ -214,13 +275,18 @@ fn a_size_change_waits_for_the_end_of_the_run() {
     let mut live = Live::new();
     live.play((400.0, 0.0));
     live.stage.placed_for = Some("DP-1".into());
-    live.show(Output::Settings(settings(200.0)));
-    assert_eq!(live.stage.look.height, 200.0);
+    live.show(Output::Settings(settings(200.0, 30.0, 7.0)));
+    let look = Look {
+        height: 200.0,
+        margin_right: 30.0,
+        margin_bottom: 7.0,
+    };
+    assert_eq!(live.stage.look, look);
     assert_eq!(live.stage.placed_for, None);
     assert_eq!(live.stage.veil, None, "the play strip keeps its size");
 
     let mut live = Live::new();
-    live.show(Output::Settings(settings(200.0)));
+    live.show(Output::Settings(settings(200.0, 30.0, 7.0)));
     let size = live.stage.look.window(&live.stage.model);
     assert_eq!(
         live.stage.veil.as_ref().map(|veil| veil.size),
@@ -299,6 +365,42 @@ fn told(command: &CatCommand, scene: Scene) -> &'static [&'static str] {
     }
 }
 
+fn commands_act_beside_their_trace(live: &mut Live) {
+    live.play((400.0, 0.0));
+    for right in [true, false] {
+        live.order(CatCommand::Face { right }, 1.0);
+        let turned = live.stage.game.as_ref().map(|game| game.right);
+        assert_eq!(turned, Some(right), "laser");
+    }
+    live.spin((400.0, 0.0));
+    for right in [true, false] {
+        live.order(CatCommand::Face { right }, 1.0);
+        let turned = live.stage.yarn.as_ref().map(|yarn| yarn.right);
+        assert_eq!(turned, Some(right), "yarn");
+    }
+
+    live.stage.player = Player::new(live.stage.model.clone());
+    let name = Animation::Run;
+    for safe in [true, false] {
+        live.stage.safe = safe;
+        live.order(CatCommand::Play { name }, 1.0);
+        assert_eq!(live.stage.player.is_playing("run"), !safe);
+    }
+    live.order(CatCommand::Stop { name }, 1.0);
+    assert!(!live.stage.player.is_playing("run"));
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let mut live = Live::new();
+        live.order(CatCommand::Sound { name: Sound::Purr }, 1.0);
+        assert_eq!(live.stage.voice.status(), (0, true, true));
+        live.order(CatCommand::Hush, 1.0);
+        assert_eq!(live.stage.voice.status(), (0, true, false));
+        live.order(CatCommand::Sound { name: Sound::Mrrp }, 1.0);
+        assert_eq!(live.stage.voice.heard(), ["purr", "mrrp"]);
+    }
+}
+
 #[test]
 fn every_command_leaves_the_same_trace_line() {
     let commands = [
@@ -324,8 +426,9 @@ fn every_command_leaves_the_same_trace_line() {
         climb(80.0, 0.5),
         played(400.0),
         CatCommand::YarnPlayed { x: 400.0 },
-        ball([100.0, 20.0, 0.0]),
+        ball(ROLL),
     ];
+    let in_memory = cfg!(all(unix, not(target_os = "macos")));
     let mut live = Live::new();
     for scene in [Scene::Rest, Scene::Laser, Scene::Wool] {
         for command in &commands {
@@ -337,7 +440,7 @@ fn every_command_leaves_the_same_trace_line() {
             live.order(command.clone(), 1.0);
             let mut lines = untimed(live.notes());
             for line in &mut lines {
-                if line.starts_with("sound: mrrp") {
+                if !in_memory && line.starts_with("sound: mrrp") {
                     line.truncate("sound: mrrp".len());
                 }
             }
@@ -362,6 +465,7 @@ fn every_command_leaves_the_same_trace_line() {
         assert_eq!(live.stage.play_wanted, !safe);
         assert_eq!(live.stage.yarn_wanted, !safe);
     }
+    commands_act_beside_their_trace(&mut live);
 }
 
 #[test]
@@ -395,15 +499,17 @@ fn the_end_of_a_yarn_game_remembers_the_new_place() {
     live.stage.placed_for = Some("DP-1".into());
     live.order(run(900.0, 0.0, 0.0), 1.0);
     live.notes();
-    live.order(CatCommand::YarnPlayed { x: 900.0 }, 1.0);
+    live.order(CatCommand::YarnPlayed { x: 700.0 }, 1.0);
     assert!(live.stage.yarn.is_none());
     assert_eq!(live.stage.placed_for, None);
     assert_eq!(live.stage.home, Some(live.home_at(900.0)));
+    assert_eq!(live.saved_home(), Some(live.home_at(900.0)));
     assert_eq!(live.notes(), ["yarn: over, cat at 900"]);
 
     let mut live = Live::new();
     live.spin((400.0, 0.0));
-    live.order(CatCommand::YarnPlayed { x: 400.0 }, 1.0);
+    live.order(CatCommand::YarnPlayed { x: 700.0 }, 1.0);
     assert_eq!(live.stage.home, None);
+    assert_eq!(live.saved_home(), None);
     assert_eq!(live.notes(), ["yarn: over, cat at 400"]);
 }
