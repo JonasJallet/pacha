@@ -3,7 +3,7 @@ set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-built="${PACHA_BINARY:-$root/native/target/debug/pacha}"
+built="${PACHA_BINARY:-$root/target/debug/pacha}"
 [[ -x $built ]] || { echo "Program missing: $built (build it first)." >&2; exit 2; }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/pacha-native.XXXXXX")

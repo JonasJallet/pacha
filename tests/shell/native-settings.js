@@ -8,7 +8,7 @@ import {OUT, ROOT, capture, check, finish, note, settle, sleep, waitFor} from '.
 
 export const METRICS = {};
 
-const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/native/target/debug/pacha`;
+const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/target/debug/pacha`;
 const ours = () => global.get_window_actors().filter(actor => /pacha/i.test(actor.meta_window.get_wm_class() ?? ''));
 const rectOf = actor => {
     const rect = actor.meta_window.get_frame_rect();
@@ -305,7 +305,7 @@ async function page() {
             quitButton.x - (settingsButton.x + settingsButton.width) < 20, JSON.stringify({settingsButton, quitButton}));
         await waitFor(() => controls(log)['Retour'] !== undefined, 4000, 'page').catch(() => {});
         check('"Réglages" opens the page', controls(log)['Retour'] !== undefined, Object.keys(controls(log)).join(', '));
-        const cargo = readText(`${ROOT}/native/Cargo.toml`).match(/^version = "(.+)"/m)?.[1];
+        const cargo = readText(`${ROOT}/Cargo.toml`).match(/^version = "(.+)"/m)?.[1];
         const version = controls(log)[`version ${cargo}`];
         const back = controls(log)['Retour'];
         const close = controls(log)['Fermer'];

@@ -11,7 +11,7 @@ if ! flock -n 9; then
     echo "A build is already running: one at a time." >&2
     exit 75
 fi
-cd "$here/native" || exit 1
+cd "$here" || exit 1
 start=$(date +%s.%N)
 systemd-run --user --scope --quiet --collect -p MemoryMax="$limit" -p MemorySwapMax=0 \
     bash -c 'export CARGO_BUILD_JOBS="$1"; shift; "$@"; code=$?

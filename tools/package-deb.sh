@@ -3,14 +3,14 @@ set -euo pipefail
 umask 022
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$here/native/Cargo.toml" | head -1)
-[[ -n $version ]] || { echo "No version found in native/Cargo.toml." >&2; exit 1; }
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$here/Cargo.toml" | head -1)
+[[ -n $version ]] || { echo "No version found in Cargo.toml." >&2; exit 1; }
 architecture=$(dpkg --print-architecture)
 out="${PACHA_PACKAGE_OUT:-$here/dist}"
 
 binary="${PACHA_BINARY:-}"
 if [[ -z $binary ]]; then
-    target="$here/native/target/package"
+    target="$here/target/package"
     CARGO_TARGET_DIR="$target" RUSTFLAGS="--remap-path-prefix=$HOME=/build" CFLAGS="-ffile-prefix-map=$HOME=/build" \
         "$here/tools/cargo-capped.sh" build --release -p pacha
     binary="$target/release/pacha"

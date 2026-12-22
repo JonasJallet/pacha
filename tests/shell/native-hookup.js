@@ -6,7 +6,7 @@ import {OUT, ROOT, capture, check, finish, note, settle, sleep, waitFor} from '.
 
 export const METRICS = {};
 
-const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/native/target/debug/pacha`;
+const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/target/debug/pacha`;
 const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PermissionRequest', 'Notification', 'Stop', 'StopFailure', 'SessionEnd'];
 const ours = () => global.get_window_actors().filter(actor => /pacha/i.test(actor.meta_window.get_wm_class() ?? ''));
 const rectOf = actor => {

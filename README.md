@@ -144,7 +144,7 @@ The cat sees sessions in three ways:
 
 ```
 Claude Code ── event ───────▶ hook ─────────────────▶ …/pacha/events/   ┐
-Claude Code ── status line ─▶ wrapper ──────────────▶ …/pacha/status/   ├─▶ native/core/ ──▶ the cat
+Claude Code ── status line ─▶ wrapper ──────────────▶ …/pacha/status/   ├─▶ crates/pacha-core/ ──▶ the cat
 Claude Code ── registry ────▶ ~/.claude/sessions/                        ┘
 ```
 

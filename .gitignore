@@ -1,4 +1,4 @@
-/native/target/
+/target/
 /dist/
 
 __pycache__/

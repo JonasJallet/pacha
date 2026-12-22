@@ -8,7 +8,7 @@ import {OUT, ROOT, capture, finish, note, settle, sleep, waitFor} from './lib.js
 
 export const METRICS = {};
 
-const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/native/target/debug/pacha`;
+const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/target/debug/pacha`;
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
 
 function fire(payload) {

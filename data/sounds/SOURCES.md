@@ -26,4 +26,4 @@ python3 -I tools/sounds.py from FOLDER
 python3 -I tools/sounds.py check
 ```
 
-The sounds are embedded in the program at build time (`native/lib/src/lib.rs`): it must be rebuilt for them to be heard.
+The sounds are embedded in the program at build time (`crates/pacha-puppet/src/lib.rs`): it must be rebuilt for them to be heard.

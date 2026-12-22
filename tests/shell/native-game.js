@@ -8,7 +8,7 @@ import {OUT, ROOT, capture, check, finish, note, settle, sleep, waitFor} from '.
 
 export const METRICS = {};
 
-const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/native/target/debug/pacha`;
+const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/target/debug/pacha`;
 const UNIT = 130 / 342;
 const OWN = {width: Math.round(440 * UNIT), height: Math.round(456 * UNIT)};
 

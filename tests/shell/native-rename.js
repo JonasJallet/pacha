@@ -6,7 +6,7 @@ import {OUT, ROOT, check, finish, note, settle, sleep, waitFor} from './lib.js';
 
 export const METRICS = {};
 
-const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/native/target/debug/pacha`;
+const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/target/debug/pacha`;
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
 const NAMES = `${GLib.get_user_state_dir()}/pacha/names.json`;
 const ours = () => global.get_window_actors().filter(actor => /pacha/i.test(actor.meta_window.get_wm_class() ?? ''));

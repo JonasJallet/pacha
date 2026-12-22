@@ -33,20 +33,20 @@ SOFTWARE.
 '''
 
 
-def cargo(native, *arguments):
+def cargo(root, *arguments):
     program = os.environ.get('CARGO') or str(Path.home() / '.cargo' / 'bin' / 'cargo')
-    return subprocess.run([program, *arguments, '--locked', '--offline'], cwd=native, check=True,
+    return subprocess.run([program, *arguments, '--locked', '--offline'], cwd=root, check=True,
                           capture_output=True, text=True).stdout
 
 
-def built_in(native):
-    listing = cargo(native, 'tree', '-p', 'pacha', '-e', 'normal,no-proc-macro', '--prefix', 'none', '--format', '{p}')
+def built_in(root):
+    listing = cargo(root, 'tree', '-p', 'pacha', '-e', 'normal,no-proc-macro', '--prefix', 'none', '--format', '{p}')
     crates = set()
     for line in listing.splitlines():
         parts = line.split()
         if len(parts) >= 2 and not (len(parts) > 2 and parts[2].startswith('(/')):
             crates.add((parts[0], parts[1].removeprefix('v')))
-    packages = json.loads(cargo(native, 'metadata', '--format-version', '1'))['packages']
+    packages = json.loads(cargo(root, 'metadata', '--format-version', '1'))['packages']
     known = {(package['name'], package['version']): package for package in packages}
     return [known[crate] for crate in sorted(crates) if known[crate]['source']]
 
@@ -109,7 +109,7 @@ def main():
         if holder not in texts[key][1]:
             texts[key][1].append(holder)
 
-    for package in built_in(root / 'native'):
+    for package in built_in(root):
         name = f'{package["name"]} {package["version"]}'
         folder = Path(package['manifest_path']).parent
         found, inner = licence_files(folder)

@@ -8,12 +8,12 @@ You need Rust (`rustup`). Here it lives in `~/.cargo`, without touching the shel
 
 ```bash
 tools/cargo-capped.sh build --release -p pacha    # cargo under a memory cap (3 GiB), one build at a time
-native/target/release/pacha                       # started from a terminal, it detaches and gives the prompt back
-native/target/release/pacha run                   # or in the foreground, to see its messages (PACHA_TRACE=1: its trace)
+target/release/pacha                              # started from a terminal, it detaches and gives the prompt back
+target/release/pacha run                          # or in the foreground, to see its messages (PACHA_TRACE=1: its trace)
 tools/package-deb.sh                              # the package: dist/pacha_<version>_amd64.deb
 ```
 
-`PACHA_MEMORY` (3G by default) and `PACHA_JOBS` (4) change the cap and the number of parallel jobs. The package's build is compiled separately (`native/target/package`), with the paths of your home folder removed from the program. `PACHA_BINARY` packages an already built program instead, `PACHA_PACKAGE_OUT` changes the output folder. The package's `copyright` file gives Pacha's own licence ([LICENSE](LICENSE)), then the sound sources, then the licence of every crate compiled into the program, the fonts egui draws with included: `tools/notices.py` finds them with `cargo tree` and takes the texts each crate ships; a font whose crate leaves out its licence finds it in `data/licenses/`.
+`PACHA_MEMORY` (3G by default) and `PACHA_JOBS` (4) change the cap and the number of parallel jobs. The package's build is compiled separately (`target/package`), with the paths of your home folder removed from the program. `PACHA_BINARY` packages an already built program instead, `PACHA_PACKAGE_OUT` changes the output folder. The package's `copyright` file gives Pacha's own licence ([LICENSE](LICENSE)), then the sound sources, then the licence of every crate compiled into the program, the fonts egui draws with included: `tools/notices.py` finds them with `cargo tree` and takes the texts each crate ships; a font whose crate leaves out its licence finds it in `data/licenses/`.
 
 Without the package, `pacha install` does the hookup by hand: it copies the program to `~/.local/share/pacha/` and adds it to Claude Code's settings (`--dry-run` shows what would be done, `--autostart` starts it with the session). `pacha uninstall` undoes everything. If your Claude Code settings live elsewhere (`CLAUDE_CONFIG_DIR`), run `install` from a terminal that knows this variable: the folder is remembered for the cat started with the session.
 
@@ -36,16 +36,16 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
 
 ## How it is made
 
-- **`native/core/`** (`pacha-core`) is the brain: it decides and orchestrates, without reaching the system itself. It holds JavaScript's rules it follows (`js`), the text helpers, durations and the clock, the settings, and the reading of the registry, the status line, processes and hook events; the engine (`engine`: the sessions, the bubbles, the quota, the requests and their answers, the snapshot); the ball of yarn's roll (`yarn`: it slows down, bounces off the outer edges and a higher screen's step, falls from a lower one's); the director (`director`: the cat's attitudes and movements, idle life, sounds, the laser game on a stepped floor, the yarn game, and carrying); the conductor (`conductor`: the startup, rereading the disk, the settings, failures, and its scheduler); the `Host` port (`host`), the in-memory host (`memory`) and the brain (`brain`). `native/core/clippy.toml` refuses it the clock, files, environment variables and processes, and its `lib.rs` forbids `unsafe`.
-- **`native/desk/`** (`pacha-desk`) is the system and the host of the brain:
+- **`crates/pacha-core/`** (`pacha-core`) is the brain: it decides and orchestrates, without reaching the system itself. It holds JavaScript's rules it follows (`js`), the text helpers, durations and the clock, the settings, and the reading of the registry, the status line, processes and hook events; the engine (`engine`: the sessions, the bubbles, the quota, the requests and their answers, the snapshot); the ball of yarn's roll (`yarn`: it slows down, bounces off the outer edges and a higher screen's step, falls from a lower one's); the director (`director`: the cat's attitudes and movements, idle life, sounds, the laser game on a stepped floor, the yarn game, and carrying); the conductor (`conductor`: the startup, rereading the disk, the settings, failures, and its scheduler); the `Host` port (`host`), the in-memory host (`memory`) and the brain (`brain`). `crates/pacha-core/clippy.toml` refuses it the clock, files, environment variables and processes, and its `lib.rs` forbids `unsafe`.
+- **`crates/pacha-desk/`** (`pacha-desk`) is the system and the host of the brain:
   - access to the system: files (`files.rs`), folders (`paths.rs`), watches (`watch.rs`), processes (`process.rs`) and the clock (`clock.rs`), put together as the brain's `Host` by `desk.rs`,
   - the loop (`cat.rs`): it feeds the brain the changes, timers and window actions, and hands the window what the brain says,
   - the hookup to Claude Code (`setup.rs`), the answers given from the bubble and the reading of requests (`request.rs`) and the startup (`startup.rs`).
-- **`native/lib/`** (`pacha-lib`) holds:
+- **`crates/pacha-puppet/`** (`pacha-lib`) holds:
   - the puppet (`skin.rs`, `anim.rs`), its painting (`paint.rs`, also the ball of yarn's three layers) and its coats (`coat.rs`),
   - the choice of a sound player (`sound.rs`),
   - the window's labels in the cat's language (`texts.rs`) and the language flags (`flags.rs`).
-- **`native/app/`** holds:
+- **`crates/pacha/`** holds:
   - the window (`stage.rs`), the screens and their floor (`floor.rs`, `monitors.rs`), the yarn game's windows (`yarn.rs`: the cat's own window, which follows it without ever changing size, and the ball's small window, which lets clicks through, follows the ball when it rolls and stays still while it plays on the spot, never moving while the ball changes place inside it, since the compositor may show a new image before the move; the contact points for juggling, read from the puppet),
   - the X11 input shape (`shape.rs`, `PACHA_SHAPE=off` disables it), the Japanese font (`fonts.rs`), the voice (`voice.rs`) and the commands (`cli.rs`, `hook.rs`).
 
@@ -57,7 +57,7 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
 
 ### The cat's drawing
 
-A puppet of 19 parts (head, ears, eyes, mouths, body, legs, three tail segments), each with its pivot. `tools/draw.py` is the source of the drawing (parts, patterns, coats), `skins/polite/moves.json`, written by hand, describes poses and animations. The program replays them as they are, and its tests compare its computations with the mock-up's. On screen, the parts' layers are painted once then assembled by the graphics card (`native/lib/src/paint.rs`, `Sprites` and `assemble`), and a test checks that the assembly looks like the vector drawing, pose by pose. The ball of yarn is drawn the same way: `tools/draw.py` writes `skins/polite/yarn.svg` in three layers (under, strands, over), painted once, and only the strands turn. So are the board's icons (`skins/polite/icons.svg`: laser, ball, basket, all seen, settings, quit, check, back, pencil; the last six are white and tinted when drawn).
+A puppet of 19 parts (head, ears, eyes, mouths, body, legs, three tail segments), each with its pivot. `tools/draw.py` is the source of the drawing (parts, patterns, coats), `skins/polite/moves.json`, written by hand, describes poses and animations. The program replays them as they are, and its tests compare its computations with the mock-up's. On screen, the parts' layers are painted once then assembled by the graphics card (`crates/pacha-puppet/src/paint.rs`, `Sprites` and `assemble`), and a test checks that the assembly looks like the vector drawing, pose by pose. The ball of yarn is drawn the same way: `tools/draw.py` writes `skins/polite/yarn.svg` in three layers (under, strands, over), painted once, and only the strands turn. So are the board's icons (`skins/polite/icons.svg`: laser, ball, basket, all seen, settings, quit, check, back, pencil; the last six are white and tinted when drawn).
 
 ```bash
 python3 tools/draw.py write                       # after touching up the drawing
@@ -66,7 +66,7 @@ python3 tools/draw.py film walk /tmp/walk.png     # an animation frame by frame
 python3 tools/draw.py gifs docs/readme            # the animations of the README
 python3 tools/draw.py coats /tmp/coats.png        # the 36 combinations
 python3 tools/draw.py icon /tmp/icon              # the application icon
-python3 tools/draw.py reference native/lib/tests/data/story.json   # after a change to moves.json
+python3 tools/draw.py reference crates/pacha-puppet/tests/data/story.json   # after a change to moves.json
 ```
 
 Then rebuild: the drawing is embedded in the program.
@@ -75,24 +75,24 @@ Then rebuild: the drawing is embedded in the program.
 
 One file per language, `data/languages/<code>.json`, with the same keys: `phrases` (what the brain says, by tone, `polite` and `sober`), `format` (durations, quotes, lists), `ui` (the window's labels), and `language`, its name written in itself. French is the source language: a key missing from another language is said in French.
 
-The tests check that each language has the keys of French, with the same `{variables}` (`native/core/tests/spec/conductor/language.rs`), and that French has each key the window asks for (`every_key_the_window_asks_for_exists`, `native/lib/tests/languages.rs`).
+The tests check that each language has the keys of French, with the same `{variables}` (`crates/pacha-core/tests/spec/conductor/language.rs`), and that French has each key the window asks for (`every_key_the_window_asks_for_exists`, `crates/pacha-puppet/tests/languages.rs`).
 
 Adding a language, with a two-letter code (here `de`):
 
 1. `data/languages/de.json`: the keys of French, the same `{variables}`, and `"language": "Deutsch"`.
 2. Add it to the four lists of the program, and to their sizes:
-   - `LANGUAGES` in `native/core/src/conductor/config.rs` (what the brain accepts),
-   - `builtin::LANGUAGES` in `native/lib/src/lib.rs` (the window's labels and the flags offered),
-   - `LANGUAGES` in `native/desk/src/files.rs` (the file the brain reads),
-   - `LANGUAGE_VALUES` in `native/app/src/stage.rs` (what the window accepts from the brain).
-3. A round flag: a `"de"` arm in `design`, `native/lib/src/flags.rs`.
-4. In the tests of `native/core/tests/spec`:
+   - `LANGUAGES` in `crates/pacha-core/src/conductor/config.rs` (what the brain accepts),
+   - `builtin::LANGUAGES` in `crates/pacha-puppet/src/lib.rs` (the window's labels and the flags offered),
+   - `LANGUAGES` in `crates/pacha-desk/src/files.rs` (the file the brain reads),
+   - `LANGUAGE_VALUES` in `crates/pacha/src/stage.rs` (what the window accepts from the brain).
+3. A round flag: a `"de"` arm in `design`, `crates/pacha-puppet/src/flags.rs`.
+4. In the tests of `crates/pacha-core/tests/spec`:
    - `LANGUAGE_FILES` in `conductor/mod.rs`, and its size,
    - the line of `brain/mod.rs` that takes `LANGUAGE_FILES` apart (one more `_`),
    - in `conductor/language.rs`: a test `de_same_keys_and_same_variables_as_french`, the codes listed in `same_keys_and_variables_as_french`, the names listed in `each_language_has_a_file_with_its_name_written_in_that_language`, and the `de_DE` case of `the_system_one_if_pacha_speaks_it_otherwise_english`, which expects English.
-5. The names listed in `languages_in_their_order_with_their_own_name`, `native/lib/tests/languages.rs`.
+5. The names listed in `languages_in_their_order_with_their_own_name`, `crates/pacha-puppet/tests/languages.rs`.
 6. To cover it too, add it to the window tests of `stage.rs` that loop over `"fr", "en", "ja"`.
-7. The window draws with egui's own fonts, plus one Japanese system font: a script that neither covers needs work in `native/app/src/fonts.rs`.
+7. The window draws with egui's own fonts, plus one Japanese system font: a script that neither covers needs work in `crates/pacha/src/fonts.rs`.
 8. Outside the program: the desktop entries of `tools/package-deb.sh` (`Comment[de]`, `GenericName[de]`), and the README, which names the languages and counts the flags.
 
 ## Sounds
@@ -187,7 +187,7 @@ tests/shell/run.sh tests/shell/native-yarn.js --x11=pacha --screens=1280x720,102
 tests/shell/run.sh tests/shell/native-screen-removed.js --x11=pacha --screens=1280x720,1024x768
                                   # a screen disabled then restored: the cat follows it, also during a yarn game (8)
 tests/shell/carry-filmed.sh       # picking up, putting down, the laser and the yarn game, filmed frame by frame: never a doubled cat
-PACHA_BINARY=native/target/release/pacha tests/shell/run.sh tests/shell/cost.js --x11=pacha
+PACHA_BINARY=target/release/pacha tests/shell/run.sh tests/shell/cost.js --x11=pacha
                                   # the cost, situation by situation, thread by thread (a measurement, not a test)
 ```
 
@@ -244,7 +244,7 @@ Also the caller's:
 0.10.0 ships the Rust brain: `pacha-desk` hosts it, the window talks to it in types, and the program no longer embeds QuickJS. The product follows what QuickJS and `host.js` did, except in these places:
 
 1. **`view: create` and `view: applySettings`** in the trace carry only `height`, `marginRight` and `marginBottom`, no longer the whole merged settings map. The window reads no more, and the Shell scenarios read nothing there.
-2. **Times written to disk are whole milliseconds** (`state.json`, `seenAt` in `names.json`, `health.json`, the marker); the JavaScript desk gave fractional ones. 0.9 files are read back (`files_left_by_0_9_2_are_read`): a fractional `seenAt` is kept as it is (`f64`), a fractional time in `state.json` is floored (`Millis::from_f64`). Going back to 0.9 works too: 0.9.2 reads a whole-number time like any number. `native/core/tests/data/read-by-0.9/` holds `state.json`, `names.json` and `prefs.json` as a stopped brain left them and 0.9 read them back, and `a_stopped_brain_leaves_the_bytes_0_9_reads` (`native/core/tests/spec/conductor/downgrade.rs`) compares the brain's files with them byte for byte: when it fails, what 0.9 would read has changed, so check a return to 0.9 by hand before freezing new bytes.
+2. **Times written to disk are whole milliseconds** (`state.json`, `seenAt` in `names.json`, `health.json`, the marker); the JavaScript desk gave fractional ones. 0.9 files are read back (`files_left_by_0_9_2_are_read`): a fractional `seenAt` is kept as it is (`f64`), a fractional time in `state.json` is floored (`Millis::from_f64`). Going back to 0.9 works too: 0.9.2 reads a whole-number time like any number. `crates/pacha-core/tests/data/read-by-0.9/` holds `state.json`, `names.json` and `prefs.json` as a stopped brain left them and 0.9 read them back, and `a_stopped_brain_leaves_the_bytes_0_9_reads` (`crates/pacha-core/tests/spec/conductor/downgrade.rs`) compares the brain's files with them byte for byte: when it fails, what 0.9 would read has changed, so check a return to 0.9 by hand before freezing new bytes.
 3. **The depth of JSON has a fixed bound,** `JSON_DEPTH` = 600, where QuickJS's depended on its stack. Past it, the file counts as broken in both cases (between 601 and 4,581 levels, 0.9.2 read a file whole and 0.10.0 counts it as broken: an event is salvaged as partial, and a request is filed without `pacha_request`, so it gets no card, only the plain permission bubble with no tool, no command and no buttons). `JSON.parse` in QuickJS reads up to 4,581 levels under the brain's limits (48 MiB, 512 KiB stack); the Rust bound is 600. The rule: the largest hundred, at most 4,500, for which every depth test passes with its thread temporarily set to 320 KiB, then never below 128. 320 KiB is 5/8 of 512 KiB, which leaves room for the 32 bytes of shadow space the Windows x64 calling convention reserves per call and for its stack probes; the committed tests run in a 512 KiB thread, half of Windows' 1 MiB main thread. Three tests prove the bound, the third running a whole brain fed settings, prefs, names, state, a personal language file, the Claude Code status file, a registry entry, a deep `AskUserQuestion` and a deep non-Bash `PermissionRequest`, each at the bound, plus a live settings reload. The hook reads requests with the same bound (`request::read_payload`): 0.9.2 filed a request deeper than 128 levels without its `pacha_request`, so it got no card, only the plain permission bubble. It now gets a card that can answer, up to `JSON_DEPTH`.
 4. **`list` no longer returns the size,** which the conductor never read.
 5. **`ppid` is read on 32 bits.** A Linux pid fits in 22 bits, macOS's and Windows' in 32.
@@ -263,21 +263,21 @@ Departures from the spec that stay until chantier 7:
 Rust is pinned in `rust-toolchain.toml` (1.100.0, minimal profile, with rustfmt and clippy): rustup installs that version on first use, the same here and on GitHub.
 
 ```bash
-(cd native && cargo fmt --all --check)    # the format, nothing compiled
+cargo fmt --all --check                   # the format, nothing compiled
 tools/cargo-capped.sh clippy --workspace --all-targets --locked -- -D warnings
                                           # the lints, on Linux
 PACHA_CHECK=clippy tools/check-targets.sh "windows macos" -p pacha -p pacha-desk -p pacha-lib -p pacha-core --all-targets --locked -- -D warnings
                                           # the same lints for Windows and macOS
-(cd native && cargo deny check)           # the dependencies: advisories, licences, sources (cargo install cargo-deny --locked)
+cargo deny check                          # the dependencies: advisories, licences, sources (cargo install cargo-deny --locked)
 ```
 
 `.github/workflows/check.yml` runs the format check (on Linux), the lints and the tests on Linux, Windows and macOS, and `cargo deny`, at every push to `main` and on every pull request. Another branch is checked on demand: `gh workflow run check.yml --ref <branch>`. Its actions are pinned by commit hash, each step's name giving the version that hash is.
 
-The lints are set once for the workspace, in `native/Cargo.toml`: clippy's `pedantic` group, no `unwrap`, `expect`, `panic` or indexing outside the tests, and `unsafe` refused. Where the code does not follow them yet, an `#[expect(…, reason = "…")]` says why; it turns into an error the day it is no longer needed.
+The lints are set once for the workspace, in `Cargo.toml`: clippy's `pedantic` group, no `unwrap`, `expect`, `panic` or indexing outside the tests, and `unsafe` refused. Where the code does not follow them yet, an `#[expect(…, reason = "…")]` says why; it turns into an error the day it is no longer needed.
 
 - The whole of `pacha-lib` and of `pacha`: indexing, and `expect` in `pacha-lib`, written before the lints and gone when that code is reshaped; casts between integers and floats, the pixel geometry being in `f32`. `pacha-desk` joins them for indexing: `request.rs` and `setup.rs`, moved from `pacha-lib` unchanged, each start with an `#![expect]` in place of the crate-wide one.
 - Each of the 15 `unsafe` uses (fonts mapped into memory, leaving the terminal, the local time zone through the C library, Windows and macOS calls), on its own function or impl, with a `// SAFETY:` line that says why it holds.
 - Single functions, each with its reason: the longest ones of the window, its structures with many switches, the hookup's `install`.
 - Tests and examples: `unwrap`, `expect` and `panic`, since a failed step fails the test.
 
-The dependencies (`native/deny.toml`): known vulnerabilities and yanked versions refused, permissive licences only (the fonts egui bundles add the OFL and the Ubuntu font licence, for that crate alone), crates.io as the only source.
+The dependencies (`deny.toml`): known vulnerabilities and yanked versions refused, permissive licences only (the fonts egui bundles add the OFL and the Ubuntu font licence, for that crate alone), crates.io as the only source.

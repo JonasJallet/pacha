@@ -20,9 +20,6 @@ jobs:
           - { os: macos-latest,   target: x86_64-apple-darwin,      exe: pacha,     tests: false }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: native
     steps:
       - name: Checkout (actions/checkout v7.0.1)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -41,4 +38,4 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: pacha-${{ matrix.target }}
-          path: native/target/${{ matrix.target }}/release/${{ matrix.exe }}
+          path: target/${{ matrix.target }}/release/${{ matrix.exe }}

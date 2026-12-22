@@ -16,12 +16,12 @@ check() {
     fi
 }
 
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/native/Cargo.toml" | head -1)
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
 if [[ $# -ge 1 ]]; then
     package=$1
     whole=1
 else
-    built="$root/native/target/debug/pacha"
+    built="$root/target/debug/pacha"
     [[ -x $built ]] || { echo "Program missing: $built (build it first)." >&2; exit 2; }
     PACHA_BINARY="$built" PACHA_PACKAGE_OUT="$work/output" "$root/tools/package-deb.sh" > "$work/build.log" 2>&1
     code=$?
@@ -59,7 +59,7 @@ copyright="$files/usr/share/doc/pacha/copyright"
 check "the sound sources are included" '[[ -s $copyright ]] && grep -q "CC0" "$copyright"'
 check "Pacha's own licence comes first, without the look of the cat" \
     '[[ $(<"$copyright") == *"$(<"$root/LICENSE")"*"not covered by this licence"*CC0* ]]'
-crates=$(cd "$root/native" && "${CARGO:-$HOME/.cargo/bin/cargo}" tree -p pacha -e normal,no-proc-macro --prefix none \
+crates=$(cd "$root" && "${CARGO:-$HOME/.cargo/bin/cargo}" tree -p pacha -e normal,no-proc-macro --prefix none \
     --format '{p}' --locked --offline 2>/dev/null | awk '$3 !~ /^\(\// {print $1, substr($2, 2)}' | sort -u)
 unlisted() { while read -r name number; do grep -q "^$name $number: " "$copyright" || echo "$name"; done <<< "$crates"; }
 check "every crate built into the program is listed with its licence" '[[ $(wc -l <<< "$crates") -gt 100 && -z $(unlisted) ]]'
@@ -82,7 +82,7 @@ check "it is declared as a configuration file" 'grep -qx "/etc/xdg/autostart/pac
 
 field() { sed -n "s/^$1: //p" "$meta/control"; }
 check "Package: pacha" '[[ $(field Package) == pacha ]]'
-check "Version: the one from native/Cargo.toml ($version)" '[[ $(field Version) == "$version" ]]'
+check "Version: the one from Cargo.toml ($version)" '[[ $(field Version) == "$version" ]]'
 check "Architecture: amd64" '[[ $(field Architecture) == amd64 ]]'
 check "Maintainer without a personal name or address" '[[ $(field Maintainer) == "pacha <pacha@localhost>" ]]'
 check "Depends lists the C library and the display" \

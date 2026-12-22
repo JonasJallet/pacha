@@ -65,7 +65,7 @@ fn languages_in_their_order_with_their_own_name() {
 
 #[test]
 fn every_key_the_window_asks_for_exists() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src");
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pacha/src");
     let french = Texts::new("fr");
     let mut asked = Vec::new();
     for entry in std::fs::read_dir(&folder).expect("window sources") {

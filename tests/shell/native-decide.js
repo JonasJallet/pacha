@@ -4,7 +4,7 @@ import GLib from 'gi://GLib';
 
 import {OUT, ROOT, capture, check, finish, note, settle, sleep, waitFor} from './lib.js';
 
-const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/native/target/debug/pacha`;
+const BINARY = GLib.getenv('PACHA_BINARY') ?? `${ROOT}/target/debug/pacha`;
 const LOG = 'cat.log';
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';
 
