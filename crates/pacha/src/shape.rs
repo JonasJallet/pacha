@@ -1,4 +1,4 @@
-use pacha_lib::tiny_skia::Pixmap;
+use pacha_puppet::tiny_skia::Pixmap;
 use x11rb::connection::Connection;
 use x11rb::protocol::shape::{self, SK, SO};
 use x11rb::protocol::xproto::{ClipOrdering, Rectangle};

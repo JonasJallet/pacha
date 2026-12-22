@@ -7,17 +7,17 @@ use pacha_core::director::{Field, Gesture};
 use pacha_desk::cat::Cat;
 use pacha_desk::paths::{LOCK, Paths};
 use pacha_desk::startup::Startup;
-use pacha_lib::anim::Player;
-use pacha_lib::builtin;
-use pacha_lib::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
-use pacha_lib::flags;
-use pacha_lib::paint::{
+use pacha_puppet::anim::Player;
+use pacha_puppet::builtin;
+use pacha_puppet::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
+use pacha_puppet::flags;
+use pacha_puppet::paint::{
     BADGE_AT, ICON_IDS, Painter, Sprites, View, assemble, gaze, locate, render_groups, yarn_layers,
 };
-use pacha_lib::skin::{Ease, Model};
-use pacha_lib::sound;
-use pacha_lib::texts::{Texts, languages};
-use pacha_lib::tiny_skia::{Color, Pixmap};
+use pacha_puppet::skin::{Ease, Model};
+use pacha_puppet::sound;
+use pacha_puppet::texts::{Texts, languages};
+use pacha_puppet::tiny_skia::{Color, Pixmap};
 
 use crate::floor::{Area, Home, Terrain, floor_at, game_field_of, home_after, home_area, terrain};
 use eframe::egui;
@@ -49,7 +49,7 @@ fn offer_refused(offered: bool, commands: &[Value], accepted: &str) -> bool {
 #[cfg(any(test, all(unix, not(target_os = "macos"))))]
 fn badge_square(
     model: &Model,
-    values: &[pacha_lib::skin::Values],
+    values: &[pacha_puppet::skin::Values],
     view: &View,
     reach: f32,
 ) -> Option<(f32, f32, f32, f32)> {
@@ -3433,7 +3433,7 @@ impl eframe::App for Stage {
                 yarn.motion.gliding(at) || yarn.ball.as_ref().is_some_and(|ball| ball.moving(at))
             });
         let fps = if gliding {
-            Some(pacha_lib::anim::DEFAULT_FPS)
+            Some(pacha_puppet::anim::DEFAULT_FPS)
         } else {
             self.player.wanted_fps(at)
         };
@@ -4692,7 +4692,7 @@ const CLAUDE_MASCOT: [&str; 5] = [
 const CLAUDE_ORANGE: egui::Color32 = egui::Color32::from_rgb(0xd9, 0x77, 0x57);
 
 fn mascot_pixmap(height: u32) -> Option<Pixmap> {
-    use pacha_lib::tiny_skia::{FillRule, Paint, PathBuilder, Rect, Transform};
+    use pacha_puppet::tiny_skia::{FillRule, Paint, PathBuilder, Rect, Transform};
     let cell_h = height as f32 / CLAUDE_MASCOT.len() as f32;
     let cell_w = cell_h / 2.0;
     let mut pixmap = Pixmap::new(
@@ -5307,7 +5307,7 @@ mod tests {
     use crate::yarn::BALL_RADIUS;
     use eframe::egui;
     use pacha_core::brain::Action;
-    use pacha_lib::texts::Texts;
+    use pacha_puppet::texts::Texts;
     use serde_json::Value;
 
     #[test]
@@ -6788,15 +6788,18 @@ mod tests {
 
     #[test]
     fn the_badge_takes_clicks_where_it_is_drawn() {
-        let model =
-            pacha_lib::skin::Model::parse(pacha_lib::builtin::RIG, pacha_lib::builtin::MOVES)
-                .unwrap();
+        let model = pacha_puppet::skin::Model::parse(
+            pacha_puppet::builtin::RIG,
+            pacha_puppet::builtin::MOVES,
+        )
+        .unwrap();
         let values = model.pose("stand").unwrap();
         let head = model.part("head").unwrap();
-        let (x, y) = pacha_lib::paint::locate(&model, values, head, pacha_lib::paint::BADGE_AT);
+        let (x, y) =
+            pacha_puppet::paint::locate(&model, values, head, pacha_puppet::paint::BADGE_AT);
         for flip in [false, true] {
-            let drawn = pacha_lib::paint::View::framed(0.38, TOP, RIGHT, flip);
-            let pixels = pacha_lib::paint::View::framed(0.38 * 2.0, TOP, RIGHT, flip);
+            let drawn = pacha_puppet::paint::View::framed(0.38, TOP, RIGHT, flip);
+            let pixels = pacha_puppet::paint::View::framed(0.38 * 2.0, TOP, RIGHT, flip);
             let spot = (drawn.x(&model, x) * 2.0, (drawn.dy + y * drawn.scale) * 2.0);
             let (left, top, width, height) = badge_square(&model, values, &pixels, 20.0).unwrap();
             assert!(
@@ -7073,7 +7076,7 @@ mod tests {
 
     #[test]
     fn closing_in_the_prefs() {
-        let coats = pacha_lib::coat::Coats::parse(pacha_lib::builtin::COATS).unwrap();
+        let coats = pacha_puppet::coat::Coats::parse(pacha_puppet::builtin::COATS).unwrap();
         assert_eq!(
             Prefs::from(&serde_json::json!({"closeMs": null}), &coats).close_ms,
             None
@@ -7104,8 +7107,8 @@ mod tests {
             startup_note(&Texts::new("en"), true, false, Ok("launched".into())).expect("a note");
         assert!(silent.contains("did not accept"), "{silent}");
     }
-    use pacha_lib::builtin;
-    use pacha_lib::coat::Coats;
+    use pacha_puppet::builtin;
+    use pacha_puppet::coat::Coats;
     use serde_json::json;
 
     #[test]

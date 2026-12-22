@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "a failed step fails the test")]
 
-use pacha_lib::texts::{Texts, languages};
+use pacha_puppet::texts::{Texts, languages};
 
 #[test]
 fn one_label_in_each_language() {
@@ -89,8 +89,8 @@ fn every_key_the_window_asks_for_exists() {
     assert!(missing.is_empty(), "keys missing from fr.json: {missing:?}");
 }
 
-use pacha_lib::flags::flag;
-use pacha_lib::tiny_skia::Pixmap;
+use pacha_puppet::flags::flag;
+use pacha_puppet::tiny_skia::Pixmap;
 
 fn at(pixmap: &Pixmap, x: u32, y: u32) -> (u8, u8, u8, u8) {
     let pixel = pixmap.pixel(x, y).unwrap().demultiply();

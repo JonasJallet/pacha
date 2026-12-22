@@ -1,12 +1,12 @@
 [package]
-name = "pacha-lib"
+name = "pacha-puppet"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [lib]
-name = "pacha_lib"
+name = "pacha_puppet"
 
 [lints]
 workspace = true

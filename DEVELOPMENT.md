@@ -41,7 +41,7 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
   - access to the system: files (`files.rs`), folders (`paths.rs`), watches (`watch.rs`), processes (`process.rs`) and the clock (`clock.rs`), put together as the brain's `Host` by `desk.rs`,
   - the loop (`cat.rs`): it feeds the brain the changes, timers and window actions, and hands the window what the brain says,
   - the hookup to Claude Code (`setup.rs`), the answers given from the bubble and the reading of requests (`request.rs`) and the startup (`startup.rs`).
-- **`crates/pacha-puppet/`** (`pacha-lib`) holds:
+- **`crates/pacha-puppet/`** (`pacha-puppet`) holds:
   - the puppet (`skin.rs`, `anim.rs`), its painting (`paint.rs`, also the ball of yarn's three layers) and its coats (`coat.rs`),
   - the choice of a sound player (`sound.rs`),
   - the window's labels in the cat's language (`texts.rs`) and the language flags (`flags.rs`).
@@ -144,11 +144,11 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 tests/run-all.sh                  # everything, lightest first (--no-shell to stop before the test Shell), fails without cargo
 
 tools/cargo-capped.sh test        # the whole workspace (1,305 tests): the program, then pacha-core (below);
-                                  #   only the program: test -p pacha -p pacha-desk -p pacha-lib.
+                                  #   only the program: test -p pacha -p pacha-desk -p pacha-puppet.
                                   #   The program (300): `pacha` (147: window, bubble, settings, screens, floor, font, veil, voice, yarn,
                                   #   board and nicknames 138, the hook 8, the numbers 1), `pacha-desk` (89: desk 17, host 8,
                                   #   loop 9, answers and reading of requests 11, startup 10, installer and hookup 34) and
-                                  #   `pacha-lib` (64: puppet, ball and icons 38, languages and flags 9, coats 6, sounds 11)
+                                  #   `pacha-puppet` (64: puppet, ball and icons 38, languages and flags 9, coats 6, sounds 11)
 tools/cargo-capped.sh test -p pacha-core
                                   # the brain (1,005: 32 in the library, 973 in `tests/spec`), many of them ported from the
                                   #   JavaScript core of 0.9:
@@ -253,8 +253,8 @@ Also the caller's:
 Departures from the spec that stay until chantier 7:
 
 - `unsafe` in `pacha_desk::clock`, to be sorted at chantier 7 into one platform module per system (§7.1, point 6).
-- `sound.rs` stayed in `pacha-lib`.
-- The three embedded languages are embedded twice, by `pacha-lib` and by `pacha-desk`.
+- `sound.rs` stayed in `pacha-puppet`.
+- The three embedded languages are embedded twice, by `pacha-puppet` and by `pacha-desk`.
 - `Call` and `Output::into_call` carry a `Value` from the core out to the window.
 - The window's settings bounds exist twice, in `WindowSettings::read` in the core and in `Look::from` in the window. `the_core_window_settings_agree_with_the_window_look`, in the window, ties the two copies (an empty, an out-of-bounds and a mistyped map give the same `Look` through both) until the window reads typed settings at chantier 7.
 
@@ -266,7 +266,7 @@ Rust is pinned in `rust-toolchain.toml` (1.100.0, minimal profile, with rustfmt 
 cargo fmt --all --check                   # the format, nothing compiled
 tools/cargo-capped.sh clippy --workspace --all-targets --locked -- -D warnings
                                           # the lints, on Linux
-PACHA_CHECK=clippy tools/check-targets.sh "windows macos" -p pacha -p pacha-desk -p pacha-lib -p pacha-core --all-targets --locked -- -D warnings
+PACHA_CHECK=clippy tools/check-targets.sh "windows macos" -p pacha -p pacha-desk -p pacha-puppet -p pacha-core --all-targets --locked -- -D warnings
                                           # the same lints for Windows and macOS
 cargo deny check                          # the dependencies: advisories, licences, sources (cargo install cargo-deny --locked)
 ```
@@ -275,7 +275,7 @@ cargo deny check                          # the dependencies: advisories, licenc
 
 The lints are set once for the workspace, in `Cargo.toml`: clippy's `pedantic` group, no `unwrap`, `expect`, `panic` or indexing outside the tests, and `unsafe` refused. Where the code does not follow them yet, an `#[expect(…, reason = "…")]` says why; it turns into an error the day it is no longer needed.
 
-- The whole of `pacha-lib` and of `pacha`: indexing, and `expect` in `pacha-lib`, written before the lints and gone when that code is reshaped; casts between integers and floats, the pixel geometry being in `f32`. `pacha-desk` joins them for indexing: `request.rs` and `setup.rs`, moved from `pacha-lib` unchanged, each start with an `#![expect]` in place of the crate-wide one.
+- The whole of `pacha-puppet` and of `pacha`: indexing, and `expect` in `pacha-puppet`, written before the lints and gone when that code is reshaped; casts between integers and floats, the pixel geometry being in `f32`. `pacha-desk` joins them for indexing: `request.rs` and `setup.rs`, moved from `pacha-puppet` unchanged, each start with an `#![expect]` in place of the crate-wide one.
 - Each of the 15 `unsafe` uses (fonts mapped into memory, leaving the terminal, the local time zone through the C library, Windows and macOS calls), on its own function or impl, with a `// SAFETY:` line that says why it holds.
 - Single functions, each with its reason: the longest ones of the window, its structures with many switches, the hookup's `install`.
 - Tests and examples: `unwrap`, `expect` and `panic`, since a failed step fails the test.

@@ -14,10 +14,10 @@
 
 use std::sync::Arc;
 
-use pacha_lib::anim::{FADE_OUT, Player};
-use pacha_lib::builtin;
-use pacha_lib::paint::{Painter, View, locate};
-use pacha_lib::skin::{Ease, Layer, Model, Values};
+use pacha_puppet::anim::{FADE_OUT, Player};
+use pacha_puppet::builtin;
+use pacha_puppet::paint::{Painter, View, locate};
+use pacha_puppet::skin::{Ease, Layer, Model, Values};
 use resvg::tiny_skia::Pixmap;
 
 fn model() -> Arc<Model> {
@@ -634,7 +634,7 @@ fn in_loaf_pose_the_front_legs_stay_under_the_chin() {
 
 #[test]
 fn sleeping_breath_is_drawn_at_a_reduced_rate() {
-    use pacha_lib::anim::DEFAULT_FPS;
+    use pacha_puppet::anim::DEFAULT_FPS;
     let model = model();
     let snooze = model.animation("snooze").expect("breathing");
     assert_eq!(model.animations()[snooze].fps, Some(6.0));
@@ -702,7 +702,7 @@ fn a_cat_turned_a_quarter_is_taller_than_wide() {
 
 #[test]
 fn the_badge_is_next_to_the_cat() {
-    use pacha_lib::paint::BADGE_AT;
+    use pacha_puppet::paint::BADGE_AT;
     let model = model();
     let painter = Painter::new(builtin::ART, &model).unwrap();
     let head = model.part("head").unwrap();
@@ -887,7 +887,7 @@ fn likeness(a: &Pixmap, b: &Pixmap) -> (f32, u32) {
 
 #[test]
 fn the_assembly_looks_like_the_vector_drawing() {
-    use pacha_lib::paint::{assemble, draw_quads};
+    use pacha_puppet::paint::{assemble, draw_quads};
     let model = model();
     let painter = Painter::new(builtin::ART, &model).unwrap();
     let views = [
@@ -941,7 +941,7 @@ fn the_assembly_looks_like_the_vector_drawing() {
 
 #[test]
 fn layer_images_follow_the_scale() {
-    use pacha_lib::paint::SPRITE_PAD;
+    use pacha_puppet::paint::SPRITE_PAD;
     let model = model();
     let painter = Painter::new(builtin::ART, &model).unwrap();
     for scale in [0.4_f32, 1.0] {
@@ -1014,7 +1014,7 @@ fn the_far_front_leg_comes_out_of_the_chest() {
 
 #[test]
 fn the_eyes_look_at_the_point() {
-    use pacha_lib::paint::gaze;
+    use pacha_puppet::paint::gaze;
     let model = model();
     let eye = (186.0, 135.0);
     let reach = (7.0, 5.0);

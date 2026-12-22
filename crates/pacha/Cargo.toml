@@ -11,7 +11,7 @@ workspace = true
 [dependencies]
 pacha-core = { path = "../pacha-core" }
 pacha-desk = { path = "../pacha-desk" }
-pacha-lib = { path = "../pacha-puppet" }
+pacha-puppet = { path = "../pacha-puppet" }
 eframe = { version = "0.37", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
 winit = { version = "0.30", default-features = false }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

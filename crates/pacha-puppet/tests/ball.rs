@@ -4,9 +4,9 @@
     reason = "the test values are small and whole"
 )]
 
-use pacha_lib::builtin;
-use pacha_lib::paint::yarn_layers;
-use pacha_lib::tiny_skia::Pixmap;
+use pacha_puppet::builtin;
+use pacha_puppet::paint::yarn_layers;
+use pacha_puppet::tiny_skia::Pixmap;
 
 fn rgba(pixmap: &Pixmap, x: u32, y: u32) -> (u8, u8, u8, u8) {
     let color = pixmap.pixel(x, y).unwrap().demultiply();

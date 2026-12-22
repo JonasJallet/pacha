@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use eframe::egui;
 use pacha_core::director::YarnPoints as FieldPoints;
-use pacha_lib::anim::Player;
-use pacha_lib::paint::locate;
-use pacha_lib::skin::{Ease, Model};
+use pacha_puppet::anim::Player;
+use pacha_puppet::paint::locate;
+use pacha_puppet::skin::{Ease, Model};
 
 use crate::floor::{Area, Terrain};
 
@@ -340,10 +340,13 @@ mod tests {
         ]
     }
 
-    fn shipped_model() -> std::sync::Arc<pacha_lib::skin::Model> {
+    fn shipped_model() -> std::sync::Arc<pacha_puppet::skin::Model> {
         std::sync::Arc::new(
-            pacha_lib::skin::Model::parse(pacha_lib::builtin::RIG, pacha_lib::builtin::MOVES)
-                .unwrap(),
+            pacha_puppet::skin::Model::parse(
+                pacha_puppet::builtin::RIG,
+                pacha_puppet::builtin::MOVES,
+            )
+            .unwrap(),
         )
     }
 

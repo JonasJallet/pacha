@@ -340,9 +340,9 @@ fn status(paths: &Paths, version: &str) -> i32 {
             setup.settings.display()
         ),
     }
-    let reader = pacha_lib::sound::pick(
+    let reader = pacha_puppet::sound::pick(
         std::env::var_os("PACHA_SOUND_PLAYER").map(PathBuf::from),
-        pacha_lib::sound::on_path,
+        pacha_puppet::sound::on_path,
     );
     let reader = match reader {
         Some(reader) => reader.name(),

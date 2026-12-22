@@ -1,6 +1,6 @@
 #![expect(
     clippy::indexing_slicing,
-    reason = "moved from pacha-lib unchanged, reshaped with the workspace layout"
+    reason = "moved from pacha-puppet unchanged, reshaped with the workspace layout"
 )]
 
 use std::path::Path;

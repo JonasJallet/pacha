@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use pacha_lib::builtin;
-use pacha_lib::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
-use pacha_lib::paint::{Painter, View};
-use pacha_lib::skin::Model;
+use pacha_puppet::builtin;
+use pacha_puppet::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
+use pacha_puppet::paint::{Painter, View};
+use pacha_puppet::skin::Model;
 use resvg::tiny_skia::Pixmap;
 
 const BEFORE: &str = builtin::ART;

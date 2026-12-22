@@ -1,5 +1,5 @@
-use pacha_lib::builtin;
-use pacha_lib::paint::{ICON_IDS, render_groups};
+use pacha_puppet::builtin;
+use pacha_puppet::paint::{ICON_IDS, render_groups};
 
 #[test]
 fn every_board_icon_is_drawn_in_its_cell() {

@@ -6,8 +6,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use pacha_lib::builtin;
-use pacha_lib::sound::{Reader, command, duration, ensure, pick, scaled};
+use pacha_puppet::builtin;
+use pacha_puppet::sound::{Reader, command, duration, ensure, pick, scaled};
 
 fn args(list: &[&str]) -> Vec<OsString> {
     list.iter().map(OsString::from).collect()

@@ -9,18 +9,18 @@
 
 use std::time::Instant;
 
-use pacha_lib::anim::Player;
-use pacha_lib::paint::{Painter, View};
-use pacha_lib::skin::Model;
+use pacha_puppet::anim::Player;
+use pacha_puppet::paint::{Painter, View};
+use pacha_puppet::skin::Model;
 use resvg::tiny_skia::{Color, Pixmap};
 
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let target = arguments.next().expect("usage: sheet OUTPUT.png [pose …]");
     let model = std::sync::Arc::new(
-        Model::parse(pacha_lib::builtin::RIG, pacha_lib::builtin::MOVES).expect("rig"),
+        Model::parse(pacha_puppet::builtin::RIG, pacha_puppet::builtin::MOVES).expect("rig"),
     );
-    let painter = Painter::new(pacha_lib::builtin::ART, &model).expect("drawing");
+    let painter = Painter::new(pacha_puppet::builtin::ART, &model).expect("drawing");
     let mut names: Vec<String> = arguments.collect();
     if names.is_empty() {
         names = model.pose_names().into_iter().map(String::from).collect();
@@ -34,7 +34,7 @@ fn main() {
     for (column, name) in names.iter().enumerate() {
         let mut player = Player::new(model.clone());
         assert!(
-            player.set_pose(name, 0.0, 0.0, pacha_lib::skin::Ease::Lin),
+            player.set_pose(name, 0.0, 0.0, pacha_puppet::skin::Ease::Lin),
             "unknown pose: {name}"
         );
         let view = View {
