@@ -3,6 +3,7 @@ use super::{
     settings,
 };
 use pacha_core::engine::{BubbleKind, Effect};
+use pacha_core::ids::{Nickname, SessionId};
 use pacha_core::reader::{HookEvent, RegistryEntry, last_ai_title};
 use serde_json::json;
 
@@ -27,7 +28,7 @@ fn without_a_title_the_folder_without_the_registry_number() {
 fn the_claude_code_title_replaces_the_folder_number_name() {
     let mut engine = new_engine(json!({}));
     engine.registry_record(&private(A, 101), T0);
-    engine.session_title(A, "Resume previous session", T0);
+    engine.session_title(&A.into(), "Resume previous session", T0);
     assert_eq!(
         session(&engine, A, T0).unwrap().name,
         "Resume previous session"
@@ -61,7 +62,7 @@ fn a_name_given_to_the_session_comes_before_the_title() {
         },
         T0,
     );
-    engine.session_title(A, "Resume previous session", T0);
+    engine.session_title(&A.into(), "Resume previous session", T0);
     assert_eq!(session(&engine, A, T0).unwrap().name, "My rewrite");
 }
 
@@ -70,7 +71,7 @@ fn in_discreet_mode_the_folder_only() {
     let mut engine = new_engine(json!({}));
     engine.set_environment(&discreet(true), T0);
     engine.registry_record(&private(A, 101), T0);
-    engine.session_title(A, "Invoice rewrite for a private client", T0);
+    engine.session_title(&A.into(), "Invoice rewrite for a private client", T0);
     assert_eq!(session(&engine, A, T0).unwrap().name, "private");
 }
 
@@ -106,12 +107,12 @@ fn a_nickname_given_in_pacha_comes_before_every_other_name() {
         },
         T0,
     );
-    engine.session_title(A, "Resume previous session", T0);
-    engine.set_nickname(A, "Boutique en ligne");
+    engine.session_title(&A.into(), "Resume previous session", T0);
+    engine.set_nickname(&A.into(), Nickname::read("Boutique en ligne"));
     assert_eq!(session(&engine, A, T0).unwrap().name, "Boutique en ligne");
     assert_eq!(
-        session(&engine, A, T0).unwrap().nickname.as_deref(),
-        Some("Boutique en ligne")
+        session(&engine, A, T0).unwrap().nickname,
+        Nickname::read("Boutique en ligne")
     );
 }
 
@@ -119,7 +120,7 @@ fn a_nickname_given_in_pacha_comes_before_every_other_name() {
 fn a_nickname_of_emoji_is_shown_whole() {
     let mut engine = new_engine(json!({}));
     engine.registry_record(&private(A, 101), T0);
-    engine.set_nickname(A, &"🐱".repeat(20));
+    engine.set_nickname(&A.into(), Nickname::read(&"🐱".repeat(20)));
     assert_eq!(session(&engine, A, T0).unwrap().name, "🐱".repeat(20));
 }
 
@@ -127,12 +128,12 @@ fn a_nickname_of_emoji_is_shown_whole() {
 fn an_empty_nickname_gives_back_the_name_from_claude() {
     let mut engine = new_engine(json!({}));
     engine.registry_record(&private(A, 101), T0);
-    engine.set_nickname(A, "Boutique en ligne");
-    engine.set_nickname(A, "");
+    engine.set_nickname(&A.into(), Nickname::read("Boutique en ligne"));
+    engine.set_nickname(&A.into(), None);
     assert_eq!(session(&engine, A, T0).unwrap().name, "private");
     assert_eq!(session(&engine, A, T0).unwrap().nickname, None);
-    engine.set_nickname(A, "Boutique en ligne");
-    engine.set_nickname(A, "");
+    engine.set_nickname(&A.into(), Nickname::read("Boutique en ligne"));
+    engine.set_nickname(&A.into(), None);
     assert_eq!(session(&engine, A, T0).unwrap().nickname, None);
 }
 
@@ -141,7 +142,7 @@ fn in_discreet_mode_the_nickname_is_hidden_like_the_titles() {
     let mut engine = new_engine(json!({}));
     engine.set_environment(&discreet(true), T0);
     engine.registry_record(&private(A, 101), T0);
-    engine.set_nickname(A, "Boutique en ligne");
+    engine.set_nickname(&A.into(), Nickname::read("Boutique en ligne"));
     assert_eq!(session(&engine, A, T0).unwrap().name, "private");
     assert_eq!(session(&engine, A, T0).unwrap().nickname, None);
     assert!(engine.view(T0).discreet);
@@ -150,7 +151,7 @@ fn in_discreet_mode_the_nickname_is_hidden_like_the_titles() {
 #[test]
 fn a_nickname_set_before_its_session_is_known_applies_when_it_appears() {
     let mut engine = new_engine(json!({}));
-    engine.set_nickname(A, "Boutique en ligne");
+    engine.set_nickname(&A.into(), Nickname::read("Boutique en ligne"));
     engine.registry_record(&private(A, 101), T0);
     assert_eq!(session(&engine, A, T0).unwrap().name, "Boutique en ligne");
 }
@@ -159,7 +160,7 @@ fn a_nickname_set_before_its_session_is_known_applies_when_it_appears() {
 fn a_bubble_about_a_renamed_session_uses_its_nickname() {
     let mut engine = new_engine(json!({}));
     engine.registry_record(&private(A, 101), T0);
-    engine.set_nickname(A, "Boutique en ligne");
+    engine.set_nickname(&A.into(), Nickname::read("Boutique en ligne"));
     engine.hook_event(
         &HookEvent {
             tool: Some("Bash".to_owned()),
@@ -179,9 +180,9 @@ fn a_title_for_an_unknown_session_changes_nothing() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&permission(A), T0);
     engine.drain_effects();
-    engine.session_title(B, "Invoice rewrite", T0 + settle);
+    engine.session_title(&B.into(), "Invoice rewrite", T0 + settle);
     assert_eq!(engine.drain_effects(), Vec::<Effect>::new());
-    let ids: Vec<String> = engine
+    let ids: Vec<SessionId> = engine
         .view(T0 + settle)
         .sessions
         .into_iter()
@@ -200,9 +201,9 @@ fn a_blank_title_changes_nothing() {
     let settle = settings(json!({})).settle_ms;
     let mut engine = new_engine(json!({}));
     engine.hook_event(&permission(A), T0);
-    engine.session_title(A, "Invoice rewrite", T0);
+    engine.session_title(&A.into(), "Invoice rewrite", T0);
     engine.drain_effects();
-    engine.session_title(A, " \n\t ", T0 + settle);
+    engine.session_title(&A.into(), " \n\t ", T0 + settle);
     assert_eq!(engine.drain_effects(), Vec::<Effect>::new());
     assert_eq!(
         session(&engine, A, T0 + settle).unwrap().name,
@@ -220,9 +221,9 @@ fn the_same_title_twice_changes_nothing() {
     let settle = settings(json!({})).settle_ms;
     let mut engine = new_engine(json!({}));
     engine.hook_event(&permission(A), T0);
-    engine.session_title(A, "Invoice rewrite", T0);
+    engine.session_title(&A.into(), "Invoice rewrite", T0);
     engine.drain_effects();
-    engine.session_title(A, "Invoice rewrite", T0 + settle);
+    engine.session_title(&A.into(), "Invoice rewrite", T0 + settle);
     assert_eq!(engine.drain_effects(), Vec::<Effect>::new());
     assert_eq!(
         session(&engine, A, T0 + settle).unwrap().name,

@@ -29,7 +29,7 @@ fn a_stopped_brain_leaves_the_bytes_0_9_reads() {
     advance(&mut brain, 0);
     advance(&mut brain, 5_000);
     let rename = Action::Rename {
-        session_id: GAME.to_owned(),
+        session_id: GAME.into(),
         name: "Boutique".to_owned(),
     };
     act(&mut brain, rename);

@@ -17,7 +17,7 @@ fn a_permission_produces_a_bubble_after_the_grouping_delay() {
     let shown = bubbles(&advance(&mut engine, T0 + settle));
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].kind, BubbleKind::Permission);
-    assert_eq!(shown[0].session_id.as_deref(), Some(A));
+    assert_eq!(shown[0].session_id, Some(A.into()));
     assert!(shown[0].lines[0].contains("test"));
     assert_eq!(shown[0].lines[1], "« Bash : npm run build »");
     assert!(shown[0].actions);
@@ -73,7 +73,7 @@ fn one_bubble_at_a_time_the_next_one_waits_for_the_first_one_to_end() {
     engine.hook_event(&permission(B), T0);
     let first = bubbles(&advance(&mut engine, T0 + defaults.settle_ms));
     assert_eq!(first.len(), 1);
-    assert_eq!(first[0].session_id.as_deref(), Some(A));
+    assert_eq!(first[0].session_id, Some(A.into()));
     let first_end = first[0].hide_at.unwrap();
     assert_eq!(
         bubbles(&advance(
@@ -85,7 +85,7 @@ fn one_bubble_at_a_time_the_next_one_waits_for_the_first_one_to_end() {
     );
     let second = bubbles(&advance(&mut engine, first_end + defaults.gap_ms));
     assert_eq!(second.len(), 1);
-    assert_eq!(second[0].session_id.as_deref(), Some(B));
+    assert_eq!(second[0].session_id, Some(B.into()));
 }
 
 #[test]

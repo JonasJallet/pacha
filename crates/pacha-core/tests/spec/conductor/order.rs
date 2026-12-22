@@ -18,7 +18,7 @@ fn calls(outputs: &[Output]) -> Vec<String> {
                     .iter()
                     .map(|line| {
                         json!([
-                            &line.id[..1],
+                            &line.id.as_str()[..1],
                             line.state,
                             line.context_pct.map_or(Value::Null, js::number)
                         ])
@@ -33,8 +33,8 @@ fn calls(outputs: &[Output]) -> Vec<String> {
                 bubble.id,
                 bubble
                     .session_id
-                    .as_deref()
-                    .map_or("undefined", |id| &id[..1])
+                    .as_ref()
+                    .map_or("undefined", |id| &id.as_str()[..1])
             )),
             Output::HideBubble(id) => Some(format!("hideBubble({id})")),
             Output::Create(_) => Some("create".to_owned()),

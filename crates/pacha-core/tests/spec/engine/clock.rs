@@ -46,7 +46,7 @@ fn a_refresh_also_closes_a_bubble_whose_time_has_come() {
         engine.drain_effects(),
         [
             Effect::ReadStatus {
-                session_id: A.to_owned()
+                session_id: A.into()
             },
             Effect::HideBubble { id: 1 }
         ]
@@ -143,7 +143,7 @@ fn the_journal_drops_its_oldest_entries_and_keeps_two_hundred() {
         engine.journal().first(),
         Some(&Entry::State {
             at: T0 + Millis(200),
-            session: A.to_owned(),
+            session: A.into(),
             state: LoggedState::Busy,
             why: "prompt submitted",
         })
@@ -322,7 +322,7 @@ fn the_journal_gives_the_stage_of_a_reminder() {
         Some(&Entry::Bubble {
             at,
             kind: BubbleKind::Question,
-            session: Some(A.to_owned()),
+            session: Some(A.into()),
             stage: 1,
         })
     );

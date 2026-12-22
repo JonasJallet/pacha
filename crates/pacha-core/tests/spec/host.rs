@@ -343,7 +343,7 @@ fn a_reply_is_written_as_a_request_file() {
     world
         .reply(
             "/run/pacha",
-            "r12-34",
+            &"r12-34".into(),
             &ReplyBody::Answer {
                 label: "Oui".to_owned(),
             },
@@ -361,7 +361,7 @@ fn a_reply_is_written_as_a_request_file() {
     world
         .write_reply(
             "/run/pacha",
-            "r56",
+            &"r56".into(),
             &json!({"decision": "allow", "n": 1.0, "big": 1e21}),
         )
         .unwrap();
@@ -370,7 +370,7 @@ fn a_reply_is_written_as_a_request_file() {
         Some(r#"{"decision":"allow","n":1,"big":1e+21}"#)
     );
     world
-        .reply("/run/pacha", "Not_An_Id", &ReplyBody::Gone)
+        .reply("/run/pacha", &"Not_An_Id".into(), &ReplyBody::Gone)
         .unwrap();
     assert_eq!(
         world.text("/run/pacha/requests/Not_An_Id.json"),
@@ -378,7 +378,7 @@ fn a_reply_is_written_as_a_request_file() {
     );
     world.fail(Operation::Reply, "/run/pacha/requests");
     assert_eq!(
-        world.reply("/run/pacha", "r78", &ReplyBody::Allow),
+        world.reply("/run/pacha", &"r78".into(), &ReplyBody::Allow),
         Err(failure(
             "simulated failure: reply /run/pacha/requests/r78.json"
         ))

@@ -1,5 +1,6 @@
 use super::Conductor;
 use crate::host::Host;
+use crate::ids::{Nickname, SessionId};
 use crate::js;
 use crate::time::Millis;
 use serde_json::{Map, Value};
@@ -7,28 +8,11 @@ use serde_json::{Map, Value};
 const NAMES_VERSION: u32 = 1;
 const NAMES_KEPT_MS: f64 = 2_592_000_000.0;
 pub(super) const NAMES_TOUCH_MS: Millis = Millis(3_600_000);
-const NICKNAME_MAX: usize = 32;
-const SESSION_ID_MIN: usize = 8;
-const SESSION_ID_MAX: usize = 64;
 
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Nickname {
-    pub(super) name: String,
+pub(super) struct Named {
+    pub(super) name: Nickname,
     pub(super) seen_at: f64,
-}
-
-pub(super) fn is_session_id(id: &str) -> bool {
-    (SESSION_ID_MIN..=SESSION_ID_MAX).contains(&id.len())
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
-}
-
-fn valid_nickname(value: &str) -> Option<String> {
-    let clean = js::trim(value);
-    (clean.chars().count() <= NICKNAME_MAX
-        && !clean.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}'))
-    .then(|| clean.to_owned())
 }
 
 #[expect(
@@ -42,25 +26,25 @@ fn saved_names(saved: &Value) -> Option<&Map<String, Value>> {
     saved.get("names")?.as_object()
 }
 
-pub(super) fn kept_names(saved: &Value, now: Millis) -> Vec<(String, Nickname)> {
+pub(super) fn kept_names(saved: &Value, now: Millis) -> Vec<(SessionId, Named)> {
     let Some(names) = saved_names(saved) else {
         return Vec::new();
     };
     let now = js::exact_f64(now.0);
-    let mut kept: Vec<(String, Nickname)> = Vec::new();
+    let mut kept: Vec<(SessionId, Named)> = Vec::new();
     for (id, entry) in names {
         let name = entry
             .as_object()
             .and_then(|entry| entry.get("name"))
             .and_then(Value::as_str)
-            .and_then(valid_nickname)
-            .filter(|name| !name.is_empty());
+            .and_then(Nickname::read);
         let seen_at = entry
             .get("seenAt")
             .and_then(Value::as_f64)
             .filter(|seen_at| seen_at.is_finite() && now - seen_at <= NAMES_KEPT_MS);
-        if let (true, Some(name), Some(seen_at)) = (is_session_id(id), name, seen_at) {
-            kept.push((id.clone(), Nickname { name, seen_at }));
+        let id = SessionId::from(id.as_str());
+        if let (true, Some(name), Some(seen_at)) = (id.names_a_file(), name, seen_at) {
+            kept.push((id, Named { name, seen_at }));
         }
     }
     kept
@@ -72,7 +56,7 @@ pub(super) fn names_pruned(saved: &Value, kept: usize) -> bool {
 
 impl<H: Host> Conductor<H> {
     #[expect(clippy::float_cmp, reason = "seenAt is compared by exact inequality")]
-    pub(super) fn touch_names(&mut self, ids: &[String], changed: bool, now: Millis) {
+    pub(super) fn touch_names(&mut self, ids: &[SessionId], changed: bool, now: Millis) {
         self.names_touched_at = now;
         let seen = js::exact_f64(now.0);
         let mut dirty = changed;
@@ -89,11 +73,12 @@ impl<H: Host> Conductor<H> {
         }
     }
 
-    pub(super) fn rename(&mut self, session_id: &str, name: &str, now: Millis) {
-        let Some(name) = valid_nickname(name) else {
+    pub(super) fn rename(&mut self, session_id: &SessionId, name: &str, now: Millis) {
+        let nickname = Nickname::read(name);
+        if nickname.is_none() && !js::trim(name).is_empty() {
             return;
-        };
-        if !is_session_id(session_id) {
+        }
+        if !session_id.names_a_file() {
             return;
         }
         let Some(engine) = self.engine.as_mut() else {
@@ -103,23 +88,23 @@ impl<H: Host> Conductor<H> {
             .view(now)
             .sessions
             .iter()
-            .any(|line| line.id == session_id)
+            .any(|line| line.id == *session_id)
         {
             return;
         }
-        if name.is_empty() {
-            self.names.retain(|(id, _)| id != session_id);
-        } else {
-            let nickname = Nickname {
+        if let Some(name) = &nickname {
+            let named = Named {
                 name: name.clone(),
                 seen_at: js::exact_f64(now.0),
             };
             match self.names.iter_mut().find(|(id, _)| id == session_id) {
-                Some((_, entry)) => *entry = nickname,
-                None => self.names.push((session_id.to_owned(), nickname)),
+                Some((_, entry)) => *entry = named,
+                None => self.names.push((session_id.clone(), named)),
             }
+        } else {
+            self.names.retain(|(id, _)| id != session_id);
         }
-        engine.set_nickname(session_id, &name);
+        engine.set_nickname(session_id, nickname);
         self.write_names();
     }
 
@@ -131,7 +116,7 @@ impl<H: Host> Conductor<H> {
                 let mut entry = Map::new();
                 entry.insert("name".to_owned(), Value::from(nickname.name.as_str()));
                 entry.insert("seenAt".to_owned(), js::number(nickname.seen_at));
-                (id.clone(), Value::Object(entry))
+                (id.to_string(), Value::Object(entry))
             })
             .collect();
         let mut file = Map::new();

@@ -1,3 +1,4 @@
+use crate::ids::{RequestId, SessionId};
 use crate::js::{serialize_number, serialize_optional_number};
 use serde::Serialize;
 
@@ -9,7 +10,7 @@ use serde::Serialize;
 )]
 pub enum Action {
     Seen {
-        session_id: String,
+        session_id: SessionId,
     },
     SeenAll,
     BubbleClosed {
@@ -21,15 +22,15 @@ pub enum Action {
     },
     Pet,
     Decide {
-        request_id: String,
+        request_id: RequestId,
         value: String,
     },
     Answer {
-        request_id: String,
+        request_id: RequestId,
         label: String,
     },
     Rename {
-        session_id: String,
+        session_id: SessionId,
         name: String,
     },
     Quiet {

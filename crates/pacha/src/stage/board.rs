@@ -166,7 +166,7 @@ impl Row<'_> {
             let before = self.offered();
             if !escaped && wanted != before && !(wanted.is_empty() && self.nickname.is_none()) {
                 outcome.actions.push(Action::Rename {
-                    session_id: self.id.to_string(),
+                    session_id: self.id.into(),
                     name: wanted,
                 });
             }
@@ -250,7 +250,7 @@ impl Row<'_> {
                 && small_pill(ui, &self.texts.get("bubble.seen"), self.icons.check).clicked()
             {
                 outcome.actions.push(Action::Seen {
-                    session_id: self.id.to_string(),
+                    session_id: self.id.into(),
                 });
             }
         }

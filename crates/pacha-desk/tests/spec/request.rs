@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use pacha_core::ids::RequestId;
 use pacha_core::js::JSON_DEPTH;
 use pacha_desk::request::{
     REQUESTS, decision_output, new_id, read_payload, tag_payload, valid_id, wait_reply, write_reply,
@@ -60,7 +61,7 @@ fn a_reply_round_trip_gives_the_allow_output() {
 fn the_requests_folder_is_private() {
     use std::os::unix::fs::PermissionsExt;
     let scratch = Scratch::new();
-    write_reply(&scratch.0, "r1-2", &json!({"decision": "allow"})).unwrap();
+    write_reply(&scratch.0, &"r1-2".into(), &json!({"decision": "allow"})).unwrap();
     let mode = std::fs::metadata(scratch.0.join(REQUESTS))
         .unwrap()
         .permissions()
@@ -112,18 +113,18 @@ fn an_answer_echoes_the_questions_with_the_chosen_label() {
 #[test]
 fn gone_gives_no_output() {
     let scratch = Scratch::new();
-    write_reply(&scratch.0, "r1-3", &json!({"decision": "gone"})).unwrap();
+    write_reply(&scratch.0, &"r1-3".into(), &json!({"decision": "gone"})).unwrap();
     assert_eq!(
-        wait_reply(&scratch.0, "r1-3", Duration::from_secs(2), || true),
+        wait_reply(&scratch.0, &"r1-3".into(), Duration::from_secs(2), || true),
         None
     );
     assert_eq!(
         decision_output("Bash", &json!({}), &json!({"decision": "gone"})),
         None
     );
-    write_reply(&scratch.0, "r1-10", &json!({"label": "Oui"})).unwrap();
+    write_reply(&scratch.0, &"r1-10".into(), &json!({"label": "Oui"})).unwrap();
     assert_eq!(
-        wait_reply(&scratch.0, "r1-10", Duration::from_secs(2), || true),
+        wait_reply(&scratch.0, &"r1-10".into(), Duration::from_secs(2), || true),
         Some(json!({"label": "Oui"})),
         "only \"gone\" is swallowed"
     );
@@ -132,10 +133,11 @@ fn gone_gives_no_output() {
 #[test]
 fn an_invalid_id_is_refused() {
     let scratch = Scratch::new();
-    for id in ["", "../escape", "R1", "a/b", &"x".repeat(65)] {
-        assert!(!valid_id(id), "{id}");
+    for text in ["", "../escape", "R1", "a/b", &"x".repeat(65)] {
+        let id = RequestId::from(text);
+        assert!(!valid_id(&id), "{id}");
         assert!(
-            write_reply(&scratch.0, id, &json!({"decision": "allow"})).is_err(),
+            write_reply(&scratch.0, &id, &json!({"decision": "allow"})).is_err(),
             "{id}"
         );
     }
@@ -146,7 +148,9 @@ fn waiting_stops_when_the_cat_is_gone() {
     let scratch = Scratch::new();
     let start = Instant::now();
     assert_eq!(
-        wait_reply(&scratch.0, "r1-4", Duration::from_secs(30), || false),
+        wait_reply(&scratch.0, &"r1-4".into(), Duration::from_secs(30), || {
+            false
+        }),
         None
     );
     assert!(
@@ -161,7 +165,12 @@ fn waiting_stops_at_the_limit() {
     let scratch = Scratch::new();
     let start = Instant::now();
     assert_eq!(
-        wait_reply(&scratch.0, "r1-5", Duration::from_millis(300), || true),
+        wait_reply(
+            &scratch.0,
+            &"r1-5".into(),
+            Duration::from_millis(300),
+            || true
+        ),
         None
     );
     let waited = start.elapsed();
@@ -177,7 +186,7 @@ fn a_payload_is_tagged_and_its_long_texts_clipped() {
         json!({"session_id": "s", "hook_event_name": "PermissionRequest", "tool_name": "Write",
         "tool_input": {"file_path": "/tmp/a", "content": "x".repeat(50_000)}})
         .to_string();
-    let text = tag_payload(&payload, "r1-6").unwrap();
+    let text = tag_payload(&payload, &"r1-6".into()).unwrap();
     assert!(
         text.starts_with("{\"pacha_request\":\"r1-6\""),
         "the id comes first: {}",
@@ -198,14 +207,14 @@ fn a_payload_is_tagged_and_its_long_texts_clipped() {
     let small: Value = serde_json::from_str(
         &tag_payload(
             &json!({"tool_input": {"command": "ls"}}).to_string(),
-            "r1-9",
+            &"r1-9".into(),
         )
         .unwrap(),
     )
     .unwrap();
     assert!(small.get("pacha_clipped").is_none(), "{small}");
-    assert_eq!(tag_payload("[1, 2]", "r1-7"), None);
-    assert_eq!(tag_payload("not json", "r1-8"), None);
+    assert_eq!(tag_payload("[1, 2]", &"r1-7".into()), None);
+    assert_eq!(tag_payload("not json", &"r1-8".into()), None);
 }
 
 #[test]
@@ -219,7 +228,8 @@ fn every_long_text_of_a_payload_is_clipped_not_only_the_first() {
         "first": long, "second": long,
     }})
     .to_string();
-    let tagged: Value = serde_json::from_str(&tag_payload(&payload, "r2-1").unwrap()).unwrap();
+    let tagged: Value =
+        serde_json::from_str(&tag_payload(&payload, &"r2-1".into()).unwrap()).unwrap();
     let length = |value: &Value| value.as_str().unwrap().chars().count();
     let input = &tagged["tool_input"];
     for text in [
@@ -248,14 +258,14 @@ fn a_permission_request_as_deep_as_the_core_reads_is_tagged() {
     let small = std::thread::Builder::new().stack_size(512 * 1024);
     let worker = small
         .spawn(|| {
-            let tagged = tag_payload(&permission_as_deep_as(JSON_DEPTH), "r1")
+            let tagged = tag_payload(&permission_as_deep_as(JSON_DEPTH), &"r1".into())
                 .expect("a request at the bound is tagged");
             let read = read_payload(&tagged).expect("and read back");
             assert_eq!(read["pacha_request"], "r1");
             assert_eq!(read["tool_name"], "mcp__files__write");
             drop(read);
             assert_eq!(
-                tag_payload(&permission_as_deep_as(JSON_DEPTH + 1), "r1"),
+                tag_payload(&permission_as_deep_as(JSON_DEPTH + 1), &"r1".into()),
                 None,
                 "one level more is left untagged, as beyond 128 levels before"
             );

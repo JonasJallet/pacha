@@ -2,6 +2,7 @@ use super::{
     Engine, Notice, NoticeData, QuotaReading, QuotaReadings, Session, SessionState, announced,
     attention_key, find, find_mut, is_attention_key,
 };
+use crate::ids::SessionId;
 use crate::js;
 use crate::time::Millis;
 use serde::Serialize;
@@ -74,7 +75,7 @@ impl Engine {
     }
 
     fn restore_session(&mut self, raw: &Value, at: Millis) {
-        let Some(id) = raw.get("id").and_then(Value::as_str) else {
+        let Some(id) = raw.get("id").and_then(Value::as_str).map(SessionId::from) else {
             return;
         };
         let Some(state) = raw
@@ -84,8 +85,8 @@ impl Engine {
         else {
             return;
         };
-        self.create(id, time(raw.get("since")).unwrap_or(at));
-        let Some(session) = find_mut(&mut self.sessions, id) else {
+        self.create(&id, time(raw.get("since")).unwrap_or(at));
+        let Some(session) = find_mut(&mut self.sessions, &id) else {
             return;
         };
         session.pid = pid(raw.get("pid"));
@@ -114,7 +115,7 @@ impl Engine {
         let Some(session) = raw
             .get("sessionId")
             .and_then(Value::as_str)
-            .and_then(|id| find(&self.sessions, id))
+            .and_then(|id| find(&self.sessions, &SessionId::from(id)))
         else {
             return;
         };

@@ -2,6 +2,7 @@ use crate::engine::ReplyBody;
 use crate::host::{
     Change, ChangeKind, Entry, Hookup, Host, HostError, Kind, Level, WatchId, Wiring,
 };
+use crate::ids::RequestId;
 use crate::js;
 use crate::reader::{ProcStat, ProcState};
 use crate::time::Millis;
@@ -259,7 +260,12 @@ impl Memory {
         self.offset = offset;
     }
 
-    pub fn write_reply(&mut self, runtime: &str, id: &str, body: &Value) -> Result<(), HostError> {
+    pub fn write_reply(
+        &mut self,
+        runtime: &str,
+        id: &RequestId,
+        body: &Value,
+    ) -> Result<(), HostError> {
         let folder = format!("{runtime}/requests");
         let path = format!("{folder}/{id}.json");
         self.access(Operation::Reply, &path)?;
@@ -456,7 +462,7 @@ impl Host for Memory {
     fn reply(
         &mut self,
         runtime: &str,
-        request_id: &str,
+        request_id: &RequestId,
         body: &ReplyBody,
     ) -> Result<(), HostError> {
         let body = serde_json::to_value(body).map_err(|error| HostError(error.to_string()))?;

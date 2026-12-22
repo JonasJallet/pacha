@@ -3,6 +3,7 @@ use super::events::Event;
 use super::registry::Records;
 use crate::engine::ReplyBody;
 use crate::host::{Entry, Hookup, HostError, Wiring};
+use crate::ids::{RequestId, SessionId};
 use crate::reader::ProcStat;
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -119,7 +120,7 @@ pub(crate) enum Step {
     },
     TitleRead {
         records: Records,
-        session_id: String,
+        session_id: SessionId,
         tail: Result<Option<String>, HostError>,
     },
     NextRecord(Records),
@@ -135,7 +136,7 @@ pub(crate) enum Step {
         info: Option<ProcStat>,
     },
     Reply {
-        request_id: String,
+        request_id: RequestId,
         body: ReplyBody,
     },
     Status(Option<String>),

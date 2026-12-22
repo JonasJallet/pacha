@@ -113,7 +113,7 @@ fn clearing_the_last_task_disarms_the_alarm() {
     assert_eq!(clock.deadlines.armed(), None);
     assert_eq!(clock.deadlines.disarms(), 1);
     assert!(!clock.deadlines.has(&Timer::Engine));
-    clock.clear(&Timer::Status("unknown".to_owned()));
+    clock.clear(&Timer::Status("unknown".into()));
     assert_eq!(clock.deadlines.armed(), None);
     assert_eq!(clock.deadlines.arms(), 1);
     assert_eq!(clock.deadlines.disarms(), 1);
@@ -200,7 +200,7 @@ fn a_task_cleared_during_the_round_does_not_run() {
     clock.set(Timer::Save, 1500);
     clock.ring(|clock, timer| {
         calls.push(timer.clone());
-        clock.clear(&Timer::Status("unknown".to_owned()));
+        clock.clear(&Timer::Status("unknown".into()));
         clock.clear(&Timer::Save);
     });
     assert_eq!(calls, [Timer::Engine]);

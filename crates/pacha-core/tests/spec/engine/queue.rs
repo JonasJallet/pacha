@@ -199,7 +199,7 @@ fn a_reminder_waits_behind_a_failure_not_told_yet() {
     engine.hook_event(&rate_limit(B), T0);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(12_000)));
     assert_eq!(shown.len(), 2);
-    assert_eq!(shown[1].session_id.as_deref(), Some(B));
+    assert_eq!(shown[1].session_id, Some(B.into()));
     assert_eq!(shown[1].stage, 0);
 }
 

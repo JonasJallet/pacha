@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use pacha_core::ids::RequestId;
 use serde_json::{Map, Value};
 
 use crate::files::write_text;
@@ -14,14 +15,15 @@ const CHECK: Duration = Duration::from_secs(1);
 const MAX_TEXT: usize = 12_000;
 const DENIED: &str = "Denied from the Pacha bubble.";
 
-pub fn new_id() -> String {
+pub fn new_id() -> RequestId {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
-    format!("r{}-{nanos}", std::process::id())
+    RequestId::from(format!("r{}-{nanos}", std::process::id()))
 }
 
-pub fn valid_id(id: &str) -> bool {
+pub fn valid_id(id: &RequestId) -> bool {
+    let id = id.as_str();
     !id.is_empty()
         && id.len() <= 64
         && id
@@ -33,11 +35,11 @@ pub fn read_payload(text: &str) -> Option<Value> {
     pacha_core::js::parse_bounded(text)
 }
 
-pub fn tag_payload(payload: &str, id: &str) -> Option<String> {
+pub fn tag_payload(payload: &str, id: &RequestId) -> Option<String> {
     let mut data = read_payload(payload)?;
     let object = data.as_object_mut()?;
     let clipped = object.get_mut("tool_input").is_some_and(clip_texts);
-    object.shift_insert(0, "pacha_request".into(), Value::from(id));
+    object.shift_insert(0, "pacha_request".into(), Value::from(id.as_str()));
     if clipped {
         object.shift_insert(1, "pacha_clipped".into(), Value::from(true));
     }
@@ -79,9 +81,9 @@ fn private_folder(folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn write_reply(runtime: &Path, id: &str, body: &Value) -> Result<(), String> {
+pub fn write_reply(runtime: &Path, id: &RequestId, body: &Value) -> Result<(), String> {
     if !valid_id(id) {
-        return Err(format!("invalid request id: {id:?}"));
+        return Err(format!("invalid request id: {:?}", id.as_str()));
     }
     let folder = runtime.join(REQUESTS);
     private_folder(&folder)?;
@@ -93,7 +95,7 @@ pub fn write_reply(runtime: &Path, id: &str, body: &Value) -> Result<(), String>
 
 pub fn wait_reply(
     runtime: &Path,
-    id: &str,
+    id: &RequestId,
     limit: Duration,
     alive: impl Fn() -> bool,
 ) -> Option<Value> {

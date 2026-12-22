@@ -61,7 +61,7 @@ fn whatever_comes_in_what_is_due_is_said_at_once() {
             engine.status_info(Some(&status(B)), &utc, at);
         }),
         ("a title", |engine, at| {
-            engine.session_title(A, "Rewrite", at);
+            engine.session_title(&A.into(), "Rewrite", at);
         }),
     ];
     for (what, input) in inputs {
@@ -200,7 +200,7 @@ fn every_name_of_a_session_is_kept_on_one_line() {
     assert_eq!(known(&engine, A).title.as_deref(), Some("The big rewrite"));
     engine.registry_record(&named("user"), T0);
     engine.registry_record(&named("derived"), T0);
-    engine.session_title(A, &long().unwrap(), T0);
+    engine.session_title(&A.into(), &long().unwrap(), T0);
     let renamed = Status {
         session_name: Some("Its\nnew name".to_owned()),
         ..status(A)
@@ -379,7 +379,7 @@ fn an_end_of_turn_with_agents_running_has_the_status_line_read() {
     engine.hook_event(&running, T0);
     assert_eq!(known(&engine, A).state, SessionState::Busy);
     let read = Effect::ReadStatus {
-        session_id: A.to_owned(),
+        session_id: A.into(),
     };
     assert_eq!(engine.drain_effects(), [read]);
 }
@@ -555,10 +555,10 @@ fn seen_on_a_session_at_work_or_at_rest_changes_nothing() {
 #[test]
 fn what_a_session_leaves_is_answered_then_hidden_then_read_or_forgotten() {
     let forget = Effect::Forget {
-        session_id: A.to_owned(),
+        session_id: A.into(),
     };
     let read = Effect::ReadStatus {
-        session_id: A.to_owned(),
+        session_id: A.into(),
     };
     for (next, last) in [
         ("SessionEnd", &forget),

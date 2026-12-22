@@ -64,7 +64,7 @@ fn marking_as_seen_removes_the_bubble_and_stops_the_reminders() {
     let bubble = bubbles(&advance(&mut engine, T0 + settle))[0].clone();
     engine.action(
         &Action::Seen {
-            session_id: A.to_owned(),
+            session_id: A.into(),
         },
         T0 + Millis(2000),
     );

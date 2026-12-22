@@ -423,7 +423,7 @@ impl Play {
         };
         self.engine.status_info(
             Some(&Status {
-                session_id: session.id.to_owned(),
+                session_id: session.id.into(),
                 session_name,
                 context_pct,
                 five_hour,
@@ -441,7 +441,7 @@ impl Play {
             .random
             .pick(&[
                 Action::Seen {
-                    session_id: session.id.to_owned(),
+                    session_id: session.id.into(),
                 },
                 Action::SeenAll,
                 Action::BubbleClosed { id: shown },

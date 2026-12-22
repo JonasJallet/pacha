@@ -21,7 +21,7 @@ fn check(cases: &[Case]) {
             .rfind(|entry| matches!(entry, Entry::State { .. }));
         let expected = Entry::State {
             at,
-            session: A.to_owned(),
+            session: A.into(),
             state,
             why,
         };

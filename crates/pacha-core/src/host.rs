@@ -1,4 +1,5 @@
 use crate::engine::ReplyBody;
+use crate::ids::RequestId;
 use crate::reader::ProcStat;
 use crate::time::Millis;
 use serde::Serialize;
@@ -78,8 +79,12 @@ pub trait Host {
     fn has_setup(&self) -> bool;
     fn setup_status(&mut self, claude_settings: &str) -> Result<Wiring, HostError>;
     fn hookup(&mut self, claude_settings: &str, config: &str) -> Result<Hookup, HostError>;
-    fn reply(&mut self, runtime: &str, request_id: &str, body: &ReplyBody)
-    -> Result<(), HostError>;
+    fn reply(
+        &mut self,
+        runtime: &str,
+        request_id: &RequestId,
+        body: &ReplyBody,
+    ) -> Result<(), HostError>;
     fn utc_offset(&self, at: Millis) -> i32;
 }
 

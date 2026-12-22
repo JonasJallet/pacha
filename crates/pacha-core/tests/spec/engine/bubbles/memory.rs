@@ -94,7 +94,7 @@ fn the_same_permission_request_repeated_later_counts_as_a_new_request() {
     advance(&mut engine, T0 + Millis(2000));
     engine.action(
         &Action::Seen {
-            session_id: A.to_owned(),
+            session_id: A.into(),
         },
         T0 + Millis(3000),
     );

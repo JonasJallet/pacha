@@ -95,7 +95,7 @@ pub(super) fn speaking(change: impl FnOnce(&mut Map<String, Value>), overrides: 
 pub(crate) fn hook(session_id: &str, event: &str) -> HookEvent {
     HookEvent {
         event: event.to_owned(),
-        session_id: session_id.to_owned(),
+        session_id: session_id.into(),
         cwd: Some("/home/x/Dev/test".to_owned()),
         title: None,
         source: None,
@@ -210,7 +210,7 @@ pub(crate) fn plan() -> Request {
 pub(crate) fn record(session_id: &str, pid: u64) -> RegistryEntry {
     RegistryEntry {
         pid,
-        session_id: session_id.to_owned(),
+        session_id: session_id.into(),
         cwd: Some("/home/x/Dev/test".to_owned()),
         name: Some(format!("test-{}", js::tail(&pid.to_string(), 2))),
         name_source: Some("derived".to_owned()),
@@ -240,7 +240,7 @@ pub(crate) fn utc(_at: Millis) -> i32 {
 
 pub(crate) fn status(session_id: &str) -> Status {
     Status {
-        session_id: session_id.to_owned(),
+        session_id: session_id.into(),
         session_name: None,
         context_pct: None,
         five_hour: None,

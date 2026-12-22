@@ -71,7 +71,7 @@ fn a_session_that_waits_is_never_forgotten() {
 fn a_session_that_ends_or_is_seen_takes_its_own_bubble_whatever_it_says() {
     let hide = |id| Effect::HideBubble { id };
     let forget = Effect::Forget {
-        session_id: A.to_owned(),
+        session_id: A.into(),
     };
     let ends: Step = |engine| engine.hook_event(&hook(A, "SessionEnd"), T0 + Millis(1000));
     let marked: Step = |engine| engine.action(&seen(A), T0 + Millis(5000));
@@ -116,7 +116,7 @@ fn the_end_of_a_session_leaves_the_card_of_another_on_screen() {
     assert_eq!(kinds(&shown), [BubbleKind::Permission]);
     engine.hook_event(&hook(B, "SessionEnd"), T0 + Millis(1000));
     let forget = Effect::Forget {
-        session_id: B.to_owned(),
+        session_id: B.into(),
     };
     assert_eq!(engine.drain_effects(), [forget]);
     assert!(engine.bubble_shown());
@@ -133,7 +133,7 @@ fn a_new_state_leaves_the_other_bubbles_of_its_session() {
         (suspended, BubbleKind::Suspended),
     ];
     let read = vec![Effect::ReadStatus {
-        session_id: A.to_owned(),
+        session_id: A.into(),
     }];
     for (start, kind) in starts {
         let mut engine = new_engine(json!({}));

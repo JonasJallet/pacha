@@ -87,7 +87,7 @@ fn save() -> Value {
     let mut engine = new_engine(reminders());
     engine.registry_record(&idle_since(A, 111, T0), T0);
     engine.registry_record(&named, T0);
-    engine.session_title(A, "The big rewrite", T0);
+    engine.session_title(&A.into(), "The big rewrite", T0);
     engine.status_info(Some(&line), &utc, T0);
     engine.hook_event(&ask(B, "r1", command(), "Bash"), ASKED);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(2000)));
@@ -276,7 +276,7 @@ fn a_session_saved_twice_is_read_once_as_it_was_last_written() {
         .map(|session| (session.id, session.state))
         .collect();
     let expected = [(A, SessionState::Idle), (B, SessionState::Busy)];
-    assert_eq!(known, expected.map(|(id, state)| (id.to_owned(), state)));
+    assert_eq!(known, expected.map(|(id, state)| (id.into(), state)));
 }
 
 #[test]

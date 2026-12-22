@@ -141,7 +141,7 @@ fn a_decision_with_an_unknown_value_only_moves_the_engine_on() {
     decided.brain.host_mut().set_time(at);
     ticked.brain.host_mut().set_time(at);
     decided.send(Input::Action(Action::Decide {
-        request_id: "r1-1".to_owned(),
+        request_id: "r1-1".into(),
         value: "maybe".to_owned(),
     }));
     ticked.send(Input::Timer);

@@ -4,6 +4,7 @@ use super::{
     reminding, replies, settings, shown_at, stop,
 };
 use pacha_core::engine::{Action, BubbleClose, Effect, Engine, ReplyBody, Verdict};
+use pacha_core::ids::RequestId;
 use pacha_core::time::Millis;
 use serde_json::json;
 
@@ -11,10 +12,10 @@ type Step = (&'static str, fn(&mut Engine, Millis), [ReplyBody; 2]);
 
 fn answer_each_card(
     engine: &mut Engine,
-    shown: Option<String>,
+    shown: Option<RequestId>,
     from: Millis,
     until: Millis,
-) -> Vec<(String, ReplyBody)> {
+) -> Vec<(RequestId, ReplyBody)> {
     let mut replied = Vec::new();
     let mut card = shown;
     let mut now = from;
@@ -24,7 +25,7 @@ fn answer_each_card(
             if engine.bubble_shown()
                 && let Some(request_id) = card.take()
             {
-                engine.action(&decide(&request_id, Verdict::Allow), now);
+                engine.action(&decide(request_id.as_str(), Verdict::Allow), now);
                 continue;
             }
             match engine.next_deadline() {
@@ -53,7 +54,7 @@ fn answer_each_card(
 
 pub(super) fn seen(session_id: &str) -> Action {
     Action::Seen {
-        session_id: session_id.to_owned(),
+        session_id: session_id.into(),
     }
 }
 
@@ -78,7 +79,7 @@ fn seen_all_hands_every_held_request_back_at_once() {
     engine.action(&Action::SeenAll, shown_at() + Millis(2000));
     let mut handed_back = replies(&engine.drain_effects());
     handed_back.sort_by_key(|effect| match effect {
-        Effect::Reply { request_id, .. } => request_id.clone(),
+        Effect::Reply { request_id, .. } => request_id.to_string(),
         _ => String::new(),
     });
     assert_eq!(
@@ -175,11 +176,11 @@ fn every_held_request_ends_with_a_reply_whatever_the_action() {
         step(&mut engine, at);
         let replied = answer_each_card(
             &mut engine,
-            Some("r1".to_owned()),
+            Some("r1".into()),
             at,
             T0 + defaults.request_wait_ms - Millis(1),
         );
-        if replied != [("r1".to_owned(), first), ("r2".to_owned(), second)] {
+        if replied != [("r1".into(), first), ("r2".into(), second)] {
             failing.push((name, replied));
         }
     }

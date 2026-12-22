@@ -3,15 +3,16 @@ use super::{
     DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeData, NoticeKind, ReplyBody, Verdict,
     attention_key, decided_key, find, find_mut,
 };
+use crate::ids::{RequestId, SessionId};
 use crate::reader::{HookEvent, Request, RequestKind};
 use crate::time::Millis;
 
 impl Engine {
-    pub(super) fn hold(&mut self, event: &HookEvent, request_id: &str, at: Millis) {
-        let id = event.session_id.as_str();
+    pub(super) fn hold(&mut self, event: &HookEvent, request_id: &RequestId, at: Millis) {
+        let id = &event.session_id;
         if find(&self.sessions, id)
             .and_then(|session| session.request.as_ref())
-            .is_some_and(|request| request.id != request_id)
+            .is_some_and(|request| request.id != *request_id)
         {
             self.release(id);
         }
@@ -30,7 +31,7 @@ impl Engine {
             return;
         };
         session.request = Some(HeldRequest {
-            id: request_id.to_owned(),
+            id: request_id.clone(),
             kind: request.kind,
             tool: event.tool.clone().unwrap_or_default(),
             lines: request.lines,
@@ -41,7 +42,7 @@ impl Engine {
         session.seen = false;
         self.hide_session(id, at);
         let data = NoticeData {
-            session_id: Some(id.to_owned()),
+            session_id: Some(id.clone()),
             ..NoticeData::default()
         };
         self.add_notice(
@@ -53,14 +54,14 @@ impl Engine {
         );
     }
 
-    pub(super) fn end(&mut self, id: &str, request_id: Option<&str>, at: Millis) {
+    pub(super) fn end(&mut self, id: &SessionId, request_id: Option<&RequestId>, at: Millis) {
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
         };
         if session
             .request
             .as_ref()
-            .is_none_or(|request| Some(request.id.as_str()) != request_id)
+            .is_none_or(|request| Some(&request.id) != request_id)
         {
             return;
         }
@@ -69,7 +70,7 @@ impl Engine {
         self.hide_session(id, at);
     }
 
-    pub(super) fn decide(&mut self, request_id: &str, value: Verdict, at: Millis) {
+    pub(super) fn decide(&mut self, request_id: &RequestId, value: Verdict, at: Millis) {
         let Some((id, request)) = self.holder(request_id) else {
             return;
         };
@@ -83,7 +84,7 @@ impl Engine {
         self.conclude(&id, body, phrase, &[], mood, at);
     }
 
-    pub(super) fn answer(&mut self, request_id: &str, label: &str, at: Millis) {
+    pub(super) fn answer(&mut self, request_id: &RequestId, label: &str, at: Millis) {
         let Some((id, request)) = self.holder(request_id) else {
             return;
         };
@@ -101,7 +102,7 @@ impl Engine {
         self.conclude(&id, body, "answered", &[("answer", label)], Mood::Happy, at);
     }
 
-    pub(super) fn decision(&mut self, id: &str) -> Option<(String, DecisionCard)> {
+    pub(super) fn decision(&mut self, id: &SessionId) -> Option<(String, DecisionCard)> {
         let session = find(&self.sessions, id)?;
         let request = session.request.as_ref()?;
         if request.kind == RequestKind::Plan {
@@ -147,19 +148,19 @@ impl Engine {
         Some((line, card))
     }
 
-    fn holder(&self, request_id: &str) -> Option<(String, &HeldRequest)> {
+    fn holder(&self, request_id: &RequestId) -> Option<(SessionId, &HeldRequest)> {
         self.sessions.iter().find_map(|candidate| {
             candidate
                 .request
                 .as_ref()
-                .filter(|request| request.id == request_id)
+                .filter(|request| request.id == *request_id)
                 .map(|request| (candidate.id.clone(), request))
         })
     }
 
     fn conclude(
         &mut self,
-        id: &str,
+        id: &SessionId,
         body: ReplyBody,
         phrase: &str,
         vars: &[(&str, &str)],

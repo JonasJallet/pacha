@@ -1,6 +1,7 @@
 use std::io::{Read, Write};
 use std::path::Path;
 
+use pacha_core::ids::RequestId;
 use pacha_desk::files::write_text;
 use pacha_desk::paths::Paths;
 use pacha_desk::request;
@@ -60,7 +61,7 @@ pub(crate) fn run(paths: &Paths, wait: bool) {
     deposit(&events, &text);
 }
 
-fn ask(events: &Path, text: &str) -> Option<String> {
+fn ask(events: &Path, text: &str) -> Option<RequestId> {
     let id = request::new_id();
     deposit(events, &request::tag_payload(text, &id)?);
     Some(id)

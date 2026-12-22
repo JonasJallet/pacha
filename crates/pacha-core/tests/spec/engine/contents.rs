@@ -34,7 +34,7 @@ fn plain(kind: BubbleKind, line: &str, mood: Mood, closes_after: i64) -> Bubble 
 
 fn of_a(bubble: Bubble) -> Bubble {
     Bubble {
-        session_id: Some(A.to_owned()),
+        session_id: Some(A.into()),
         ..bubble
     }
 }
@@ -278,7 +278,7 @@ fn an_end_of_turn_shares_its_bubble_with_no_other_kind_of_notice() {
     engine.process_info(102, Some(&process(ProcState::Stopped, "1000")), at);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(12_000)));
     assert_eq!(kinds(&shown), [BubbleKind::Done]);
-    assert_eq!(shown[0].session_id.as_deref(), Some(A));
+    assert_eq!(shown[0].session_id, Some(A.into()));
 }
 
 #[test]

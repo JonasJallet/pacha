@@ -3,6 +3,7 @@ use super::{
     session, settings, stamp, status, stop, utc,
 };
 use pacha_core::engine::{Bubble, BubbleKind, Command, Engine, EnvironmentChange, SessionState};
+use pacha_core::ids::SessionId;
 use pacha_core::reader::{HookEvent, Limit, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
@@ -121,7 +122,7 @@ fn a_save_with_damaged_sessions_keeps_only_the_readable_sessions() {
     ]);
     let mut second = new_engine(json!({}));
     second.restore(&saved, T0);
-    let ids: Vec<String> = second
+    let ids: Vec<SessionId> = second
         .view(T0)
         .sessions
         .into_iter()

@@ -30,7 +30,7 @@ fn a_request_that_expires_behind_another_card_never_shows() {
     let effects = advance(&mut engine, T0 + Millis(120_000));
     let shown = bubbles(&effects);
     assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].session_id.as_deref(), Some(A));
+    assert_eq!(shown[0].session_id, Some(A.into()));
     assert_eq!(
         replies(&effects),
         [reply("r1", ReplyBody::Gone), reply("r2", ReplyBody::Gone)]

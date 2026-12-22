@@ -4,6 +4,7 @@ use super::{
 };
 use pacha_core::brain::{Action, Brain, Output};
 use pacha_core::host::{ChangeKind, Level};
+use pacha_core::ids::SessionId;
 use pacha_core::memory::{Memory, Operation, T0};
 use pacha_core::time::Millis;
 use serde_json::json;
@@ -292,7 +293,7 @@ fn effect_failures() -> [(String, Trigger); 5] {
                 deliver(brain);
                 advance(brain, 1000);
                 let decision = Action::Decide {
-                    request_id: "req-1".to_owned(),
+                    request_id: "req-1".into(),
                     value: "allow".to_owned(),
                 };
                 act(brain, decision);
@@ -412,7 +413,7 @@ fn a_failing_title_read_is_only_logged() {
     assert_eq!(errors, 0, "{last_error:?}");
     assert_eq!(warnings(&brain), [title(A)]);
     assert_eq!(brain.host().failures(), Vec::<&str>::new());
-    let ids = |seen: &[Output]| -> Vec<String> {
+    let ids = |seen: &[Output]| -> Vec<SessionId> {
         last_board(seen)
             .expect("a view")
             .view

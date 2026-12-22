@@ -192,7 +192,7 @@ pub(super) fn read_bubble(data: &Value) -> Bubble {
 pub(super) fn close_action(bubble: &Bubble) -> Action {
     match &bubble.session {
         Some(session) => Action::Seen {
-            session_id: session.clone(),
+            session_id: session.as_str().into(),
         },
         None => Action::BubbleClosed {
             id: Some(bubble.id),
@@ -452,11 +452,11 @@ impl Speech<'_> {
 
     fn answers(&self, decision: &Decision) -> Vec<(String, Action, bool, bool)> {
         let answer = |label: &String| Action::Answer {
-            request_id: decision.request_id.clone(),
+            request_id: decision.request_id.as_str().into(),
             label: label.clone(),
         };
         let decide = |value: &str| Action::Decide {
-            request_id: decision.request_id.clone(),
+            request_id: decision.request_id.as_str().into(),
             value: value.into(),
         };
         if decision.kind == "question" {

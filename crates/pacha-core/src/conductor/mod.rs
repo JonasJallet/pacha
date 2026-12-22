@@ -16,6 +16,7 @@ pub use prefs::{Home, ViewPrefs};
 use crate::brain::{Board, Creation, Probe, Stage, WindowSettings};
 use crate::engine::{Command, Effect, Engine, EnvironmentChange, ReplyBody};
 use crate::host::{Host, HostError, Kind, Level, Paths, WatchId};
+use crate::ids::{RequestId, SessionId};
 use crate::js;
 use crate::settings::{Phrases, Settings, merge_settings};
 use crate::time::Millis;
@@ -26,7 +27,7 @@ use later::{
     CHECK_PROCESS_CALL, Later, MarkerOperation, MarkerQueue, REPLY_CALL, REPLY_ERROR, RETRY_READ,
     Step, UNAWAITED_ERROR,
 };
-use names::{NAMES_TOUCH_MS, Nickname, is_session_id, kept_names, names_pruned};
+use names::{NAMES_TOUCH_MS, Named, kept_names, names_pruned};
 use prefs::{VIEW_LANGUAGE, bubble_close, valid_home, valid_language};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -57,7 +58,7 @@ pub(crate) struct Conductor<H: Host> {
     host: H,
     paths: Paths,
     version: String,
-    names: Vec<(String, Nickname)>,
+    names: Vec<(SessionId, Named)>,
     names_touched_at: Millis,
     alive: bool,
     started: bool,
@@ -96,7 +97,7 @@ fn json_text<T: Serialize>(value: &T) -> Option<String> {
         .map(|value| js::stringify(&value))
 }
 
-fn session_ids(engine: &Engine, now: Millis) -> Vec<String> {
+fn session_ids(engine: &Engine, now: Millis) -> Vec<SessionId> {
     engine
         .view(now)
         .sessions
@@ -285,7 +286,7 @@ impl<H: Host> Conductor<H> {
         self.names = kept_names(&start.names, now);
         let pruned = names_pruned(&start.names, self.names.len());
         for (id, nickname) in &self.names {
-            engine.set_nickname(id, &nickname.name);
+            engine.set_nickname(id, Some(nickname.name.clone()));
         }
         engine.begin_replay();
         self.replaying = true;
@@ -473,7 +474,7 @@ impl<H: Host> Conductor<H> {
                     .push(REPLY_CALL, Step::Reply { request_id, body });
             }
             Effect::ReadStatus { session_id } => {
-                if is_session_id(&session_id) {
+                if session_id.names_a_file() {
                     let timer = Timer::Status(session_id);
                     self.deadlines
                         .set(timer, now + STATUS_DELAY, now, &mut stage.serial);
@@ -483,9 +484,9 @@ impl<H: Host> Conductor<H> {
         }
     }
 
-    fn forget(&mut self, stage: &mut Stage, session_id: String, now: Millis) {
+    fn forget(&mut self, stage: &mut Stage, session_id: SessionId, now: Millis) {
         self.touch_names(std::slice::from_ref(&session_id), false, now);
-        if !is_session_id(&session_id) {
+        if !session_id.names_a_file() {
             return;
         }
         let path = format!("{}/{session_id}.json", self.paths.status);
@@ -496,7 +497,7 @@ impl<H: Host> Conductor<H> {
         }
     }
 
-    fn reply(&mut self, request_id: &str, body: &ReplyBody) {
+    fn reply(&mut self, request_id: &RequestId, body: &ReplyBody) {
         if let Err(error) = self.host.reply(&self.paths.runtime, request_id, body) {
             self.later
                 .push(REPLY_ERROR - REPLY_CALL, Step::Failed(error.0));

@@ -1,3 +1,4 @@
+use crate::ids::{RequestId, SessionId};
 use crate::js::{serialize_number, serialize_optional_number};
 use crate::named::named;
 use crate::reader::{Line, Question, RequestKind};
@@ -9,13 +10,25 @@ use super::output::BubbleKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    Seen { session_id: String },
+    Seen {
+        session_id: SessionId,
+    },
     SeenAll,
-    Decide { request_id: String, value: Verdict },
-    Answer { request_id: String, label: String },
-    BubbleClosed { id: u64 },
+    Decide {
+        request_id: RequestId,
+        value: Verdict,
+    },
+    Answer {
+        request_id: RequestId,
+        label: String,
+    },
+    BubbleClosed {
+        id: u64,
+    },
     Pet,
-    BubbleHover { on: bool },
+    BubbleHover {
+        on: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,7 +149,7 @@ impl NoticeKind {
     reason = "each flag is a field of the session as it is saved"
 )]
 pub struct Session {
-    pub id: String,
+    pub id: SessionId,
     pub pid: Option<u64>,
     pub proc_start: Option<String>,
     pub cwd: Option<String>,
@@ -175,7 +188,7 @@ impl Session {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HeldRequest {
-    pub id: String,
+    pub id: RequestId,
     pub kind: RequestKind,
     pub tool: String,
     pub lines: Vec<Line>,
@@ -194,7 +207,7 @@ pub struct Notice {
     pub muted: bool,
     pub priority: u8,
     pub sequence: u64,
-    pub session_id: Option<String>,
+    pub session_id: Option<SessionId>,
     pub stage: u32,
     pub phrase: Option<BubbleKind>,
     #[serde(serialize_with = "serialize_vars")]
@@ -204,7 +217,7 @@ pub struct Notice {
 const ATTENTION: &str = "attn:";
 const DECIDED: &str = "decided:";
 
-pub(super) fn attention_key(id: &str) -> String {
+pub(super) fn attention_key(id: &SessionId) -> String {
     format!("{ATTENTION}{id}")
 }
 
@@ -212,7 +225,7 @@ pub(super) fn is_attention_key(key: &str) -> bool {
     key.starts_with(ATTENTION)
 }
 
-pub(super) fn decided_key(id: &str) -> String {
+pub(super) fn decided_key(id: &SessionId) -> String {
     format!("{DECIDED}{id}")
 }
 
@@ -220,11 +233,11 @@ pub(super) fn is_decided_key(key: &str) -> bool {
     key.starts_with(DECIDED)
 }
 
-pub(super) fn suspended_key(id: &str) -> String {
+pub(super) fn suspended_key(id: &SessionId) -> String {
     format!("suspended:{id}")
 }
 
-pub(super) fn context_key(id: &str) -> String {
+pub(super) fn context_key(id: &SessionId) -> String {
     format!("context:{id}")
 }
 

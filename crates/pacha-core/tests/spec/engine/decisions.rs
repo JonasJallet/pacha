@@ -18,7 +18,7 @@ pub(super) fn ask(session_id: &str, request_id: &str, request: Request, tool: &s
     HookEvent {
         tool: Some(tool.to_owned()),
         tool_detail: "git push".to_owned(),
-        request_id: Some(request_id.to_owned()),
+        request_id: Some(request_id).filter(|id| !id.is_empty()).map(Into::into),
         request: Some(request),
         ..hook(session_id, "PermissionRequest")
     }
@@ -26,7 +26,7 @@ pub(super) fn ask(session_id: &str, request_id: &str, request: Request, tool: &s
 
 pub(super) fn reply(request_id: &str, body: ReplyBody) -> Effect {
     Effect::Reply {
-        request_id: request_id.to_owned(),
+        request_id: request_id.into(),
         body,
     }
 }
@@ -45,14 +45,14 @@ pub(super) fn shown_request(
 
 pub(super) fn decide(request_id: &str, value: Verdict) -> Action {
     Action::Decide {
-        request_id: request_id.to_owned(),
+        request_id: request_id.into(),
         value,
     }
 }
 
 pub(super) fn answer(request_id: &str, label: &str) -> Action {
     Action::Answer {
-        request_id: request_id.to_owned(),
+        request_id: request_id.into(),
         label: label.to_owned(),
     }
 }
@@ -78,7 +78,7 @@ fn a_permission_request_shows_a_decision_bubble_with_its_card() {
     assert_eq!(
         shown[0].decision,
         Some(DecisionCard {
-            request_id: "r1".to_owned(),
+            request_id: "r1".into(),
             kind: RequestKind::Command,
             tool: "Bash".to_owned(),
             name: "test".to_owned(),
@@ -407,7 +407,7 @@ fn two_waiting_requests_show_one_after_the_other_oldest_first() {
     let shown: Vec<String> = bubbles(&after)
         .iter()
         .map(|bubble| match &bubble.decision {
-            Some(decision) => decision.request_id.clone(),
+            Some(decision) => decision.request_id.to_string(),
             None => serde_json::to_value(bubble.kind)
                 .unwrap()
                 .as_str()
@@ -445,7 +445,7 @@ fn a_decision_for_another_request_does_not_bring_a_plain_bubble_back() {
     let before = advance(&mut engine, shown_at() + Millis(1000));
     let first = bubbles(&before);
     assert_eq!(first.len(), 1);
-    assert_eq!(first[0].session_id.as_deref(), Some(A));
+    assert_eq!(first[0].session_id, Some(A.into()));
     assert_eq!(first[0].decision, None);
     assert_eq!(hidden(&before), Vec::<u64>::new());
     assert_eq!(replies(&before), Vec::<Effect>::new());
@@ -470,7 +470,7 @@ fn vu_closes_the_decision_bubble_and_shows_the_next_one() {
     let first = bubbles(&advance(&mut engine, shown_at() + Millis(1000)));
     engine.action(
         &Action::Seen {
-            session_id: A.to_owned(),
+            session_id: A.into(),
         },
         shown_at() + Millis(2000),
     );

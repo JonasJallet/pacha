@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use pacha_core::engine::ReplyBody;
 use pacha_core::host::{Change, Entry, Hookup, Host, HostError, Kind, Level, WatchId, Wiring};
+use pacha_core::ids::RequestId;
 use pacha_core::reader::ProcStat;
 use pacha_core::time::Millis;
 
@@ -166,7 +167,7 @@ impl Host for Desk {
     fn reply(
         &mut self,
         runtime: &str,
-        request_id: &str,
+        request_id: &RequestId,
         body: &ReplyBody,
     ) -> Result<(), HostError> {
         let body = serde_json::to_value(body).map_err(|error| HostError(error.to_string()))?;

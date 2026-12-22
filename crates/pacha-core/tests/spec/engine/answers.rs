@@ -46,7 +46,7 @@ fn decided(line: &str, mood: Mood) -> Effect {
     Effect::Bubble(Bubble {
         id: 2,
         kind: BubbleKind::Decided,
-        session_id: Some(A.to_owned()),
+        session_id: Some(A.into()),
         stage: 0,
         lines: vec![line.to_owned()],
         mood,
@@ -120,7 +120,7 @@ fn a_request_without_its_details_shows_a_card_of_the_other_kind() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(
         &HookEvent {
-            request_id: Some("r1".to_owned()),
+            request_id: Some("r1".into()),
             ..hook(A, "PermissionRequest")
         },
         T0,
@@ -130,7 +130,7 @@ fn a_request_without_its_details_shows_a_card_of_the_other_kind() {
     assert_eq!(
         shown[0].decision,
         Some(DecisionCard {
-            request_id: "r1".to_owned(),
+            request_id: "r1".into(),
             kind: RequestKind::Other,
             tool: String::new(),
             name: "test".to_owned(),
@@ -157,7 +157,7 @@ fn a_request_does_not_pass_a_permission_asked_just_before_it() {
     engine.hook_event(&permission(A), T0);
     engine.hook_event(&ask(B, "r2", command(), "Bash"), T0);
     let shown = bubbles(&advance(&mut engine, shown_at()));
-    assert_eq!(shown[0].session_id.as_deref(), Some(A));
+    assert_eq!(shown[0].session_id, Some(A.into()));
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn a_question_card_keeps_its_kind_and_tool_and_leaves_the_lines_out() {
     assert_eq!(
         shown[0].decision,
         Some(DecisionCard {
-            request_id: "r1".to_owned(),
+            request_id: "r1".into(),
             kind: RequestKind::Question,
             tool: "AskUserQuestion".to_owned(),
             name: "test".to_owned(),
@@ -502,5 +502,5 @@ fn a_bubble_that_closes_leaves_its_gap_before_a_permission() {
     assert_eq!(hidden(&effects), [1]);
     assert_eq!(bubbles(&effects), []);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(6900)));
-    assert_eq!(shown[0].session_id.as_deref(), Some(B));
+    assert_eq!(shown[0].session_id, Some(B.into()));
 }

@@ -90,7 +90,7 @@ fn the_panel_ranks_waiting_then_done_then_busy_then_idle() {
         .collect();
     assert_eq!(
         ranks,
-        [(D, 0), (C, 1), (B, 2), (A, 3)].map(|(id, rank)| (id.to_owned(), rank))
+        [(D, 0), (C, 1), (B, 2), (A, 3)].map(|(id, rank)| (id.into(), rank))
     );
 }
 
@@ -122,7 +122,7 @@ fn a_session_line_keeps_its_folder_and_pid_beside_the_name() {
         },
         T0,
     );
-    engine.session_title(A, "My name", T0);
+    engine.session_title(&A.into(), "My name", T0);
     let line = session(&engine, A, T0).unwrap();
     assert_eq!(line.name, "My name");
     assert_eq!(line.folder, "other");

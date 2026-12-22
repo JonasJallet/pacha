@@ -19,7 +19,7 @@ fn request(kind: RequestKind, lines: Vec<Line>) -> Request {
 
 fn card(kind: RequestKind, tool: &str, lines: Vec<Line>) -> DecisionCard {
     DecisionCard {
-        request_id: "r1".to_owned(),
+        request_id: "r1".into(),
         kind,
         tool: tool.to_owned(),
         name: "test".to_owned(),
@@ -34,7 +34,7 @@ fn ask(engine: &mut Engine, request: Request, tool: &str, detail: &str) -> Vec<B
     let event = HookEvent {
         tool: Some(tool.to_owned()),
         tool_detail: detail.to_owned(),
-        request_id: Some("r1".to_owned()),
+        request_id: Some("r1".into()),
         request: Some(request),
         ..hook(A, "PermissionRequest")
     };
@@ -44,7 +44,7 @@ fn ask(engine: &mut Engine, request: Request, tool: &str, detail: &str) -> Vec<B
 
 fn decide(engine: &mut Engine, value: Verdict, at: Millis) {
     let action = Action::Decide {
-        request_id: "r1".to_owned(),
+        request_id: "r1".into(),
         value,
     };
     engine.action(&action, at);
@@ -52,7 +52,7 @@ fn decide(engine: &mut Engine, value: Verdict, at: Millis) {
 
 fn answer(engine: &mut Engine, label: &str, at: Millis) {
     let action = Action::Answer {
-        request_id: "r1".to_owned(),
+        request_id: "r1".into(),
         label: label.to_owned(),
     };
     engine.action(&action, at);
@@ -60,14 +60,14 @@ fn answer(engine: &mut Engine, label: &str, at: Millis) {
 
 fn reply(body: ReplyBody) -> Effect {
     Effect::Reply {
-        request_id: "r1".to_owned(),
+        request_id: "r1".into(),
         body,
     }
 }
 
 pub(super) fn request_end(session_id: &str, request_id: Option<&str>) -> HookEvent {
     HookEvent {
-        request_id: request_id.map(str::to_owned),
+        request_id: request_id.map(Into::into),
         ..hook(session_id, "RequestEnd")
     }
 }

@@ -18,7 +18,7 @@ pub(super) fn rename(brain: &mut Brain<Memory>, session_id: &str, name: &str) {
     act(
         brain,
         Action::Rename {
-            session_id: session_id.to_owned(),
+            session_id: session_id.into(),
             name: name.to_owned(),
         },
     );

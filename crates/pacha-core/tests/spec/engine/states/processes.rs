@@ -1,5 +1,6 @@
 use crate::engine::{A, B, T0, hook, new_engine, record, session, settings, stamp};
 use pacha_core::engine::Effect;
+use pacha_core::ids::SessionId;
 use pacha_core::js;
 use pacha_core::reader::{HookEvent, ProcStat, ProcState, RegistryEntry};
 use pacha_core::time::Millis;
@@ -167,7 +168,7 @@ fn the_registry_scan_removes_a_session_with_no_known_process_and_silent_for_a_lo
     );
     engine.hook_event(&hook(B, "UserPromptSubmit"), T0 + rest);
     engine.registry_sync(&[], T0 + rest + Millis(60_000));
-    let ids: Vec<String> = engine
+    let ids: Vec<SessionId> = engine
         .view(T0 + rest + Millis(60_000))
         .sessions
         .into_iter()

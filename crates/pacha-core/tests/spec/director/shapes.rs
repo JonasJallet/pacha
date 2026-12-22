@@ -43,7 +43,7 @@ fn points() -> YarnPoints {
 
 fn line(state: SessionState) -> SessionLine {
     SessionLine {
-        id: String::new(),
+        id: String::new().into(),
         pid: None,
         name: String::new(),
         nickname: None,

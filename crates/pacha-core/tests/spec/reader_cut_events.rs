@@ -25,7 +25,7 @@ fn a_cut_event_keeps_seven_fields_and_leaves_the_others_blank() {
             notification_type: owned("n"),
             error: owned("e"),
             partial: true,
-            request_id: owned("r1"),
+            request_id: Some("r1".into()),
             ..crate::engine::hook("s1", "")
         }
     );
@@ -41,7 +41,7 @@ fn a_field_of_a_cut_event_longer_than_its_limit_is_left_out() {
             event.title,
             event.notification_type,
             event.error,
-            event.request_id,
+            event.request_id.map(|id| id.to_string()),
         ];
         texts.into_iter().flatten().collect::<Vec<_>>()
     };
@@ -61,7 +61,7 @@ fn a_field_of_a_cut_event_longer_than_its_limit_is_left_out() {
 #[test]
 fn a_cut_event_whose_session_id_is_longer_than_eighty_units_is_nothing() {
     let source = |count: usize| format!(r#"{{"session_id":"{}","cwd":"/a"#, letters(count));
-    assert_eq!(event_of(&source(80)).session_id, letters(80));
+    assert_eq!(event_of(&source(80)).session_id, letters(80).as_str());
     assert_eq!(parse_hook(&source(81)), None);
 }
 

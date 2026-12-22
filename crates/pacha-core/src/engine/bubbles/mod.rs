@@ -9,8 +9,10 @@ use super::{
     NoticeData, NoticeKind, Shown, announced, attention_key, find, find_mut, is_attention_key,
     is_decided_key, waits,
 };
-use crate::js::{present, utf16_len};
+use crate::ids::SessionId;
+use crate::js::utf16_len;
 use crate::time::Millis;
+use compose::named_session;
 use phrases::reminders;
 
 impl Engine {
@@ -103,10 +105,10 @@ impl Engine {
         self.evaluate(at);
     }
 
-    pub(super) fn requeue_card(&mut self, id: &str, at: Millis) {
+    pub(super) fn requeue_card(&mut self, id: &SessionId, at: Millis) {
         if find(&self.sessions, id).is_some_and(|session| session.request.is_some()) {
             let data = NoticeData {
-                session_id: Some(id.to_owned()),
+                session_id: Some(id.clone()),
                 ..NoticeData::default()
             };
             self.add_notice(attention_key(id), NoticeKind::Permission, at, at, data);
@@ -193,7 +195,7 @@ impl Engine {
                 && notice.priority <= shown.priority
                 && notice
                     .session_id
-                    .as_deref()
+                    .as_ref()
                     .and_then(|id| find(&self.sessions, id))
                     .is_some_and(|session| session.request.is_some())
         });
@@ -216,11 +218,11 @@ impl Engine {
         }
     }
 
-    pub(super) fn hide_session(&mut self, id: &str, at: Millis) {
+    pub(super) fn hide_session(&mut self, id: &SessionId, at: Millis) {
         if self
             .shown
             .as_ref()
-            .is_some_and(|shown| shown.session_id.as_deref() == Some(id))
+            .is_some_and(|shown| shown.session_id.as_ref() == Some(id))
         {
             self.hide(at);
         }
@@ -370,7 +372,7 @@ impl Engine {
         };
         let Some(session) = notice
             .session_id
-            .as_deref()
+            .as_ref()
             .and_then(|id| find_mut(&mut self.sessions, id))
         else {
             return;
@@ -396,7 +398,7 @@ impl Engine {
         for key in keys {
             if let Some(merged) = self.notices.iter().find(|notice| notice.key == key)
                 && merged.kind == NoticeKind::Done
-                && let Some(session) = present(merged.session_id.as_deref())
+                && let Some(session) = named_session(merged.session_id.as_ref())
                     .and_then(|id| find_mut(&mut self.sessions, id))
             {
                 session.shown = 1;

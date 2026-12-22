@@ -45,7 +45,7 @@ fn the_verdict_chosen_on_a_card_is_the_one_written_back() {
         act(
             &mut brain,
             Action::Decide {
-                request_id: "r1-1".to_owned(),
+                request_id: "r1-1".into(),
                 value: value.to_owned(),
             },
         );
@@ -74,7 +74,7 @@ fn an_answer_chosen_on_a_card_is_written_back_with_its_label() {
     act(
         &mut brain,
         Action::Answer {
-            request_id: "r1-1".to_owned(),
+            request_id: "r1-1".into(),
             label: "Oui".to_owned(),
         },
     );
@@ -98,7 +98,7 @@ fn seeing_a_session_marks_it_seen() {
     act(
         &mut brain,
         Action::Seen {
-            session_id: A.to_owned(),
+            session_id: A.into(),
         },
     );
     let after = outputs(&mut brain);

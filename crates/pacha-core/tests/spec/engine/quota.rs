@@ -320,7 +320,7 @@ fn context_crossing_a_step_produces_a_bubble_for_the_session() {
     );
     let shown = bubbles(&advance(&mut engine, T0 + Millis(20_000)));
     assert_eq!(kinds(&shown), [BubbleKind::Context]);
-    assert_eq!(shown[0].session_id.as_deref(), Some(A));
+    assert_eq!(shown[0].session_id, Some(A.into()));
     assert!(shown[0].lines[0].contains("72 %"));
 }
 

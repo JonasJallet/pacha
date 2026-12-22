@@ -19,7 +19,7 @@ fn check(value: &impl Serialize, expected: &Value) {
 
 pub(super) fn card() -> DecisionCard {
     DecisionCard {
-        request_id: "r1".to_owned(),
+        request_id: "r1".into(),
         kind: RequestKind::Command,
         tool: "Bash".to_owned(),
         name: "pacha".to_owned(),
@@ -51,7 +51,7 @@ pub(super) fn bubble() -> Bubble {
 
 pub(super) fn line() -> SessionLine {
     SessionLine {
-        id: A.to_owned(),
+        id: A.into(),
         pid: Some(111),
         name: "pacha".to_owned(),
         nickname: None,
@@ -99,19 +99,19 @@ pub(super) fn view() -> View {
 fn effects_are_written_with_the_keys_of_javascript() {
     let effects = [
         Effect::ReadStatus {
-            session_id: A.to_owned(),
+            session_id: A.into(),
         },
         Effect::CheckProcess { pid: 111 },
         Effect::Forget {
-            session_id: A.to_owned(),
+            session_id: A.into(),
         },
         Effect::HideBubble { id: 3 },
         Effect::Reply {
-            request_id: "r1".to_owned(),
+            request_id: "r1".into(),
             body: ReplyBody::Gone,
         },
         Effect::Reply {
-            request_id: "r1".to_owned(),
+            request_id: "r1".into(),
             body: ReplyBody::Answer {
                 label: "Oui".to_owned(),
             },
@@ -174,20 +174,20 @@ fn the_journal_and_the_counters_are_written_with_the_keys_of_javascript() {
     let journal = [
         Entry::State {
             at: T0,
-            session: A.to_owned(),
+            session: A.into(),
             state: LoggedState::Uncertain,
             why: "unconfirmed wait",
         },
         Entry::Skipped {
             at: T0,
             kind: None,
-            session: A.to_owned(),
+            session: A.into(),
             why: "event after the session ended",
         },
         Entry::Skipped {
             at: T0,
             kind: Some(NoticeKind::Permission),
-            session: A.to_owned(),
+            session: A.into(),
             why: "unconfirmed wait",
         },
         Entry::Muted {
@@ -204,7 +204,7 @@ fn the_journal_and_the_counters_are_written_with_the_keys_of_javascript() {
         },
         Entry::Seen {
             at: T0,
-            session: A.to_owned(),
+            session: A.into(),
         },
     ];
     let at = 1_800_000_000_000_i64;
@@ -238,7 +238,7 @@ fn the_journal_and_the_counters_are_written_with_the_keys_of_javascript() {
 #[test]
 fn the_state_is_written_with_the_keys_of_javascript() {
     let session = Session {
-        id: A.to_owned(),
+        id: A.into(),
         pid: Some(111),
         proc_start: None,
         cwd: Some("/home/u/pacha".to_owned()),
@@ -262,7 +262,7 @@ fn the_state_is_written_with_the_keys_of_javascript() {
         shown: 0,
         last_event_at: Some(T0),
         request: Some(HeldRequest {
-            id: "r1".to_owned(),
+            id: "r1".into(),
             kind: RequestKind::Other,
             tool: String::new(),
             lines: Vec::new(),
@@ -295,7 +295,7 @@ fn the_state_is_written_with_the_keys_of_javascript() {
         muted: false,
         priority: NoticeKind::Permission.priority(),
         sequence: 1,
-        session_id: Some(A.to_owned()),
+        session_id: Some(A.into()),
         stage: 0,
         phrase: None,
         vars: Vec::new(),

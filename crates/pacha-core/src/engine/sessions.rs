@@ -1,4 +1,5 @@
 use super::{Engine, Entry, Session, SessionState, attention_key, find_mut, waits};
+use crate::ids::{Nickname, SessionId};
 use crate::text::{folder_of, one_line, truncate};
 use crate::time::Millis;
 
@@ -30,27 +31,30 @@ impl Engine {
         if self.env.discreet {
             return truncate(&plain, NAME_MAX);
         }
-        self.nicknames.get(&session.id).cloned().unwrap_or_else(|| {
-            let shown = session
-                .given_name
-                .as_deref()
-                .or(session.title.as_deref())
-                .or(session.ai_title.as_deref())
-                .unwrap_or(&plain);
-            truncate(shown, NAME_MAX)
-        })
+        if let Some(nickname) = self.nicknames.get(&session.id) {
+            return nickname.to_string();
+        }
+        let shown = session
+            .given_name
+            .as_deref()
+            .or(session.title.as_deref())
+            .or(session.ai_title.as_deref())
+            .unwrap_or(&plain);
+        truncate(shown, NAME_MAX)
     }
 
-    pub fn set_nickname(&mut self, session_id: &str, name: &str) {
-        if name.is_empty() {
-            self.nicknames.remove(session_id);
-        } else {
-            self.nicknames
-                .insert(session_id.to_owned(), name.to_owned());
+    pub fn set_nickname(&mut self, session_id: &SessionId, nickname: Option<Nickname>) {
+        match nickname {
+            Some(nickname) => {
+                self.nicknames.insert(session_id.clone(), nickname);
+            }
+            None => {
+                self.nicknames.remove(session_id);
+            }
         }
     }
 
-    pub fn session_title(&mut self, session_id: &str, title: &str, at: Millis) {
+    pub fn session_title(&mut self, session_id: &SessionId, title: &str, at: Millis) {
         let Some(session) = find_mut(&mut self.sessions, session_id) else {
             return;
         };
@@ -61,7 +65,7 @@ impl Engine {
         }
     }
 
-    pub(super) fn mark_seen(&mut self, id: &str, at: Millis) {
+    pub(super) fn mark_seen(&mut self, id: &SessionId, at: Millis) {
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
         };
@@ -78,7 +82,7 @@ impl Engine {
         }
         self.log(Entry::Seen {
             at,
-            session: id.to_owned(),
+            session: id.clone(),
         });
     }
 }

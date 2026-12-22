@@ -6,6 +6,7 @@ use crate::engine::{
 use pacha_core::engine::{
     Action, Bubble, BubbleClose, BubbleKind, Command, Engine, Entry, EnvironmentChange, NoticeKind,
 };
+use pacha_core::ids::Nickname;
 use pacha_core::reader::HookEvent;
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
@@ -41,7 +42,7 @@ fn closing_the_bubble_by_hand_makes_room_for_the_next_one() {
     engine.action(&Action::BubbleClosed { id: 1 }, T0 + Millis(1000));
     let next = bubbles(&advance(&mut engine, T0 + Millis(1000) + defaults.gap_ms));
     assert_eq!(next.len(), 1);
-    assert_eq!(next[0].session_id.as_deref(), Some(B));
+    assert_eq!(next[0].session_id, Some(B.into()));
 }
 
 #[test]
@@ -238,7 +239,7 @@ fn a_notice_added_again_under_its_key_keeps_its_place() {
 fn a_bubble_lasts_by_its_length_in_javascript_units() {
     let mut engine = new_engine(json!({}));
     let cats = "🐱".repeat(20);
-    engine.set_nickname(A, &cats);
+    engine.set_nickname(&A.into(), Nickname::read(&cats));
     engine.hook_event(
         &HookEvent {
             last_message: Some("Done.".to_owned()),

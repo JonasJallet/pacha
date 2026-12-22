@@ -246,7 +246,7 @@ fn parse_registry_reads_the_useful_fields_and_nothing_else() {
         record,
         Some(RegistryEntry {
             pid: 11533,
-            session_id: SESSION.to_owned(),
+            session_id: SESSION.into(),
             cwd: owned("/home/x/Dev/test"),
             name: owned("test-71"),
             name_source: owned("derived"),
@@ -360,7 +360,7 @@ fn a_permission_request_keeps_its_request_id() {
     let event = event_of(&hook(
         json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "git push"}, "pacha_request": "r123-456"}),
     ));
-    assert_eq!(event.request_id, owned("r123-456"));
+    assert_eq!(event.request_id, Some("r123-456".into()));
 }
 
 #[test]
@@ -370,6 +370,13 @@ fn an_event_without_pacha_request_has_no_request_id() {
     ));
     assert_eq!(event.request_id, None);
     assert_eq!(event.request.unwrap().kind, RequestKind::Command);
+    let empty = event_of(&hook(
+        json!({"hook_event_name": "PermissionRequest", "pacha_request": ""}),
+    ));
+    assert_eq!(empty.request_id, None);
+    let cut = event_of(r#"{"session_id":"s","pacha_request":"","tool_input":{"#);
+    assert!(cut.partial);
+    assert_eq!(cut.request_id, None);
 }
 
 #[test]
@@ -378,7 +385,7 @@ fn a_request_end_event_keeps_its_request_id() {
         json!({"hook_event_name": "RequestEnd", "pacha_request": "r1-2"}),
     ));
     assert_eq!(event.event, "RequestEnd");
-    assert_eq!(event.request_id, owned("r1-2"));
+    assert_eq!(event.request_id, Some("r1-2".into()));
     assert_eq!(event.request, None);
 }
 

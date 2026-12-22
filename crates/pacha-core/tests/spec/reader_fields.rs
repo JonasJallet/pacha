@@ -1,4 +1,5 @@
 use super::reader::{SESSION, event_of, hook};
+use pacha_core::ids::RequestId;
 use pacha_core::js;
 use pacha_core::reader::{
     Hook, HookEvent, PachaCommand, Status, parse_hook, parse_registry, parse_status,
@@ -32,7 +33,7 @@ fn every_field_of_an_event_is_cut_at_its_own_length() {
         &text,
         &[
             ("hook_event_name", Some(&event.event), 60),
-            ("session_id", Some(&event.session_id), 80),
+            ("session_id", Some(event.session_id.as_str()), 80),
             ("cwd", event.cwd.as_deref(), 1000),
             ("session_title", event.title.as_deref(), 200),
             ("source", event.source.as_deref(), 40),
@@ -43,7 +44,11 @@ fn every_field_of_an_event_is_cut_at_its_own_length() {
             ("tool_input", Some(&event.tool_detail), 400),
             ("error", event.error.as_deref(), 60),
             ("error_details", event.error_details.as_deref(), 400),
-            ("pacha_request", event.request_id.as_deref(), 64),
+            (
+                "pacha_request",
+                event.request_id.as_ref().map(RequestId::as_str),
+                64,
+            ),
         ],
     );
     let last = event.last_message.as_deref();
@@ -87,7 +92,7 @@ fn every_field_of_a_registry_record_is_cut_at_its_own_length() {
     assert_cut(
         &text,
         &[
-            ("sessionId", Some(&record.session_id), 80),
+            ("sessionId", Some(record.session_id.as_str()), 80),
             ("cwd", record.cwd.as_deref(), 1000),
             ("name", record.name.as_deref(), 200),
             ("nameSource", record.name_source.as_deref(), 40),
@@ -106,7 +111,7 @@ fn the_texts_of_a_status_are_cut_at_their_own_length() {
     assert_eq!(
         parse_status(&source),
         Some(Status {
-            session_id: text[..80].to_owned(),
+            session_id: text[..80].into(),
             session_name: Some(text[..200].to_owned()),
             context_pct: None,
             five_hour: None,

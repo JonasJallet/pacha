@@ -2,6 +2,7 @@ use super::{
     Effect, Engine, Entry, LoggedState, NoticeData, NoticeKind, ReplyBody, Session, SessionState,
     announced, attention_key, context_key, find, find_mut, put, suspended_key, waits,
 };
+use crate::ids::{RequestId, SessionId};
 use crate::js::present;
 use crate::reader::{HookEvent, ProcStat, ProcState, RegistryEntry};
 use crate::text::{final_question, last_sentence, one_line};
@@ -33,10 +34,10 @@ impl Change {
 impl Engine {
     pub fn hook_event(&mut self, event: &HookEvent, at: Millis) {
         self.counters.events = self.counters.events.saturating_add(1);
-        let id = event.session_id.as_str();
+        let id = &event.session_id;
         if event.event == "RequestEnd" {
             if find(&self.sessions, id).is_some() {
-                self.end(id, event.request_id.as_deref(), at);
+                self.end(id, event.request_id.as_ref(), at);
             }
             self.evaluate(at);
             return;
@@ -56,13 +57,13 @@ impl Engine {
             .map(|&(_, ended_at)| ended_at);
         if let Some(ended_at) = ended_at {
             if event.event != "SessionStart" && at - ended_at < ENDED_KEPT {
-                if let Some(request_id) = present(event.request_id.as_deref()) {
+                if let Some(request_id) = &event.request_id {
                     self.hand_back(request_id);
                 }
                 self.log(Entry::Skipped {
                     at,
                     kind: None,
-                    session: id.to_owned(),
+                    session: id.clone(),
                     why: "event after the session ended",
                 });
                 return;
@@ -95,9 +96,9 @@ impl Engine {
 
     pub fn registry_record(&mut self, record: &RegistryEntry, at: Millis) {
         self.counters.registry = self.counters.registry.saturating_add(1);
-        let id = record.session_id.as_str();
+        let id = &record.session_id;
         for other in self.ids() {
-            if other != id
+            if other != *id
                 && find(&self.sessions, &other)
                     .is_some_and(|session| session.pid == Some(record.pid))
             {
@@ -223,9 +224,9 @@ impl Engine {
         self.evaluate(at);
     }
 
-    pub(super) fn create(&mut self, id: &str, at: Millis) {
+    pub(super) fn create(&mut self, id: &SessionId, at: Millis) {
         let session = Session {
-            id: id.to_owned(),
+            id: id.clone(),
             pid: None,
             proc_start: None,
             cwd: None,
@@ -250,29 +251,29 @@ impl Engine {
             last_event_at: None,
             request: None,
         };
-        put(&mut self.sessions, session, |session| session.id.as_str());
+        put(&mut self.sessions, session, |session| &session.id);
     }
 
-    fn remove(&mut self, id: &str, at: Millis, why: &'static str) {
+    fn remove(&mut self, id: &SessionId, at: Millis, why: &'static str) {
         self.release(id);
-        self.sessions.retain(|session| session.id != id);
+        self.sessions.retain(|session| session.id != *id);
         for key in [attention_key(id), suspended_key(id), context_key(id)] {
             self.drop_notice(&key);
         }
         self.hide_session(id, at);
         self.effects.push(Effect::Forget {
-            session_id: id.to_owned(),
+            session_id: id.clone(),
         });
         self.log(Entry::State {
             at,
-            session: id.to_owned(),
+            session: id.clone(),
             state: LoggedState::Gone,
             why,
         });
         self.count_attention();
     }
 
-    pub(super) fn release(&mut self, id: &str) {
+    pub(super) fn release(&mut self, id: &SessionId) {
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
         };
@@ -287,9 +288,9 @@ impl Engine {
         }
     }
 
-    pub(super) fn hand_back(&mut self, request_id: &str) {
+    pub(super) fn hand_back(&mut self, request_id: &RequestId) {
         self.effects.push(Effect::Reply {
-            request_id: request_id.to_owned(),
+            request_id: request_id.clone(),
             body: ReplyBody::Gone,
         });
     }
@@ -304,10 +305,8 @@ impl Engine {
         }
     }
 
-    fn remember_ended(&mut self, id: &str, at: Millis) {
-        put(&mut self.ended, (id.to_owned(), at), |(ended, _)| {
-            ended.as_str()
-        });
+    fn remember_ended(&mut self, id: &SessionId, at: Millis) {
+        put(&mut self.ended, (id.clone(), at), |(ended, _)| ended);
         let mut index = 0;
         while let Some(&(_, ended_at)) = self.ended.get(index) {
             if at - ended_at > ENDED_KEPT || self.ended.len() > ENDED_MAX {
@@ -318,7 +317,7 @@ impl Engine {
         }
     }
 
-    fn prompt_submitted(&mut self, id: &str, at: Millis) {
+    fn prompt_submitted(&mut self, id: &SessionId, at: Millis) {
         self.set_state(
             id,
             SessionState::Busy,
@@ -329,12 +328,12 @@ impl Engine {
             session.background = 0;
         }
         self.effects.push(Effect::ReadStatus {
-            session_id: id.to_owned(),
+            session_id: id.clone(),
         });
     }
 
     fn permission_requested(&mut self, event: &HookEvent, at: Millis) {
-        let id = event.session_id.as_str();
+        let id = &event.session_id;
         let mut parts = Vec::new();
         if let Some(tool) = present(event.tool.as_deref()) {
             parts.push(tool);
@@ -363,13 +362,13 @@ impl Engine {
                 ..Change::because("permission request")
             },
         );
-        if let Some(request_id) = present(event.request_id.as_deref()) {
+        if let Some(request_id) = &event.request_id {
             self.hold(event, request_id, at);
         }
     }
 
     fn notification(&mut self, event: &HookEvent, at: Millis) {
-        let id = event.session_id.as_str();
+        let id = &event.session_id;
         let kind = event.notification_type.as_deref().unwrap_or_default();
         let detail = one_line(event.message.as_deref().unwrap_or_default());
         if kind == "permission_prompt" {
@@ -408,7 +407,7 @@ impl Engine {
     }
 
     fn turn_ended(&mut self, event: &HookEvent, at: Millis) {
-        let id = event.session_id.as_str();
+        let id = &event.session_id;
         let message = event.last_message.as_deref().unwrap_or_default();
         let question = final_question(message);
         let agents = if event.partial {
@@ -448,12 +447,12 @@ impl Engine {
             );
         }
         self.effects.push(Effect::ReadStatus {
-            session_id: id.to_owned(),
+            session_id: id.clone(),
         });
     }
 
     fn stopped_on_error(&mut self, event: &HookEvent, at: Millis) {
-        let id = event.session_id.as_str();
+        let id = &event.session_id;
         let detail = self
             .phrases
             .reason(event.error.as_deref().unwrap_or("null"))
@@ -474,13 +473,13 @@ impl Engine {
             self.schedule_quota_back(at);
         }
         self.effects.push(Effect::ReadStatus {
-            session_id: id.to_owned(),
+            session_id: id.clone(),
         });
     }
 
     fn first_status(
         &mut self,
-        id: &str,
+        id: &SessionId,
         status: &str,
         waiting_as: SessionState,
         stamp: Millis,
@@ -508,7 +507,7 @@ impl Engine {
 
     fn next_status(
         &mut self,
-        id: &str,
+        id: &SessionId,
         status: &str,
         waiting_as: SessionState,
         stamp: Millis,
@@ -555,7 +554,7 @@ impl Engine {
         }
     }
 
-    fn confirm_wait(&mut self, id: &str, at: Millis) {
+    fn confirm_wait(&mut self, id: &SessionId, at: Millis) {
         let settle = self.settings.settle_ms;
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
@@ -564,12 +563,12 @@ impl Engine {
         if session.uncertain {
             session.uncertain = false;
             if self.replaying {
-                put(&mut self.replay_changed, id.to_owned(), String::as_str);
+                put(&mut self.replay_changed, id.clone(), |id| id);
             } else if !session.seen
                 && let Some(kind) = announced(session.state)
             {
                 let data = NoticeData {
-                    session_id: Some(id.to_owned()),
+                    session_id: Some(id.clone()),
                     stage: session.shown,
                     ..NoticeData::default()
                 };
@@ -578,7 +577,7 @@ impl Engine {
         }
     }
 
-    fn set_state(&mut self, id: &str, state: SessionState, at: Millis, change: Change) {
+    fn set_state(&mut self, id: &SessionId, state: SessionState, at: Millis, change: Change) {
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
         };
@@ -610,17 +609,17 @@ impl Engine {
         }
         self.log(Entry::State {
             at,
-            session: id.to_owned(),
+            session: id.clone(),
             state: state.into(),
             why: change.why,
         });
         let announce_at = change.announce_at.unwrap_or(at);
         if let Some(kind) = announced(state) {
             if self.replaying {
-                put(&mut self.replay_changed, id.to_owned(), String::as_str);
+                put(&mut self.replay_changed, id.clone(), |id| id);
             } else {
                 let data = NoticeData {
-                    session_id: Some(id.to_owned()),
+                    session_id: Some(id.clone()),
                     ..NoticeData::default()
                 };
                 self.add_notice(

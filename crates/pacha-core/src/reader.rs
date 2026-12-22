@@ -1,3 +1,4 @@
+use crate::ids::{RequestId, SessionId};
 use crate::js;
 use crate::text::{folder_of, one_line};
 use serde::Serialize;
@@ -18,7 +19,7 @@ const MAX_COMMAND: usize = 40;
 #[serde(rename_all = "camelCase")]
 pub struct RegistryEntry {
     pub pid: u64,
-    pub session_id: String,
+    pub session_id: SessionId,
     pub cwd: Option<String>,
     pub name: Option<String>,
     pub name_source: Option<String>,
@@ -39,7 +40,7 @@ pub struct Limit {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    pub session_id: String,
+    pub session_id: SessionId,
     pub session_name: Option<String>,
     pub context_pct: Option<f64>,
     pub five_hour: Option<Limit>,
@@ -84,7 +85,7 @@ pub struct PachaCommand {
 #[serde(rename_all = "camelCase")]
 pub struct HookEvent {
     pub event: String,
-    pub session_id: String,
+    pub session_id: SessionId,
     pub cwd: Option<String>,
     pub title: Option<String>,
     pub source: Option<String>,
@@ -99,7 +100,7 @@ pub struct HookEvent {
     pub error: Option<String>,
     pub error_details: Option<String>,
     pub partial: bool,
-    pub request_id: Option<String>,
+    pub request_id: Option<RequestId>,
     pub request: Option<Request>,
 }
 
@@ -186,11 +187,15 @@ fn whole_pid(value: Option<&Value>) -> Option<u64> {
     }
 }
 
+fn filled<T: From<String>>(text: Option<String>) -> Option<T> {
+    text.filter(|id| !id.is_empty()).map(T::from)
+}
+
 pub fn parse_registry(source: &str) -> Option<RegistryEntry> {
     let Reading::Data(data) = read(source) else {
         return None;
     };
-    let session_id = text(data.get("sessionId"), 80).filter(|id| !id.is_empty())?;
+    let session_id = filled(text(data.get("sessionId"), 80))?;
     let pid = whole_pid(data.get("pid"))?;
     let proc_start = match data.get("procStart") {
         None | Some(Value::Null) => None,
@@ -224,7 +229,7 @@ pub fn parse_status(source: &str) -> Option<Status> {
     let Reading::Data(data) = read(source) else {
         return None;
     };
-    let session_id = text(data.get("session_id"), 80).filter(|id| !id.is_empty())?;
+    let session_id = filled(text(data.get("session_id"), 80))?;
     let limits = data.get("rate_limits");
     Some(Status {
         session_id,
@@ -325,7 +330,7 @@ fn field(units: &[u16], name: &str, most: usize) -> Option<String> {
     }
 }
 
-fn blank_event(session_id: String) -> HookEvent {
+fn blank_event(session_id: SessionId) -> HookEvent {
     HookEvent {
         event: String::new(),
         session_id,
@@ -350,14 +355,14 @@ fn blank_event(session_id: String) -> HookEvent {
 
 fn salvage(source: &str) -> Option<Hook> {
     let units: Vec<u16> = source.encode_utf16().collect();
-    let session_id = field(&units, "session_id", 80).filter(|id| !id.is_empty())?;
+    let session_id = filled(field(&units, "session_id", 80))?;
     Some(Hook::Event(HookEvent {
         event: field(&units, "hook_event_name", 60).unwrap_or_default(),
         cwd: field(&units, "cwd", 1000),
         title: field(&units, "session_title", 200),
         notification_type: field(&units, "notification_type", 60),
         error: field(&units, "error", 60),
-        request_id: field(&units, "pacha_request", 64),
+        request_id: filled(field(&units, "pacha_request", 64)),
         partial: true,
         ..blank_event(session_id)
     }))
@@ -667,7 +672,7 @@ pub fn parse_hook(source: &str) -> Option<Hook> {
             argument: text(data.get("argument"), MAX_FIELD),
         }));
     }
-    let session_id = text(data.get("session_id"), 80).filter(|id| !id.is_empty())?;
+    let session_id = filled(text(data.get("session_id"), 80))?;
     let (background_agents, background_tasks) = background(data.get("background_tasks"));
     let input = data.get("tool_input");
     let request = (string(data.get("hook_event_name")) == Some("PermissionRequest")).then(|| {
@@ -695,7 +700,7 @@ pub fn parse_hook(source: &str) -> Option<Hook> {
         error: text(data.get("error"), 60),
         error_details: text(data.get("error_details"), MAX_FIELD),
         partial: false,
-        request_id: text(data.get("pacha_request"), 64),
+        request_id: filled(text(data.get("pacha_request"), 64)),
         request,
     }))
 }

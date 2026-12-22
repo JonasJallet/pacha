@@ -168,7 +168,7 @@ fn a_second_permission_request_in_the_same_turn_is_announced_even_after_seen() {
     advance(&mut engine, T0 + Millis(2000));
     engine.action(
         &Action::Seen {
-            session_id: A.to_owned(),
+            session_id: A.into(),
         },
         T0 + Millis(3000),
     );

@@ -204,7 +204,7 @@ fn a_reply_effect_goes_to_the_platform() {
     act(
         &mut brain,
         Action::Decide {
-            request_id: "r1-1".to_owned(),
+            request_id: "r1-1".into(),
             value: "allow".to_owned(),
         },
     );

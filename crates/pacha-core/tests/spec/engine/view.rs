@@ -2,11 +2,12 @@ use super::{
     A, B, T0, bash, hook, new_engine, record, reminding, session, sick, stamp, status, stop, utc,
 };
 use pacha_core::engine::{Action, Badge, BadgeTone, Engine, EnvironmentChange, Mood, Pose};
+use pacha_core::ids::SessionId;
 use pacha_core::reader::{HookEvent, ProcStat, ProcState, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::json;
 
-pub(super) fn ids(engine: &Engine, at: Millis) -> Vec<String> {
+pub(super) fn ids(engine: &Engine, at: Millis) -> Vec<SessionId> {
     engine
         .view(at)
         .sessions
@@ -88,7 +89,7 @@ fn a_seen_session_no_longer_counts_in_the_badge() {
     engine.hook_event(&bash(A, "ls"), T0);
     engine.action(
         &Action::Seen {
-            session_id: A.to_owned(),
+            session_id: A.into(),
         },
         T0 + Millis(1000),
     );

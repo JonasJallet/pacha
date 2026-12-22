@@ -7,6 +7,7 @@ use super::later::{
 use super::{Conductor, JSON, Timer};
 use crate::brain::Stage;
 use crate::host::{Entry, Host, HostError, Level};
+use crate::ids::SessionId;
 use crate::reader::{ProcStat, RegistryEntry, last_ai_title, parse_registry, parse_status};
 use crate::time::Millis;
 use std::collections::VecDeque;
@@ -235,7 +236,7 @@ impl<H: Host> Conductor<H> {
     pub(super) fn title_read(
         &mut self,
         records: Records,
-        session_id: &str,
+        session_id: &SessionId,
         tail: Result<Option<String>, HostError>,
         now: Millis,
     ) {
@@ -286,7 +287,7 @@ impl<H: Host> Conductor<H> {
         self.pump(stage, now);
     }
 
-    pub(super) fn read_status(&mut self, session_id: &str) {
+    pub(super) fn read_status(&mut self, session_id: &SessionId) {
         let path = format!("{}/{session_id}.json", self.paths.status);
         match self.host.read_bounded(&path, SMALL_MAX) {
             Ok(text) => self.later.push(STATUS_RESULT, Step::Status(text)),

@@ -21,14 +21,15 @@ fn replies_are_written_where_the_hook_waits_and_bad_ids_are_refused() {
     let folder = runtime.to_string_lossy().into_owned();
     let mut desk = quiet_desk();
     assert_eq!(
-        desk.reply(&folder, "../x", &ReplyBody::Allow),
+        desk.reply(&folder, &"../x".into(), &ReplyBody::Allow),
         Err(HostError("invalid request id: \"../x\"".into()))
     );
     assert!(
         std::fs::read_dir(&scratch.0).unwrap().next().is_none(),
         "a refused id writes nothing, not even the requests folder"
     );
-    desk.reply(&folder, "r1-2", &ReplyBody::Allow).unwrap();
+    desk.reply(&folder, &"r1-2".into(), &ReplyBody::Allow)
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(runtime.join("requests").join("r1-2.json")).unwrap(),
         r#"{"decision":"allow"}"#

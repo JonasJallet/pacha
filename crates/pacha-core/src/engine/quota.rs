@@ -1,6 +1,7 @@
 use super::{
     BubbleKind, Engine, NoticeData, NoticeKind, QuotaReading, QuotaReadings, context_key, find_mut,
 };
+use crate::ids::SessionId;
 use crate::js::{number_to_string, present, round_half_up};
 use crate::reader::{Limit, Status};
 use crate::settings::QuotaSteps;
@@ -38,7 +39,7 @@ impl Engine {
         let Some(info) = info else {
             return;
         };
-        let id = info.session_id.as_str();
+        let id = &info.session_id;
         if let Some(session) = find_mut(&mut self.sessions, id) {
             if let Some(name) = present(info.session_name.as_deref()) {
                 session.title = Some(one_line(name));
@@ -87,7 +88,7 @@ impl Engine {
         }
     }
 
-    fn context(&mut self, id: &str, pct: f64, at: Millis) {
+    fn context(&mut self, id: &SessionId, pct: f64, at: Millis) {
         let step = highest_step(&self.settings.context_steps, pct);
         let high = self.settings.context_high;
         let settle = self.settings.settle_ms;
@@ -111,7 +112,7 @@ impl Engine {
                 (NoticeKind::Context, BubbleKind::Context)
             };
             let data = NoticeData {
-                session_id: Some(id.to_owned()),
+                session_id: Some(id.clone()),
                 phrase: Some(phrase),
                 vars: vec![("pct".to_owned(), rounded(pct))],
                 ..NoticeData::default()

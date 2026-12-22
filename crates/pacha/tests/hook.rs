@@ -157,7 +157,8 @@ fn allow_the_request(home: &Home) -> Value {
         .get("pacha_request")
         .and_then(Value::as_str)
         .unwrap();
-    pacha_desk::request::write_reply(&home.runtime(), id, &json!({"decision": "allow"})).unwrap();
+    pacha_desk::request::write_reply(&home.runtime(), &id.into(), &json!({"decision": "allow"}))
+        .unwrap();
     request
 }
 

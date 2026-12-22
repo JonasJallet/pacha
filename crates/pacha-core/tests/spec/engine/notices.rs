@@ -137,7 +137,7 @@ fn two_forgotten_bubbles_are_kept_apart_by_the_forgotten_gap() {
     let first_at = T0 + defaults.forgotten_ms + defaults.settle_ms;
     let first = bubbles(&advance(&mut engine, first_at));
     assert_eq!(first.len(), 1);
-    assert_eq!(first[0].session_id.as_deref(), Some(A));
+    assert_eq!(first[0].session_id, Some(A.into()));
     let second_at = first_at + defaults.forgotten_gap_ms;
     assert_eq!(
         bubbles(&advance(&mut engine, second_at - Millis(1))),
@@ -145,7 +145,7 @@ fn two_forgotten_bubbles_are_kept_apart_by_the_forgotten_gap() {
     );
     let second = bubbles(&advance(&mut engine, second_at));
     assert_eq!(second.len(), 1);
-    assert_eq!(second[0].session_id.as_deref(), Some(B));
+    assert_eq!(second[0].session_id, Some(B.into()));
     assert_eq!(
         second[0].lines,
         ["test 22 n'a rien fait depuis 7 h 50. Elle garde de la mémoire."]
@@ -191,10 +191,10 @@ fn the_replay_window_applies_titles_seen_and_readings_but_announces_only_the_ale
     engine.begin_replay();
     engine.hook_event(&stop(A, "Shall we go on?"), T0 - Millis(600_000));
     engine.hook_event(&stop(B, "Shall we go on?"), T0 - Millis(590_000));
-    engine.session_title(A, "Boutique", T0 - Millis(580_000));
+    engine.session_title(&A.into(), "Boutique", T0 - Millis(580_000));
     engine.action(
         &Action::Seen {
-            session_id: B.to_owned(),
+            session_id: B.into(),
         },
         T0 - Millis(570_000),
     );

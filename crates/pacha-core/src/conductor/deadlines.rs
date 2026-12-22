@@ -1,3 +1,4 @@
+use crate::ids::SessionId;
 use crate::time::Millis;
 
 const CLOSE: Millis = Millis(20);
@@ -12,7 +13,7 @@ pub enum Timer {
     Registry,
     Config,
     Retry,
-    Status(String),
+    Status(SessionId),
 }
 
 #[derive(Debug, Default)]

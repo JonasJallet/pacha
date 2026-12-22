@@ -18,6 +18,7 @@ pub use output::{
 };
 pub use snapshot::Snapshot;
 
+use crate::ids::{Nickname, SessionId};
 use crate::settings::{Phrases, Settings};
 use crate::text::Format;
 use crate::time::Millis;
@@ -47,7 +48,7 @@ struct Counters {
 struct Shown {
     id: u64,
     key: String,
-    session_id: Option<String>,
+    session_id: Option<SessionId>,
     priority: u8,
     hide_at: Option<Millis>,
     closes_at: Option<Millis>,
@@ -59,7 +60,7 @@ struct Shown {
 
 #[derive(Default)]
 struct NoticeData {
-    session_id: Option<String>,
+    session_id: Option<SessionId>,
     stage: u32,
     phrase: Option<BubbleKind>,
     vars: Vec<(String, String)>,
@@ -75,18 +76,18 @@ pub struct Engine {
     journal: Vec<Entry>,
     counters: Counters,
     env: Env,
-    nicknames: BTreeMap<String, String>,
+    nicknames: BTreeMap<SessionId, Nickname>,
     quota: QuotaReadings,
     quota_back_at: Option<Millis>,
     quota_back_wanted: bool,
     quota_back_done_for: Option<Millis>,
-    ended: Vec<(String, Millis)>,
+    ended: Vec<(SessionId, Millis)>,
     shown: Option<Shown>,
     hidden_at: Option<Millis>,
     last_forgotten_at: Option<Millis>,
     attention_peak: u32,
     replaying: bool,
-    replay_changed: Vec<String>,
+    replay_changed: Vec<SessionId>,
     phrase_turns: BTreeMap<String, usize>,
     sequence: u64,
     bubble_id: u64,
@@ -208,7 +209,7 @@ impl Engine {
         &self.journal
     }
 
-    fn ids(&self) -> Vec<String> {
+    fn ids(&self) -> Vec<SessionId> {
         self.sessions
             .iter()
             .map(|session| session.id.clone())
@@ -310,7 +311,7 @@ impl Engine {
             phrase: data.phrase,
             vars: data.vars,
         };
-        put(&mut self.notices, notice, |notice| notice.key.as_str());
+        put(&mut self.notices, notice, |notice| &notice.key);
     }
 
     fn drop_notice(&mut self, key: &str) {
@@ -324,15 +325,15 @@ impl Engine {
     }
 }
 
-fn find<'a>(sessions: &'a [Session], id: &str) -> Option<&'a Session> {
-    sessions.iter().find(|session| session.id == id)
+fn find<'a>(sessions: &'a [Session], id: &SessionId) -> Option<&'a Session> {
+    sessions.iter().find(|session| session.id == *id)
 }
 
-fn find_mut<'a>(sessions: &'a mut [Session], id: &str) -> Option<&'a mut Session> {
-    sessions.iter_mut().find(|session| session.id == id)
+fn find_mut<'a>(sessions: &'a mut [Session], id: &SessionId) -> Option<&'a mut Session> {
+    sessions.iter_mut().find(|session| session.id == *id)
 }
 
-fn put<T>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> &str) {
+fn put<T, K: PartialEq>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> &K) {
     match list.iter_mut().find(|slot| key(slot) == key(&item)) {
         Some(slot) => *slot = item,
         None => list.push(item),

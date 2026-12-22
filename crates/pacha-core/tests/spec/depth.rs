@@ -178,7 +178,7 @@ fn a_permission_request_as_deep_as_the_bound_is_read_and_described_whole() {
             panic!("not an event: {hook:?}");
         };
         assert!(!event.partial);
-        assert_eq!(event.request_id.as_deref(), Some("r1"));
+        assert_eq!(event.request_id, Some("r1".into()));
         let request = event.request.as_ref().unwrap();
         assert!(
             request

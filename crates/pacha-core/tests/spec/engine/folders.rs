@@ -68,7 +68,7 @@ fn the_title_of_the_session_comes_before_the_one_read_in_its_journal() {
         ..hook(A, "SessionStart")
     };
     engine.hook_event(&titled, T0);
-    engine.session_title(A, "Journal title", T0);
+    engine.session_title(&A.into(), "Journal title", T0);
     assert_eq!(name(&engine, A), "Rewrite");
 }
 
@@ -91,7 +91,7 @@ fn the_last_name_and_folder_said_replace_the_ones_before() {
             ..hook(A, "SessionStart")
         };
         engine.hook_event(&titled, T0);
-        engine.session_title(A, &format!("{title} it"), T0);
+        engine.session_title(&A.into(), &format!("{title} it"), T0);
     }
     let said = known(&engine, A);
     assert_eq!(said.title.as_deref(), Some("Shop"));

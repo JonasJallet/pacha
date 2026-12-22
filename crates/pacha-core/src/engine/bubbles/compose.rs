@@ -3,13 +3,13 @@ use crate::engine::{
     BubbleKind, Choice, DecisionCard, Engine, Entry, Mood, Notice, NoticeKind, SessionState,
     announced, attention_mood, find,
 };
-use crate::js::present;
+use crate::ids::SessionId;
 use crate::time::{Millis, format_duration};
 
 pub(in crate::engine) struct Content {
     pub(super) kind: BubbleKind,
     pub(super) stage: u32,
-    pub(super) session_id: Option<String>,
+    pub(super) session_id: Option<SessionId>,
     pub(super) lines: Vec<String>,
     pub(super) mood: Mood,
     pub(super) sticky: bool,
@@ -21,12 +21,21 @@ pub(in crate::engine) struct Content {
     pub(super) duration: Option<Millis>,
 }
 
+pub(super) fn named_session(id: Option<&SessionId>) -> Option<&SessionId> {
+    id.filter(|id| !id.as_str().is_empty())
+}
+
 impl Content {
-    fn new(kind: BubbleKind, session_id: Option<&str>, lines: Vec<String>, mood: Mood) -> Content {
+    fn new(
+        kind: BubbleKind,
+        session_id: Option<&SessionId>,
+        lines: Vec<String>,
+        mood: Mood,
+    ) -> Content {
         Content {
             kind,
             stage: 0,
-            session_id: session_id.map(str::to_owned),
+            session_id: session_id.cloned(),
             lines,
             mood,
             sticky: false,
@@ -40,7 +49,7 @@ impl Content {
     }
 
     pub(in crate::engine) fn decided(
-        id: &str,
+        id: &SessionId,
         line: String,
         mood: Mood,
         duration: Millis,
@@ -54,7 +63,7 @@ impl Content {
 
 impl Engine {
     pub(super) fn compose(&mut self, notice: &Notice, at: Millis) -> Option<Content> {
-        let id = present(notice.session_id.as_deref());
+        let id = named_session(notice.session_id.as_ref());
         if let Some(id) = id
             && find(&self.sessions, id).is_none()
         {
@@ -82,7 +91,7 @@ impl Engine {
     fn compose_wait(
         &mut self,
         notice: &Notice,
-        id: &str,
+        id: &SessionId,
         kind: BubbleKind,
         at: Millis,
     ) -> Option<Content> {
@@ -152,7 +161,7 @@ impl Engine {
         })
     }
 
-    fn compose_done(&mut self, id: &str) -> Option<Content> {
+    fn compose_done(&mut self, id: &SessionId) -> Option<Content> {
         let session = find(&self.sessions, id)?;
         if session.state != SessionState::Done || session.seen {
             return None;
@@ -164,7 +173,7 @@ impl Engine {
                 other.kind == NoticeKind::Done
                     && other
                         .session_id
-                        .as_deref()
+                        .as_ref()
                         .and_then(|other_id| find(&self.sessions, other_id))
                         .is_some_and(|other_session| other_session.state == SessionState::Done)
             })
@@ -176,7 +185,7 @@ impl Engine {
                 .filter_map(|other| {
                     other
                         .session_id
-                        .as_deref()
+                        .as_ref()
                         .and_then(|other_id| find(&self.sessions, other_id))
                 })
                 .map(|other_session| self.name(other_session))
@@ -249,7 +258,7 @@ impl Engine {
         ))
     }
 
-    fn compose_suspended(&mut self, id: &str) -> Option<Content> {
+    fn compose_suspended(&mut self, id: &SessionId) -> Option<Content> {
         let session = find(&self.sessions, id)?;
         if !session.suspended {
             return None;
@@ -264,7 +273,7 @@ impl Engine {
         ))
     }
 
-    fn compose_said(&mut self, notice: &Notice, id: Option<&str>) -> Option<Content> {
+    fn compose_said(&mut self, notice: &Notice, id: Option<&SessionId>) -> Option<Content> {
         let phrase = notice.phrase?;
         let name = id
             .and_then(|id| find(&self.sessions, id))

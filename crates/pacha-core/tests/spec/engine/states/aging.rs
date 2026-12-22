@@ -1,5 +1,6 @@
 use crate::engine::{A, B, C, T0, advance, hook, new_engine, record, session, settings, stamp};
 use pacha_core::engine::{Action, Badge, BadgeTone, Effect, SessionState};
+use pacha_core::ids::SessionId;
 use pacha_core::reader::{HookEvent, RegistryEntry};
 use pacha_core::time::Millis;
 use serde_json::json;
@@ -34,7 +35,7 @@ fn marking_a_done_session_as_seen_makes_it_idle() {
     );
     engine.action(
         &Action::Seen {
-            session_id: A.to_owned(),
+            session_id: A.into(),
         },
         T0 + Millis(1000),
     );
@@ -54,7 +55,7 @@ fn marking_a_permission_as_seen_keeps_it_waiting_but_seen() {
     );
     engine.action(
         &Action::Seen {
-            session_id: A.to_owned(),
+            session_id: A.into(),
         },
         T0 + Millis(1000),
     );
@@ -150,7 +151,7 @@ fn after_a_registry_scan_sessions_whose_record_is_gone_are_removed() {
     engine.registry_record(&record(B, 222), T0);
     engine.hook_event(&hook(C, "UserPromptSubmit"), T0);
     engine.registry_sync(&[222], T0 + Millis(1000));
-    let mut ids: Vec<String> = engine
+    let mut ids: Vec<SessionId> = engine
         .view(T0 + Millis(1000))
         .sessions
         .into_iter()
@@ -377,7 +378,7 @@ fn the_memory_of_ended_sessions_keeps_the_last_hundred() {
     }
     engine.hook_event(&hook("s000", "UserPromptSubmit"), T0 + Millis(1000));
     engine.hook_event(&hook("s001", "UserPromptSubmit"), T0 + Millis(1000));
-    let ids: Vec<String> = engine
+    let ids: Vec<SessionId> = engine
         .view(T0 + Millis(1000))
         .sessions
         .into_iter()

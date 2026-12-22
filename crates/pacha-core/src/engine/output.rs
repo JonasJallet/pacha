@@ -1,3 +1,4 @@
+use crate::ids::{Nickname, RequestId, SessionId};
 use crate::js::serialize_number;
 use crate::js::serialize_optional_number;
 use crate::named::named;
@@ -15,12 +16,23 @@ use super::model::{NoticeKind, SessionState};
     rename_all_fields = "camelCase"
 )]
 pub enum Effect {
-    ReadStatus { session_id: String },
-    CheckProcess { pid: u64 },
-    Forget { session_id: String },
+    ReadStatus {
+        session_id: SessionId,
+    },
+    CheckProcess {
+        pid: u64,
+    },
+    Forget {
+        session_id: SessionId,
+    },
     Bubble(Bubble),
-    HideBubble { id: u64 },
-    Reply { request_id: String, body: ReplyBody },
+    HideBubble {
+        id: u64,
+    },
+    Reply {
+        request_id: RequestId,
+        body: ReplyBody,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -37,7 +49,7 @@ pub enum ReplyBody {
 pub struct Bubble {
     pub id: u64,
     pub kind: BubbleKind,
-    pub session_id: Option<String>,
+    pub session_id: Option<SessionId>,
     pub stage: u32,
     pub lines: Vec<String>,
     pub mood: Mood,
@@ -136,7 +148,7 @@ pub enum ChoiceAction {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DecisionCard {
-    pub request_id: String,
+    pub request_id: RequestId,
     pub kind: RequestKind,
     pub tool: String,
     pub name: String,
@@ -166,10 +178,10 @@ pub struct View {
     reason = "each flag is a field of the serialized panel row"
 )]
 pub struct SessionLine {
-    pub id: String,
+    pub id: SessionId,
     pub pid: Option<u64>,
     pub name: String,
-    pub nickname: Option<String>,
+    pub nickname: Option<Nickname>,
     pub folder: String,
     pub state: SessionState,
     pub label: String,
@@ -239,31 +251,31 @@ pub struct Stats {
 pub enum Entry {
     State {
         at: Millis,
-        session: String,
+        session: SessionId,
         state: LoggedState,
         why: &'static str,
     },
     Skipped {
         at: Millis,
         kind: Option<NoticeKind>,
-        session: String,
+        session: SessionId,
         why: &'static str,
     },
     Muted {
         at: Millis,
         kind: NoticeKind,
-        session: Option<String>,
+        session: Option<SessionId>,
         why: &'static str,
     },
     Bubble {
         at: Millis,
         kind: BubbleKind,
-        session: Option<String>,
+        session: Option<SessionId>,
         stage: u32,
     },
     Seen {
         at: Millis,
-        session: String,
+        session: SessionId,
     },
 }
 

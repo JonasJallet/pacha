@@ -22,7 +22,7 @@ fn a_second_permission_request_for_another_tool_is_a_new_wait() {
     advance(&mut engine, T0 + Millis(1000));
     engine.action(
         &Action::Seen {
-            session_id: A.to_owned(),
+            session_id: A.into(),
         },
         T0 + Millis(2000),
     );
@@ -63,7 +63,7 @@ fn the_journal_records_skipped_seen_uncertain_and_suspended() {
     );
     engine.action(
         &Action::Seen {
-            session_id: B.to_owned(),
+            session_id: B.into(),
         },
         T0 + Millis(200),
     );

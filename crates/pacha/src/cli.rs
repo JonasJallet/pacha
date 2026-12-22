@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use pacha_core::ids::SessionId;
 use pacha_desk::files::write_text;
 use pacha_desk::paths::Paths;
 use pacha_desk::setup::{self, EVENTS, Setup, is_ours};
@@ -152,9 +153,7 @@ pub(crate) fn statusline(paths: &Paths) -> i32 {
     let mut input = String::new();
     let _ = std::io::stdin().take(1_048_576).read_to_string(&mut input);
     if let Ok(status) = serde_json::from_str::<Value>(&input) {
-        let valid = |id: &&str| {
-            (8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
-        };
+        let valid = |id: &&str| SessionId::from(*id).names_a_file();
         if let Some(id) = status["session_id"].as_str().filter(valid) {
             let folder = paths.runtime.join("status");
             if folder.is_dir() && (paths.volatile || paths.running()) {
