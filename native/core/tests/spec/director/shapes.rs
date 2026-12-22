@@ -63,7 +63,7 @@ fn line(state: SessionState) -> SessionLine {
     }
 }
 
-fn bubble(id: u64, kind: BubbleKind, mood: Mood) -> Bubble {
+pub(super) fn bubble(id: u64, kind: BubbleKind, mood: Mood) -> Bubble {
     Bubble {
         id,
         kind,

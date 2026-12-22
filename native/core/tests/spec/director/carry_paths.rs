@@ -1,10 +1,10 @@
-use super::attitude_paths::{Seen, frozen, hush, play, pose, seen, sound, stop, woken};
+use super::attitude_paths::{Seen, hush, play, pose, seen, sound, stop, woken};
 use super::{T0, calm, drain, laser, life, working};
 use pacha_core::director::{Attitude, CueKind, CueMood, Director, Gesture, Scene};
 use serde_json::json;
 
 fn carried(scene: &Scene) -> Director {
-    let mut director = frozen();
+    let mut director = laser::new_director(laser::base());
     director.view(scene, T0);
     director.carry(true, T0 + 1000.0);
     director.drain();
@@ -52,7 +52,7 @@ fn asleep() -> Seen {
 
 #[test]
 fn a_second_carry_decides_nothing_even_once_the_wait_is_over() {
-    let mut director = frozen();
+    let mut director = laser::new_director(laser::base());
     director.view(&working(), T0);
     director.view(&calm(), T0 + 1000.0);
     director.drain();
@@ -70,7 +70,7 @@ fn a_second_carry_decides_nothing_even_once_the_wait_is_over() {
 
 #[test]
 fn a_drop_without_a_carry_does_nothing() {
-    let mut director = frozen();
+    let mut director = laser::new_director(laser::base());
     director.carry(false, T0);
     assert_eq!(seen(&mut director), (vec![], None, None));
     director.view(&working(), T0 + 1000.0);
@@ -81,7 +81,7 @@ fn a_drop_without_a_carry_does_nothing() {
 
 #[test]
 fn carried_before_it_has_seen_anything_it_wakes_up_then_dozes_off() {
-    let mut director = frozen();
+    let mut director = laser::new_director(laser::base());
     director.carry(true, T0);
     assert_eq!(
         seen(&mut director),

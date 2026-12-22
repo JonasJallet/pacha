@@ -42,7 +42,7 @@ pub(super) fn cue(id: u64, kind: CueKind, mood: CueMood) -> Cue {
     Cue { id, kind, mood }
 }
 
-fn first_idle(name: &str, wanted: &Scene) -> Option<f64> {
+pub(super) fn first_idle(name: &str, wanted: &Scene) -> Option<f64> {
     let mut director = new_director(base(), 7);
     director.view(wanted, T0);
     director.drain();
