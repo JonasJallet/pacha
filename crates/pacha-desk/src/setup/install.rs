@@ -285,6 +285,7 @@ pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
         let backup = back_up(path, "before-pacha")?;
         report.push(format!("backup: {}", backup.display()));
     }
+    let original = original.or_else(|| std::fs::read_to_string(setup.original_file()).ok());
     if let Some(original) = original {
         keep_original(setup, &original)?;
     }

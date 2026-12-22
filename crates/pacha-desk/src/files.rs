@@ -129,6 +129,17 @@ pub fn private_folder(folder: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let parent = folder
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let above = std::fs::metadata(parent).map_err(report)?;
+        if above.mode() & 0o1002 == 0o002 {
+            return Err(format!(
+                "{}: anyone can replace what is in this folder, close it or set its sticky bit",
+                parent.display()
+            ));
+        }
         if !trusted(found.is_dir(), found.uid(), platform::user()) {
             return Err(refused());
         }

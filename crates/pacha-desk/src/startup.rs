@@ -44,12 +44,14 @@ impl Startup {
             home,
             config_home: folder("XDG_CONFIG_HOME"),
             data_home: folder("XDG_DATA_HOME"),
-            system: match declared("XDG_CONFIG_DIRS") {
-                Some(list) => std::env::split_paths(&list)
-                    .filter(|path| path.has_root())
-                    .collect(),
-                None => vec![PathBuf::from("/etc/xdg")],
-            },
+            system: declared("XDG_CONFIG_DIRS")
+                .map(|list| {
+                    std::env::split_paths(&list)
+                        .filter(|path| path.has_root())
+                        .collect::<Vec<_>>()
+                })
+                .filter(|folders| !folders.is_empty())
+                .unwrap_or_else(|| vec![PathBuf::from("/etc/xdg")]),
         }
     }
 

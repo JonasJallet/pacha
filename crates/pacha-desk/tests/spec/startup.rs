@@ -193,4 +193,8 @@ fn a_relative_folder_is_not_a_place_to_start_from() {
     assert_eq!(startup.config_home, None);
     assert_eq!(startup.data_home, None);
     assert_eq!(startup.system, [PathBuf::from("/etc/xdg")]);
+    let nothing_usable = Startup::read(PathBuf::from("/home/j"), |name| {
+        (name == "XDG_CONFIG_DIRS").then(|| OsString::from("run:./x"))
+    });
+    assert_eq!(nothing_usable.system, [PathBuf::from("/etc/xdg")]);
 }

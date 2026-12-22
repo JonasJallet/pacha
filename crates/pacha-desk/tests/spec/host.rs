@@ -196,6 +196,22 @@ fn a_link_left_at_the_temporary_name_is_not_followed() {
 
 #[cfg(unix)]
 #[test]
+fn a_link_that_cannot_be_removed_is_not_followed_either() {
+    let scratch = Scratch::new();
+    let victim = scratch.path("victim");
+    let closed = scratch.0.join("closed");
+    std::fs::write(&victim, "kept").unwrap();
+    std::fs::create_dir(&closed).unwrap();
+    let path = closed.join("note").to_string_lossy().into_owned();
+    std::os::unix::fs::symlink(&victim, format!("{path}.{}.tmp", std::process::id())).unwrap();
+    set_mode(&closed, 0o500);
+    let _ = write_text(&path, "new");
+    set_mode(&closed, 0o700);
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_reply_does_not_follow_an_exchange_folder_that_became_a_link() {
     let scratch = Scratch::new();
     let elsewhere = scratch.0.join("elsewhere");
@@ -223,6 +239,8 @@ fn a_private_folder_is_closed_whether_new_or_open() {
         private_folder(&new).unwrap();
         assert_eq!(mode(&new), 0o700, "a folder in {open:o}");
     }
+    private_folder(&scratch.0.join("deep/new")).unwrap();
+    assert_eq!(mode(scratch.0.join("deep")), 0o700, "a parent it created");
 }
 
 #[cfg(unix)]
@@ -242,6 +260,25 @@ fn a_private_folder_that_is_a_link_or_a_file_is_refused() {
     let file = scratch.0.join("file");
     std::fs::write(&file, "kept").unwrap();
     private_folder(&file).unwrap_err();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_anyone_could_replace_is_refused() {
+    let scratch = Scratch::new();
+    let parent = scratch.0.join("parent");
+    let folder = parent.join("run");
+    private_folder(&folder).unwrap();
+    set_mode(&parent, 0o777);
+    let refused = private_folder(&folder).unwrap_err();
+    assert!(
+        refused.starts_with(&format!("{}: ", parent.display())),
+        "the folder to fix is named: {refused}"
+    );
+    for safe in [0o1777, 0o775] {
+        set_mode(&parent, safe);
+        assert_eq!(private_folder(&folder), Ok(()), "a parent in {safe:o}");
+    }
 }
 
 #[cfg(unix)]

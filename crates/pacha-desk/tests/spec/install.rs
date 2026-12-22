@@ -5,6 +5,8 @@ use pacha_desk::setup::{EVENTS, install, is_ours, write_back};
 use serde_json::Value;
 use serde_json::json;
 
+#[cfg(unix)]
+use crate::common::{mode, set_mode};
 use crate::home::{EXISTING, Home, ours};
 
 #[test]
@@ -316,11 +318,25 @@ fn the_temporary_file_is_never_more_readable_than_the_settings() {
 #[cfg(unix)]
 #[test]
 fn the_original_status_line_is_for_its_owner_only() {
-    use std::os::unix::fs::PermissionsExt;
     let home = Home::new();
     home.write(EXISTING);
     install(&home.setup(), false).unwrap();
     let original = home.0.join(".config/pacha/statusline-original");
-    let mode = std::fs::metadata(original).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o600);
+    assert_eq!(mode(original), 0o600);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_original_status_line_left_open_is_closed_at_the_next_installation() {
+    let home = Home::new();
+    home.write(EXISTING);
+    install(&home.setup(), false).unwrap();
+    let original = home.0.join(".config/pacha/statusline-original");
+    let kept = std::fs::read_to_string(&original).unwrap();
+    set_mode(&original, 0o644);
+    install(&home.setup(), true).unwrap();
+    assert_eq!(mode(&original), 0o644, "a dry run");
+    install(&home.setup(), false).unwrap();
+    assert_eq!(mode(&original), 0o600);
+    assert_eq!(std::fs::read_to_string(&original).unwrap(), kept);
 }
