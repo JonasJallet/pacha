@@ -1,8 +1,8 @@
 use super::{
-    A, T0, advance, bubbles, hook, new_engine, permission, record, reminders, session, settings,
-    stamp, status, utc,
+    A, T0, advance, bubbles, hook, kinds, new_engine, permission, record, reminders, session,
+    settings, stamp, status, stop, utc,
 };
-use pacha_core::engine::{BubbleKind, Command, Engine, EnvironmentChange, SessionState};
+use pacha_core::engine::{Bubble, BubbleKind, Command, Engine, EnvironmentChange, SessionState};
 use pacha_core::reader::{HookEvent, Limit, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
@@ -261,4 +261,36 @@ fn a_quiet_engine_restoring_a_due_notice_wakes_one_millisecond_later() {
     );
     engine.restore(&saved, T0 + Millis(20_000));
     assert_eq!(engine.next_deadline(), Some(T0 + Millis(20_001)));
+}
+
+#[test]
+fn a_restored_engine_counts_its_deadlines_from_the_restore_time() {
+    let mut first = new_engine(json!({}));
+    first.hook_event(&stop(A, "Shall we go on?"), T0);
+    let saved = copy(&first);
+    let mut engine = new_engine(json!({}));
+    engine.restore(&saved, T0 + Millis(60_000));
+    assert_eq!(engine.next_deadline(), Some(T0 + Millis(60_001)));
+}
+
+#[test]
+fn a_restored_notice_of_another_kind_than_its_session_is_dropped() {
+    let mut first = new_engine(json!({}));
+    first.hook_event(&stop(A, "Shall we go on?"), T0);
+    let saved = copy(&first);
+    assert_eq!(saved["notices"][0]["kind"], "question");
+    let mut damaged = saved.clone();
+    damaged["notices"][0]["kind"] = json!("permission");
+    let mut kept = new_engine(json!({}));
+    kept.restore(&saved, T0 + Millis(1000));
+    assert_eq!(
+        kinds(&bubbles(&advance(&mut kept, T0 + Millis(60_000)))),
+        [BubbleKind::Question]
+    );
+    let mut engine = new_engine(json!({}));
+    engine.restore(&damaged, T0 + Millis(1000));
+    assert_eq!(
+        bubbles(&advance(&mut engine, T0 + Millis(60_000))),
+        Vec::<Bubble>::new()
+    );
 }

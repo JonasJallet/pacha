@@ -113,3 +113,16 @@ fn in_quiet_mode_the_quota_back_notice_is_muted() {
     );
     assert_eq!(engine.next_deadline(), None);
 }
+
+#[test]
+fn a_later_reading_fills_the_missing_reset_time_and_its_bubble_names_it() {
+    let mut engine = new_engine(json!({}));
+    feed_five_hour(&mut engine, 40.0, None, T0);
+    feed_five_hour(&mut engine, 51.0, Some(R1), T0 + Millis(1000));
+    let shown = bubbles(&advance(&mut engine, T0 + Millis(20_000)));
+    assert_eq!(kinds(&shown), [BubbleKind::Quota5h]);
+    assert_eq!(
+        shown[0].lines,
+        ["Le quota de 5 h est à 51 %. Il revient à 11:00."]
+    );
+}

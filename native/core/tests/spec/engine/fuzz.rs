@@ -1,5 +1,5 @@
 use super::{T0, hook, new_engine, record, settings, stamp, utc};
-use pacha_core::engine::{Action, Command, Effect, Engine, EnvironmentChange, SessionState};
+use pacha_core::engine::{Action, Command, Effect, Engine, EnvironmentChange, SessionState, Stats};
 use pacha_core::reader::{HookEvent, Limit, ProcStat, ProcState, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
@@ -545,7 +545,7 @@ fn phrase_key(line: &str) -> bool {
     })
 }
 
-fn play(seed: u32, steps: usize) -> (u32, Millis) {
+fn play(seed: u32, steps: usize) -> (u32, Millis, Stats) {
     let mut play = Play::new(seed);
     for _ in 0..steps {
         play.step();
@@ -553,7 +553,7 @@ fn play(seed: u32, steps: usize) -> (u32, Millis) {
     let forgotten = settings(json!({})).forgotten_ms;
     play.advance(play.at + Millis(2 * forgotten.0));
     play.invariants();
-    (play.random.0, play.at)
+    (play.random.0, play.at, play.engine.stats())
 }
 
 #[test]
@@ -564,7 +564,29 @@ fn four_hundred_random_event_sequences_respect_the_engine_rules() {
 }
 
 #[test]
-fn seeds_1_and_400_end_on_the_draw_state_and_time_of_the_javascript() {
-    assert_eq!(play(1, 150), (3_160_116_786, Millis(1_800_329_189_044)));
-    assert_eq!(play(400, 150), (1_082_046_038, Millis(1_800_241_279_735)));
+fn seeds_1_and_400_end_on_the_draw_state_time_and_counters_of_the_javascript() {
+    let counters = |events, registry, bubbles_shown, bubbles_muted| Stats {
+        events,
+        registry,
+        bubbles_shown,
+        bubbles_muted,
+        sessions: 4,
+        notices: 0,
+    };
+    assert_eq!(
+        play(1, 150),
+        (
+            3_160_116_786,
+            Millis(1_800_329_189_044),
+            counters(12, 5, 7, 0)
+        )
+    );
+    assert_eq!(
+        play(400, 150),
+        (
+            1_082_046_038,
+            Millis(1_800_241_279_735),
+            counters(5, 4, 3, 1)
+        )
+    );
 }

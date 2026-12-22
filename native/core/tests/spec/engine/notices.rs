@@ -1,12 +1,12 @@
 use super::{
-    A, B, C, T0, advance, bubbles, french, hidden, idle_since, kinds, new_engine, permission,
-    settings, stop,
+    A, B, C, R1, T0, advance, bubbles, french, hidden, idle_since, kinds, new_engine, permission,
+    session, settings, stamp, status, stop, utc,
 };
 use crate::settings::phrases;
 use pacha_core::engine::{
     Action, Bubble, BubbleKind, Choice, ChoiceAction, Command, Effect, Engine,
 };
-use pacha_core::reader::HookEvent;
+use pacha_core::reader::{HookEvent, Limit, Status};
 use pacha_core::settings::Phrases;
 use pacha_core::time::Millis;
 use serde_json::json;
@@ -175,4 +175,42 @@ fn hovering_a_bubble_in_auto_close_holds_it() {
         hidden(&advance(&mut engine, T0 + Millis(68_980))),
         [shown[0].id]
     );
+}
+
+#[test]
+fn the_replay_window_applies_titles_seen_and_readings_but_announces_only_the_alerts() {
+    let reading = |five_hour, context_pct| Status {
+        five_hour: Some(Limit {
+            pct: five_hour,
+            resets_at: Some(stamp(R1)),
+        }),
+        context_pct: Some(context_pct),
+        ..status(A)
+    };
+    let mut engine = new_engine(json!({}));
+    engine.begin_replay();
+    engine.hook_event(&stop(A, "Shall we go on?"), T0 - Millis(600_000));
+    engine.hook_event(&stop(B, "Shall we go on?"), T0 - Millis(590_000));
+    engine.session_title(A, "Boutique", T0 - Millis(580_000));
+    engine.action(
+        &Action::Seen {
+            session_id: B.to_owned(),
+        },
+        T0 - Millis(570_000),
+    );
+    engine.status_info(Some(&reading(40.0, 10.0)), &utc, T0 - Millis(560_000));
+    engine.status_info(Some(&reading(60.0, 75.0)), &utc, T0 - Millis(550_000));
+    engine.end_replay(T0);
+    let at = T0 + Millis(60_000);
+    let shown = bubbles(&advance(&mut engine, at));
+    assert_eq!(kinds(&shown), [BubbleKind::Question]);
+    assert_eq!(
+        shown[0].lines,
+        [
+            "Boutique a une petite question pour toi.",
+            "« Shall we go on? »"
+        ]
+    );
+    assert_eq!(session(&engine, A, at).unwrap().name, "Boutique");
+    assert!(session(&engine, B, at).unwrap().seen);
 }
