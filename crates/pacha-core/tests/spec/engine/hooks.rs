@@ -523,8 +523,9 @@ fn a_permission_answered_before_it_is_said_leaves_nothing_to_say() {
 }
 
 #[test]
-fn seen_leaves_a_failure_as_it_is_and_puts_a_finished_session_at_rest() {
+fn seen_leaves_a_question_or_a_failure_as_it_is_and_puts_a_finished_session_at_rest() {
     for (start, state) in [
+        (stop(A, "Shall we go on?"), SessionState::Question),
         (failure(A, None), SessionState::Failed),
         (stop(A, "Done."), SessionState::Idle),
     ] {
@@ -533,7 +534,8 @@ fn seen_leaves_a_failure_as_it_is_and_puts_a_finished_session_at_rest() {
         engine.action(&seen(A), T0 + Millis(1000));
         let known = known(&engine, A);
         let expected = (state, true, T0);
-        assert_eq!((known.state, known.seen, known.since), expected);
+        let found = (known.state, known.seen, known.since);
+        assert_eq!(found, expected, "{state:?}");
     }
 }
 

@@ -1,10 +1,11 @@
+use super::decisions::shown_request;
 use super::held::seen;
 use super::snapshot::copy;
 use super::turns::process;
 use super::usage::feed_context;
 use super::{
-    A, B, C, T0, advance, bubbles, failure, hook, idle_since, kinds, new_engine, permission,
-    settings, shown_at, stop,
+    A, B, C, T0, advance, bubbles, command, failure, hook, idle_since, kinds, new_engine,
+    permission, settings, shown_at, stop,
 };
 use pacha_core::engine::{Action, BubbleKind, Effect, Engine};
 use pacha_core::reader::ProcState;
@@ -109,6 +110,20 @@ fn a_session_that_ends_or_is_seen_takes_its_own_bubble_whatever_it_says() {
         assert_eq!(engine.drain_effects(), left, "{what}");
         assert!(!engine.bubble_shown(), "{what}");
     }
+}
+
+#[test]
+fn the_end_of_a_session_leaves_the_card_of_another_on_screen() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&hook(B, "SessionStart"), T0);
+    let (mut engine, shown) = shown_request(A, "r1", command(), "Bash", engine);
+    assert_eq!(kinds(&shown), [BubbleKind::Permission]);
+    engine.hook_event(&hook(B, "SessionEnd"), T0 + Millis(1000));
+    let forget = Effect::Forget {
+        session_id: B.to_owned(),
+    };
+    assert_eq!(engine.drain_effects(), [forget]);
+    assert!(engine.bubble_shown());
 }
 
 #[test]
