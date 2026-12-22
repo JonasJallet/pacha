@@ -7338,7 +7338,7 @@ mod tests {
         );
     }
 
-    fn seen_pressed_after(mut bubble: Bubble, delay: f64) -> Vec<Action> {
+    fn seen_clicked(mut bubble: Bubble, pressed: f64, released: f64) -> Vec<Action> {
         let texts = Texts::new("fr");
         let seen = texts.get("bubble.seen");
         let ctx = egui::Context::default();
@@ -7347,7 +7347,7 @@ mod tests {
         bubble.armed_since = Some(appeared);
         let mut spot = egui::Pos2::ZERO;
         let mut actions = Vec::new();
-        for (step, later) in [(0, 0.0), (1, delay), (2, delay + 0.05)] {
+        for (step, later) in [(0, 0.0), (1, pressed), (2, released)] {
             let events = match step {
                 1 => press(spot, true),
                 2 => press(spot, false),
@@ -7379,8 +7379,9 @@ mod tests {
     fn a_click_on_seen_meant_for_the_bubble_before_a_card_is_ignored() {
         let card = decision_bubble(1, false);
         let seen = close_action(&card);
-        assert_eq!(seen_pressed_after(card.clone(), 0.2), []);
-        assert_eq!(seen_pressed_after(card, 0.5), [seen]);
+        assert_eq!(seen_clicked(card.clone(), 0.2, 0.25), []);
+        assert_eq!(seen_clicked(card.clone(), 0.4, 0.6), []);
+        assert_eq!(seen_clicked(card, 0.5, 0.55), [seen]);
     }
 
     #[test]
@@ -7388,7 +7389,7 @@ mod tests {
         let mut plain = decision_bubble(1, false);
         plain.decision = None;
         let seen = close_action(&plain);
-        assert_eq!(seen_pressed_after(plain, 0.2), [seen]);
+        assert_eq!(seen_clicked(plain, 0.2, 0.25), [seen]);
     }
 
     #[test]
