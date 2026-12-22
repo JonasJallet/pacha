@@ -3,10 +3,11 @@ use pacha_core::brain::Action;
 use pacha_puppet::texts::Texts;
 use serde_json::json;
 
-use super::waiting;
+use super::renaming::drive;
+use super::{press, shapes_of, texts_in, waiting, written};
 use crate::stage::board::{quota_line, table, tile_tips};
 use crate::stage::panel::PANEL_WIDTH;
-use crate::stage::widgets::panel_icons;
+use crate::stage::widgets::{CALM, INFO, INK, MUTED, URGENT, panel_icons};
 
 fn board(
     language: &str,
@@ -305,4 +306,116 @@ fn the_quota_line_takes_a_plain_dash() {
         Some("利用枠 - 7日：78%")
     );
     assert_eq!(quota_line(&Texts::new("fr"), None, None), None);
+}
+
+fn session(id: &str, state: &str, seen: bool) -> serde_json::Value {
+    json!({"id": id, "name": id, "nickname": null, "state": state, "seen": seen, "label": state, "sinceText": "12 s"})
+}
+
+fn board_drawn(state: &serde_json::Value) -> (Vec<(String, egui::Rect)>, Vec<egui::Shape>) {
+    let texts = Texts::new("fr");
+    let (controls, shapes, _) = shapes_of(|ui, icons| {
+        table(ui, state, 150.0, true, true, &texts, icons, &mut None).controls
+    });
+    (controls, shapes)
+}
+
+#[test]
+fn a_long_board_shows_eight_rows_and_counts_the_others() {
+    let more = Texts::new("fr").fill("table.more", &[("n", "2")]);
+    for (count, others) in [(8, Vec::new()), (10, vec![written(&more, 12.0, MUTED)])] {
+        let sessions = (0..count).map(|index| session(&format!("s{index}"), "done", true));
+        let state = json!({"sessions": Vec::from_iter(sessions)});
+        let (controls, shapes) = board_drawn(&state);
+        let mut rows: Vec<_> = controls.into_iter().map(|(label, _)| label).collect();
+        rows.retain(|label| label.starts_with("row "));
+        let first = Vec::from_iter((0..8).map(|index| format!("row s{index}")));
+        assert_eq!(rows, first, "{count} sessions");
+        let mut told = texts_in(&shapes);
+        told.retain(|line| line.text.starts_with('…'));
+        assert_eq!(told, others, "{count} sessions");
+    }
+}
+
+#[test]
+fn each_state_of_a_session_has_its_colour_and_its_pill() {
+    let read = egui::Color32::from_gray(200);
+    for (state, color, waits) in [
+        ("permission", URGENT, true),
+        ("question", URGENT, true),
+        ("failed", URGENT, true),
+        ("done", INFO, true),
+        ("busy", CALM, false),
+        ("idle", MUTED, false),
+    ] {
+        for seen in [false, true] {
+            let name = format!("{state}, seen {seen}");
+            let (_, shapes) = board_drawn(&json!({"sessions": [session("s1", state, seen)]}));
+            let dots = shapes.iter().filter_map(|shape| match shape {
+                egui::Shape::Circle(dot) if dot.radius < 5.0 => Some(dot.fill),
+                _ => None,
+            });
+            assert_eq!(
+                Vec::from_iter(dots),
+                [if seen { read } else { color }],
+                "{name}"
+            );
+            let texts = texts_in(&shapes);
+            for pill in ["Vu", "Tout vu"] {
+                let drawn = texts.iter().any(|line| line.text == pill);
+                assert_eq!(drawn, waits && !seen, "« {pill} », {name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn each_seen_pill_is_that_of_its_row() {
+    let ids = ["s1", "s2", "s3"];
+    let state = json!({"sessions": ids.map(|id| session(id, "done", id == "s2"))});
+    let (_, shapes) = board_drawn(&state);
+    let pills = shapes.iter().filter_map(|shape| match shape {
+        egui::Shape::Text(text) if text.galley.text() == "Vu" => {
+            Some(text.visual_bounding_rect().center())
+        }
+        _ => None,
+    });
+    let pills = Vec::from_iter(pills);
+    assert_eq!(pills.len(), 2, "two rows are not seen");
+    for (spot, id) in pills.into_iter().zip(["s1", "s3"]) {
+        let click = [true, false].map(|down| press(egui::PointerButton::Primary, spot, down));
+        let frames = drive("fr", &state, &mut None, click.into());
+        let told = Vec::from_iter(frames.into_iter().flat_map(|frame| frame.actions));
+        let session_id = id.into();
+        assert_eq!(told, [Action::Seen { session_id }], "« Vu » of {id}");
+    }
+}
+
+#[test]
+fn the_board_says_all_it_knows() {
+    let texts = Texts::new("fr");
+    let said = |key: &str, size, color| written(&texts.get(key), size, color);
+    let quota = quota_line(&texts, Some(8.0), Some(78.0)).unwrap();
+    let title = said("table.title", 12.5, MUTED);
+    let tiles = ["table.laser", "table.ball", "table.corner"].map(|key| said(key, 12.0, INK));
+    let full = json!({
+        "sessions": [session("shop", "busy", false)],
+        "quota": {"fiveHour": {"pct": 8.0}, "sevenDay": {"pct": 78.0}},
+        "health": "deux événements perdus · aucune erreur",
+    });
+    let mut wanted = vec![
+        title.clone(),
+        written("shop", 13.5, INK),
+        written("busy · 12 s", 12.0, MUTED),
+        written(&quota, 12.0, MUTED),
+    ];
+    wanted.extend(tiles.clone());
+    wanted.push(written("deux événements perdus", 10.5, MUTED));
+    wanted.push(written("aucune erreur", 10.5, MUTED));
+    assert_eq!(texts_in(&board_drawn(&full).1), wanted, "a full board");
+
+    let mut wanted = vec![title, said("table.empty", 14.0, INK)];
+    wanted.extend(tiles);
+    let empty = json!({"sessions": []});
+    assert_eq!(texts_in(&board_drawn(&empty).1), wanted, "an empty board");
 }

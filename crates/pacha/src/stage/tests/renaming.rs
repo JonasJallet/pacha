@@ -9,9 +9,9 @@ use crate::stage::input::quiet_keys;
 use crate::stage::panel::PANEL_WIDTH;
 use crate::stage::widgets::panel_icons;
 
-struct Frame {
+pub(super) struct Frame {
     controls: Vec<(String, egui::Rect)>,
-    actions: Vec<Action>,
+    pub(super) actions: Vec<Action>,
     focus: bool,
     height: f32,
 }
@@ -28,7 +28,7 @@ thread_local! {
     static BOARDS: std::cell::RefCell<Vec<(String, egui::Context, Vec<egui::TextureHandle>, crate::stage::widgets::PanelIcons)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn drive(
+pub(super) fn drive(
     language: &str,
     state: &serde_json::Value,
     renaming: &mut Option<Renaming>,

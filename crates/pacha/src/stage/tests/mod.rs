@@ -18,6 +18,8 @@ mod window;
 use eframe::egui;
 use eframe::egui::epaint::text::ByteRangeExt;
 
+use super::widgets::{PanelIcons, panel_icons};
+
 fn waiting() -> serde_json::Value {
     serde_json::json!([{"id": "s1", "name": "Billing API", "state": "permission", "seen": false, "label": "Permission", "sinceText": "12 s"}])
 }
@@ -69,4 +71,25 @@ fn texts_in(shapes: &[egui::Shape]) -> Vec<Written> {
         }
     }
     read
+}
+
+fn shapes_of(
+    mut run: impl FnMut(&mut egui::Ui, &PanelIcons) -> Vec<(String, egui::Rect)>,
+) -> (Vec<(String, egui::Rect)>, Vec<egui::Shape>, PanelIcons) {
+    let ctx = egui::Context::default();
+    let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+    let mut controls = Vec::new();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        controls = run(ui, &icons);
+    });
+    output.textures_delta.clear();
+    (
+        controls,
+        output
+            .shapes
+            .into_iter()
+            .map(|clipped| clipped.shape)
+            .collect(),
+        icons,
+    )
 }

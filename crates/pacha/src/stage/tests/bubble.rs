@@ -4,7 +4,7 @@ use pacha_core::reader::{Hook, parse_hook};
 use pacha_puppet::texts::Texts;
 use serde_json::json;
 
-use super::{Written, press, texts_in, waiting, written};
+use super::{Written, press, shapes_of, texts_in, waiting, written};
 use crate::stage::board::table;
 use crate::stage::bubble::{
     Bubble, CARD_CLOSED, CARD_OPEN, CardLine, Tone, accepts, allow_enabled, answer_fits, armed,
@@ -12,7 +12,9 @@ use crate::stage::bubble::{
     read_bubble, speech,
 };
 use crate::stage::panel::CardScroll;
-use crate::stage::widgets::{INK, MUTED, QUIT, TAIL, WIRED, panel_icons, tail_base, tail_points};
+use crate::stage::widgets::{
+    INK, MUTED, PAPER, QUIT, TAIL, WIRED, panel_icons, tail_base, tail_points,
+};
 
 fn decision_bubble(lines: usize, open: bool) -> Bubble {
     let card: Vec<serde_json::Value> = (0..lines).map(|index| json!({"text": format!("line {index} of a rather long command that wraps"), "tone": "plain"})).collect();
@@ -48,31 +50,6 @@ fn drawn(bubble: &Bubble) -> (Vec<String>, f32) {
     });
     output.textures_delta.clear();
     (labels, height)
-}
-
-fn shapes_of(
-    mut run: impl FnMut(&mut egui::Ui, &crate::stage::widgets::PanelIcons) -> Vec<(String, egui::Rect)>,
-) -> (
-    Vec<(String, egui::Rect)>,
-    Vec<egui::epaint::Shape>,
-    crate::stage::widgets::PanelIcons,
-) {
-    let ctx = egui::Context::default();
-    let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
-    let mut controls = Vec::new();
-    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        controls = run(ui, &icons);
-    });
-    output.textures_delta.clear();
-    (
-        controls,
-        output
-            .shapes
-            .into_iter()
-            .map(|clipped| clipped.shape)
-            .collect(),
-        icons,
-    )
 }
 
 fn uses_texture(shapes: &[egui::epaint::Shape], texture: egui::TextureId) -> bool {
@@ -420,6 +397,22 @@ fn a_masked_card_keeps_its_command_until_it_is_shown() {
 }
 
 #[test]
+fn a_long_masked_card_opens_only_once_it_is_shown() {
+    let mut bubble = decision_bubble(12, false);
+    bubble.decision.as_mut().unwrap().masked = true;
+    for (revealed, open, toggles) in [
+        (false, false, vec!["Afficher"]),
+        (true, false, vec!["Masquer", "Tout voir"]),
+        (true, true, vec!["Masquer", "Réduire"]),
+    ] {
+        (bubble.revealed, bubble.open) = (revealed, open);
+        let (mut labels, _) = drawn(&bubble);
+        labels.retain(|label| !["Vu", "Refuser", "Valider"].contains(&label.as_str()));
+        assert_eq!(labels, toggles, "revealed {revealed}, open {open}");
+    }
+}
+
+#[test]
 fn a_cut_card_says_that_its_end_is_missing() {
     let cut = Texts::new("fr").get("bubble.cut");
     let mut bubble = decision_bubble(1, false);
@@ -456,6 +449,45 @@ fn each_line_of_a_card_has_the_colour_of_its_tone() {
     told.retain(|line| line.text.ends_with(" line"));
     let wanted = tones.map(|(tone, color)| written(&line(tone).text, 13.0, color));
     assert_eq!(told, wanted);
+}
+
+#[test]
+fn a_card_names_its_session_and_its_tool() {
+    let mut bubble = decision_bubble(0, false);
+    let asks = format!("· {}", Texts::new("fr").get("bubble.question"));
+    for (kind, tool) in [("command", "· Bash"), ("question", &asks)] {
+        bubble.decision.as_mut().unwrap().kind = kind.into();
+        let mut told = read(&bubble);
+        told.retain(|line| line.text == "shop" || line.text.starts_with('·'));
+        let wanted = [written("shop", 13.0, INK), written(tool, 13.0, MUTED)];
+        assert_eq!(told, wanted, "{kind}");
+    }
+}
+
+#[test]
+fn an_answer_that_waits_is_pale() {
+    let pale = |color: egui::Color32| color.gamma_multiply(0.4);
+    let mut card = decision_bubble(0, false);
+    let mut asks = card.clone();
+    let question = asks.decision.as_mut().unwrap();
+    question.kind = "question".into();
+    question.choices = vec!["Rouge".into(), "Bleu".into()];
+    let mut colours = |masked: bool, since: Option<f64>| {
+        card.decision.as_mut().unwrap().masked = masked;
+        (card.armed_since, asks.armed_since) = (since, since);
+        ["Refuser", "Valider", "Rouge", "Bleu"].map(|label| {
+            let mut told = [&card, &asks].map(read).concat();
+            told.retain(|line| line.text == label);
+            assert_eq!(told.len(), 1, "« {label} »");
+            told[0].color
+        })
+    };
+    let ready = Some(-1.0);
+    assert_eq!(colours(false, ready), [INK, PAPER, PAPER, INK], "in time");
+    let early = [INK, PAPER, PAPER, INK].map(pale);
+    assert_eq!(colours(false, None), early, "too early");
+    let masked = [INK, pale(PAPER), PAPER, INK];
+    assert_eq!(colours(true, ready), masked, "a masked card in time");
 }
 
 #[test]
