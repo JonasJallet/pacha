@@ -4,14 +4,14 @@ use eframe::egui;
 use pacha_core::brain::Output;
 use pacha_core::conductor::ViewPrefs;
 
-use super::live::{
-    Live, bubble, card, later_choice, masked_card, message, prefs, question, settings, starting,
-    waiting_board,
-};
+use super::card::{SEEN, armed};
+use super::live::{Live, starting};
 use super::renaming::key;
-use super::wheel_at;
+use super::samples::{
+    bubble, card, later_choice, masked_card, message, prefs, question, settings, waiting_board,
+};
 
-fn shown(live: &Live) -> &'static str {
+pub(super) fn shown(live: &Live) -> &'static str {
     let stage = &live.stage;
     match (stage.menu, stage.page, stage.bubble.is_some()) {
         (true, true, _) => "page",
@@ -22,18 +22,18 @@ fn shown(live: &Live) -> &'static str {
     }
 }
 
-fn open(live: &mut Live, what: &str) {
+pub(super) fn open(live: &mut Live, what: &str) {
     live.stage.menu = what != "bubble";
     live.stage.page = what == "page";
     live.unveil();
     live.views();
 }
 
-fn after_a_click(live: &mut Live, label: &str) -> (Vec<String>, &'static str, bool) {
+pub(super) fn after_a_click(live: &mut Live, label: &str) -> (Vec<String>, &'static str, bool) {
     (live.click(label), shown(live), live.stage.quit)
 }
 
-fn does(lines: &[&str], shown: &'static str) -> (Vec<String>, &'static str, bool) {
+pub(super) fn does(lines: &[&str], shown: &'static str) -> (Vec<String>, &'static str, bool) {
     let lines = lines.iter().map(|line| format!("gesture: {line}"));
     (lines.collect(), shown, false)
 }
@@ -50,6 +50,7 @@ fn layout(live: &Live) -> String {
     controls.join(" | ")
 }
 
+#[test]
 fn a_panel_out_of_place_or_too_small_stays_hidden() {
     for (off, frames) in [(2.0, 0), (-2.0, 0), (0.9, 1), (-0.9, 1)] {
         for (side, name) in ["left", "top", "width", "height"].iter().enumerate() {
@@ -74,46 +75,7 @@ fn a_panel_out_of_place_or_too_small_stays_hidden() {
     assert_eq!(times_shown(&mut live), 1, "{name}, four frames");
 }
 
-fn a_long_card_scrolls() {
-    let mut live = armed(card(5));
-    let told = live.told(&["card ", "control \"Vu\""]);
-    let seen = r#"control "Vu" 236 15 46 22"#;
-    let lines = [
-        seen,
-        "card 18 66 265 40 scrolled 0 of 51",
-        seen,
-        "card 18 66 265 61 scrolled 0 of 30",
-    ];
-    assert_eq!(told, lines, "at 120 points high, then at its own height");
-    let inside = egui::pos2(100.0, 90.0);
-    live.frame(3.0, Vec::new(), wheel_at(inside, -500.0));
-    for _ in 0..20 {
-        live.later(0.05);
-    }
-    let told = live.told(&["card "]);
-    let last = told.last().map(String::as_str);
-    let scrolled = "card 18 66 265 61 scrolled 30 of 30";
-    assert_eq!(last, Some(scrolled), "the wheel on a long card");
-}
-
-fn the_page_loads_its_pictures_once() {
-    let mut live = Live::new();
-    open(&mut live, "board");
-    let empty = live.stage.flag_textures.is_empty() && live.stage.mascot.is_none();
-    assert!(empty, "the board needs no picture of the page");
-    open(&mut live, "page");
-    let pictures = |live: &Live| {
-        let flags = live.stage.flag_textures.iter();
-        let mut ids: Vec<_> = flags.map(|(.., flag)| flag.id()).collect();
-        ids.extend(live.stage.mascot.as_ref().map(|(_, mascot)| mascot.id()));
-        ids
-    };
-    let first = pictures(&live);
-    assert_eq!(first.len(), 4, "three flags and the mascot");
-    live.later(0.1);
-    assert_eq!(pictures(&live), first, "loaded once");
-}
-
+#[test]
 fn every_view_keeps_its_place_and_its_height() {
     let mut live = Live::new();
     live.show(Output::View(waiting_board()));
@@ -249,12 +211,9 @@ fn the_panel_waits_for_its_window_then_takes_its_height() {
         live.later(0.1);
         assert_eq!(times_shown(&mut live), 1, "{change}, three frames");
     }
-    a_panel_out_of_place_or_too_small_stays_hidden();
-    every_view_keeps_its_place_and_its_height();
-    a_long_card_scrolls();
-    the_page_loads_its_pictures_once();
 }
 
+#[test]
 fn the_pill_of_a_row_says_it_is_seen() {
     let mut live = Live::new();
     live.show(Output::View(waiting_board()));
@@ -273,6 +232,7 @@ fn the_pill_of_a_row_says_it_is_seen() {
     assert_eq!(shown(&live), "board", "« Vu » of a row");
 }
 
+#[test]
 fn a_name_is_typed_in_the_board() {
     let mut live = Live::new();
     live.show(Output::View(waiting_board()));
@@ -299,21 +259,24 @@ fn a_name_is_typed_in_the_board() {
     assert!(live.stage.renaming.is_none(), "Enter on a new name");
 }
 
-fn the_keyboard_presses_nothing(what: &'static str) {
-    let mut live = armed(card(1));
-    live.show(Output::View(waiting_board()));
-    open(&mut live, what);
-    live.notes();
-    for (step, pressed) in [egui::Key::Tab, egui::Key::Enter, egui::Key::Space]
-        .into_iter()
-        .enumerate()
-    {
-        let at = 5.0 + 0.2 * step as f64;
-        live.frame(at, Vec::new(), key(pressed));
-        live.frame(at + 0.1, Vec::new(), Vec::new());
-        let told = live.told(&["gesture: "]);
-        let told = (told.as_slice(), shown(&live));
-        assert_eq!(told, (&[][..], what), "{pressed:?} on the {what}");
+#[test]
+fn the_keyboard_presses_nothing() {
+    for what in ["board", "bubble"] {
+        let mut live = armed(card(1));
+        live.show(Output::View(waiting_board()));
+        open(&mut live, what);
+        live.notes();
+        for (step, pressed) in [egui::Key::Tab, egui::Key::Enter, egui::Key::Space]
+            .into_iter()
+            .enumerate()
+        {
+            let at = 5.0 + 0.2 * step as f64;
+            live.frame(at, Vec::new(), key(pressed));
+            live.frame(at + 0.1, Vec::new(), Vec::new());
+            let told = live.told(&["gesture: "]);
+            let told = (told.as_slice(), shown(&live));
+            assert_eq!(told, (&[][..], what), "{pressed:?} on the {what}");
+        }
     }
 }
 
@@ -399,75 +362,6 @@ fn each_button_of_the_board_does_one_thing() {
     open(&mut live, "board");
     let told = after_a_click(&mut live, "Quitter");
     assert_eq!(told, (Vec::new(), "board", true), "« Quitter »");
-
-    the_pill_of_a_row_says_it_is_seen();
-    a_name_is_typed_in_the_board();
-    the_keyboard_presses_nothing("board");
-    the_keyboard_presses_nothing("bubble");
-}
-
-const ALLOW: &str = r#"{"type":"decide","requestId":"r1","value":"allow"}"#;
-const DENY: &str = r#"{"type":"decide","requestId":"r1","value":"deny"}"#;
-const SEEN: &str = r#"{"type":"seen","sessionId":"s1"}"#;
-const CLOSED: &str = r#"{"type":"bubbleClosed","id":7}"#;
-
-fn armed(shown: pacha_core::engine::Bubble) -> Live {
-    let mut live = Live::new();
-    live.show(Output::ShowBubble(shown));
-    open(&mut live, "bubble");
-    live.later(0.6);
-    live
-}
-
-#[test]
-fn an_answer_and_a_closed_bubble_are_named_in_the_trace() {
-    let mut live = armed(card(1));
-    let told = after_a_click(&mut live, "Valider");
-    assert_eq!(told, does(&[ALLOW], "bubble"), "« Valider »");
-
-    let mut live = armed(message(7));
-    let told = after_a_click(&mut live, "Fermer");
-    assert_eq!(told, does(&[CLOSED], "nothing"), "the cross of a bubble");
-
-    let mut live = armed(message(7));
-    let spot = live.control("Fermer");
-    live.told(&[""]);
-    live.touch("Fermer", true);
-    live.touch("Fermer", false);
-    let told = live.told(&["panel: pointer", "gesture: "]);
-    let lines = [
-        format!("panel: pointer Some({spot:?}), press true, release false, size [300.0 60.0]"),
-        format!("panel: pointer Some({spot:?}), press false, release true, size [300.0 60.0]"),
-        format!("gesture: {CLOSED}"),
-    ];
-    assert_eq!(told, lines, "the trace of the cross of a bubble");
-
-    let mut live = Live::new();
-    live.show(Output::ShowBubble(card(1)));
-    open(&mut live, "board");
-    live.later(1.0);
-    open(&mut live, "bubble");
-    for label in ["Valider", "Refuser", "Vu"] {
-        let told = after_a_click(&mut live, label);
-        assert_eq!(told, does(&[], "bubble"), "« {label} » too early");
-    }
-    live.later(0.1);
-    live.later(0.01);
-    let wait = live.next;
-    assert!(
-        wait > Duration::ZERO && wait < Duration::from_millis(200),
-        "« Valider » not armed yet, drawn again in {wait:?}"
-    );
-    live.touch("Valider", true);
-    live.later(0.5);
-    live.touch("Valider", false);
-    let told = live.told(&["gesture: "]);
-    assert_eq!(
-        told, [""; 0],
-        "« Valider » pressed too early, released in time"
-    );
-    let told = after_a_click(&mut live, "Valider");
-    assert_eq!(told, does(&[ALLOW], "bubble"), "« Valider » in time");
 }
 
 #[test]
@@ -545,151 +439,4 @@ fn the_board_closes_by_itself_unless_it_is_used() {
         assert_eq!(live.stage.bubble_hover, on, "the pointer on a bubble");
         assert_eq!(live.views(), ["update"], "the brain is told");
     }
-}
-
-#[test]
-fn each_answer_of_a_card_does_one_thing() {
-    let red = r#"{"type":"answer","requestId":"r1","label":"Rouge"}"#;
-    let blue = r#"{"type":"answer","requestId":"r1","label":"Bleu"}"#;
-    let later = r#"{"type":"hookupLater"}"#;
-    let colors = || question(&["Rouge", "Bleu"]);
-    for (shown, label, lines, end) in [
-        (card(1), "Refuser", vec![DENY], "bubble"),
-        (card(1), "Vu", vec![SEEN], "bubble"),
-        (colors(), "Bleu", vec![blue], "bubble"),
-        (colors(), "Rouge", vec![red], "bubble"),
-        (colors(), "Vu", vec![SEEN], "bubble"),
-        (bubble(7), "Vu", vec![SEEN], "bubble"),
-        (later_choice(7), "Plus tard", vec![later, CLOSED], "nothing"),
-        (masked_card(), "Refuser", vec![DENY], "bubble"),
-        (masked_card(), "Valider", vec![], "bubble"),
-    ] {
-        let name = format!("« {label} » of {:?}", shown.decision);
-        let mut live = armed(shown);
-        assert_eq!(after_a_click(&mut live, label), does(&lines, end), "{name}");
-        if let Some(bubble) = &live.stage.bubble {
-            assert!(!bubble.open && !bubble.revealed, "{name}");
-        }
-    }
-
-    let mut live = armed(card(1));
-    let edge = egui::pos2(280.0, 26.0);
-    live.press_panel(edge, true);
-    live.press_panel(edge, false);
-    let told = (live.told(&["gesture: "]), shown(&live), false);
-    assert_eq!(told, does(&[SEEN], "bubble"), "no cross over « Vu »");
-
-    let mut live = armed(masked_card());
-    let told = after_a_click(&mut live, "Afficher");
-    assert_eq!(told, does(&[], "bubble"), "« Afficher »");
-    let bubble = live.stage.bubble.as_ref().unwrap();
-    assert!(bubble.revealed && !bubble.open, "« Afficher »");
-    live.unveil();
-    let told = after_a_click(&mut live, "Valider");
-    assert_eq!(
-        told,
-        does(&[], "bubble"),
-        "« Valider » just after « Afficher »"
-    );
-    live.later(0.5);
-    let told = after_a_click(&mut live, "Valider");
-    assert_eq!(
-        told,
-        does(&[ALLOW], "bubble"),
-        "« Valider » half a second later"
-    );
-    let told = after_a_click(&mut live, "Masquer");
-    assert_eq!(told, does(&[], "bubble"), "« Masquer »");
-    assert!(!live.stage.bubble.as_ref().unwrap().revealed, "« Masquer »");
-
-    let mut live = armed(card(5));
-    for (label, open) in [("Tout voir", true), ("Réduire", false)] {
-        let told = after_a_click(&mut live, label);
-        assert_eq!(told, does(&[], "bubble"), "« {label} »");
-        let bubble = live.stage.bubble.as_ref().unwrap();
-        assert!(bubble.open == open && !bubble.revealed, "« {label} »");
-        live.unveil();
-    }
-}
-
-fn chosen() -> ViewPrefs {
-    ViewPrefs {
-        pattern: Some("plain".into()),
-        sound: false,
-        volume: 20.0,
-        close_ms: Some(20_000.0),
-        ..prefs("taupe")
-    }
-}
-
-#[test]
-fn each_control_of_the_settings_does_one_thing() {
-    let closing = |close_ms: Option<f64>| ViewPrefs {
-        close_ms,
-        ..chosen()
-    };
-    let on = || ViewPrefs {
-        discreet: true,
-        sound: true,
-        ..chosen()
-    };
-    let mut live = Live::new();
-    for (prefs, label, line) in [
-        (chosen(), "Noir", r#"{"type":"coat","value":"black"}"#),
-        (chosen(), "Taupe", ""),
-        (chosen(), "Tigré", r#"{"type":"pattern","value":"tabby"}"#),
-        (chosen(), "Uni", ""),
-        (chosen(), "English", r#"{"type":"language","value":"en"}"#),
-        (chosen(), "Français", r#"{"type":"language","value":"fr"}"#),
-        (
-            chosen(),
-            "Mode discret",
-            r#"{"type":"discreet","value":true}"#,
-        ),
-        (on(), "Mode discret", r#"{"type":"discreet","value":false}"#),
-        (chosen(), "Sons", r#"{"type":"sound","value":true}"#),
-        (on(), "Sons", r#"{"type":"sound","value":false}"#),
-        (
-            chosen(),
-            "Plus court",
-            r#"{"type":"closeMs","value":10000}"#,
-        ),
-        (chosen(), "Plus long", r#"{"type":"closeMs","value":30000}"#),
-        (closing(Some(5000.0)), "Plus court", ""),
-        (
-            closing(Some(180_000.0)),
-            "Plus long",
-            r#"{"type":"closeMs","value":null}"#,
-        ),
-        (closing(None), "Plus long", ""),
-        (chosen(), "Volume", r#"{"type":"volume","value":50}"#),
-        (chosen(), "Branché sur Claude Code", ""),
-    ] {
-        let name = format!("« {label} » with {prefs:?}");
-        live.show(Output::Prefs(prefs));
-        open(&mut live, "page");
-        let lines: &[&str] = if line.is_empty() { &[] } else { &[line] };
-        assert_eq!(
-            after_a_click(&mut live, label),
-            does(lines, "page"),
-            "{name}"
-        );
-        assert!(line.is_empty() || live.saved(line), "{name}, not saved");
-    }
-
-    live.show(Output::Prefs(on()));
-    open(&mut live, "page");
-    live.notes();
-    live.touch("Volume", true);
-    assert_eq!(live.stage.volume_draft, Some(50), "« Volume » held");
-    let told = live.told(&["gesture: ", "sound: "]);
-    assert_eq!(told, [""; 0], "« Volume » held");
-    live.touch("Volume", false);
-    assert_eq!(live.stage.volume_draft, None, "« Volume » released");
-    assert_eq!(live.stage.voice.volume(), 50, "« Volume » released");
-    let told = live.told(&["sound: "]);
-    assert_eq!(told.len(), 1, "« Volume » is heard once: {told:?}");
-    assert!(told[0].starts_with("sound: mrrp at volume 50"), "{told:?}");
-    #[cfg(all(unix, not(target_os = "macos")))]
-    assert_eq!(live.stage.voice.heard(), ["mrrp"], "« Volume »");
 }

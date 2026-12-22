@@ -166,6 +166,7 @@ fn close(found: (f32, f32), wanted: (f32, f32)) -> bool {
     (found.0 - wanted.0).abs() < 0.1 && (found.1 - wanted.1).abs() < 0.1
 }
 
+#[test]
 fn the_edges_and_the_floors_hold_a_dropped_cat() {
     for (pull, landing, name) in [
         (
@@ -279,8 +280,6 @@ fn a_carried_cat_follows_the_hand_then_falls_and_lands() {
     live.later(0.1);
     let quiet = live.stage.game.is_none() && !live.stage.menu;
     assert!(quiet, "landed, one frame later");
-
-    the_edges_and_the_floors_hold_a_dropped_cat();
 }
 
 #[test]

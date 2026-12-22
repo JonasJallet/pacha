@@ -1,14 +1,17 @@
 mod board;
 mod bubble;
+mod card;
 mod cat;
 mod games;
 mod input;
 mod live;
 mod motion;
 mod obeys;
+mod page;
 mod panel;
 mod prefs;
 mod renaming;
+mod samples;
 mod settings;
 mod window;
 

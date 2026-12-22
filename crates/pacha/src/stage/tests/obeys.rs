@@ -4,9 +4,9 @@ use pacha_core::director::{Animation, CatCommand, Ease, Side, Sound};
 use pacha_puppet::anim::Player;
 use pacha_puppet::skin;
 
-use super::live::{
-    Live, ball, board, bubble, climb, creation, leap, played, prefs, run, settings, sit, traced,
-    untimed,
+use super::live::{Live, traced, untimed};
+use super::samples::{
+    ball, board, bubble, climb, creation, leap, played, prefs, run, settings, sit,
 };
 use crate::floor::Home;
 use crate::stage::motion::Motion;
@@ -393,6 +393,7 @@ fn told(command: &CatCommand, scene: Scene) -> &'static [&'static str] {
     }
 }
 
+#[test]
 #[cfg(all(unix, not(target_os = "macos")))]
 fn the_clicks_follow_the_cat_of_a_yarn_game_at_once() {
     let pose = sit(0.2, Ease::Inout);
@@ -414,8 +415,6 @@ fn the_clicks_follow_the_cat_of_a_yarn_game_at_once() {
 }
 
 fn commands_act_beside_their_trace(live: &mut Live) {
-    #[cfg(all(unix, not(target_os = "macos")))]
-    the_clicks_follow_the_cat_of_a_yarn_game_at_once();
     live.play((400.0, 0.0));
     for right in [true, false] {
         let command = CatCommand::Face { right };

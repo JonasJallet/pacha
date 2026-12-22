@@ -4,7 +4,8 @@ use eframe::egui;
 use eframe::egui::PointerButton::{Middle, Primary, Secondary};
 use pacha_core::brain::Output;
 
-use super::live::{Live, starting, waiting_board};
+use super::live::{Live, starting};
+use super::samples::waiting_board;
 use super::{press, wheel_at};
 use crate::stage::input::grip_after;
 
@@ -178,6 +179,7 @@ fn purrs(rubbed: Rubbed) -> bool {
     live.answers().contains(&"sound purr".to_string())
 }
 
+#[test]
 fn the_cat_answers_the_pointer() {
     for (rubbed, petted) in [
         (Rubbed::Cat, true),
@@ -202,6 +204,7 @@ fn the_cat_answers_the_pointer() {
     );
 }
 
+#[test]
 fn a_window_that_stays_small_ends_the_laser_game() {
     let mut live = Live::new();
     live.window_stuck = true;
@@ -241,8 +244,6 @@ fn a_middle_click_on_the_cat_asks_for_the_laser() {
         let asked: &[&str] = if wanted { &["game: requested"] } else { &[] };
         assert_eq!(told, asked, "{name}");
     }
-    the_cat_answers_the_pointer();
-    a_window_that_stays_small_ends_the_laser_game();
 }
 
 fn told_once(live: &mut Live, who: &str, name: &str) {
