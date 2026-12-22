@@ -80,6 +80,43 @@ pub(super) fn work_screen(
     }
 }
 
+pub(super) struct Found {
+    pub(super) area: Area,
+    pub(super) origin: (i32, i32),
+    pub(super) size: (u32, u32),
+    pub(super) insets: Insets,
+}
+
+pub(super) fn corner(
+    found: &Found,
+    window: (u32, u32),
+    scale: f64,
+    look: &Look,
+    fraction: Option<f32>,
+    strip: Option<(f32, f32)>,
+) -> (i32, i32) {
+    if let Some((left, top)) = strip {
+        return (
+            (f64::from(left) * scale).round() as i32,
+            (f64::from(top) * scale).round() as i32,
+        );
+    }
+    let (width, height) = (window.0 as i32, window.1 as i32);
+    let left = found.origin.0 + found.insets.left;
+    let usable = (found.size.0 as i32 - found.insets.left - found.insets.right).max(1);
+    let x = match fraction {
+        Some(fraction) => {
+            left + (f64::from(fraction) * f64::from((usable - width).max(0))).round() as i32
+        }
+        None => left + usable - width - (f64::from(look.margin_right) * scale) as i32,
+    };
+    let bottom = found.origin.1 + found.size.1 as i32 - found.insets.bottom;
+    (
+        x,
+        bottom - height - (f64::from(look.margin_bottom) * scale) as i32,
+    )
+}
+
 pub(super) fn overlay(title: &str) -> egui::ViewportBuilder {
     let builder = egui::ViewportBuilder::default()
         .with_title(title)
@@ -373,20 +410,11 @@ impl Stage {
             .map_or_default(|(_, _, areas)| areas.clone());
         let mut found = Vec::new();
         for (name, origin, area, primary) in monitors {
-            let insets = reserved(
-                (origin.x, origin.y),
-                (area.width, area.height),
-                scale,
-                &announced,
-            );
-            let screen = work_screen(
-                (origin.x, origin.y),
-                (area.width, area.height),
-                insets,
-                scale,
-            );
-            found.push((
-                Area {
+            let (origin, size) = ((origin.x, origin.y), (area.width, area.height));
+            let insets = reserved(origin, size, scale, &announced);
+            let screen = work_screen(origin, size, insets, scale);
+            found.push(Found {
+                area: Area {
                     name,
                     left: screen.left,
                     top: screen.top,
@@ -395,21 +423,24 @@ impl Stage {
                     primary,
                 },
                 origin,
-                area,
+                size,
                 insets,
-            ));
+            });
         }
-        let areas: Vec<Area> = found.iter().map(|(area, ..)| area.clone()).collect();
+        let areas: Vec<Area> = found.iter().map(|found| found.area.clone()).collect();
         if areas != self.areas {
             if self.trace {
-                for (area, origin, size, _) in &found {
+                for Found {
+                    area, origin, size, ..
+                } in &found
+                {
                     note(&format!(
                         "screen {} {}x{}+{}+{}{}",
                         area.name,
-                        size.width,
-                        size.height,
-                        origin.x,
-                        origin.y,
+                        size.0,
+                        size.1,
+                        origin.0,
+                        origin.1,
                         if area.primary { " (primary)" } else { "" }
                     ));
                 }
@@ -430,19 +461,10 @@ impl Stage {
         let Some((area, fraction)) = home_area(&self.areas, self.home.as_ref()) else {
             return;
         };
-        let Some((_, origin, monitor_size, insets)) =
-            found.iter().find(|(known, ..)| known.name == area.name)
-        else {
+        let Some(found) = found.iter().find(|known| known.area.name == area.name) else {
             return;
         };
-        let (origin, monitor_size, insets) = (*origin, *monitor_size, *insets);
-        let usable = (monitor_size.width as i32 - insets.left - insets.right).max(1);
-        let screen = work_screen(
-            (origin.x, origin.y),
-            (monitor_size.width, monitor_size.height),
-            insets,
-            scale,
-        );
+        let screen = work_screen(found.origin, found.size, found.insets, scale);
         self.screen_name = Some(area.name.clone());
         self.screen = Some(screen);
         if self
@@ -475,35 +497,24 @@ impl Stage {
                 game.motion = Motion::still((x, ground));
             }
         }
-        let strip = self.game.as_ref().filter(|game| {
-            game.fills(
-                (f64::from(size.width) / scale) as f32,
-                (f64::from(size.height) / scale) as f32,
-            )
-        });
-        let left = origin.x + insets.left;
-        let (x, y) = if let Some(game) = strip {
-            (
-                (f64::from(game.terrain.left) * scale).round() as i32,
-                (f64::from(game.terrain.top) * scale).round() as i32,
-            )
-        } else {
-            let x = if let Some(fraction) = fraction {
-                left + (f64::from(fraction) * f64::from((usable - size.width as i32).max(0)))
-                    .round() as i32
-            } else {
-                left + usable
-                    - size.width as i32
-                    - (f64::from(self.look.margin_right) * scale) as i32
-            };
-            (
-                x,
-                origin.y + monitor_size.height as i32
-                    - insets.bottom
-                    - size.height as i32
-                    - (f64::from(self.look.margin_bottom) * scale) as i32,
-            )
-        };
+        let strip = self
+            .game
+            .as_ref()
+            .filter(|game| {
+                game.fills(
+                    (f64::from(size.width) / scale) as f32,
+                    (f64::from(size.height) / scale) as f32,
+                )
+            })
+            .map(|game| (game.terrain.left, game.terrain.top));
+        let (x, y) = corner(
+            found,
+            (size.width, size.height),
+            scale,
+            &self.look,
+            fraction,
+            strip,
+        );
         window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
         self.placed_at = Some((x, y));
         settle(window);
@@ -516,7 +527,7 @@ impl Stage {
         if self.trace {
             note(&format!(
                 "window {}x{} placed at {x},{y} (screen {} {}x{})",
-                size.width, size.height, area.name, monitor_size.width, monitor_size.height
+                size.width, size.height, area.name, found.size.0, found.size.1
             ));
         }
     }

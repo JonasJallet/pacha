@@ -1,7 +1,8 @@
 use serde_json::{Value, json};
 
+use crate::floor::Area;
 use crate::stage::view_trace;
-use crate::stage::window::{Insets, work_screen};
+use crate::stage::window::{Found, Insets, Look, corner, work_screen};
 
 #[test]
 fn the_view_trace_is_one_line_cut_at_160_characters() {
@@ -55,6 +56,74 @@ fn the_work_area_removes_the_four_edges() {
         (screen.left, screen.top, screen.width, screen.height),
         (90.0, 0.0, 1240.0, 690.0)
     );
+}
+
+#[test]
+fn the_corner_follows_the_margins_the_fraction_and_the_strip() {
+    let look = Look {
+        height: 130.0,
+        margin_right: 47.0,
+        margin_bottom: 7.0,
+    };
+    let half = Some(0.5);
+    for (right, window, fraction, strip, wanted, name) in [
+        (0, (300, 250), None, None, (4122, 1134), "the margins"),
+        (
+            100,
+            (300, 250),
+            None,
+            None,
+            (4022, 1134),
+            "a dock on the right",
+        ),
+        (0, (300, 250), half, None, (3055, 1134), "the middle"),
+        (0, (301, 250), half, None, (3055, 1134), "half a pixel"),
+        (
+            0,
+            (3000, 250),
+            half,
+            None,
+            (1930, 1134),
+            "a window too wide",
+        ),
+        (
+            0,
+            (300, 250),
+            half,
+            Some((1536.0, 25.6)),
+            (1920, 32),
+            "a strip",
+        ),
+        (
+            0,
+            (300, 250),
+            None,
+            Some((1536.5, 25.3)),
+            (1921, 32),
+            "a rounded strip",
+        ),
+    ] {
+        let found = Found {
+            area: Area {
+                name: "DP-1".into(),
+                left: 1544.0,
+                top: 25.6,
+                width: 2040.0,
+                height: 1088.0,
+                primary: true,
+            },
+            origin: (1920, 0),
+            size: (2560, 1440),
+            insets: Insets {
+                left: 10,
+                top: 32,
+                right,
+                bottom: 48,
+            },
+        };
+        let placed = corner(&found, window, 1.25, &look, fraction, strip);
+        assert_eq!(placed, wanted, "{name}");
+    }
 }
 
 #[test]
