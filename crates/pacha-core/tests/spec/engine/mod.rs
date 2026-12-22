@@ -73,18 +73,23 @@ pub(crate) fn french() -> (Phrases, Format) {
 }
 
 pub(crate) fn reminders() -> Value {
-    json!({
-        "remind": {
-            "permission": [120_000, 600_000],
-            "question": [300_000, 1_200_000],
-            "failed": [600_000],
-        }
-    })
+    reminding(&[120_000, 600_000], &[300_000, 1_200_000], &[600_000])
+}
+
+pub(super) fn reminding(permission: &[u32], question: &[u32], failed: &[u32]) -> Value {
+    json!({"remind": {"permission": permission, "question": question, "failed": failed}})
 }
 
 pub(crate) fn new_engine(overrides: Value) -> Engine {
     let (phrases, format) = french();
     Engine::new(settings(overrides), phrases, format)
+}
+
+pub(super) fn speaking(change: impl FnOnce(&mut Map<String, Value>), overrides: Value) -> Engine {
+    let mut table = phrases();
+    change(&mut table);
+    let (_, format) = french();
+    Engine::new(settings(overrides), Phrases::read(&table), format)
 }
 
 pub(crate) fn hook(session_id: &str, event: &str) -> HookEvent {
@@ -146,6 +151,13 @@ pub(crate) fn quiet(on: bool) -> EnvironmentChange {
 pub(crate) fn discreet(on: bool) -> EnvironmentChange {
     EnvironmentChange {
         discreet: Some(on),
+        ..EnvironmentChange::default()
+    }
+}
+
+pub(super) fn sick(on: bool) -> EnvironmentChange {
+    EnvironmentChange {
+        sick: Some(on),
         ..EnvironmentChange::default()
     }
 }

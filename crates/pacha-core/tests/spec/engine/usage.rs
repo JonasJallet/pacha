@@ -5,10 +5,12 @@ use super::turns::process;
 use super::{
     A, R1, T0, WEEK, advance, bubbles, hook, idle_since, kinds, new_engine, settings, status, utc,
 };
-use pacha_core::engine::{BubbleKind, Engine, QuotaReading};
+use pacha_core::engine::{BubbleKind, Command, Engine, QuotaReading};
 use pacha_core::reader::{ProcState, Status};
 use pacha_core::time::Millis;
 use serde_json::json;
+
+type Input = (&'static str, usize, fn(&mut Engine));
 
 const LATER: Millis = Millis(T0.0 + 1000);
 const MINUTE: Millis = Millis(60_000);
@@ -37,7 +39,7 @@ fn feed_both(engine: &mut Engine, context: f64, five_hour: f64, at: Millis) {
     engine.status_info(Some(&line), &utc, at);
 }
 
-fn shown_until(engine: &mut Engine, until: Millis) -> Vec<BubbleKind> {
+pub(super) fn shown_until(engine: &mut Engine, until: Millis) -> Vec<BubbleKind> {
     kinds(&bubbles(&advance(engine, until)))
 }
 
@@ -272,16 +274,26 @@ fn a_high_quota_comes_before_a_high_context_and_a_plain_one_before_a_plain_one()
 }
 
 #[test]
-fn what_is_crossed_at_the_very_end_of_the_replay_is_not_said() {
-    let mut engine = new_engine(json!({}));
-    engine.registry_record(&idle_since(A, 111, T0), T0);
-    engine.begin_replay();
-    feed_both(&mut engine, 60.0, 40.0, T0);
-    feed_both(&mut engine, 75.0, 51.0, T0);
-    engine.process_info(111, Some(&process(ProcState::Stopped, "1000")), T0);
-    assert_eq!(engine.stats().notices, 3);
-    engine.end_replay(T0);
-    assert_eq!(engine.stats().notices, 0);
+fn what_is_asked_or_crossed_at_the_very_end_of_the_replay_is_not_said() {
+    let inputs: [Input; 2] = [
+        ("a greeting", 1, |engine| {
+            engine.command(Command::Hello, &[], T0);
+        }),
+        ("two steps and a stop", 3, |engine| {
+            feed_both(engine, 60.0, 40.0, T0);
+            feed_both(engine, 75.0, 51.0, T0);
+            engine.process_info(111, Some(&process(ProcState::Stopped, "1000")), T0);
+        }),
+    ];
+    for (what, queued, input) in inputs {
+        let mut engine = new_engine(json!({}));
+        engine.registry_record(&idle_since(A, 111, T0), T0);
+        engine.begin_replay();
+        input(&mut engine);
+        assert_eq!(engine.stats().notices, queued, "{what}");
+        engine.end_replay(T0);
+        assert_eq!(engine.stats().notices, 0, "{what}");
+    }
 }
 
 #[test]

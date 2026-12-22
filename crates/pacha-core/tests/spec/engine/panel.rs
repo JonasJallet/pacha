@@ -1,24 +1,28 @@
 use super::answers::confirmed;
-use super::bubbles::waiting;
+use super::bubbles::{busy, waiting};
 use super::notices::D;
-use super::quota::{five_hour, rate_limit};
-use super::snapshot::copy;
+use super::queue::restored_as_seen;
+use super::quota::rate_limit;
+use super::reset_times::{feed_five_hour, feed_seven_day};
 use super::turns::process;
+use super::usage::feed_context;
+use super::view::ids;
 use super::{
-    A, B, C, T0, advance, french, hook, idle_since, new_engine, permission, record, session,
-    settings, status, stop, utc,
+    A, B, C, T0, advance, hook, new_engine, permission, record, reminding, session, sick, speaking,
+    stop,
 };
-use crate::settings::phrases;
-use pacha_core::engine::{Engine, EnvironmentChange, Mood, QuotaLine};
-use pacha_core::reader::{HookEvent, Limit, ProcState, RegistryEntry, Status};
-use pacha_core::settings::Phrases;
+use pacha_core::engine::{Engine, Mood, QuotaLine};
+use pacha_core::reader::{HookEvent, ProcState, RegistryEntry};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
 
 fn without_labels(overrides: Value) -> Engine {
-    let mut table = phrases();
-    table.insert("labels".to_owned(), json!({}));
-    Engine::new(settings(overrides), Phrases::read(&table), french().1)
+    speaking(
+        |table| {
+            table.insert("labels".to_owned(), json!({}));
+        },
+        overrides,
+    )
 }
 
 fn label(engine: &Engine, session_id: &str, at: Millis) -> Option<String> {
@@ -34,8 +38,7 @@ fn a_cat_whose_sessions_all_failed_shows_the_error_face() {
 
 #[test]
 fn the_mood_follows_the_session_reminded_the_most_and_not_the_last_one() {
-    let mut engine =
-        new_engine(json!({"remind": {"permission": [1000], "question": [], "failed": []}}));
+    let mut engine = new_engine(reminding(&[1000], &[], &[]));
     engine.registry_record(&confirmed(A, 101, T0), T0);
     let at = T0 + Millis(20_000);
     advance(&mut engine, at);
@@ -45,9 +48,7 @@ fn the_mood_follows_the_session_reminded_the_most_and_not_the_last_one() {
 
 #[test]
 fn past_the_third_reminder_the_cat_still_shouts() {
-    let remind =
-        json!({"remind": {"permission": [1000, 2000, 3000], "question": [], "failed": []}});
-    let mut engine = new_engine(remind);
+    let mut engine = new_engine(reminding(&[1000, 2000, 3000], &[], &[]));
     engine.registry_record(&confirmed(A, 101, T0), T0);
     let moods = [700, 11_105, 72_305, 133_505].map(|after| {
         let at = T0 + Millis(after);
@@ -68,11 +69,7 @@ fn past_the_third_reminder_the_cat_still_shouts() {
 #[test]
 fn a_sick_cat_looks_sick_even_when_a_session_waits() {
     let mut engine = new_engine(json!({}));
-    let sick = EnvironmentChange {
-        sick: Some(true),
-        ..EnvironmentChange::default()
-    };
-    engine.set_environment(&sick, T0);
+    engine.set_environment(&sick(true), T0);
     engine.hook_event(&permission(A), T0);
     assert_eq!(engine.view(T0).mood, Mood::Sick);
 }
@@ -103,17 +100,11 @@ fn done_sessions_go_oldest_first_and_busy_ones_newest_first() {
     engine.hook_event(&stop(B, "Done."), T0 - Millis(2000));
     engine.hook_event(&hook(C, "UserPromptSubmit"), T0 - Millis(5000));
     engine.hook_event(&hook(D, "UserPromptSubmit"), T0 - Millis(1000));
-    let ids: Vec<_> = engine
-        .view(T0)
-        .sessions
-        .into_iter()
-        .map(|line| line.id)
-        .collect();
-    assert_eq!(ids, [B, A, D, C]);
+    assert_eq!(ids(&engine, T0), [B, A, D, C]);
 }
 
 #[test]
-fn a_session_line_keeps_its_folder_and_pid_beside_the_name_and_rounds_the_context() {
+fn a_session_line_keeps_its_folder_and_pid_beside_the_name() {
     let mut engine = new_engine(json!({}));
     engine.registry_record(
         &RegistryEntry {
@@ -122,57 +113,62 @@ fn a_session_line_keeps_its_folder_and_pid_beside_the_name_and_rounds_the_contex
         },
         T0,
     );
-    let reading = Status {
-        session_name: Some("My name".to_owned()),
-        context_pct: Some(72.5),
-        ..status(A)
-    };
-    engine.status_info(Some(&reading), &utc, T0);
+    engine.session_title(A, "My name", T0);
     let line = session(&engine, A, T0).unwrap();
     assert_eq!(line.name, "My name");
     assert_eq!(line.folder, "other");
     assert_eq!(line.pid, Some(101));
+}
+
+#[test]
+fn a_session_line_rounds_the_context_a_half_going_up() {
+    let mut engine = new_engine(json!({}));
+    engine.registry_record(&record(A, 101), T0);
+    feed_context(&mut engine, A, 72.5, T0);
+    let line = session(&engine, A, T0).unwrap();
     assert_eq!(line.context_pct, Some(73.0));
+}
+
+#[test]
+fn a_quota_line_gives_the_rounded_share_the_reset_and_the_time_of_the_reading() {
+    let mut engine = new_engine(json!({}));
+    let resets_at = T0 + Millis(1000);
+    feed_five_hour(&mut engine, 55.5, Some(resets_at), T0);
+    feed_seven_day(&mut engine, 80.4, None, T0 + Millis(1));
+    let quota = engine.view(T0 + Millis(1)).quota;
+    let five_hour = QuotaLine {
+        pct: 56.0,
+        resets_at: Some(resets_at),
+        stale: false,
+        at: T0,
+    };
+    let seven_day = QuotaLine {
+        pct: 80.0,
+        resets_at: None,
+        stale: false,
+        at: T0 + Millis(1),
+    };
+    assert_eq!(quota.five_hour, Some(five_hour));
+    assert_eq!(quota.seven_day, Some(seven_day));
 }
 
 #[test]
 fn a_quota_reading_is_stale_only_after_its_reset() {
     let mut engine = new_engine(json!({}));
     let resets_at = T0 + Millis(1000);
-    let reading = Status {
-        five_hour: five_hour(55.5, resets_at),
-        seven_day: Some(Limit {
-            pct: 80.4,
-            resets_at: None,
-        }),
-        ..status(A)
-    };
-    engine.status_info(Some(&reading), &utc, T0);
-    let line = |pct, resets_at, stale| {
-        Some(QuotaLine {
-            pct,
-            resets_at,
-            stale,
-            at: T0,
-        })
-    };
-    let quota = engine.view(resets_at).quota;
-    assert_eq!(quota.five_hour, line(56.0, Some(resets_at), false));
-    assert_eq!(quota.seven_day, line(80.0, None, false));
-    let quota = engine.view(resets_at + Millis(1)).quota;
-    assert_eq!(quota.five_hour, line(56.0, Some(resets_at), true));
+    feed_five_hour(&mut engine, 55.0, Some(resets_at), T0);
+    feed_seven_day(&mut engine, 80.0, None, T0);
+    let stale = [resets_at, resets_at + Millis(1)].map(|at| {
+        let quota = engine.view(at).quota;
+        [quota.five_hour, quota.seven_day].map(|line| line.unwrap().stale)
+    });
+    assert_eq!(stale, [[false, false], [true, false]]);
 }
 
 #[test]
 fn a_language_without_labels_falls_back_to_the_name_of_each_state() {
     let mut engine = without_labels(json!({}));
-    engine.registry_record(
-        &RegistryEntry {
-            status: Some("busy".to_owned()),
-            ..idle_since(A, 101, T0)
-        },
-        T0,
-    );
+    engine.registry_record(&busy(A, 101, T0), T0);
     engine.registry_record(&waiting(B, 102, T0), T0);
     engine.hook_event(&rate_limit(C), T0);
     engine.hook_event(&permission(D), T0);
@@ -215,13 +211,9 @@ fn a_language_without_labels_says_suspended_in_english() {
 }
 
 #[test]
-fn a_suspended_session_says_so_rather_than_uncertain_and_keeps_its_untracked_mark_last() {
+fn a_suspended_session_says_so_rather_than_uncertain() {
     let mut engine = new_engine(json!({"staleMs": 30_000}));
-    let unconfirmed = RegistryEntry {
-        status: Some("busy".to_owned()),
-        ..idle_since(A, 101, T0 - Millis(5))
-    };
-    engine.registry_record(&unconfirmed, T0);
+    engine.registry_record(&busy(A, 101, T0 - Millis(5)), T0);
     engine.hook_event(&permission(A), T0);
     let at = T0 + Millis(30_000);
     engine.tick(at);
@@ -250,12 +242,7 @@ fn one_agent_in_the_background_is_told_in_the_label() {
 
 #[test]
 fn an_end_of_turn_saved_as_seen_ranks_with_the_idle_ones_and_has_no_badge() {
-    let mut first = new_engine(json!({}));
-    first.hook_event(&stop(A, "Done."), T0);
-    let mut saved = copy(&first);
-    saved["sessions"][0]["seen"] = json!(true);
-    let mut engine = new_engine(json!({}));
-    engine.restore(&saved, T0);
+    let engine = restored_as_seen(&stop(A, "Done."));
     assert_eq!(session(&engine, A, T0).unwrap().rank, 3);
     assert_eq!(engine.view(T0).badge, None);
 }

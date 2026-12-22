@@ -1,25 +1,18 @@
-use super::{A, B, C, T0, bash, hook, new_engine, record, session, stamp, status, stop, utc};
+use super::{
+    A, B, T0, bash, hook, new_engine, record, reminding, session, sick, stamp, status, stop, utc,
+};
 use pacha_core::engine::{Action, Badge, BadgeTone, Engine, EnvironmentChange, Mood, Pose};
 use pacha_core::reader::{HookEvent, ProcStat, ProcState, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::json;
 
-fn ids(engine: &Engine, at: Millis) -> Vec<String> {
+pub(super) fn ids(engine: &Engine, at: Millis) -> Vec<String> {
     engine
         .view(at)
         .sessions
         .into_iter()
         .map(|line| line.id)
         .collect()
-}
-
-#[test]
-fn the_panel_lists_first_what_waits_for_an_answer_then_what_is_working_then_what_is_idle() {
-    let mut engine = new_engine(json!({}));
-    engine.registry_record(&record(A, 111), T0);
-    engine.hook_event(&hook(B, "UserPromptSubmit"), T0);
-    engine.hook_event(&bash(C, "ls"), T0);
-    assert_eq!(ids(&engine, T0), [C, B, A]);
 }
 
 #[test]
@@ -227,9 +220,7 @@ fn in_discreet_mode_the_panel_shows_the_folder_and_no_detail() {
 
 #[test]
 fn the_mood_rises_with_the_number_of_reminders() {
-    let mut engine = new_engine(json!({
-        "remind": {"permission": [1000, 2000], "question": [], "failed": []}
-    }));
+    let mut engine = new_engine(reminding(&[1000, 2000], &[], &[]));
     engine.hook_event(&bash(A, "ls"), T0);
     engine.registry_record(
         &RegistryEntry {
@@ -250,13 +241,7 @@ fn the_mood_rises_with_the_number_of_reminders() {
 #[test]
 fn the_sick_cat_shows_it_whatever_else_happens() {
     let mut engine = new_engine(json!({}));
-    engine.set_environment(
-        &EnvironmentChange {
-            sick: Some(true),
-            ..EnvironmentChange::default()
-        },
-        T0,
-    );
+    engine.set_environment(&sick(true), T0);
     let view = engine.view(T0);
     assert_eq!(view.mood, Mood::Sick);
     assert_eq!(view.pose, Pose::Peek);

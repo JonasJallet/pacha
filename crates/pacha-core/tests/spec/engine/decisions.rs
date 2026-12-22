@@ -1,3 +1,4 @@
+use super::cards::request_end;
 use super::{
     A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, kinds, new_engine, plan,
     question, record, replies, settings, shown_at, stamp,
@@ -228,13 +229,7 @@ fn a_new_request_in_the_same_session_releases_the_previous_one() {
 #[test]
 fn requestend_closes_the_request_without_a_reply() {
     let (mut engine, shown) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
-    engine.hook_event(
-        &HookEvent {
-            request_id: Some("r1".to_owned()),
-            ..hook(A, "RequestEnd")
-        },
-        shown_at() + Millis(1000),
-    );
+    engine.hook_event(&request_end(A, Some("r1")), shown_at() + Millis(1000));
     let effects = engine.drain_effects();
     assert_eq!(replies(&effects), Vec::<Effect>::new());
     assert!(hidden(&effects).contains(&shown[0].id));
@@ -476,13 +471,7 @@ fn a_request_expires_after_requestwaitms() {
 #[test]
 fn a_requestend_for_an_unknown_session_creates_nothing() {
     let mut engine = new_engine(json!({}));
-    engine.hook_event(
-        &HookEvent {
-            request_id: Some("r9".to_owned()),
-            ..hook(A, "RequestEnd")
-        },
-        T0,
-    );
+    engine.hook_event(&request_end(A, Some("r9")), T0);
     assert_eq!(engine.view(T0).sessions.len(), 0);
 }
 

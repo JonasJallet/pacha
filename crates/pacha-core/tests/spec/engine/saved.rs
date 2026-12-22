@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 const ASKED: Millis = Millis(T0.0 + 1000);
 
-fn restored(saved: &Value) -> Engine {
+pub(super) fn restored(saved: &Value) -> Engine {
     let mut engine = new_engine(json!({}));
     engine.restore(saved, T0);
     engine
@@ -281,7 +281,13 @@ fn a_session_saved_twice_is_read_once_as_it_was_last_written() {
 
 #[test]
 fn a_saved_number_out_of_bounds_is_brought_back_or_left_out() {
-    for (background, kept) in [(-3.0, 0), (2.5, 2), (1e300, u32::MAX)] {
+    for (background, kept) in [
+        (-3.0, 0),
+        (2.5, 2),
+        (4_294_967_294.0, u32::MAX - 1),
+        (4_294_967_296.0, u32::MAX),
+        (1e300, u32::MAX),
+    ] {
         let saved = json!({"version": 1, "sessions": [
             {"id": A, "state": "busy", "background": background, "pid": -5}
         ]});

@@ -1,6 +1,6 @@
 use super::{
-    A, T0, advance, bubbles, hook, kinds, new_engine, permission, record, reminders, session,
-    settings, stamp, status, stop, utc,
+    A, T0, advance, bubbles, hook, kinds, new_engine, permission, record, reminders, reminding,
+    session, settings, stamp, status, stop, utc,
 };
 use pacha_core::engine::{Bubble, BubbleKind, Command, Engine, EnvironmentChange, SessionState};
 use pacha_core::reader::{HookEvent, Limit, RegistryEntry, Status};
@@ -238,8 +238,7 @@ fn a_snapshot_with_absurd_numbers_restores_without_panicking() {
         "quota": {"fiveHour": {"pct": 1e308, "resetsAt": 1e300, "at": -1e300, "step": 1e308}},
         "quotaBackAt": 1e300, "quotaBackDoneFor": -1e300, "lastForgottenAt": 1e300, "attentionPeak": 1e300
     });
-    let mut engine =
-        new_engine(json!({"remind": {"permission": [1000, 2000], "question": [], "failed": []}}));
+    let mut engine = new_engine(reminding(&[1000, 2000], &[], &[]));
     engine.restore(&saved, T0);
     advance(&mut engine, T0 + Millis(3_600_000));
     engine.status_info(

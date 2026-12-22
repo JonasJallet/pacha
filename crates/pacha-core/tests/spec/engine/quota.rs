@@ -1,24 +1,14 @@
+use super::reset_times::limit;
 use super::{
     A, B, C, R1, T0, WEEK, advance, bubbles, failure, hook, idle_since, kinds, new_engine, record,
-    settings, stamp, status, utc,
+    settings, status, utc,
 };
 use pacha_core::engine::{BubbleKind, EnvironmentChange};
-use pacha_core::reader::{HookEvent, Limit, ProcStat, ProcState, Status};
+use pacha_core::reader::{HookEvent, ProcStat, ProcState, Status};
 use pacha_core::time::Millis;
 use serde_json::json;
 
 const R2: Millis = Millis(R1.0 + 5 * 3_600_000);
-
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the helper returns the type of the optional status line field it fills"
-)]
-pub(super) fn five_hour(pct: f64, resets_at: Millis) -> Option<Limit> {
-    Some(Limit {
-        pct,
-        resets_at: Some(stamp(resets_at)),
-    })
-}
 
 pub(super) fn rate_limit(session_id: &str) -> HookEvent {
     failure(session_id, Some("rate_limit"))
@@ -29,7 +19,7 @@ fn the_first_quota_reading_is_the_starting_point_without_a_bubble() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(80.0, R1),
+            five_hour: Some(limit(80.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -52,7 +42,7 @@ fn crossing_a_quota_step_produces_a_bubble_only_once() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(40.0, R1),
+            five_hour: Some(limit(40.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -60,7 +50,7 @@ fn crossing_a_quota_step_produces_a_bubble_only_once() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(51.0, R1),
+            five_hour: Some(limit(51.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -71,7 +61,7 @@ fn crossing_a_quota_step_produces_a_bubble_only_once() {
     assert!(first[0].lines[0].contains("51 %"));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(52.0, R1),
+            five_hour: Some(limit(52.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -80,7 +70,7 @@ fn crossing_a_quota_step_produces_a_bubble_only_once() {
     assert_eq!(bubbles(&advance(&mut engine, T0 + Millis(60_000))).len(), 0);
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(76.0, R1),
+            five_hour: Some(limit(76.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -94,7 +84,7 @@ fn the_high_quota_threshold_gives_an_alert_bubble() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(80.0, R1),
+            five_hour: Some(limit(80.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -102,7 +92,7 @@ fn the_high_quota_threshold_gives_an_alert_bubble() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(91.0, R1),
+            five_hour: Some(limit(91.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -119,7 +109,7 @@ fn a_new_quota_window_rearms_the_steps_without_a_bubble() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(80.0, R1),
+            five_hour: Some(limit(80.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -127,7 +117,7 @@ fn a_new_quota_window_rearms_the_steps_without_a_bubble() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(10.0, R2),
+            five_hour: Some(limit(10.0, Some(R2))),
             ..status(A)
         }),
         &utc,
@@ -139,7 +129,7 @@ fn a_new_quota_window_rearms_the_steps_without_a_bubble() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(55.0, R2),
+            five_hour: Some(limit(55.0, Some(R2))),
             ..status(A)
         }),
         &utc,
@@ -156,7 +146,7 @@ fn for_the_same_window_the_quota_kept_is_the_highest_among_the_sessions() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(20.0, R1),
+            five_hour: Some(limit(20.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -164,7 +154,7 @@ fn for_the_same_window_the_quota_kept_is_the_highest_among_the_sessions() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(35.0, R1),
+            five_hour: Some(limit(35.0, Some(R1))),
             ..status(B)
         }),
         &utc,
@@ -172,7 +162,7 @@ fn for_the_same_window_the_quota_kept_is_the_highest_among_the_sessions() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(25.0, R1),
+            five_hour: Some(limit(25.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -189,7 +179,7 @@ fn the_stale_reading_of_an_idle_session_does_not_move_the_window_back() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(10.0, R2),
+            five_hour: Some(limit(10.0, Some(R2))),
             ..status(A)
         }),
         &utc,
@@ -197,7 +187,7 @@ fn the_stale_reading_of_an_idle_session_does_not_move_the_window_back() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(95.0, R1),
+            five_hour: Some(limit(95.0, Some(R1))),
             ..status(B)
         }),
         &utc,
@@ -219,7 +209,7 @@ fn after_the_reset_time_the_quota_shown_is_marked_stale() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(40.0, R1),
+            five_hour: Some(limit(40.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -248,7 +238,7 @@ fn when_a_high_quota_resets_the_cat_says_so_at_the_reset_time() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(80.0, R1),
+            five_hour: Some(limit(80.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -256,7 +246,7 @@ fn when_a_high_quota_resets_the_cat_says_so_at_the_reset_time() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(92.0, R1),
+            five_hour: Some(limit(92.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -272,7 +262,7 @@ fn a_stop_on_a_reached_quota_also_announces_the_quota_reset() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(60.0, R1),
+            five_hour: Some(limit(60.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -288,10 +278,7 @@ fn the_7_day_quota_has_its_own_steps() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            seven_day: Some(Limit {
-                pct: 70.0,
-                resets_at: Some(stamp(WEEK)),
-            }),
+            seven_day: Some(limit(70.0, Some(WEEK))),
             ..status(A)
         }),
         &utc,
@@ -299,10 +286,7 @@ fn the_7_day_quota_has_its_own_steps() {
     );
     engine.status_info(
         Some(&Status {
-            seven_day: Some(Limit {
-                pct: 76.0,
-                resets_at: Some(stamp(WEEK)),
-            }),
+            seven_day: Some(limit(76.0, Some(WEEK))),
             ..status(A)
         }),
         &utc,
@@ -517,7 +501,7 @@ fn the_quota_reset_is_announced_only_once_even_if_old_readings_come_back() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(80.0, R1),
+            five_hour: Some(limit(80.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -525,7 +509,7 @@ fn the_quota_reset_is_announced_only_once_even_if_old_readings_come_back() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(92.0, R1),
+            five_hour: Some(limit(92.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -538,7 +522,7 @@ fn the_quota_reset_is_announced_only_once_even_if_old_readings_come_back() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(92.0, R1),
+            five_hour: Some(limit(92.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -546,7 +530,7 @@ fn the_quota_reset_is_announced_only_once_even_if_old_readings_come_back() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(95.0, R1),
+            five_hour: Some(limit(95.0, Some(R1))),
             ..status(B)
         }),
         &utc,
@@ -563,7 +547,7 @@ fn a_stop_on_a_reached_quota_does_not_announce_the_reset_of_a_window_already_pas
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(60.0, R1),
+            five_hour: Some(limit(60.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -579,7 +563,7 @@ fn after_a_quota_stop_the_reset_is_announced_at_the_time_given_by_the_next_readi
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(60.0, R1),
+            five_hour: Some(limit(60.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -588,7 +572,7 @@ fn after_a_quota_stop_the_reset_is_announced_at_the_time_given_by_the_next_readi
     engine.hook_event(&rate_limit(A), R1 + Millis(60_000));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(100.0, R2),
+            five_hour: Some(limit(100.0, Some(R2))),
             ..status(A)
         }),
         &utc,
@@ -610,7 +594,7 @@ fn a_quota_reset_that_happened_while_the_screen_was_locked_is_announced_on_retur
     let mut first = new_engine(json!({}));
     first.status_info(
         Some(&Status {
-            five_hour: five_hour(80.0, R1),
+            five_hour: Some(limit(80.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -618,7 +602,7 @@ fn a_quota_reset_that_happened_while_the_screen_was_locked_is_announced_on_retur
     );
     first.status_info(
         Some(&Status {
-            five_hour: five_hour(96.0, R1),
+            five_hour: Some(limit(96.0, Some(R1))),
             ..status(A)
         }),
         &utc,
@@ -649,11 +633,8 @@ fn when_the_7_day_quota_is_the_one_blocking_the_cat_does_not_announce_the_5_hour
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(30.0, R1),
-            seven_day: Some(Limit {
-                pct: 100.0,
-                resets_at: Some(stamp(WEEK)),
-            }),
+            five_hour: Some(limit(30.0, Some(R1))),
+            seven_day: Some(limit(100.0, Some(WEEK))),
             ..status(A)
         }),
         &utc,
@@ -671,7 +652,7 @@ fn the_quota_reset_time_uses_the_offset_at_that_instant() {
     let mut engine = new_engine(json!({}));
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(40.0, reset),
+            five_hour: Some(limit(40.0, Some(reset))),
             ..status(A)
         }),
         &offset,
@@ -679,7 +660,7 @@ fn the_quota_reset_time_uses_the_offset_at_that_instant() {
     );
     engine.status_info(
         Some(&Status {
-            five_hour: five_hour(51.0, reset),
+            five_hour: Some(limit(51.0, Some(reset))),
             ..status(A)
         }),
         &offset,

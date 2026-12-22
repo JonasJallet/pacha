@@ -65,10 +65,10 @@ fn reply(body: ReplyBody) -> Effect {
     }
 }
 
-pub(super) fn request_end(request_id: Option<&str>) -> HookEvent {
+pub(super) fn request_end(session_id: &str, request_id: Option<&str>) -> HookEvent {
     HookEvent {
         request_id: request_id.map(str::to_owned),
-        ..hook(A, "RequestEnd")
+        ..hook(session_id, "RequestEnd")
     }
 }
 
@@ -142,7 +142,7 @@ fn allow_or_deny_on_a_plan_is_refused() {
     decide(&mut engine, Verdict::Deny, shown_at() + Millis(2000));
     assert_eq!(engine.drain_effects(), Vec::<Effect>::new());
     assert!(engine.bubble_shown());
-    engine.hook_event(&request_end(Some("r1")), shown_at() + Millis(3000));
+    engine.hook_event(&request_end(A, Some("r1")), shown_at() + Millis(3000));
     assert_eq!(
         engine.drain_effects(),
         [Effect::HideBubble { id: shown[0].id }]
@@ -191,7 +191,7 @@ fn turning_discreet_off_during_a_card_shows_it_in_full() {
 fn a_request_end_with_another_id_changes_nothing() {
     let mut engine = new_engine(json!({}));
     ask(&mut engine, command(), "Bash", "git push");
-    engine.hook_event(&request_end(Some("zz")), shown_at() + Millis(1000));
+    engine.hook_event(&request_end(A, Some("zz")), shown_at() + Millis(1000));
     assert_eq!(engine.drain_effects(), Vec::<Effect>::new());
     assert!(engine.bubble_shown());
     decide(&mut engine, Verdict::Allow, shown_at() + Millis(2000));
@@ -202,7 +202,7 @@ fn a_request_end_with_another_id_changes_nothing() {
 fn a_request_end_without_an_id_changes_nothing() {
     let mut engine = new_engine(json!({}));
     ask(&mut engine, command(), "Bash", "git push");
-    engine.hook_event(&request_end(None), shown_at() + Millis(1000));
+    engine.hook_event(&request_end(A, None), shown_at() + Millis(1000));
     assert_eq!(engine.drain_effects(), Vec::<Effect>::new());
     assert!(engine.bubble_shown());
     decide(&mut engine, Verdict::Allow, shown_at() + Millis(2000));

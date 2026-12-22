@@ -96,7 +96,8 @@ fn a_permission_held_past_its_end_by_the_mouse_closes_when_a_card_comes() {
     asks_next(&mut engine, asked);
     let effects = advance(&mut engine, due - Millis(1));
     assert_eq!(hidden(&effects), Vec::<u64>::new());
-    assert_eq!(hidden(&advance(&mut engine, due)), [shown[0].id]);
+    engine.tick(due);
+    assert_eq!(hidden(&engine.drain_effects()), [shown[0].id]);
     let next = bubbles(&advance(&mut engine, due + defaults.gap_ms));
     assert_eq!(request_ids(&next), [Some("r2")]);
 }

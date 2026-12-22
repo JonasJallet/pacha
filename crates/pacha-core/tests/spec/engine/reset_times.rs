@@ -1,11 +1,8 @@
 use super::{
-    A, R1, T0, WEEK, advance, bubbles, french, kinds, new_engine, quiet, settings, stamp, status,
-    utc,
+    A, R1, T0, WEEK, advance, bubbles, kinds, new_engine, quiet, speaking, stamp, status, utc,
 };
-use crate::settings::phrases;
 use pacha_core::engine::{Bubble, BubbleKind, Engine, Entry, NoticeKind};
 use pacha_core::reader::{Limit, Status};
-use pacha_core::settings::Phrases;
 use pacha_core::time::Millis;
 use serde_json::json;
 
@@ -69,10 +66,8 @@ fn the_weekly_high_quota_notice_carries_its_reset_time() {
         shown[0].lines,
         ["Attention, s'il te plaît : quota de 7 jours à 92 %."]
     );
-    let mut table = phrases();
-    table["polite"]["quota7dHigh"] = json!("Quota de 7 jours à {pct} %, retour à {time}.");
-    let (_, format) = french();
-    let mut engine = Engine::new(settings(json!({})), Phrases::read(&table), format);
+    let line = json!("Quota de 7 jours à {pct} %, retour à {time}.");
+    let mut engine = speaking(|table| table["polite"]["quota7dHigh"] = line, json!({}));
     feed_seven_day(&mut engine, 80.0, Some(WEEK), T0);
     feed_seven_day(&mut engine, 92.0, Some(WEEK), T0 + Millis(1000));
     let shown = bubbles(&advance(&mut engine, T0 + Millis(20_000)));

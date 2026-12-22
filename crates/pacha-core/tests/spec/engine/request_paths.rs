@@ -14,7 +14,7 @@ use serde_json::json;
 fn a_request_answered_in_the_terminal_before_its_card_shows_nothing() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
-    engine.hook_event(&request_end(Some("r1")), T0 + Millis(100));
+    engine.hook_event(&request_end(A, Some("r1")), T0 + Millis(100));
     let effects = advance(&mut engine, T0 + Millis(60_000));
     assert_eq!(bubbles(&effects), Vec::<Bubble>::new());
     assert_eq!(replies(&effects), Vec::<Effect>::new());

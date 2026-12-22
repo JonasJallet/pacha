@@ -1,11 +1,9 @@
-use super::answers::confirmed;
 use super::bubbles::waiting;
-use super::decisions::ask;
 use super::held::seen;
 use super::quota::rate_limit;
 use super::{
-    A, B, T0, advance, bash, bubbles, close, command, hidden, hook, idle_since, kinds, new_engine,
-    permission, quiet, reminders, shown_at, stop,
+    A, B, T0, advance, bash, bubbles, close, hidden, hook, idle_since, kinds, new_engine,
+    permission, quiet, reminders, reminding, settings, shown_at, stop,
 };
 use pacha_core::engine::{
     Action, BubbleClose, BubbleKind, Command, Effect, Entry, LoggedState, Mood,
@@ -104,22 +102,13 @@ fn a_session_forgotten_at_the_very_instant_the_bubble_shows_is_counted() {
 }
 
 #[test]
-fn a_session_at_rest_and_forgotten_in_the_same_instant_is_told() {
-    let delays = json!({"doneRestMs": 60_000, "forgottenMs": 60_000});
-    let mut engine = new_engine(delays);
-    engine.hook_event(&stop(A, "Done."), T0);
-    let shown = bubbles(&advance(&mut engine, T0 + Millis(60_700)));
-    assert_eq!(kinds(&shown), [BubbleKind::Done, BubbleKind::Forgotten]);
-}
-
-#[test]
 fn a_forgotten_notice_with_nobody_left_says_nothing_and_starts_no_gap() {
     let mut engine = new_engine(json!({"forgottenMs": 60_000}));
     engine.registry_record(&idle_since(A, 101, T0), T0);
     engine.tick(T0 + Millis(60_000));
     engine.hook_event(&hook(A, "UserPromptSubmit"), T0 + Millis(60_100));
-    let quiet = advance(&mut engine, T0 + Millis(62_000));
-    assert_eq!(bubbles(&quiet), []);
+    let effects = advance(&mut engine, T0 + Millis(62_000));
+    assert_eq!(bubbles(&effects), []);
     let since = T0 + Millis(3000);
     engine.registry_record(&idle_since(B, 102, since), T0 + Millis(62_000));
     let shown = bubbles(&advance(&mut engine, T0 + Millis(63_700)));
@@ -212,20 +201,6 @@ fn a_replay_announces_no_permission_turned_uncertain() {
 }
 
 #[test]
-fn a_replay_does_not_repeat_a_permission_already_shown_that_the_registry_confirms() {
-    let mut engine = new_engine(json!({}));
-    engine.hook_event(&permission(A), T0);
-    let at = T0 + Millis(600_000);
-    advance(&mut engine, at);
-    assert!(engine.view(at).sessions[0].uncertain);
-    engine.begin_replay();
-    engine.registry_record(&confirmed(A, 101, at), at);
-    engine.end_replay(at);
-    assert!(!engine.view(at).sessions[0].uncertain);
-    assert_eq!(bubbles(&advance(&mut engine, at + Millis(1000))), []);
-}
-
-#[test]
 fn a_replay_keeps_what_was_asked_after_its_end() {
     let mut engine = new_engine(json!({}));
     engine.begin_replay();
@@ -233,15 +208,6 @@ fn a_replay_keeps_what_was_asked_after_its_end() {
     engine.end_replay(T0 + Millis(4000));
     let shown = bubbles(&advance(&mut engine, T0 + Millis(5700)));
     assert_eq!(kinds(&shown), [BubbleKind::Hello]);
-}
-
-#[test]
-fn a_replay_drops_what_was_asked_at_its_very_end() {
-    let mut engine = new_engine(json!({}));
-    engine.begin_replay();
-    engine.command(Command::Hello, &[], T0);
-    engine.end_replay(T0);
-    assert_eq!(engine.stats().notices, 0);
 }
 
 #[test]
@@ -254,7 +220,7 @@ fn a_test_asked_during_a_replay_shows_as_soon_as_it_ends() {
 }
 
 #[test]
-fn a_failure_told_during_a_replay_shows_as_soon_as_it_ends() {
+fn a_sickness_told_during_a_replay_shows_as_soon_as_it_ends() {
     let mut engine = new_engine(json!({}));
     engine.begin_replay();
     engine.command(Command::Sick, &[], T0);
@@ -264,12 +230,10 @@ fn a_failure_told_during_a_replay_shows_as_soon_as_it_ends() {
 
 #[test]
 fn a_reminder_counts_from_the_start_of_the_wait_when_the_delays_grew_meanwhile() {
-    let question =
-        |delays: [u32; 2]| json!({"remind": {"permission": [], "question": delays, "failed": []}});
-    let mut engine = new_engine(question([1000, 2000]));
+    let mut engine = new_engine(reminding(&[], &[1000, 2000], &[]));
     engine.registry_record(&waiting(A, 101, T0), T0);
     advance(&mut engine, T0 + Millis(9000));
-    let longer = super::settings(question([100_000, 200_000]));
+    let longer = settings(reminding(&[], &[100_000, 200_000], &[]));
     engine.configure(Some(longer), None, None);
     let before = bubbles(&advance(&mut engine, T0 + Millis(199_999)));
     assert_eq!(before.len(), 1);
@@ -306,20 +270,6 @@ fn the_journal_gives_the_stage_of_a_reminder() {
             stage: 1,
         })
     );
-}
-
-#[test]
-fn a_permission_past_its_end_under_the_mouse_closes_in_the_tick_a_card_comes() {
-    let mut engine = new_engine(json!({}));
-    engine.registry_record(&confirmed(A, 101, T0), T0);
-    advance(&mut engine, shown_at());
-    let hover = Action::BubbleHover { on: true };
-    engine.action(&hover, T0 + Millis(1000));
-    let asked = T0 + Millis(26_000);
-    engine.hook_event(&ask(B, "r2", command(), "Bash"), asked);
-    engine.drain_effects();
-    engine.tick(asked + Millis(700));
-    assert_eq!(engine.drain_effects(), [Effect::HideBubble { id: 1 }]);
 }
 
 #[test]

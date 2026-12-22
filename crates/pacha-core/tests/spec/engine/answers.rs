@@ -1,19 +1,18 @@
 use super::bubbles::waiting;
 use super::cards::request_end;
 use super::decisions::{answer, ask, decide, reply, request_ids, shown_request};
+use super::usage::feed_context;
 use super::{
     A, B, T0, advance, bash, bubbles, close, command, discreet, hidden, hook, idle_since, kinds,
-    new_engine, permission, plan, question, quiet, replies, shown_at, status, stop, utc,
+    new_engine, permission, plan, question, quiet, reminding, replies, shown_at, stop,
 };
 use pacha_core::engine::{
     Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange, Mood,
     ReplyBody, Verdict,
 };
-use pacha_core::reader::{
-    HookEvent, Line, Question, RegistryEntry, Request, RequestKind, Status, Tone,
-};
+use pacha_core::reader::{HookEvent, Line, Question, RegistryEntry, Request, RequestKind, Tone};
 use pacha_core::time::Millis;
-use serde_json::{Value, json};
+use serde_json::json;
 
 const LATER: Millis = Millis(T0.0 + 1000);
 
@@ -37,10 +36,6 @@ pub(super) fn confirmed(session_id: &str, pid: u64, at: Millis) -> RegistryEntry
         waiting_for: Some("permission".to_owned()),
         ..waiting(session_id, pid, at)
     }
-}
-
-fn reminded_after(delay: u32) -> Value {
-    json!({"remind": {"permission": [delay], "question": [], "failed": []}})
 }
 
 fn shown_command() -> Engine {
@@ -84,28 +79,27 @@ fn shown_while_discreet(request: Request, tool: &str) -> Engine {
     shown_request(A, "r1", request, tool, engine).0
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "the overrides are an object, which takes a new key"
+)]
 fn context_shown_behind_a_closed_card(request_wait: u32) -> Engine {
-    let mut engine = new_engine(json!({
-        "remind": {"permission": [500_000], "question": [], "failed": []},
-        "requestWaitMs": request_wait,
-    }));
-    let context = |pct| Status {
-        context_pct: Some(pct),
-        ..status(A)
-    };
+    let mut overrides = reminding(&[500_000], &[], &[]);
+    overrides["requestWaitMs"] = json!(request_wait);
+    let mut engine = new_engine(overrides);
     engine.set_environment(&close(BubbleClose::Never), T0);
     engine.hook_event(&hook(A, "UserPromptSubmit"), T0 - Millis(4000));
-    engine.status_info(Some(&context(40.0)), &utc, T0 - Millis(3000));
+    feed_context(&mut engine, A, 40.0, T0 - Millis(3000));
     let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
     engine.action(&Action::BubbleClosed, LATER);
-    engine.status_info(Some(&context(72.0)), &utc, LATER);
+    feed_context(&mut engine, A, 72.0, LATER);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(5000)));
     assert_eq!(kinds(&shown), [BubbleKind::Context]);
     engine
 }
 
 #[test]
-fn a_request_asked_twice_under_one_id_is_not_handed_back() {
+fn a_request_asked_twice_under_one_id_is_kept_and_waits_from_the_second_time() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
     engine.hook_event(&ask(A, "r1", command(), "Bash"), T0 + Millis(100));
@@ -164,7 +158,7 @@ fn a_request_end_with_no_request_held_leaves_the_bubble_of_the_session() {
     let mut engine = new_engine(json!({}));
     engine.registry_record(&waiting(A, 101, T0), T0);
     advance(&mut engine, shown_at());
-    engine.hook_event(&request_end(Some("r1")), LATER);
+    engine.hook_event(&request_end(A, Some("r1")), LATER);
     assert_eq!(engine.drain_effects(), []);
     assert!(engine.bubble_shown());
 }
@@ -295,7 +289,7 @@ fn the_answer_keeps_its_own_time_under_a_set_duration() {
 
 #[test]
 fn the_reminder_of_an_answered_request_cuts_no_later_bubble() {
-    let engine = new_engine(reminded_after(5000));
+    let engine = new_engine(reminding(&[5000], &[], &[]));
     let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
     engine.action(&decide("r1", Verdict::Allow), LATER);
     engine.hook_event(&stop(B, "Done."), LATER);
@@ -319,7 +313,7 @@ fn a_request_turning_uncertain_behind_another_card_is_handed_back_at_once() {
 
 #[test]
 fn a_card_shown_again_goes_behind_a_request_asked_at_that_very_instant() {
-    let engine = new_engine(reminded_after(500_000));
+    let engine = new_engine(reminding(&[500_000], &[], &[]));
     let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
     engine.hook_event(&ask(B, "r2", command(), "Bash"), LATER);
     engine.set_environment(&discreet(true), LATER);
@@ -377,7 +371,7 @@ fn asking_for_discreet_mode_again_leaves_the_card_in_place() {
 #[test]
 fn a_request_that_ends_hides_any_bubble_of_its_session() {
     let mut engine = context_shown_behind_a_closed_card(590_000);
-    engine.hook_event(&request_end(Some("r1")), T0 + Millis(6000));
+    engine.hook_event(&request_end(A, Some("r1")), T0 + Millis(6000));
     assert_eq!(engine.drain_effects(), [Effect::HideBubble { id: 2 }]);
 }
 
@@ -390,7 +384,7 @@ fn a_request_that_expires_hides_any_bubble_of_its_session() {
 
 #[test]
 fn a_card_closed_by_hand_comes_back_at_its_reminder_more_insistent() {
-    let mut engine = new_engine(reminded_after(5000));
+    let mut engine = new_engine(reminding(&[5000], &[], &[]));
     engine.registry_record(&confirmed(A, 101, T0), T0);
     engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
     advance(&mut engine, shown_at());

@@ -2,7 +2,7 @@ use super::decisions::shown_request;
 use super::held::seen;
 use super::snapshot::copy;
 use super::turns::process;
-use super::usage::feed_context;
+use super::usage::{feed_context, shown_until};
 use super::{
     A, B, C, T0, advance, bubbles, command, failure, hook, idle_since, kinds, new_engine,
     permission, settings, shown_at, stop,
@@ -14,7 +14,7 @@ use serde_json::json;
 
 type Step = fn(&mut Engine);
 
-fn context_shown(engine: &mut Engine) {
+fn context_step_crossed(engine: &mut Engine) {
     engine.hook_event(&hook(A, "SessionStart"), T0);
     cross_a_context_step(engine, A, T0);
 }
@@ -23,10 +23,6 @@ fn cross_a_context_step(engine: &mut Engine, session_id: &str, at: Millis) {
     for pct in [60.0, 75.0] {
         feed_context(engine, session_id, pct, at);
     }
-}
-
-fn last_shown(engine: &mut Engine, until: Millis) -> Option<BubbleKind> {
-    kinds(&bubbles(&advance(engine, until))).pop()
 }
 
 #[test]
@@ -88,7 +84,7 @@ fn a_session_that_ends_or_is_seen_takes_its_own_bubble_whatever_it_says() {
     let rows: [(&str, Step, Millis, Step, Vec<Effect>); 2] = [
         (
             "SessionEnd",
-            context_shown,
+            context_step_crossed,
             shown_at(),
             ends,
             vec![hide(1), forget],
@@ -104,8 +100,8 @@ fn a_session_that_ends_or_is_seen_takes_its_own_bubble_whatever_it_says() {
     for (what, start, until, input, left) in rows {
         let mut engine = new_engine(json!({}));
         start(&mut engine);
-        let shown = last_shown(&mut engine, until);
-        assert_eq!(shown, Some(BubbleKind::Context), "{what}");
+        let shown = shown_until(&mut engine, until);
+        assert_eq!(shown, [BubbleKind::Context], "{what}");
         input(&mut engine);
         assert_eq!(engine.drain_effects(), left, "{what}");
         assert!(!engine.bubble_shown(), "{what}");
@@ -133,7 +129,7 @@ fn a_new_state_leaves_the_other_bubbles_of_its_session() {
         engine.process_info(111, Some(&process(ProcState::Stopped, "1000")), T0);
     };
     let starts: [(Step, BubbleKind); 2] = [
-        (context_shown, BubbleKind::Context),
+        (context_step_crossed, BubbleKind::Context),
         (suspended, BubbleKind::Suspended),
     ];
     let read = vec![Effect::ReadStatus {
@@ -142,7 +138,7 @@ fn a_new_state_leaves_the_other_bubbles_of_its_session() {
     for (start, kind) in starts {
         let mut engine = new_engine(json!({}));
         start(&mut engine);
-        assert_eq!(last_shown(&mut engine, shown_at()), Some(kind));
+        assert_eq!(shown_until(&mut engine, shown_at()), [kind]);
         engine.hook_event(&hook(A, "UserPromptSubmit"), T0 + Millis(1000));
         assert_eq!(engine.drain_effects(), read, "{kind:?}");
         assert!(engine.bubble_shown(), "{kind:?}");

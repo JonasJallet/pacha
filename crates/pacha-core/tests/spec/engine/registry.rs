@@ -1,3 +1,4 @@
+use super::answers::confirmed;
 use super::bubbles::{busy, waiting};
 use super::held::seen;
 use super::hooks::known;
@@ -222,16 +223,12 @@ fn a_first_record_with_an_unknown_status_is_dated_from_the_record() {
 
 #[test]
 fn a_permission_read_in_the_registry_stays_certain() {
-    let asks = RegistryEntry {
-        waiting_for: Some("permission prompt".to_owned()),
-        ..waiting(A, 111, T0)
-    };
     for first in [true, false] {
         let mut engine = new_engine(json!({}));
         if !first {
             engine.hook_event(&hook(A, "UserPromptSubmit"), T0 - Millis(1));
         }
-        engine.registry_record(&asks, T0);
+        engine.registry_record(&confirmed(A, 111, T0), T0);
         let stale = T0 + settings(json!({})).stale_ms;
         advance(&mut engine, stale);
         let known = known(&engine, A);
@@ -250,11 +247,8 @@ fn a_permission_read_in_the_registry_stays_certain() {
 fn a_question_becomes_a_permission_when_a_newer_record_says_so() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&stop(A, "Shall we go on?"), T0);
-    let asks = RegistryEntry {
-        waiting_for: Some("permission prompt".to_owned()),
-        ..waiting(A, 111, T0 + Millis(1000))
-    };
-    engine.registry_record(&asks, T0 + Millis(1000));
+    let newer = T0 + Millis(1000);
+    engine.registry_record(&confirmed(A, 111, newer), newer);
     assert_eq!(known(&engine, A).state, SessionState::Permission);
 }
 

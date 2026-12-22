@@ -1,16 +1,16 @@
 use super::answers::confirmed;
 use super::bubbles::waiting;
-use super::quota::{five_hour, rate_limit};
-use super::snapshot::copy;
+use super::hooks::notification;
+use super::quota::rate_limit;
+use super::reset_times::{feed_five_hour, feed_seven_day};
 use super::turns::process;
+use super::usage::feed_context;
 use super::{
-    A, B, C, T0, WEEK, advance, bash, bubbles, french, hook, idle_since, kinds, new_engine, record,
-    reminders, settings, shown_at, stamp, status, stop, utc,
+    A, B, C, T0, WEEK, advance, bash, bubbles, hook, idle_since, kinds, new_engine, record,
+    reminders, reminding, settings, shown_at, speaking, stop,
 };
-use crate::settings::phrases;
 use pacha_core::engine::{Bubble, BubbleKind, Choice, ChoiceAction, Command, Engine, Mood};
-use pacha_core::reader::{HookEvent, Limit, ProcState, Status};
-use pacha_core::settings::Phrases;
+use pacha_core::reader::{HookEvent, ProcState};
 use pacha_core::time::Millis;
 use serde_json::{Map, Value, json};
 
@@ -45,50 +45,24 @@ fn said(command: Command) -> Vec<Bubble> {
     bubbles(&advance(&mut engine, shown_at()))
 }
 
-fn read_twice(first: &Status, second: &Status) -> Vec<Bubble> {
+fn read_up_to(pct: f64, feed: fn(&mut Engine, f64)) -> Vec<Bubble> {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&hook(A, "UserPromptSubmit"), T0);
-    engine.status_info(Some(first), &utc, T0);
-    engine.status_info(Some(second), &utc, T0);
+    feed(&mut engine, 40.0);
+    feed(&mut engine, pct);
     bubbles(&advance(&mut engine, shown_at()))
 }
 
-fn context(pct: f64) -> Status {
-    Status {
-        context_pct: Some(pct),
-        ..status(A)
-    }
+fn context(engine: &mut Engine, pct: f64) {
+    feed_context(engine, A, pct, T0);
 }
 
-fn hours(pct: f64) -> Status {
-    Status {
-        five_hour: five_hour(pct, RESET),
-        ..status(A)
-    }
+fn five_hour(engine: &mut Engine, pct: f64) {
+    feed_five_hour(engine, pct, Some(RESET), T0);
 }
 
-fn days(pct: f64) -> Status {
-    Status {
-        seven_day: Some(Limit {
-            pct,
-            resets_at: Some(stamp(WEEK)),
-        }),
-        ..status(A)
-    }
-}
-
-fn asking(message: &str) -> HookEvent {
-    HookEvent {
-        notification_type: Some("agent_needs_input".to_owned()),
-        message: Some(message.to_owned()),
-        ..hook(A, "Notification")
-    }
-}
-
-fn speaking(change: impl FnOnce(&mut Map<String, Value>), overrides: Value) -> Engine {
-    let mut table = phrases();
-    change(&mut table);
-    Engine::new(settings(overrides), Phrases::read(&table), french().1)
+fn seven_day(engine: &mut Engine, pct: f64) {
+    feed_seven_day(engine, pct, Some(WEEK), T0);
 }
 
 fn choice(label: &str, action: ChoiceAction) -> Choice {
@@ -177,52 +151,48 @@ fn without_buttons_in_the_language_the_hookup_choices_are_in_english() {
 fn the_context_bubble_shows_the_context_face() {
     let line = "Le contexte de test est plein à 72 %.";
     let expected = of_a(plain(BubbleKind::Context, line, Mood::Context, 9365));
-    assert_eq!(read_twice(&context(40.0), &context(72.0)), [expected]);
+    assert_eq!(read_up_to(72.0, context), [expected]);
 }
 
 #[test]
 fn the_high_context_bubble_shows_the_context_face() {
     let line = "test : contexte à 96 %. Un résumé (/compact) serait sage.";
     let expected = of_a(plain(BubbleKind::ContextHigh, line, Mood::Context, 10_265));
-    assert_eq!(read_twice(&context(40.0), &context(96.0)), [expected]);
+    assert_eq!(read_up_to(96.0, context), [expected]);
 }
 
 #[test]
 fn the_five_hour_bubble_shows_the_quota_face() {
     let line = "Le quota de 5 h est à 55 %. Il revient à 09:00.";
     let expected = plain(BubbleKind::Quota5h, line, Mood::Quota, 9815);
-    assert_eq!(read_twice(&hours(40.0), &hours(55.0)), [expected]);
+    assert_eq!(read_up_to(55.0, five_hour), [expected]);
 }
 
 #[test]
 fn the_high_five_hour_bubble_shows_the_quota_face() {
     let line = "Attention, s'il te plaît : quota de 5 h à 92 %. Retour à 09:00.";
     let expected = plain(BubbleKind::Quota5hHigh, line, Mood::Quota, 10_535);
-    assert_eq!(read_twice(&hours(40.0), &hours(92.0)), [expected]);
+    assert_eq!(read_up_to(92.0, five_hour), [expected]);
 }
 
 #[test]
 fn the_seven_day_bubble_shows_the_quota_face() {
     let line = "Le quota de 7 jours est à 80 %.";
     let expected = plain(BubbleKind::Quota7d, line, Mood::Quota, 9095);
-    assert_eq!(read_twice(&days(40.0), &days(80.0)), [expected]);
+    assert_eq!(read_up_to(80.0, seven_day), [expected]);
 }
 
 #[test]
 fn the_high_seven_day_bubble_shows_the_quota_face() {
     let line = "Attention, s'il te plaît : quota de 7 jours à 92 %.";
     let expected = plain(BubbleKind::Quota7dHigh, line, Mood::Quota, 9995);
-    assert_eq!(read_twice(&days(40.0), &days(92.0)), [expected]);
+    assert_eq!(read_up_to(92.0, seven_day), [expected]);
 }
 
 #[test]
 fn the_quota_back_bubble_is_happy() {
     let mut engine = new_engine(json!({}));
-    let used_up = Status {
-        five_hour: five_hour(92.0, T0 + Millis(60_000)),
-        ..status(A)
-    };
-    engine.status_info(Some(&used_up), &utc, T0);
+    feed_five_hour(&mut engine, 92.0, Some(T0 + Millis(60_000)), T0);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(60_000)));
     let line = "Le quota de 5 h est revenu. Tu peux relancer.";
     let expected = plain(BubbleKind::QuotaBack, line, Mood::Happy, 69_025);
@@ -298,25 +268,6 @@ fn three_ends_of_turn_are_named_in_full() {
 }
 
 #[test]
-fn a_save_that_repeats_a_notice_names_its_session_last() {
-    let mut first = new_engine(json!({}));
-    for (id, folder) in [(A, "alpha"), (B, "beta")] {
-        let event = HookEvent {
-            cwd: Some(format!("/home/x/Dev/{folder}")),
-            ..stop(id, "Done.")
-        };
-        first.hook_event(&event, T0);
-    }
-    let mut saved = copy(&first);
-    let repeated = saved["notices"][0].clone();
-    saved["notices"].as_array_mut().unwrap().push(repeated);
-    let mut engine = new_engine(json!({}));
-    engine.restore(&saved, T0 + Millis(100));
-    let shown = bubbles(&advance(&mut engine, shown_at()));
-    assert_eq!(shown[0].lines, ["2 sessions ont fini : beta, alpha."]);
-}
-
-#[test]
 fn an_end_of_turn_shares_its_bubble_with_no_other_kind_of_notice() {
     let mut engine = new_engine(json!({}));
     engine.registry_record(&record(B, 102), T0 - Millis(100));
@@ -347,12 +298,10 @@ fn a_failure_reminded_keeps_the_error_face_and_closes_by_its_length() {
 
 #[test]
 fn a_reminder_no_longer_planned_uses_the_words_of_the_stages_left() {
-    let delays =
-        |delays: Value| json!({"remind": {"permission": delays, "question": [], "failed": []}});
-    let mut engine = new_engine(delays(json!([1000, 2000, 3000])));
+    let mut engine = new_engine(reminding(&[1000, 2000, 3000], &[], &[]));
     engine.registry_record(&confirmed(A, 101, T0), T0);
     advance(&mut engine, T0 + Millis(72_000));
-    engine.configure(Some(settings(delays(json!([])))), None, None);
+    engine.configure(Some(settings(reminding(&[], &[], &[]))), None, None);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(72_305)));
     assert_eq!(shown[0].stage, 2);
     assert_eq!(shown[0].lines, ["Excuse-moi, test attend ton feu vert."]);
@@ -401,7 +350,11 @@ fn a_quoted_sentence_loses_its_double_spaces() {
 #[test]
 fn a_blank_message_is_not_quoted() {
     let mut engine = new_engine(json!({}));
-    engine.hook_event(&asking(" \n "), T0);
+    let blank = HookEvent {
+        message: Some(" \n ".to_owned()),
+        ..notification("agent_needs_input")
+    };
+    engine.hook_event(&blank, T0);
     let shown = bubbles(&advance(&mut engine, shown_at()));
     assert_eq!(shown[0].lines, ["test a une petite question pour toi."]);
 }

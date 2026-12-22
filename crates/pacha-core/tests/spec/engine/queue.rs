@@ -1,36 +1,29 @@
 use super::answers::confirmed;
 use super::bubbles::waiting;
 use super::quota::rate_limit;
+use super::saved::restored;
 use super::snapshot::copy;
 use super::turns::process;
 use super::{
-    A, B, T0, advance, bubbles, french, hidden, kinds, new_engine, permission, quiet, settings,
-    shown_at, stop,
+    A, B, T0, advance, bubbles, hidden, kinds, new_engine, permission, quiet, reminding, shown_at,
+    sick, speaking, stop,
 };
-use crate::settings::phrases;
-use pacha_core::engine::{
-    Action, Bubble, BubbleKind, Command, Effect, Engine, EnvironmentChange, Mood,
-};
+use pacha_core::engine::{Action, Bubble, BubbleKind, Command, Effect, Engine, Mood};
 use pacha_core::reader::{HookEvent, ProcState};
-use pacha_core::settings::Phrases;
 use pacha_core::time::Millis;
-use serde_json::{Value, json};
+use serde_json::json;
 
-const NEXT: Millis = Millis(T0.0 + 1000);
-const LATER: Millis = Millis(T0.0 + 60_000);
-
-fn asks_again(delays: &[u32]) -> Value {
-    json!({"remind": {"permission": delays, "question": delays, "failed": delays}})
-}
+const LATER: Millis = Millis(T0.0 + 1000);
+const MUCH_LATER: Millis = Millis(T0.0 + 60_000);
 
 fn behind_a_failure(commands: &[(Command, i64)]) -> Vec<BubbleKind> {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&rate_limit(A), T0);
     advance(&mut engine, shown_at());
     for (command, after) in commands {
-        engine.command(*command, &[], NEXT + Millis(*after));
+        engine.command(*command, &[], LATER + Millis(*after));
     }
-    kinds(&bubbles(&advance(&mut engine, LATER)))
+    kinds(&bubbles(&advance(&mut engine, MUCH_LATER)))
 }
 
 #[expect(
@@ -38,9 +31,10 @@ fn behind_a_failure(commands: &[(Command, i64)]) -> Vec<BubbleKind> {
     reason = "a language without its polite tone is a mistake in the test"
 )]
 fn said_with_a_reason(command: Command, key: &str) -> Vec<Bubble> {
-    let mut table = phrases();
-    table["polite"][key] = json!(["{reason} !"]);
-    let mut engine = Engine::new(settings(json!({})), Phrases::read(&table), french().1);
+    let mut engine = speaking(
+        |table| table["polite"][key] = json!(["{reason} !"]),
+        json!({}),
+    );
     engine.command(command, &[("reason", "why")], T0);
     bubbles(&advance(&mut engine, shown_at()))
 }
@@ -49,15 +43,13 @@ fn said_with_a_reason(command: Command, key: &str) -> Vec<Bubble> {
     clippy::indexing_slicing,
     reason = "a save without its session is a mistake the test reports"
 )]
-fn restored_as_seen(event: &HookEvent) -> Engine {
+pub(super) fn restored_as_seen(event: &HookEvent) -> Engine {
     let mut first = new_engine(json!({}));
     first.hook_event(event, T0);
     let mut saved = copy(&first);
     assert_eq!(saved["notices"][0]["sessionId"], json!(A));
     saved["sessions"][0]["seen"] = json!(true);
-    let mut engine = new_engine(json!({}));
-    engine.restore(&saved, T0 + Millis(100));
-    engine
+    restored(&saved)
 }
 
 #[test]
@@ -65,7 +57,7 @@ fn later_takes_back_a_hookup_question_not_shown_yet() {
     let mut engine = new_engine(json!({}));
     engine.command(Command::Hookup, &[], T0);
     engine.command(Command::HookupLater, &[], T0 + Millis(100));
-    assert_eq!(advance(&mut engine, LATER), []);
+    assert_eq!(advance(&mut engine, MUCH_LATER), []);
 }
 
 #[test]
@@ -74,7 +66,7 @@ fn a_hookup_update_replaces_the_hookup_question_and_settles_again() {
     engine.command(Command::Hookup, &[], T0);
     engine.command(Command::HookupUpdate, &[], T0 + Millis(100));
     assert_eq!(engine.next_deadline(), Some(T0 + Millis(800)));
-    let shown = bubbles(&advance(&mut engine, LATER));
+    let shown = bubbles(&advance(&mut engine, MUCH_LATER));
     assert_eq!(kinds(&shown), [BubbleKind::HookupUpdate]);
 }
 
@@ -115,8 +107,8 @@ fn a_test_passes_an_end_of_turn_that_waited_longer() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&rate_limit(A), T0);
     advance(&mut engine, shown_at());
-    engine.hook_event(&stop(B, "Done."), NEXT);
-    engine.command(Command::Test, &[], NEXT + Millis(1000));
+    engine.hook_event(&stop(B, "Done."), LATER);
+    engine.command(Command::Test, &[], LATER + Millis(1000));
     let shown = bubbles(&advance(&mut engine, T0 + Millis(30_000)));
     assert_eq!(kinds(&shown), [BubbleKind::Test, BubbleKind::Done]);
 }
@@ -149,9 +141,9 @@ fn an_end_of_turn_does_not_cut_a_lesser_bubble() {
 fn a_question_cuts_the_bubble_of_an_end_of_turn() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&stop(A, "Done."), T0);
-    advance(&mut engine, NEXT);
-    engine.registry_record(&waiting(B, 102, NEXT), NEXT);
-    let effects = advance(&mut engine, NEXT + Millis(700));
+    advance(&mut engine, LATER);
+    engine.registry_record(&waiting(B, 102, LATER), LATER);
+    let effects = advance(&mut engine, LATER + Millis(700));
     assert_eq!(hidden(&effects), [1]);
     assert_eq!(kinds(&bubbles(&effects)), [BubbleKind::Question]);
 }
@@ -160,9 +152,9 @@ fn a_question_cuts_the_bubble_of_an_end_of_turn() {
 fn a_failure_cuts_the_bubble_of_an_end_of_turn() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&stop(A, "Done."), T0);
-    advance(&mut engine, NEXT);
-    engine.hook_event(&rate_limit(B), NEXT);
-    let effects = advance(&mut engine, NEXT + Millis(700));
+    advance(&mut engine, LATER);
+    engine.hook_event(&rate_limit(B), LATER);
+    let effects = advance(&mut engine, LATER + Millis(700));
     assert_eq!(hidden(&effects), [1]);
     assert_eq!(kinds(&bubbles(&effects)), [BubbleKind::Failed]);
 }
@@ -178,7 +170,7 @@ fn a_permission_comes_before_a_failure_told_earlier() {
 
 #[test]
 fn a_reminder_that_has_nothing_to_say_leaves_its_place_to_the_next_notice_at_once() {
-    let mut engine = new_engine(asks_again(&[3000]));
+    let mut engine = new_engine(reminding(&[3000], &[], &[]));
     engine.hook_event(&rate_limit(B), T0);
     engine.hook_event(&permission(A), T0);
     let closes = bubbles(&advance(&mut engine, shown_at()))[0]
@@ -192,7 +184,7 @@ fn a_reminder_that_has_nothing_to_say_leaves_its_place_to_the_next_notice_at_onc
 
 #[test]
 fn a_reminder_waits_behind_a_failure_not_told_yet() {
-    let mut engine = new_engine(asks_again(&[3000]));
+    let mut engine = new_engine(reminding(&[], &[], &[3000]));
     engine.hook_event(&rate_limit(A), T0);
     engine.hook_event(&rate_limit(B), T0);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(12_000)));
@@ -206,7 +198,7 @@ fn a_bubble_closed_by_hand_still_leaves_its_gap() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&rate_limit(A), T0);
     advance(&mut engine, shown_at());
-    engine.hook_event(&stop(B, "Done."), NEXT);
+    engine.hook_event(&stop(B, "Done."), LATER);
     engine.action(&Action::BubbleClosed, T0 + Millis(3000));
     let early = bubbles(&advance(&mut engine, T0 + Millis(4199)));
     assert_eq!(early, []);
@@ -255,7 +247,7 @@ fn an_end_of_turn_shown_once_is_saved_as_shown() {
 
 #[test]
 fn a_suspended_bubble_does_not_calm_a_cat_that_insists() {
-    let mut engine = new_engine(asks_again(&[1000, 2000, 900_000]));
+    let mut engine = new_engine(reminding(&[1000, 2000, 900_000], &[], &[]));
     engine.registry_record(&confirmed(A, 101, T0), T0);
     let at = T0 + Millis(140_000);
     advance(&mut engine, at);
@@ -267,11 +259,11 @@ fn a_suspended_bubble_does_not_calm_a_cat_that_insists() {
 
 #[test]
 fn a_reminder_falling_in_a_second_quiet_time_is_counted_again() {
-    let mut engine = new_engine(asks_again(&[5000]));
+    let mut engine = new_engine(reminding(&[], &[5000], &[]));
     engine.set_environment(&quiet(true), T0);
     engine.registry_record(&waiting(A, 101, T0), T0);
     engine.tick(shown_at());
-    engine.set_environment(&quiet(false), NEXT);
+    engine.set_environment(&quiet(false), LATER);
     engine.set_environment(&quiet(true), T0 + Millis(2000));
     engine.tick(T0 + Millis(6000));
     assert_eq!(engine.stats().bubbles_shown, 1);
@@ -284,11 +276,7 @@ fn a_setting_changed_in_quiet_mode_counts_no_bubble_twice() {
     engine.set_environment(&quiet(true), T0);
     engine.hook_event(&rate_limit(A), T0);
     engine.tick(shown_at());
-    let sick = EnvironmentChange {
-        sick: Some(true),
-        ..EnvironmentChange::default()
-    };
-    engine.set_environment(&sick, NEXT);
+    engine.set_environment(&sick(true), LATER);
     assert_eq!(engine.stats().bubbles_muted, 1);
 }
 
@@ -297,7 +285,7 @@ fn quiet_mode_hides_any_bubble_at_once() {
     let mut engine = new_engine(json!({}));
     engine.command(Command::Sick, &[], T0);
     engine.drain_effects();
-    engine.set_environment(&quiet(true), NEXT);
+    engine.set_environment(&quiet(true), LATER);
     assert_eq!(engine.drain_effects(), [Effect::HideBubble { id: 1 }]);
 }
 

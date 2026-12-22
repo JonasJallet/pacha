@@ -7,16 +7,14 @@ use super::snapshot::copy;
 use super::turns::process;
 use super::usage::feed_context;
 use super::{
-    A, B, C, R1, T0, advance, bash, bubbles, close, command, failure, french, hook, idle_since,
-    kinds, new_engine, permission, plan, record, replies, session, settings, shown_at, status,
+    A, B, C, R1, T0, advance, bash, bubbles, close, command, failure, hook, idle_since, kinds,
+    new_engine, permission, plan, record, replies, session, settings, shown_at, speaking, status,
     stop, utc,
 };
-use crate::settings::phrases;
 use pacha_core::engine::{
     BubbleClose, BubbleKind, Effect, Engine, ReplyBody, Session, SessionState,
 };
 use pacha_core::reader::{HookEvent, ProcState, RegistryEntry, Status};
-use pacha_core::settings::Phrases;
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
 
@@ -425,10 +423,12 @@ fn a_turn_ended_after_a_permission_still_counts_its_tasks() {
 }
 
 fn failed_without_an_error(reasons: Value) -> String {
-    let (_, format) = french();
-    let mut table = phrases();
-    table.insert("reasons".to_owned(), reasons);
-    let mut engine = Engine::new(settings(json!({})), Phrases::read(&table), format);
+    let mut engine = speaking(
+        |table| {
+            table.insert("reasons".to_owned(), reasons);
+        },
+        json!({}),
+    );
     engine.hook_event(&failure(A, None), T0);
     known(&engine, A).detail
 }
