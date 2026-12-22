@@ -1,16 +1,162 @@
+mod boot;
 mod constants;
 mod hops;
+mod moves;
+mod play;
+mod state;
+mod tally;
+mod texts;
+mod world;
 
+use crate::place::{Counts, Place, Replay};
+use boot::Boot;
+use moves::{Move, between, draw_move, durable};
 use pacha_core::brain::{Brain, Input};
 use pacha_core::host::Host;
 use pacha_core::memory::{Memory, T0};
 use pacha_core::time::Millis;
 use pacha_oracle::brain::{JsBrain, calls_of, utc_offset};
 use pacha_oracle::desk::{Calls, VERSION, default_world, log_lines, paths};
-use pacha_oracle::difference;
+use pacha_oracle::{Draw, Run, case_seed, difference};
+use play::{play_js, play_rust, touch};
 use serde_json::{Map, Value, json};
+use state::State;
+use tally::{Tally, report};
 
 const ROUNDS: usize = 2_000;
+const REST: usize = 50;
+const STARTS: &str = "the_brains_agree_on_random_starts";
+const DAYS: &str = "the_brains_agree_on_random_days";
+const START_SEED: u32 = 4401;
+const START_CASES: usize = 50;
+const START_MOVES: u32 = 40;
+const DAY_SEED: u32 = 4402;
+const DAY_CASES: usize = 40;
+const DAY_MOVES: u32 = 120;
+
+const CAPTURE: &str = r"(() => {
+    const start = Conductor.prototype.start;
+    Conductor.prototype.start = function (...args) {
+        globalThis.__conductor = this;
+        return start.apply(this, args);
+    };
+    return null;
+})()";
+
+const PEEK: &str = r"(() => {
+    const scheduler = globalThis.__conductor?.scheduler;
+    if (!scheduler)
+        return null;
+    const due = [...scheduler._tasks].filter(([, task]) => task.time <= NOW).map(([key]) => key);
+    return [scheduler.wakeups, due.includes('engine') && due.some(key => key.startsWith('status:'))];
+})()";
+
+#[derive(Debug, Default, Clone, Copy)]
+struct Rings {
+    paired: u64,
+    status_with_engine: u64,
+    stuck: bool,
+}
+
+#[derive(Default)]
+struct Instant {
+    at: Option<Millis>,
+    table: bool,
+    other: bool,
+    both: bool,
+}
+
+impl Instant {
+    fn saw(&mut self, before: u64, after: u64) {
+        if after > before {
+            self.table = true;
+        } else {
+            self.other = true;
+        }
+    }
+}
+
+impl Rings {
+    fn close(&mut self, instant: &Instant) {
+        if instant.table && instant.other {
+            self.paired = self.paired.saturating_add(1);
+        }
+        if instant.both {
+            self.status_with_engine = self.status_with_engine.saturating_add(1);
+        }
+    }
+}
+
+fn fresh_js(world: Memory) -> Result<JsBrain, String> {
+    let brain = JsBrain::new(world);
+    brain.eval(CAPTURE)?;
+    Ok(brain)
+}
+
+fn peek(brain: &JsBrain, now: Millis) -> (u64, bool) {
+    let seen = brain
+        .eval(&PEEK.replace("NOW", &now.0.to_string()))
+        .unwrap_or(Value::Null);
+    let wakeups = seen.get(0).and_then(Value::as_u64).unwrap_or(0);
+    (wakeups, seen.get(1) == Some(&Value::Bool(true)))
+}
+
+fn js_due(brain: &JsBrain) -> Option<Millis> {
+    brain.next_alarm().map(|at| Millis::from_f64(at.ceil()))
+}
+
+fn ring_js(brain: &mut JsBrain, to: Millis, limit: usize) -> Rings {
+    let mut rings = Rings::default();
+    let mut instant = Instant::default();
+    let mut last: Option<u64> = None;
+    for _ in 0..limit {
+        let Some(at) = js_due(brain).filter(|at| *at <= to) else {
+            break;
+        };
+        let now = at.max(brain.world().time());
+        let (wakeups, both) = peek(brain, now);
+        if let Some(before) = last.take() {
+            instant.saw(before, wakeups);
+        }
+        if instant.at != Some(now) {
+            rings.close(&instant);
+            instant = Instant {
+                at: Some(now),
+                ..Instant::default()
+            };
+        }
+        instant.both |= both;
+        brain.ring(now);
+        last = Some(wakeups);
+    }
+    if let Some(before) = last {
+        let (wakeups, _) = peek(brain, brain.world().time());
+        instant.saw(before, wakeups);
+    }
+    rings.close(&instant);
+    rings.stuck = js_due(brain).is_some_and(|at| at <= to);
+    rings
+}
+
+fn rest_js(brain: &mut JsBrain, now: Millis) -> Rings {
+    ring_js(brain, now, REST)
+}
+
+fn ring_rust(brain: &mut Brain<Memory>, to: Millis, limit: usize) -> bool {
+    for _ in 0..limit {
+        let Some(at) = brain.next_deadline().filter(|at| *at <= to) else {
+            return false;
+        };
+        let now = at.max(brain.host().time());
+        brain.host_mut().set_time(now);
+        brain.handle(Input::Timer, now);
+    }
+    brain.next_deadline().is_some_and(|at| at <= to)
+}
+
+fn rest_rust(brain: &mut Brain<Memory>, now: Millis) -> bool {
+    ring_rust(brain, now, REST)
+}
 
 struct RustSide {
     brain: Brain<Memory>,
@@ -26,33 +172,16 @@ impl RustSide {
     }
 }
 
-fn advance_js(brain: &mut JsBrain, to: Millis) {
-    for _ in 0..ROUNDS {
-        let Some(at) = brain.next_alarm().map(|at| Millis::from_f64(at.ceil())) else {
-            break;
-        };
-        if at > to {
-            break;
-        }
-        let now = at.max(brain.world().time());
-        brain.ring(now);
-    }
+fn advance_js(brain: &mut JsBrain, to: Millis) -> Rings {
+    let rings = ring_js(brain, to, ROUNDS);
     brain.world_mut().set_time(to);
+    rings
 }
 
-fn advance_rust(brain: &mut Brain<Memory>, to: Millis) {
-    for _ in 0..ROUNDS {
-        let Some(at) = brain.next_deadline() else {
-            break;
-        };
-        if at > to {
-            break;
-        }
-        let now = at.max(brain.host().time());
-        brain.host_mut().set_time(now);
-        brain.handle(Input::Timer, now);
-    }
+fn advance_rust(brain: &mut Brain<Memory>, to: Millis) -> bool {
+    let stuck = ring_rust(brain, to, ROUNDS);
     brain.host_mut().set_time(to);
+    stuck
 }
 
 fn observation(
@@ -124,6 +253,206 @@ fn agree_at(javascript: &mut JsBrain, rust: &mut RustSide, moment: &str) -> Valu
         panic!("the brains differ {moment}: {path}");
     }
     seen
+}
+
+fn index(round: u32) -> usize {
+    usize::try_from(round).unwrap_or(usize::MAX)
+}
+
+fn detail(shown: &Value, javascript: &Value, rust: &Value, path: &str) -> Value {
+    let key = path
+        .trim_start_matches("$.")
+        .split(['.', '['])
+        .next()
+        .unwrap_or_default();
+    let side = |observation: &Value| observation.get(key).cloned().unwrap_or(Value::Null);
+    let (mut left, mut right) = (side(javascript), side(rust));
+    if let (Value::Object(left), Value::Object(right)) = (&mut left, &mut right) {
+        let same: Vec<String> = left
+            .iter()
+            .filter(|(name, value)| right.get(name.as_str()) == Some(*value))
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in same {
+            left.remove(&name);
+            right.remove(&name);
+        }
+    }
+    json!({"step": shown, "key": key, "javascript": left, "rust": right})
+}
+
+struct Duel {
+    place: Place,
+    javascript: JsBrain,
+    rust: RustSide,
+    state: State,
+    tally: Tally,
+    seen: Value,
+}
+
+impl Duel {
+    fn start(place: Place, world: Memory, now: Millis) -> Duel {
+        let shown = json!({"move": "start", "at": now.0});
+        let boot = Boot::of(&world, now);
+        let mut javascript =
+            fresh_js(world.clone()).unwrap_or_else(|error| place.threw(&shown, &error));
+        javascript
+            .start(&paths(), VERSION, now)
+            .unwrap_or_else(|error| place.threw(&shown, &error));
+        let rust = place.guard(|| shown.clone(), || RustSide::start(world, now));
+        let mut duel = Duel {
+            place,
+            javascript,
+            rust,
+            state: State::new(now),
+            tally: Tally::default(),
+            seen: Value::Null,
+        };
+        let after = duel.agree(&shown);
+        duel.tally.started(&boot, &Value::Null, &after);
+        duel.state.observe(&after);
+        duel.seen = after;
+        duel
+    }
+
+    fn agree(&mut self, shown: &Value) -> Value {
+        let place = self.place;
+        let seen = observe_js(&mut self.javascript);
+        let rust = place.guard(|| shown.clone(), || observe_rust(&mut self.rust));
+        if let Some(path) = difference(&seen, &rust) {
+            place.differ(&detail(shown, &seen, &rust, &path), &path);
+        }
+        rust
+    }
+
+    fn play(&mut self, mv: &Move) {
+        let now = self.state.now;
+        let shown = mv.shown();
+        let place = self.place;
+        let starting = matches!(mv, Move::Start(_));
+        let boot = starting.then(|| {
+            let mut preview = self.rust.brain.host().clone();
+            touch(&mut preview, mv, now);
+            Boot::of(&preview, now)
+        });
+        let rings = play_js(&mut self.javascript, mv, now)
+            .unwrap_or_else(|error| place.threw(&shown, &error));
+        let stuck = place.guard(
+            || shown.clone(),
+            || play_rust(&mut self.rust.brain, mv, now),
+        );
+        if starting {
+            self.rust.board = None;
+        }
+        if rings.stuck || stuck {
+            let limit = if matches!(mv, Move::Advance(_)) {
+                ROUNDS
+            } else {
+                REST
+            };
+            place.stuck(&shown, limit, &mv.time_after(now).0);
+        }
+        let after = self.agree(&shown);
+        if let Some(boot) = &boot {
+            self.tally.started(boot, &self.seen, &after);
+        }
+        self.tally.note(mv, &self.state, &self.seen, &after, rings);
+        self.state.follow(mv, &after);
+        self.seen = after;
+    }
+
+    fn restart(&mut self, draw: &mut Draw) {
+        self.tally.add("case: restarts");
+        self.play(&Move::Stop);
+        let edits = between(draw, &self.state, self.rust.brain.host());
+        self.play(&Move::Start(edits));
+    }
+
+    fn step(&mut self, draw: &mut Draw) {
+        let place = self.place;
+        let mv = place.guard(
+            || json!({"op": "drawMove"}),
+            || draw_move(draw, &self.state),
+        );
+        self.play(&mv);
+    }
+
+    fn finish(mut self, round: u32) -> Counts {
+        self.place.round = index(round);
+        self.play(&Move::Sleep(self.state.now));
+        self.play(&Move::Stop);
+        self.tally.counts()
+    }
+}
+
+fn starts_case(place: Place, draw: &mut Draw) -> Counts {
+    let world = place.guard(|| json!({"op": "drawWorld"}), || world::world(draw, T0));
+    let mut duel = Duel::start(place, world, T0);
+    duel.tally.add("case: starts");
+    let restarts: Vec<u32> = (0..=draw.below(3))
+        .map(|_| draw.below(START_MOVES))
+        .collect();
+    for round in 0..START_MOVES {
+        duel.place.round = index(round);
+        if restarts.contains(&round) {
+            duel.restart(draw);
+        } else {
+            duel.step(draw);
+        }
+    }
+    duel.finish(START_MOVES)
+}
+
+fn days_case(place: Place, draw: &mut Draw) -> Counts {
+    let world = place.guard(
+        || json!({"op": "drawWorld"}),
+        || world::simple_world(draw, T0),
+    );
+    let mut duel = Duel::start(place, world, T0);
+    let fault = draw.chance(25).then(|| {
+        let from = 10 + draw.below(50);
+        (from, from + 20 + draw.below(41), durable(draw))
+    });
+    if fault.is_some() {
+        duel.tally.add("case: durable fault");
+    }
+    for round in 0..DAY_MOVES {
+        duel.place.round = index(round);
+        match fault {
+            Some((from, _, rule)) if round == from => {
+                duel.state.durable = true;
+                duel.play(&Move::Fault(Some(rule)));
+            }
+            Some((_, until, _)) if round == until => {
+                duel.state.durable = false;
+                duel.play(&Move::Fault(None));
+            }
+            _ if !duel.state.alive && draw.chance(50) => {
+                duel.tally.add("case: stopped by itself");
+                duel.restart(draw);
+            }
+            _ => duel.step(draw),
+        }
+    }
+    duel.finish(DAY_MOVES)
+}
+
+fn compare(name: &'static str, seed: u32, cases: usize, case: fn(Place, &mut Draw) -> Counts) {
+    let run = Run::from_environment(seed, cases);
+    let mut counts = Counts::default();
+    for sequence in run.indexes() {
+        let place = Place {
+            name,
+            what: "brain",
+            run,
+            sequence,
+            round: 0,
+            replay: Replay::Case,
+        };
+        let mut draw = Draw::new(case_seed(run.seed, sequence));
+        counts.merge(case(place, &mut draw));
+    }
+    report(name, &counts);
 }
 
 #[test]
@@ -222,4 +551,14 @@ fn both_brains_agree_on_a_quiet_start() {
     assert_eq!(stopped["stopped"], json!(1));
     assert_eq!(stopped["probe"], json!({"alive": false}));
     assert_eq!(stopped["board"], ten["board"]);
+}
+
+#[test]
+fn the_brains_agree_on_random_starts() {
+    compare(STARTS, START_SEED, START_CASES, starts_case);
+}
+
+#[test]
+fn the_brains_agree_on_random_days() {
+    compare(DAYS, DAY_SEED, DAY_CASES, days_case);
 }
