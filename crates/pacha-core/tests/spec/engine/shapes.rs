@@ -6,7 +6,13 @@ use pacha_core::engine::{
 };
 use pacha_core::reader::RequestKind;
 use pacha_core::time::Millis;
-use serde_json::json;
+use serde::Serialize;
+use serde_json::{Value, json};
+
+fn check(value: &impl Serialize, expected: &Value) {
+    let written = serde_json::to_string(value).ok();
+    assert_eq!(written, Some(expected.to_string()));
+}
 
 #[test]
 fn effects_are_written_with_the_keys_of_javascript() {
@@ -30,16 +36,16 @@ fn effects_are_written_with_the_keys_of_javascript() {
             },
         },
     ];
-    assert_eq!(
-        serde_json::to_value(effects).unwrap(),
-        json!([
+    check(
+        &effects,
+        &json!([
             {"type": "readStatus", "sessionId": A},
             {"type": "checkProcess", "pid": 111},
             {"type": "forget", "sessionId": A},
             {"type": "hideBubble", "id": 3},
             {"type": "reply", "requestId": "r1", "body": {"decision": "gone"}},
             {"type": "reply", "requestId": "r1", "body": {"decision": "answer", "label": "Oui"}}
-        ])
+        ]),
     );
 }
 
@@ -70,9 +76,9 @@ fn a_bubble_is_written_with_the_keys_of_javascript() {
             truncated: false,
         }),
     });
-    assert_eq!(
-        serde_json::to_value(bubble).unwrap(),
-        json!({
+    check(
+        &bubble,
+        &json!({
             "type": "bubble", "id": 2, "kind": "quota5hHigh", "sessionId": null, "stage": 0,
             "lines": ["x"], "mood": "quota", "sticky": false, "actions": true, "hideAt": null,
             "choices": [{"label": "Plus tard", "action": {"type": "hookupLater"}}],
@@ -80,7 +86,7 @@ fn a_bubble_is_written_with_the_keys_of_javascript() {
                 "requestId": "r1", "kind": "command", "tool": "Bash", "name": "pacha",
                 "lines": [], "choices": ["Oui", "Non"], "masked": true, "truncated": false
             }
-        })
+        }),
     );
 }
 
@@ -125,9 +131,9 @@ fn the_view_is_written_with_the_keys_of_javascript() {
         discreet: false,
         sick: false,
     };
-    assert_eq!(
-        serde_json::to_value(view).unwrap(),
-        json!({
+    check(
+        &view,
+        &json!({
             "sessions": [{
                 "id": A, "pid": 111, "name": "pacha", "nickname": null, "folder": "pacha",
                 "state": "done", "label": "a fini", "since": 1_800_000_000_000_i64,
@@ -142,7 +148,7 @@ fn the_view_is_written_with_the_keys_of_javascript() {
                 "sevenDay": null
             },
             "quiet": false, "discreet": false, "sick": false
-        })
+        }),
     );
 }
 
@@ -206,9 +212,9 @@ fn the_journal_and_the_counters_are_written_with_the_keys_of_javascript() {
         sessions: 1,
         notices: 0,
     };
-    assert_eq!(
-        serde_json::to_value(stats).unwrap(),
-        json!({"events": 3, "registry": 1, "bubblesShown": 2, "bubblesMuted": 0, "sessions": 1, "notices": 0})
+    check(
+        &stats,
+        &json!({"events": 3, "registry": 1, "bubblesShown": 2, "bubblesMuted": 0, "sessions": 1, "notices": 0}),
     );
 }
 
@@ -249,9 +255,9 @@ fn the_state_is_written_with_the_keys_of_javascript() {
         }),
     };
     let at = 1_800_000_000_000_i64;
-    assert_eq!(
-        serde_json::to_value(session).unwrap(),
-        json!({
+    check(
+        &session,
+        &json!({
             "id": A, "pid": 111, "procStart": null, "cwd": "/home/u/pacha", "derivedName": null,
             "givenName": null, "title": null, "aiTitle": null, "tracked": true,
             "state": "permission", "since": at, "seen": false, "uncertain": false,
@@ -262,7 +268,7 @@ fn the_state_is_written_with_the_keys_of_javascript() {
                 "id": "r1", "kind": "other", "tool": "", "lines": [], "questions": [],
                 "truncated": false, "since": at
             }
-        })
+        }),
     );
     let notice = Notice {
         key: format!("attn:{A}"),
@@ -277,13 +283,13 @@ fn the_state_is_written_with_the_keys_of_javascript() {
         phrase: None,
         vars: Vec::new(),
     };
-    assert_eq!(
-        serde_json::to_value(notice).unwrap(),
-        json!({
+    check(
+        &notice,
+        &json!({
             "key": format!("attn:{A}"), "kind": "permission", "dueAt": at + 700, "createdAt": at,
             "muted": false, "priority": 100, "sequence": 1, "sessionId": A, "stage": 0,
             "phrase": null, "vars": {}
-        })
+        }),
     );
     let quota = QuotaReadings {
         five_hour: Some(QuotaReading {
@@ -294,9 +300,9 @@ fn the_state_is_written_with_the_keys_of_javascript() {
         }),
         seven_day: None,
     };
-    assert_eq!(
-        serde_json::to_value(quota).unwrap(),
-        json!({"fiveHour": {"pct": 51, "resetsAt": null, "at": at, "step": 50}, "sevenDay": null})
+    check(
+        &quota,
+        &json!({"fiveHour": {"pct": 51, "resetsAt": null, "at": at, "step": 50}, "sevenDay": null}),
     );
     assert_eq!(NoticeKind::Test.priority(), 95);
     assert_eq!(NoticeKind::QuotaBack.priority(), 35);
@@ -316,26 +322,29 @@ fn bubble_variables_are_written_under_their_names() {
         session_id: None,
         stage: 0,
         phrase: Some(BubbleKind::HookupFailed),
-        vars: vec![(
-            "reason".to_owned(),
-            "the settings file is read-only".to_owned(),
-        )],
+        vars: vec![
+            (
+                "reason".to_owned(),
+                "the settings file is read-only".to_owned(),
+            ),
+            ("n".to_owned(), "2".to_owned()),
+        ],
     };
     let at = 1_800_000_000_100_i64;
-    assert_eq!(
-        serde_json::to_value(notice).unwrap(),
-        json!({
+    check(
+        &notice,
+        &json!({
             "key": "say:hookup", "kind": "say", "dueAt": at, "createdAt": at, "muted": false,
             "priority": 15, "sequence": 2, "sessionId": null, "stage": 0,
-            "phrase": "hookupFailed", "vars": {"reason": "the settings file is read-only"}
-        })
+            "phrase": "hookupFailed", "vars": {"reason": "the settings file is read-only", "n": "2"}
+        }),
     );
 }
 
 #[test]
 fn the_weekly_quota_kinds_are_written_in_camel_case() {
-    assert_eq!(
-        serde_json::to_value([BubbleKind::Quota7d, BubbleKind::Quota7dHigh]).unwrap(),
-        json!(["quota7d", "quota7dHigh"])
+    check(
+        &[BubbleKind::Quota7d, BubbleKind::Quota7dHigh],
+        &json!(["quota7d", "quota7dHigh"]),
     );
 }

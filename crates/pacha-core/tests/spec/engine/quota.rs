@@ -20,7 +20,7 @@ fn five_hour(pct: f64, resets_at: Millis) -> Option<Limit> {
     })
 }
 
-fn rate_limit(session_id: &str) -> HookEvent {
+pub(super) fn rate_limit(session_id: &str) -> HookEvent {
     HookEvent {
         error: Some("rate_limit".to_owned()),
         ..hook(session_id, "StopFailure")

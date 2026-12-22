@@ -14,7 +14,7 @@ use pacha_core::text::Format;
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
 
-fn busy(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
+pub(super) fn busy(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
     RegistryEntry {
         status: Some("busy".to_owned()),
         status_updated_at: Some(stamp(at)),

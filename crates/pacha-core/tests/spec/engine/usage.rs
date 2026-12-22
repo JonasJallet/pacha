@@ -1,0 +1,324 @@
+use super::quota::rate_limit;
+use super::reset_times::{feed_five_hour, feed_seven_day, limit};
+use super::snapshot::copy;
+use super::turns::process;
+use super::{
+    A, R1, T0, WEEK, advance, bubbles, hook, idle_since, kinds, new_engine, settings, status, utc,
+};
+use pacha_core::engine::{BubbleKind, Engine, QuotaReading};
+use pacha_core::reader::{ProcState, Status};
+use pacha_core::time::Millis;
+use serde_json::json;
+
+const LATER: Millis = Millis(T0.0 + 1000);
+const MINUTE: Millis = Millis(60_000);
+const SAME_WINDOW: Millis = Millis(600_000);
+
+fn started() -> Engine {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&hook(A, "SessionStart"), T0);
+    engine
+}
+
+pub(super) fn feed_context(engine: &mut Engine, session_id: &str, pct: f64, at: Millis) {
+    let line = Status {
+        context_pct: Some(pct),
+        ..status(session_id)
+    };
+    engine.status_info(Some(&line), &utc, at);
+}
+
+fn feed_both(engine: &mut Engine, context: f64, five_hour: f64, at: Millis) {
+    let line = Status {
+        context_pct: Some(context),
+        five_hour: Some(limit(five_hour, Some(R1))),
+        ..status(A)
+    };
+    engine.status_info(Some(&line), &utc, at);
+}
+
+fn shown_until(engine: &mut Engine, until: Millis) -> Vec<BubbleKind> {
+    kinds(&bubbles(&advance(engine, until)))
+}
+
+fn five_hour(engine: &Engine) -> Option<QuotaReading> {
+    engine.snapshot().quota.five_hour
+}
+
+#[test]
+fn a_status_line_without_a_value_keeps_the_one_known() {
+    let mut engine = started();
+    let full = Status {
+        session_name: Some("Rewrite".to_owned()),
+        cost: Some(1.25),
+        context_pct: Some(43.5),
+        ..status(A)
+    };
+    engine.status_info(Some(&full), &utc, T0);
+    let known = copy(&engine)["sessions"][0].clone();
+    assert_eq!(known["title"], "Rewrite");
+    assert_eq!(known["cost"], 1.25);
+    assert_eq!(known["contextPct"], 43.5);
+    for name in [None, Some(String::new())] {
+        let bare = Status {
+            session_name: name,
+            ..status(A)
+        };
+        engine.status_info(Some(&bare), &utc, T0);
+        assert_eq!(copy(&engine)["sessions"][0], known);
+    }
+}
+
+#[test]
+fn both_quotas_crossed_by_one_status_line_are_said_one_after_the_other() {
+    let mut engine = new_engine(json!({}));
+    for (five_hour, seven_day, at) in [(40.0, 70.0, T0), (51.0, 76.0, LATER)] {
+        let line = Status {
+            five_hour: Some(limit(five_hour, Some(R1))),
+            seven_day: Some(limit(seven_day, Some(WEEK))),
+            ..status(A)
+        };
+        engine.status_info(Some(&line), &utc, at);
+    }
+    assert_eq!(
+        shown_until(&mut engine, T0 + MINUTE),
+        [BubbleKind::Quota5h, BubbleKind::Quota7d]
+    );
+}
+
+#[test]
+fn the_week_says_nothing_of_a_step_of_the_five_hour_quota() {
+    let mut engine = new_engine(json!({}));
+    feed_seven_day(&mut engine, 40.0, Some(WEEK), T0);
+    feed_seven_day(&mut engine, 60.0, Some(WEEK), LATER);
+    assert_eq!(shown_until(&mut engine, T0 + MINUTE), []);
+}
+
+#[test]
+fn a_higher_reading_is_dated_and_keeps_the_reset_time_of_its_window() {
+    let mut engine = new_engine(json!({}));
+    feed_five_hour(&mut engine, 60.0, Some(R1), T0);
+    let mut expected = QuotaReading {
+        pct: 60.0,
+        resets_at: Some(R1),
+        at: T0,
+        step: 50.0,
+    };
+    assert_eq!(five_hour(&engine), Some(expected));
+    feed_five_hour(&mut engine, 61.0, Some(R1 + Millis(300_000)), LATER);
+    expected.pct = 61.0;
+    expected.at = LATER;
+    assert_eq!(five_hour(&engine), Some(expected));
+}
+
+#[test]
+fn a_reset_time_ten_minutes_away_is_still_the_same_window() {
+    let past = Millis(1);
+    for (first, second, resets_at, kept, said) in [
+        (60.0, 40.0, R1 + SAME_WINDOW, (60.0, R1), vec![]),
+        (
+            60.0,
+            40.0,
+            R1 + SAME_WINDOW + past,
+            (40.0, R1 + SAME_WINDOW + past),
+            vec![],
+        ),
+        (
+            40.0,
+            60.0,
+            R1 + SAME_WINDOW,
+            (60.0, R1),
+            vec![BubbleKind::Quota5h],
+        ),
+        (
+            40.0,
+            60.0,
+            R1 + SAME_WINDOW + past,
+            (60.0, R1 + SAME_WINDOW + past),
+            vec![],
+        ),
+        (
+            40.0,
+            60.0,
+            R1 - SAME_WINDOW,
+            (60.0, R1),
+            vec![BubbleKind::Quota5h],
+        ),
+        (40.0, 60.0, R1 - SAME_WINDOW - past, (40.0, R1), vec![]),
+    ] {
+        let mut engine = new_engine(json!({}));
+        feed_five_hour(&mut engine, first, Some(R1), T0);
+        feed_five_hour(&mut engine, second, Some(resets_at), LATER);
+        let reading = five_hour(&engine).unwrap();
+        assert_eq!((reading.pct, reading.resets_at), (kept.0, Some(kept.1)));
+        assert_eq!(shown_until(&mut engine, T0 + MINUTE), said, "{resets_at:?}");
+    }
+}
+
+#[test]
+fn the_highest_step_crossed_counts_in_whatever_order_they_are_set() {
+    let steps = json!({"quotaSteps": {"fiveHour": [75, 50], "sevenDay": [75, 90]}});
+    let mut engine = new_engine(steps);
+    feed_five_hour(&mut engine, 60.0, Some(R1), T0);
+    feed_five_hour(&mut engine, 80.0, Some(R1), LATER);
+    assert_eq!(shown_until(&mut engine, T0 + MINUTE), [BubbleKind::Quota5h]);
+}
+
+#[test]
+fn a_quota_and_a_context_are_said_rounded_a_half_going_up() {
+    for (pct, said) in [(72.4, "72 %"), (72.5, "73 %"), (72.6, "73 %")] {
+        let mut engine = started();
+        feed_context(&mut engine, A, 60.0, T0);
+        feed_context(&mut engine, A, pct, T0);
+        let shown = bubbles(&advance(&mut engine, T0 + MINUTE));
+        assert_eq!(
+            shown[0].lines,
+            [format!("Le contexte de test est plein à {said}.")]
+        );
+        let mut engine = new_engine(json!({}));
+        feed_five_hour(&mut engine, 40.0, Some(R1), T0);
+        feed_five_hour(&mut engine, pct, Some(R1), T0);
+        let shown = bubbles(&advance(&mut engine, T0 + MINUTE));
+        assert_eq!(
+            shown[0].lines,
+            [format!("Le quota de 5 h est à {said}. Il revient à 11:00.")]
+        );
+    }
+}
+
+#[test]
+fn a_quota_and_a_context_are_said_once_the_settle_delay_is_over() {
+    let due = T0 + settings(json!({})).settle_ms;
+    for (context, five_hour, said) in [
+        (75.0, 40.0, BubbleKind::Context),
+        (60.0, 51.0, BubbleKind::Quota5h),
+    ] {
+        let mut engine = started();
+        feed_both(&mut engine, 60.0, 40.0, T0);
+        feed_both(&mut engine, context, five_hour, T0);
+        assert_eq!(shown_until(&mut engine, due - Millis(1)), []);
+        assert_eq!(shown_until(&mut engine, due), [said]);
+    }
+}
+
+#[test]
+fn a_high_quota_comes_before_a_high_context_and_a_plain_one_before_a_plain_one() {
+    for (context, five_hour, said) in [
+        (75.0, 51.0, [BubbleKind::Quota5h, BubbleKind::Context]),
+        (96.0, 51.0, [BubbleKind::ContextHigh, BubbleKind::Quota5h]),
+        (
+            96.0,
+            91.0,
+            [BubbleKind::Quota5hHigh, BubbleKind::ContextHigh],
+        ),
+    ] {
+        let mut engine = started();
+        feed_both(&mut engine, 60.0, 40.0, T0);
+        feed_both(&mut engine, context, five_hour, T0);
+        assert_eq!(shown_until(&mut engine, T0 + MINUTE), said);
+    }
+}
+
+#[test]
+fn what_is_crossed_at_the_very_end_of_the_replay_is_not_said() {
+    let mut engine = new_engine(json!({}));
+    engine.registry_record(&idle_since(A, 111, T0), T0);
+    engine.begin_replay();
+    feed_both(&mut engine, 60.0, 40.0, T0);
+    feed_both(&mut engine, 75.0, 51.0, T0);
+    engine.process_info(111, Some(&process(ProcState::Stopped, "1000")), T0);
+    assert_eq!(engine.stats().notices, 3);
+    engine.end_replay(T0);
+    assert_eq!(engine.stats().notices, 0);
+}
+
+#[test]
+fn a_context_step_is_said_once_and_never_for_the_first_reading() {
+    let mut engine = started();
+    let mut said = Vec::new();
+    let mut at = T0;
+    for pct in [75.0, 76.0, 86.0, 86.5, 85.0] {
+        feed_context(&mut engine, A, pct, at);
+        at = at + MINUTE;
+        said.push(shown_until(&mut engine, at - Millis(1)));
+    }
+    let expected = [vec![], vec![], vec![BubbleKind::Context], vec![], vec![]];
+    assert_eq!(said, expected);
+}
+
+#[test]
+fn a_threshold_is_high_as_soon_as_it_is_reached() {
+    for (context, said) in [(94.9, BubbleKind::Context), (95.0, BubbleKind::ContextHigh)] {
+        let mut engine = started();
+        feed_context(&mut engine, A, 60.0, T0);
+        feed_context(&mut engine, A, context, T0);
+        assert_eq!(shown_until(&mut engine, T0 + MINUTE), [said]);
+    }
+    for (quota, said, back) in [
+        (89.9, vec![], vec![]),
+        (
+            90.0,
+            vec![BubbleKind::Quota5hHigh],
+            vec![BubbleKind::QuotaBack],
+        ),
+    ] {
+        let mut engine = new_engine(json!({}));
+        feed_five_hour(&mut engine, 80.0, Some(R1), T0);
+        feed_five_hour(&mut engine, quota, Some(R1), T0);
+        assert_eq!(shown_until(&mut engine, R1 - Millis(1)), said);
+        assert_eq!(shown_until(&mut engine, R1), back);
+    }
+}
+
+#[test]
+fn the_return_of_a_quota_already_said_is_not_planned_again_when_the_clock_goes_back() {
+    let mut engine = new_engine(json!({}));
+    feed_five_hour(&mut engine, 92.0, Some(R1), T0);
+    assert_eq!(shown_until(&mut engine, R1), [BubbleKind::QuotaBack]);
+    feed_five_hour(&mut engine, 95.0, Some(R1), R1 - Millis(5000));
+    assert_eq!(engine.snapshot().quota_back_at, None);
+}
+
+#[test]
+fn a_quota_stop_at_the_very_reset_time_waits_for_the_next_window() {
+    for (stopped, back_at) in [(R1 - Millis(1), Some(R1)), (R1, None)] {
+        let mut engine = new_engine(json!({}));
+        feed_five_hour(&mut engine, 60.0, Some(R1), T0);
+        engine.hook_event(&rate_limit(A), stopped);
+        let saved = engine.snapshot();
+        assert_eq!(saved.quota_back_at, back_at);
+        assert_eq!(saved.quota_back_wanted, back_at.is_none());
+    }
+}
+
+#[test]
+fn only_a_full_week_that_resets_later_hides_the_return_of_the_five_hour_quota() {
+    for (pct, resets_at, said) in [
+        (99.0, Some(WEEK), true),
+        (100.0, Some(WEEK), false),
+        (100.0, Some(R1 - Millis(1)), true),
+        (100.0, Some(R1), true),
+        (100.0, Some(R1 + Millis(1)), false),
+        (100.0, None, true),
+    ] {
+        let mut engine = new_engine(json!({}));
+        feed_seven_day(&mut engine, pct, resets_at, T0);
+        feed_five_hour(&mut engine, 92.0, Some(R1), T0);
+        advance(&mut engine, R1 - Millis(1));
+        let shown = shown_until(&mut engine, R1);
+        assert_eq!(shown.len(), usize::from(said), "{pct} {resets_at:?}");
+    }
+}
+
+#[test]
+fn a_lower_threshold_plans_the_return_at_the_next_reading_of_the_same_window_only() {
+    let mut engine = new_engine(json!({}));
+    feed_five_hour(&mut engine, 85.0, Some(R1), T0);
+    engine.configure(Some(settings(json!({"quotaHigh": 80}))), None, None);
+    feed_five_hour(&mut engine, 85.0, Some(R1 - SAME_WINDOW - Millis(1)), T0);
+    assert_eq!(engine.snapshot().quota_back_at, None, "an older window");
+    feed_seven_day(&mut engine, 50.0, Some(WEEK), T0);
+    assert_eq!(engine.snapshot().quota_back_at, None, "the week");
+    feed_five_hour(&mut engine, 85.0, Some(R1), T0);
+    assert_eq!(engine.snapshot().quota_back_at, Some(R1));
+}

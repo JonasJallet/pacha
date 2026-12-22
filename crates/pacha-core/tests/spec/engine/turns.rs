@@ -7,7 +7,7 @@ use pacha_core::reader::{HookEvent, ProcStat, ProcState, RegistryEntry};
 use pacha_core::time::Millis;
 use serde_json::json;
 
-fn process(state: ProcState, start_time: &str) -> ProcStat {
+pub(super) fn process(state: ProcState, start_time: &str) -> ProcStat {
     ProcStat {
         state,
         start_time: start_time.to_owned(),

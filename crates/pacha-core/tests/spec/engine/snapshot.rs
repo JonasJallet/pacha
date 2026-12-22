@@ -11,7 +11,7 @@ use serde_json::{Value, json};
     clippy::unwrap_used,
     reason = "a snapshot that does not serialize is a mistake the test reports"
 )]
-fn copy(engine: &Engine) -> Value {
+pub(super) fn copy(engine: &Engine) -> Value {
     serde_json::to_value(engine.snapshot()).unwrap()
 }
 

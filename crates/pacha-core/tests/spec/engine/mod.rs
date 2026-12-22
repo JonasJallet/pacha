@@ -1,19 +1,27 @@
 mod bubbles;
 mod cards;
 mod decisions;
+mod folders;
 mod fuzz;
 mod held;
+mod hooks;
+mod journal;
 mod names;
 mod notices;
+mod own_notices;
 mod pointer;
 mod quota;
+mod registry;
 mod request_paths;
 mod reset_times;
+mod saved;
 mod shapes;
 mod snapshot;
 mod states;
 mod turns;
+mod usage;
 mod view;
+mod written_names;
 
 use crate::settings::{defaults, phrases};
 use pacha_core::engine::{

@@ -9,14 +9,14 @@ use pacha_core::settings::Phrases;
 use pacha_core::time::Millis;
 use serde_json::json;
 
-fn limit(pct: f64, resets_at: Option<Millis>) -> Limit {
+pub(super) fn limit(pct: f64, resets_at: Option<Millis>) -> Limit {
     Limit {
         pct,
         resets_at: resets_at.map(stamp),
     }
 }
 
-fn feed_five_hour(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: Millis) {
+pub(super) fn feed_five_hour(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: Millis) {
     let line = Status {
         five_hour: Some(limit(pct, resets_at)),
         ..status(A)
@@ -24,7 +24,7 @@ fn feed_five_hour(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: 
     engine.status_info(Some(&line), &utc, at);
 }
 
-fn feed_seven_day(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: Millis) {
+pub(super) fn feed_seven_day(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: Millis) {
     let line = Status {
         seven_day: Some(limit(pct, resets_at)),
         ..status(A)
