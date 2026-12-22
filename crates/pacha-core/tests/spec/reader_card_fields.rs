@@ -43,42 +43,84 @@ fn a_key_on_several_lines_takes_one() {
 fn an_edit_beside_its_list_of_edits_is_shown() {
     let own = [line("- a", Tone::Removed), line("+ b", Tone::Added)];
     let edit = |edits: Value| json!({"file_path": "/a", "old_string": "a", "new_string": "b", "edits": edits});
-    let mut empty = vec![line("/a", Tone::Muted), line("edits: []", Tone::Muted)];
+    let mut empty = vec![line("/a", Tone::Muted)];
     empty.extend(own.clone());
+    empty.push(line("edits: []", Tone::Muted));
     assert_eq!(card("Edit", &edit(json!([]))).lines, empty);
     let mut both = vec![line("/a", Tone::Muted)];
     both.extend(own);
-    both.extend([line("- c", Tone::Removed), line("+ d", Tone::Added)]);
+    let said = r#"edits: [{"old_string":"c","new_string":"d"}]"#;
+    both.push(line(said, Tone::Muted));
     let more = json!([{"old_string": "c", "new_string": "d"}]);
     assert_eq!(card("Edit", &edit(more)).lines, both);
 }
 
 #[test]
 fn an_edit_shows_every_field_it_carries() {
-    let request = card(
-        "Edit",
-        &json!({
-            "file_path": "/a", "old_string": "a", "new_string": 5, "note": "n",
-            "edits": [
-                {"old_string": "c", "new_string": "d", "why": "w", "file_path": "/z"}, 7, {},
-            ],
-        }),
-    );
+    let input = json!({
+        "file_path": "/a", "old_string": "a", "new_string": 5, "note": "n",
+        "edits": [
+            {"old_string": "c", "new_string": "d", "why": "w", "file_path": "/z"}, 7, {},
+        ],
+    });
     assert_eq!(
-        request.lines,
+        card("Edit", &input).lines,
         [
             line("/a", Tone::Muted),
             line("new_string: 5", Tone::Muted),
+            line("- a", Tone::Removed),
+            line("note: n", Tone::Muted),
+            line(&format!("edits: {}", input["edits"]), Tone::Muted),
+        ]
+    );
+    assert_eq!(
+        card("MultiEdit", &input).lines,
+        [
+            line("/a", Tone::Muted),
             line("edits.1: 7", Tone::Muted),
             line("edits.2: {}", Tone::Muted),
-            line("- a", Tone::Removed),
             line("- c", Tone::Removed),
             line("+ d", Tone::Added),
+            line("old_string: a", Tone::Muted),
+            line("new_string: 5", Tone::Muted),
             line("note: n", Tone::Muted),
             line("edits.0.why: w", Tone::Muted),
             line("edits.0.file_path: /z", Tone::Muted),
         ]
     );
+}
+
+#[test]
+fn a_notebook_says_first_that_a_cell_is_deleted_or_inserted() {
+    let shown = |mode: Option<Value>, others: usize| {
+        let mut input = with_fields(
+            json!({"cell_id": "c1", "new_source": "a\nb", "notebook_path": "/n"}),
+            others,
+        );
+        if let Some(mode) = mode {
+            input["edit_mode"] = mode;
+        }
+        let lines = card("NotebookEdit", &input).lines;
+        lines.into_iter().map(|line| line.text).collect::<Vec<_>>()
+    };
+    let code = ["new_source: a", "  b", "cell_id: c1"];
+    for (mode, said) in [
+        (json!("delete"), "edit_mode: delete"),
+        (json!("insert"), "edit_mode: insert"),
+        (json!("Replace"), "edit_mode: Replace"),
+        (json!("replace "), "edit_mode: replace "),
+        (json!(""), r#"edit_mode: """#),
+        (json!(null), "edit_mode: null"),
+        (json!(["replace"]), r#"edit_mode: ["replace"]"#),
+    ] {
+        let wanted = [&["notebook_path: /n", said], &code[..]].concat();
+        assert_eq!(shown(Some(mode.clone()), 0), wanted);
+        assert_eq!(shown(Some(mode), 3_000)[..5], wanted);
+    }
+    let ordinary = [&["notebook_path: /n"], &code[..]].concat();
+    assert_eq!(shown(None, 0), ordinary);
+    let last = [&ordinary[..], &["edit_mode: replace"]].concat();
+    assert_eq!(shown(Some(json!("replace")), 0), last);
 }
 
 #[test]

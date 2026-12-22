@@ -340,7 +340,7 @@ fn a_name_cannot_hold_another_field() {
     assert_eq!(texts(&value), ["environment: staging, region: eu"]);
     let edit = json!({"note: a": 1, "edits": [{"note:b": 2}]});
     assert_eq!(
-        texts(&card("Edit", &edit)),
+        texts(&card("MultiEdit", &edit)),
         ["note‹U+003A› a: 1", "edits.0.note‹U+003A›b: 2"]
     );
 }
@@ -574,33 +574,34 @@ fn a_write_shows_what_the_file_receives_right_after_its_path() {
 
 #[test]
 fn an_edit_shows_its_texts_before_a_field_it_does_not_know() {
-    let texts_of =
-        |input: Value| ["Edit", "MultiEdit"].map(|tool| texts(&card(tool, &input)).join("\n"));
-    let shown = |lines: &[&str]| [lines.join("\n"), lines.join("\n")];
+    let edit = json!({
+        "note": PROSE, "url": "u", "edits": [1, 2], "replace_all": true, "file_path": "/a",
+        "new_string": "y", "old_string": "",
+    });
     assert_eq!(
-        texts_of(json!({
-            "note": PROSE, "url": "u", "replace_all": true, "file_path": "/a",
-            "new_string": "y", "old_string": "",
-        })),
-        shown(&[
+        texts(&card("Edit", &edit)),
+        [
             "/a",
             r#"old_string: """#,
             "replace_all: true",
             "+ y",
             &format!("note: {PROSE}"),
             "url: u",
-        ])
+            "edits: [1,2]",
+        ]
     );
+    let list = json!({
+        "note": 1, "file_path": 5, "replace_all": true, "old_string": "# a\n# b",
+        "new_string": "# c",
+        "edits": [
+            {"why": 2, "replace_all": true, "old_string": null, "new_string": "y"},
+            {"old_string": "x", "new_string": ""},
+            [],
+        ],
+    });
     assert_eq!(
-        texts_of(json!({
-            "note": 1, "file_path": 5,
-            "edits": [
-                {"why": 2, "replace_all": true, "old_string": null, "new_string": "y"},
-                {"old_string": "x", "new_string": ""},
-                [],
-            ],
-        })),
-        shown(&[
+        texts(&card("MultiEdit", &list)),
+        [
             "file_path: 5",
             "edits.0.replace_all: true",
             "edits.0.old_string: null",
@@ -609,50 +610,62 @@ fn an_edit_shows_its_texts_before_a_field_it_does_not_know() {
             "+ y",
             "- x",
             "note: 1",
+            "replace_all: true",
+            "new_string: # c",
             "edits.0.why: 2",
-        ])
+            "old_string: # a",
+            "  # b",
+        ]
     );
 }
 
 #[test]
 fn a_known_field_with_something_to_read_comes_right_after_the_texts() {
     for (key, value, said) in [
-        ("edits", json!(PROSE), format!("edits: {PROSE}")),
-        ("edits", json!({"a": "b"}), r#"edits: {"a":"b"}"#.to_owned()),
-        ("edits", json!([PROSE]), format!("edits.0: {PROSE}")),
         ("replace_all", json!(PROSE), format!("replace_all: {PROSE}")),
         (
             "replace_all",
-            json!(["a"]),
-            r#"replace_all: ["a"]"#.to_owned(),
+            json!({"a": 1}),
+            r#"replace_all: {"a":1}"#.to_owned(),
+        ),
+        (
+            "new_string",
+            json!(["b"]),
+            r#"new_string: ["b"]"#.to_owned(),
         ),
     ] {
-        let mut input = json!({"note": 1, "old_string": "x", "new_string": "y", "path": "/a"});
+        let mut input = json!({"note": 1, "old_string": "x", "path": "/a"});
         input[key] = value;
         assert_eq!(
             texts(&card("Edit", &input)),
-            ["/a", "- x", "+ y", &said, "note: 1"]
+            ["/a", "- x", &said, "note: 1"]
         );
     }
+    let said = format!("edits.0: {PROSE}");
+    let list = json!({"note": 1, "path": "/a", "edits": [PROSE, {"old_string": "x"}]});
+    assert_eq!(
+        texts(&card("MultiEdit", &list)),
+        ["/a", "- x", &said, "note: 1"]
+    );
+    let text = json!({"note": 1, "path": "/a", "edits": PROSE});
+    let said = format!("edits: {PROSE}");
+    assert_eq!(texts(&card("MultiEdit", &text)), ["/a", &said, "note: 1"]);
 }
 
 #[test]
 fn what_an_edit_knows_stays_before_a_thousand_other_fields() {
-    let mut input = with_fields(json!({"file_path": "/a"}), 3_000);
-    input["edits"] = json!([{"old_string": "x", "new_string": "y", "replace_all": true}]);
-    input["replace_all"] = json!(true);
-    let request = card("MultiEdit", &input);
-    assert_eq!(
-        texts(&request)[..6],
-        [
-            "/a",
-            "replace_all: true",
-            "edits.0.replace_all: true",
-            "- x",
-            "+ y",
-            "k0: 1"
-        ]
-    );
-    assert_eq!(request.lines.len(), 1_003);
-    assert!(request.truncated);
+    let part = json!({"old_string": "x", "new_string": "y", "replace_all": true});
+    let mut edit = with_fields(part.clone(), 3_000);
+    edit["replace_all"] = json!(true);
+    let mut list = with_fields(json!({}), 3_000);
+    list["edits"] = json!([part]);
+    for (tool, input, flag) in [
+        ("Edit", edit, "replace_all: true"),
+        ("MultiEdit", list, "edits.0.replace_all: true"),
+    ] {
+        let request = card(tool, &input);
+        assert_eq!(texts(&request)[..4], [flag, "- x", "+ y", "k0: 1"]);
+        assert_eq!(request.lines.len(), 1_002, "{tool}");
+        assert!(request.truncated, "{tool}");
+    }
 }
