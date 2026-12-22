@@ -23,7 +23,7 @@ pub(super) fn new_director(settings: DirectorSettings) -> Director {
     Director::new(settings, 3, false)
 }
 
-fn field() -> Field {
+pub(super) fn field() -> Field {
     Field {
         x: 1000.0,
         min: 100.0,
@@ -903,7 +903,7 @@ fn on_the_wall_a_dot_too_high_can_no_longer_be_caught_even_on_a_short_screen() {
     );
 }
 
-fn steps() -> Field {
+pub(super) fn steps() -> Field {
     Field {
         x: 300.0,
         min: 50.0,
