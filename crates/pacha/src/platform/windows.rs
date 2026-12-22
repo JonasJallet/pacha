@@ -1,3 +1,5 @@
+use super::whole_wav;
+
 pub(crate) fn attach_console() {
     // SAFETY: AttachConsole takes a plain process id and has no memory precondition,
     // a failure only leaves the program without a console.
@@ -37,12 +39,14 @@ impl Speaker {
     pub(crate) fn play(&mut self, wav: Vec<u8>) -> bool {
         use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
         self.stop();
+        if !whole_wav(&wav) {
+            return false;
+        }
         let buffer = self.buffer.insert(wav);
-        // SAFETY: PlaySoundW is given no length, so the bytes must be a complete WAV file. play
-        // does not check it and relies on its only caller, Voice::play_memory, which gives one of
-        // the program's own WAV files, copied whole by sound::scaled with only its samples
-        // changed. They live in self.buffer, private to this module, which is only replaced or
-        // dropped after stop has stopped the sound that reads them.
+        // SAFETY: PlaySoundW is given no length and trusts the sizes written in the bytes.
+        // whole_wav has checked that they are a WAV file and that every one of these sizes stays
+        // inside it. The bytes live in self.buffer, private to this module, which is only replaced
+        // or dropped after stop has stopped the sound that reads them.
         let done = unsafe {
             PlaySoundW(
                 buffer.as_ptr().cast(),
