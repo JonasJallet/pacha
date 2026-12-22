@@ -11,7 +11,7 @@ fn far() -> Field {
     }
 }
 
-fn ledge() -> Field {
+pub(super) fn ledge() -> Field {
     Field {
         min: 50.0,
         max: 1590.0,
@@ -35,21 +35,21 @@ fn ledge() -> Field {
     }
 }
 
-fn point(director: &mut Director, x: f64, y: f64, after: f64) -> Value {
+pub(super) fn point(director: &mut Director, x: f64, y: f64, after: f64) -> Value {
     director.pointer(Some(x), Some(y), T0 + after);
     json!(drain(director))
 }
 
-fn lose(director: &mut Director, after: f64) -> Value {
+pub(super) fn lose(director: &mut Director, after: f64) -> Value {
     director.pointer(None, None, T0 + after);
     json!(drain(director))
 }
 
-fn wait(director: &mut Director, after: f64) -> Value {
+pub(super) fn wait(director: &mut Director, after: f64) -> Value {
     json!(advance(director, T0 + after))
 }
 
-fn stop(director: &mut Director, after: f64) -> Value {
+pub(super) fn stop(director: &mut Director, after: f64) -> Value {
     director.play(false, None, T0 + after);
     json!(drain(director))
 }
@@ -412,5 +412,40 @@ fn a_reachable_dot_makes_the_watching_cat_stand_up_and_run() {
             {"type": "play", "name": "run"},
             {"type": "move", "x": 650, "y": 0, "seconds": 1.167}
         ])
+    );
+}
+
+#[test]
+fn a_dot_out_of_reach_at_the_end_of_the_run_to_the_wall_stops_it() {
+    let mut director = high_at_the_right_edge(&field2());
+    assert_eq!(
+        point(&mut director, 1340.0, 0.0, 2665.0),
+        json!([{"type": "stop", "name": "run"}, {"type": "move", "x": 1199, "y": 0, "seconds": 0}])
+    );
+    assert_eq!(director.next_deadline(), Some(T0 + 32_665.0));
+}
+
+#[test]
+fn a_cat_almost_at_the_wall_stops_before_it_climbs() {
+    let mut director = high_at_the_right_edge(&field2());
+    assert_eq!(
+        point(&mut director, 1280.0, 520.0, 2665.0),
+        json!([
+            {"type": "stop", "name": "run"},
+            {"type": "move", "x": 1199, "y": 0, "seconds": 0},
+            {"type": "wall", "side": "right"},
+            {"type": "play", "name": "walk"},
+            {"type": "climb", "y": 130, "seconds": 1.182}
+        ])
+    );
+}
+
+#[test]
+fn a_dot_lost_during_the_run_to_the_wall_lets_the_run_end() {
+    let mut director = high_at_the_right_edge(&far());
+    assert_eq!(lose(&mut director, 2600.0), json!([]));
+    assert_eq!(
+        wait(&mut director, 5100.0),
+        json!([{"type": "stop", "name": "run"}])
     );
 }
