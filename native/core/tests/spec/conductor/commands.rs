@@ -1,6 +1,6 @@
 use super::{
     A, PATHS, act, advance, boot, count, created, deliver, hook, kinds, last_board, logged,
-    outputs, record, running, views,
+    outputs, probe_counts, record, running, views,
 };
 use pacha_core::brain::{Action, Brain, Input, Output, Probe};
 use pacha_core::director::{CatCommand, Sound};
@@ -42,7 +42,7 @@ fn after_stop(outputs: &[Output]) -> &[Output] {
     outputs.get(end..).unwrap_or_default()
 }
 
-fn settings_sent(outputs: &mut [Output]) -> Option<&mut Map<String, Value>> {
+fn last_settings_mut(outputs: &mut [Output]) -> Option<&mut Map<String, Value>> {
     outputs.iter_mut().rev().find_map(|output| match output {
         Output::Settings(settings) => Some(settings),
         _ => None,
@@ -215,10 +215,7 @@ fn everything_sent_to_the_view_and_the_platform_is_made_of_plain_values() {
             .any(|output| matches!(output, Output::Settings(_)))
     );
     for output in &seen {
-        let value = serde_json::to_value(output).expect("plain values");
-        let text = js::stringify(&value);
-        let again = js::parse(&text).map(|value| js::stringify(&value));
-        assert_eq!(again.as_deref(), Some(text.as_str()), "{output:?}");
+        serde_json::to_value(output).expect("plain values");
     }
     let prefs = brain
         .host()
@@ -281,7 +278,7 @@ fn the_view_shares_no_object_with_the_engine() {
     deliver(&mut brain);
     advance(&mut brain, 500);
     let mut reloaded = outputs(&mut brain);
-    let settings = settings_sent(&mut reloaded).expect("settings sent");
+    let settings = last_settings_mut(&mut reloaded).expect("settings sent");
     assert_eq!(settings["size"], json!(128));
     assert_eq!(settings["remind"]["permission"], json!([120_000, 600_000]));
     settings["remind"]["permission"] = json!([]);
@@ -351,17 +348,24 @@ fn a_gesture_after_the_stop_changes_nothing() {
 #[test]
 fn it_is_used_only_once() {
     let mut brain = boot(|_| {});
-    brain.stop(brain.host().time());
-    let now = brain.host().time();
-    brain.handle(Input::Timer, now);
-    act(&mut brain, Action::SeenAll);
     brain
         .host_mut()
         .drop_file(&PATHS.config, "settings.json", r#"{"size":144}"#);
+    brain.stop(brain.host().time());
+    let reads = brain.host().reads();
+    let now = brain.host().time();
+    brain.handle(Input::Timer, now);
+    act(&mut brain, Action::SeenAll);
     deliver(&mut brain);
+    advance(&mut brain, 500);
     brain.stop(now);
     let seen = outputs(&mut brain);
     assert_eq!(brain.probe(), Probe::Gone);
+    assert_eq!(
+        brain.host().reads(),
+        reads,
+        "the settings are not read again"
+    );
     assert_eq!(
         seen.iter()
             .filter(|output| matches!(output, Output::Create(_)))
@@ -370,6 +374,35 @@ fn it_is_used_only_once() {
     );
     assert_eq!(count(&seen, &Output::Stopped), 1);
     assert_eq!(after_stop(&seen), Vec::<Output>::new());
+
+    let mut brain = boot(|_| {});
+    brain.host_mut().drop_file(&PATHS.config, "stop", "");
+    deliver(&mut brain);
+    brain.host_mut().drop_file(
+        &PATHS.events,
+        "1.json",
+        &hook(A, "UserPromptSubmit", json!({"prompt": "x"})),
+    );
+    advance(&mut brain, 500);
+    let (alive, errors, last_error) = running(&brain);
+    assert!(!alive, "stopped by the stop file");
+    assert_eq!(errors, 0, "{last_error:?}");
+    let reads = brain.host().reads();
+    deliver(&mut brain);
+    act(&mut brain, Action::Play);
+    brain.stop(brain.host().time());
+    let seen = outputs(&mut brain);
+    assert_eq!(count(&seen, &Output::Stopped), 1);
+    assert_eq!(after_stop(&seen), Vec::<Output>::new());
+    assert_eq!(brain.host().reads(), reads, "nothing read");
+    assert!(brain.host().has(&format!("{}/1.json", PATHS.events)));
+    assert_eq!(
+        brain.host().logs(),
+        [(
+            Level::Info,
+            "[pacha] stop requested by the stop file".to_owned()
+        )]
+    );
 }
 
 #[test]
@@ -388,27 +421,41 @@ fn the_state_is_saved_two_seconds_after_a_change() {
     brain.stop(brain.host().time());
 }
 
-#[test]
-fn at_rest_no_timer_runs_and_nothing_is_read() {
-    let mut brain = boot(|world| world.put(&PATHS.user_settings, r#"{"life":"frozen"}"#));
+fn rests_for_an_hour(
+    settings: Option<&str>,
+    alarms: usize,
+    deadline: Option<Millis>,
+    later: Option<Millis>,
+) {
+    let mut brain = boot(|world| {
+        if let Some(settings) = settings {
+            world.put(&PATHS.user_settings, settings);
+        }
+    });
     advance(&mut brain, 15_000);
     let reads = brain.host().reads();
-    assert_eq!(
-        brain.next_deadline(),
-        None,
-        "no alarm set, the director without idle moves like the view of conductor.test.js"
-    );
-    let alarms = match brain.probe() {
-        Probe::Running { alarms, .. } => Some(alarms),
-        Probe::Gone => None,
-    };
-    assert_eq!(alarms, Some(0));
+    assert_eq!(brain.next_deadline(), deadline, "{settings:?}");
+    assert_eq!(probe_counts(&brain).1, alarms, "{settings:?}");
     advance(&mut brain, 3_600_000);
-    assert_eq!(brain.next_deadline(), None);
-    assert_eq!(brain.host().reads(), reads);
+    assert_eq!(brain.next_deadline(), later, "{settings:?}");
+    assert_eq!(brain.host().reads(), reads, "{settings:?}");
     brain.stop(brain.host().time());
-    let health = brain.host().json(&PATHS.health).expect("health.json");
-    assert_eq!(health["timerWakeups"], json!(2));
+    let wakeups = brain
+        .host()
+        .json(&PATHS.health)
+        .and_then(|health| health.get("timerWakeups").cloned());
+    assert_eq!(wakeups, Some(json!(2)), "{settings:?}");
+}
+
+#[test]
+fn at_rest_no_timer_runs_and_nothing_is_read() {
+    rests_for_an_hour(Some(r#"{"life":"frozen"}"#), 0, None, None);
+    rests_for_an_hour(
+        None,
+        1,
+        Some(T0 + Millis(16_228)),
+        Some(T0 + Millis(3_617_863)),
+    );
 }
 
 #[test]

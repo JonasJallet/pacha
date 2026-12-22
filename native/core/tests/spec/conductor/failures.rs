@@ -12,16 +12,6 @@ const C: &str = "cccccccc-0000-4000-8000-000000000003";
 
 type Trigger = fn(&mut Brain<Memory>);
 
-fn errors_logged(brain: &Brain<Memory>) -> Vec<&str> {
-    brain
-        .host()
-        .logs()
-        .iter()
-        .filter(|(level, line)| *level == Level::Warn && line.starts_with("[pacha] error"))
-        .map(|(_, line)| line.as_str())
-        .collect()
-}
-
 fn warnings(brain: &Brain<Memory>) -> Vec<&str> {
     brain
         .host()
@@ -146,10 +136,10 @@ fn check_start_failure(operation: Operation, name: &str, path: &str, viewed: boo
     let seen = outputs(&mut brain);
     let message = format!("simulated failure: {name} {path}");
     assert_eq!(
-        brain.host().failures(),
-        [format!("[pacha] cannot start: {message}")]
+        brain.host().logs(),
+        [(Level::Error, format!("[pacha] cannot start: {message}"))],
+        "{message}"
     );
-    assert_eq!(warnings(&brain), Vec::<&str>::new(), "{message}");
     let (alive, errors, last_error) = running(&brain);
     assert!(!alive, "{message}");
     assert_eq!(errors, 0, "{message}");
@@ -306,8 +296,9 @@ fn each_failure_while_running_is_counted_once() {
         assert_eq!(last_error.as_deref(), Some(message.as_str()));
         assert!(alive, "{message}");
         assert_eq!(
-            errors_logged(&brain),
-            [format!("[pacha] error 1: {message}")]
+            warnings(&brain),
+            [format!("[pacha] error 1: {message}")],
+            "{message}"
         );
         assert_eq!(brain.host().failures(), Vec::<&str>::new(), "{message}");
         brain.stop(brain.host().time());

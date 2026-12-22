@@ -1,36 +1,13 @@
 use super::{
-    A, PATHS, advance, boot, boot_first, deliver, hook, kinds, last_board, logged, outputs,
-    running, views,
+    A, PATHS, advance, boot, boot_first, count, deliver, hook, kinds, last_board, logged, outputs,
+    probe_counts, running, views,
 };
-use pacha_core::brain::{Brain, Output, Probe};
+use pacha_core::brain::{Brain, Output};
 use pacha_core::engine::Mood;
 use pacha_core::host::{ChangeKind, Level};
 use pacha_core::js;
 use pacha_core::memory::{Memory, Operation, T0};
 use serde_json::json;
-
-fn stops(outputs: &[Output]) -> usize {
-    outputs
-        .iter()
-        .filter(|output| matches!(output, Output::Stopped))
-        .count()
-}
-
-#[expect(
-    clippy::panic,
-    reason = "a cat gone before the test reads it is a broken test"
-)]
-fn probe_counts(brain: &Brain<Memory>) -> (bool, usize, usize) {
-    match brain.probe() {
-        Probe::Running {
-            safe,
-            alarms,
-            watches,
-            ..
-        } => (safe, alarms, watches),
-        Probe::Gone => panic!("the cat is gone"),
-    }
-}
 
 fn drop_prompts(brain: &mut Brain<Memory>, numbers: std::ops::RangeInclusive<u32>) {
     let prompt = hook(A, "UserPromptSubmit", json!({"prompt": "x"}));
@@ -57,7 +34,7 @@ fn the_stop_file_prevents_any_start() {
     assert!(!alive);
     assert!(!brain.host().has(&PATHS.events), "nothing is created");
     assert_eq!(brain.host().watched(), Vec::<&str>::new());
-    assert_eq!(stops(&seen), 1);
+    assert_eq!(count(&seen, &Output::Stopped), 1);
     assert!(logged(&brain, Level::Info, "stopped: the file"));
 }
 
@@ -78,7 +55,7 @@ fn the_stop_file_dropped_while_running_stops_the_cat() {
     let (_, alarms, _) = probe_counts(&brain);
     assert_eq!(alarms, 0, "no timer left");
     assert_eq!(brain.next_deadline(), None);
-    assert_eq!(stops(&seen), 1);
+    assert_eq!(count(&seen, &Output::Stopped), 1);
     assert!(
         brain.host().json(&PATHS.health).is_some(),
         "last state written"
@@ -170,7 +147,7 @@ fn five_errors_make_the_cat_sick_twenty_five_stop_it() {
     assert!(!alive);
     assert!(seen.contains(&Output::Destroy));
     assert!(logged(&brain, Level::Warn, "too many errors"));
-    assert_eq!(stops(&seen), 1);
+    assert_eq!(count(&seen, &Output::Stopped), 1);
 }
 
 #[test]
@@ -277,7 +254,7 @@ fn a_stop_right_after_the_start_is_not_an_error() {
     let seen = outputs(&mut brain);
     assert!(!logged(&brain, Level::Warn, "[pacha] error"));
     assert_eq!(brain.host().failures().len(), 0);
-    assert_eq!(stops(&seen), 1);
+    assert_eq!(count(&seen, &Output::Stopped), 1);
 }
 
 #[test]

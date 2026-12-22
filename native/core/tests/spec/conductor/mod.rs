@@ -210,3 +210,19 @@ pub(crate) fn process(state: ProcState) -> ProcStat {
         ppid: None,
     }
 }
+
+#[expect(
+    clippy::panic,
+    reason = "a cat gone before the test reads it is a broken test"
+)]
+pub(crate) fn probe_counts(brain: &Brain<Memory>) -> (bool, usize, usize) {
+    match brain.probe() {
+        Probe::Running {
+            safe,
+            alarms,
+            watches,
+            ..
+        } => (safe, alarms, watches),
+        Probe::Gone => panic!("the cat is gone"),
+    }
+}
