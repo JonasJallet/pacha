@@ -177,7 +177,7 @@ impl Stage {
             self.ask_for_the_keyboard(ctx);
         }
         self.fit_the_panel(ctx, &outcome, veil, stage_now);
-        self.keep_the_card(ctx, &outcome, menu);
+        self.keep_the_card(ctx, &outcome, menu, fresh);
         self.send(std::mem::take(&mut outcome.actions));
         if self.trace {
             self.note_the_controls(&outcome);
@@ -355,9 +355,13 @@ impl Stage {
         self.panel_veil = veil;
     }
 
-    fn keep_the_card(&mut self, ctx: &egui::Context, outcome: &Outcome, menu: bool) {
+    fn keep_the_card(&mut self, ctx: &egui::Context, outcome: &Outcome, menu: bool, fresh: bool) {
         let egui_now = ctx.input(|input| input.time);
         if let Some(bubble) = self.bubble.as_mut() {
+            if menu || fresh {
+                bubble.armed_since = None;
+                bubble.pressed_at = None;
+            }
             if let Some(open) = outcome.bubble_open {
                 bubble.open = open;
             }
@@ -371,7 +375,7 @@ impl Stage {
             if bubble.armed_since.is_none() && !outcome.hidden && !menu {
                 bubble.armed_since = Some(egui_now);
             }
-            if bubble.decision.is_some() && !armed(bubble.armed_since, egui_now) {
+            if !menu && bubble.decision.is_some() && !armed(bubble.armed_since, egui_now) {
                 let left = bubble
                     .armed_since
                     .map_or(ARM_SECONDS, |since| ARM_SECONDS - (egui_now - since));

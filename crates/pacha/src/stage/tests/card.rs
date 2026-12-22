@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use pacha_core::brain::Output;
@@ -7,7 +7,7 @@ use pacha_core::engine;
 use super::live::{Live, after_its_time};
 use super::panel::{after_a_click, does, open, shown};
 use super::samples::{bubble, card, later_choice, masked_card, message, question};
-use super::wheel_at;
+use super::{press, wheel_at};
 
 pub(super) const ALLOW: &str = r#"{"type":"decide","requestId":"r1","value":"allow"}"#;
 const DENY: &str = r#"{"type":"decide","requestId":"r1","value":"deny"}"#;
@@ -158,6 +158,102 @@ fn a_masked_card_waits_again_once_it_is_shown() {
     let told = after_a_click(&mut live, "Masquer");
     assert_eq!(told, does(&[], "bubble"), "« Masquer »");
     assert!(!live.stage.bubble.as_ref().unwrap().revealed, "« Masquer »");
+}
+
+fn covered_by_the_board(live: &mut Live) {
+    open(live, "board");
+    live.later(0.1);
+    let half_a_second = Duration::from_millis(500);
+    assert!(
+        live.next > half_a_second,
+        "a card under the board asks for no frame, not one in {:?}",
+        live.next
+    );
+    live.frame(3.0, Vec::new(), vec![egui::Event::PointerGone]);
+    live.notes();
+    live.stage.panel_deadline = Some(Instant::now());
+    live.later(0.1);
+    let told = live.told(&["panel: closed"]);
+    assert_eq!(told, ["panel: closed by itself"]);
+}
+
+fn hidden_by_a_carry(live: &mut Live) {
+    let cat = live.on_cat();
+    live.later(0.1);
+    live.frame(
+        3.0,
+        press(egui::PointerButton::Primary, cat, true),
+        Vec::new(),
+    );
+    live.later(0.35);
+    assert!(live.stage.game.is_some(), "the cat is taken");
+    live.later(0.1);
+    let away = egui::pos2(900.0, 700.0);
+    let release = press(egui::PointerButton::Primary, away, false);
+    live.frame(4.0, release, Vec::new());
+    live.notes();
+}
+
+fn hidden_by_a_laser_game(live: &mut Live) {
+    live.play((700.0, 0.0));
+    live.later(0.1);
+    live.later(0.1);
+    live.notes();
+    live.rest();
+}
+
+fn waits_again_after(leaves: fn(&mut Live)) {
+    let colors = question(&["Rouge", "Bleu"]);
+    let red = r#"{"type":"answer","requestId":"r1","label":"Rouge"}"#;
+    for (shown_card, label, line) in [
+        (card(1), "Vu", SEEN),
+        (card(1), "Valider", ALLOW),
+        (card(1), "Refuser", DENY),
+        (colors, "Rouge", red),
+    ] {
+        let mut live = armed(shown_card);
+        let beside_the_buttons = egui::pos2(150.0, 30.0);
+        live.press_panel(beside_the_buttons, true);
+        live.press_panel(beside_the_buttons, false);
+        leaves(&mut live);
+        let back = (0..80).any(|_| {
+            live.later(0.05);
+            !live.told(&["panel: shown at "]).is_empty()
+        });
+        assert!(back, "« {label} », the card does not come back");
+        let bubble = live.stage.bubble.as_ref().unwrap();
+        assert_eq!(bubble.pressed_at, None, "« {label} », an old press");
+        let told = after_a_click(&mut live, label);
+        assert_eq!(told, does(&[], "bubble"), "« {label} » just back");
+        live.later(0.5);
+        let told = after_a_click(&mut live, label);
+        assert_eq!(told, does(&[line], "bubble"), "« {label} » later");
+    }
+}
+
+#[test]
+fn a_card_back_after_the_board_waits_again() {
+    waits_again_after(covered_by_the_board);
+}
+
+#[test]
+fn a_card_back_after_a_carry_waits_again() {
+    waits_again_after(hidden_by_a_carry);
+}
+
+#[test]
+fn a_card_back_after_a_laser_game_waits_again() {
+    waits_again_after(hidden_by_a_laser_game);
+}
+
+#[test]
+fn a_card_that_grows_does_not_wait_again() {
+    let mut live = armed(card(5));
+    let told = after_a_click(&mut live, "Tout voir");
+    assert_eq!(told, does(&[], "bubble"), "« Tout voir »");
+    live.unveil();
+    let told = after_a_click(&mut live, "Valider");
+    assert_eq!(told, does(&[ALLOW], "bubble"), "« Valider » once grown");
 }
 
 #[test]
