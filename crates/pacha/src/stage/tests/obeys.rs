@@ -371,13 +371,23 @@ fn commands_act_beside_their_trace(live: &mut Live) {
     for right in [true, false] {
         live.order(CatCommand::Face { right }, 1.0);
         let turned = live.stage.game.as_ref().map(|game| game.right);
-        assert_eq!(turned, Some(right), "laser");
+        assert_eq!(
+            turned,
+            Some(right),
+            "{:?}, laser",
+            CatCommand::Face { right }
+        );
     }
     live.spin((400.0, 0.0));
     for right in [true, false] {
         live.order(CatCommand::Face { right }, 1.0);
         let turned = live.stage.yarn.as_ref().map(|yarn| yarn.right);
-        assert_eq!(turned, Some(right), "yarn");
+        assert_eq!(
+            turned,
+            Some(right),
+            "{:?}, yarn",
+            CatCommand::Face { right }
+        );
     }
 
     live.stage.player = Player::new(live.stage.model.clone());
@@ -385,7 +395,12 @@ fn commands_act_beside_their_trace(live: &mut Live) {
     for safe in [true, false] {
         live.stage.safe = safe;
         live.order(CatCommand::Play { name }, 1.0);
-        assert_eq!(live.stage.player.is_playing("run"), !safe);
+        assert_eq!(
+            live.stage.player.is_playing("run"),
+            !safe,
+            "{:?}, safe mode {safe}",
+            CatCommand::Play { name }
+        );
     }
     live.order(CatCommand::Stop { name }, 1.0);
     assert!(!live.stage.player.is_playing("run"));
@@ -394,9 +409,19 @@ fn commands_act_beside_their_trace(live: &mut Live) {
     {
         let mut live = Live::new();
         live.order(CatCommand::Sound { name: Sound::Purr }, 1.0);
-        assert_eq!(live.stage.voice.status(), (0, true, true));
+        assert_eq!(
+            live.stage.voice.status(),
+            (0, true, true),
+            "{:?}",
+            CatCommand::Sound { name: Sound::Purr }
+        );
         live.order(CatCommand::Hush, 1.0);
-        assert_eq!(live.stage.voice.status(), (0, true, false));
+        assert_eq!(
+            live.stage.voice.status(),
+            (0, true, false),
+            "{:?}",
+            CatCommand::Hush
+        );
         live.order(CatCommand::Sound { name: Sound::Mrrp }, 1.0);
         assert_eq!(live.stage.voice.heard(), ["purr", "mrrp"]);
     }
