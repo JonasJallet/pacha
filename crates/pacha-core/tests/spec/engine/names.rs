@@ -111,8 +111,12 @@ fn a_nickname_given_in_pacha_comes_before_every_other_name() {
     engine.set_nickname(&A.into(), Nickname::read("Boutique en ligne"));
     assert_eq!(session(&engine, A, T0).unwrap().name, "Boutique en ligne");
     assert_eq!(
-        session(&engine, A, T0).unwrap().nickname,
-        Nickname::read("Boutique en ligne")
+        session(&engine, A, T0)
+            .unwrap()
+            .nickname
+            .as_ref()
+            .map(Nickname::as_str),
+        Some("Boutique en ligne")
     );
 }
 

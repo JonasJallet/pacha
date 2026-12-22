@@ -18,7 +18,7 @@ pub(super) fn ask(session_id: &str, request_id: &str, request: Request, tool: &s
     HookEvent {
         tool: Some(tool.to_owned()),
         tool_detail: "git push".to_owned(),
-        request_id: Some(request_id).filter(|id| !id.is_empty()).map(Into::into),
+        request_id: Some(request_id.into()),
         request: Some(request),
         ..hook(session_id, "PermissionRequest")
     }

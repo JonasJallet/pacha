@@ -306,3 +306,31 @@ fn of_two_sessions_saved_with_one_process_the_first_one_has_it() {
     assert_eq!(engine.snapshot().sessions.len(), 1);
     assert_eq!(engine.snapshot().sessions[0].id, B);
 }
+
+#[test]
+fn a_session_saved_with_an_empty_id_is_never_announced() {
+    let waiting = json!({"version": 1,
+        "sessions": [{"id": "", "state": "permission"}],
+        "notices": [{"sessionId": "", "kind": "permission", "dueAt": T0}]
+    });
+    let mut engine = restored(&waiting);
+    assert_eq!(engine.snapshot().sessions.len(), 1);
+    assert_eq!(bubbles(&advance(&mut engine, T0 + Millis(5000))), []);
+    let done = json!({"version": 1,
+        "sessions": [{"id": "", "state": "done"}, {"id": A, "state": "done"}],
+        "notices": [
+            {"sessionId": A, "kind": "done", "dueAt": T0},
+            {"sessionId": "", "kind": "done", "dueAt": T0}
+        ]
+    });
+    let mut engine = restored(&done);
+    let shown = bubbles(&advance(&mut engine, T0 + Millis(5000)));
+    assert_eq!(kinds(&shown), [BubbleKind::DoneMany]);
+    let seen: Vec<u32> = engine
+        .snapshot()
+        .sessions
+        .into_iter()
+        .map(|session| session.shown)
+        .collect();
+    assert_eq!(seen, [0, 1]);
+}

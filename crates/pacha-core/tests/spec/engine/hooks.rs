@@ -14,7 +14,7 @@ use super::{
 use pacha_core::engine::{
     BubbleClose, BubbleKind, Effect, Engine, ReplyBody, Session, SessionState,
 };
-use pacha_core::reader::{HookEvent, ProcState, RegistryEntry, Status};
+use pacha_core::reader::{Hook, HookEvent, ProcState, RegistryEntry, Status, parse_hook};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
 
@@ -285,14 +285,21 @@ fn a_permission_after_a_confirmed_question_has_yet_to_be_confirmed() {
 
 #[test]
 fn an_empty_request_id_is_no_request() {
+    let source = json!({
+        "session_id": A, "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+        "tool_input": {"command": "git push"}, "pacha_request": "",
+    });
+    let Some(Hook::Event(asked)) = parse_hook(&source.to_string()) else {
+        panic!("a permission request is read as an event");
+    };
     let mut engine = new_engine(json!({}));
-    engine.hook_event(&ask(A, "", command(), "Bash"), T0);
+    engine.hook_event(&asked, T0);
     let effects = advance(&mut engine, shown_at());
     assert_eq!(bubbles(&effects)[0].decision, None);
     assert_eq!(known(&engine, A).request, None);
     engine.hook_event(&hook(A, "SessionEnd"), shown_at());
     engine.drain_effects();
-    engine.hook_event(&ask(A, "", command(), "Bash"), shown_at());
+    engine.hook_event(&asked, shown_at());
     assert_eq!(engine.drain_effects(), Vec::<Effect>::new());
 }
 

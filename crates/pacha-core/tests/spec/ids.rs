@@ -30,6 +30,7 @@ fn only_a_plain_session_id_names_a_file() {
     assert!(!names("0123-ab"));
     assert!(!names(&"f".repeat(65)));
     assert!(!names("../x"));
+    assert!(!names("../../ab"));
     assert!(!names("0123abcg"));
     assert!(!names("0123abcé"));
 }
