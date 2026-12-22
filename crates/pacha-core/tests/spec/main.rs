@@ -4,6 +4,7 @@ mod depth;
 mod director;
 mod engine;
 mod host;
+mod ids;
 mod js;
 mod named;
 mod reader;

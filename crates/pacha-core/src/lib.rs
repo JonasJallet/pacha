@@ -5,6 +5,7 @@ pub mod conductor;
 pub mod director;
 pub mod engine;
 pub mod host;
+pub mod ids;
 pub mod js;
 pub mod memory;
 mod named;
