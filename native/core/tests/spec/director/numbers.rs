@@ -114,6 +114,24 @@ fn a_game_left_of_zero_rounds_its_halves_up() {
 }
 
 #[test]
+fn the_laser_chase_target_rounds_halves_up() {
+    let mut director = laser_director();
+    director.view(&working(), T0);
+    director.drain();
+    director.play(
+        true,
+        Some(&ground_field(-1001.5, -1500.0, 0.0)),
+        T0 + 1000.0,
+    );
+    director.drain();
+    director.pointer(Some(-700.5), Some(0.0), T0 + 2000.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "face", "right": true}, {"type": "play", "name": "run"}, {"type": "move", "x": -750, "y": 0, "seconds": 0.838}])
+    );
+}
+
+#[test]
 fn a_dot_too_high_at_an_unreadable_time_is_watched_like_javascript() {
     let mut director = laser_director();
     director.view(&working(), T0);
