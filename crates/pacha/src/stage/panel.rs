@@ -4,13 +4,13 @@ use eframe::egui;
 use pacha_core::brain::Action;
 use pacha_puppet::flags;
 use pacha_puppet::texts::{Texts, languages};
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::board::{board_holds, keep_renaming, table};
-use super::bubble::{ARM_SECONDS, armed, speech};
+use super::board::{Renaming, board_holds, keep_renaming, table};
+use super::bubble::{ARM_SECONDS, Bubble, armed, speech};
 use super::input::{button_events, quiet_keys};
 use super::settings::{PageView, mascot_pixmap, settings};
-use super::widgets::{icon_scale, panel_icons};
+use super::widgets::{PanelIcons, icon_scale, panel_icons};
 use super::window::{EARS, TOP, overlay};
 use super::{Stage, note};
 use crate::veil::{After, Veil};
@@ -49,10 +49,152 @@ pub(super) struct CardScroll {
     pub(super) room: f32,
 }
 
+struct Spot {
+    place: egui::Pos2,
+    height: f32,
+    tail_x: f32,
+}
+
+impl Spot {
+    fn holds(&self, window: Option<egui::Rect>) -> bool {
+        window.is_some_and(|rect| {
+            (rect.left() - self.place.x).abs() <= 1.0
+                && (rect.top() - self.place.y).abs() <= 1.0
+                && (rect.width() - PANEL_WIDTH).abs() <= 1.0
+                && (rect.height() - self.height).abs() <= 1.0
+        })
+    }
+}
+
+struct Shown<'a> {
+    menu: bool,
+    page: Option<PageView>,
+    state: Value,
+    bubble: Option<Bubble>,
+    moved: bool,
+    yarn_allowed: bool,
+    tail_x: f32,
+    texts: &'a Texts,
+    icons: Option<PanelIcons>,
+}
+
+impl Shown<'_> {
+    fn draw(&self, ui: &mut egui::Ui, renaming: &mut Option<Renaming>) -> Outcome {
+        let icons = self.icons.as_ref();
+        if let (Some(page), Some(icons)) = (&self.page, icons) {
+            settings(ui, page, self.tail_x, self.texts, icons)
+        } else if let (true, Some(icons)) = (self.menu, icons) {
+            table(
+                ui,
+                &self.state,
+                self.tail_x,
+                self.moved,
+                self.yarn_allowed,
+                self.texts,
+                icons,
+                renaming,
+            )
+        } else if let (Some(bubble), Some(icons)) = (&self.bubble, icons) {
+            speech(ui, bubble, self.tail_x, self.texts, icons)
+        } else {
+            Outcome::default()
+        }
+    }
+}
+
+fn note_the_pointer(ui: &egui::Ui, stage_now: f64) {
+    let (hover, pressed, released) = ui.input(|input| {
+        (
+            input.pointer.hover_pos(),
+            input.pointer.any_pressed(),
+            input.pointer.any_released(),
+        )
+    });
+    if pressed || released {
+        note(&format!(
+            "panel: pointer {hover:?}, press {pressed}, release {released}, size {:?}",
+            ui.max_rect().size()
+        ));
+    }
+    for line in button_events(ui.ctx()) {
+        note(&format!("panel at {stage_now:.3} s: {line}"));
+    }
+}
+
 impl Stage {
-    #[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
     pub(super) fn panel(&mut self, ctx: &egui::Context) {
         let Some(anchor) = self.anchor else { return };
+        let spot = self.panel_spot(anchor);
+        let builder = overlay("Pacha")
+            .with_inner_size([PANEL_WIDTH, spot.height])
+            .with_position(spot.place);
+        let fresh = self.panel_comes_back(ctx);
+        let stage_now = self.time();
+        self.veil_a_new_panel(fresh, spot.height, stage_now);
+        let mut veil = self.panel_veil.take();
+        let menu = self.menu;
+        self.load_icons(ctx);
+        if menu && self.page {
+            self.load_flags(ctx);
+            self.load_mascot(ctx);
+        }
+        let shown = Shown {
+            menu,
+            page: (menu && self.page).then(|| self.page_view()),
+            state: self.state.clone(),
+            bubble: self.bubble.clone(),
+            moved: self.home.is_some(),
+            yarn_allowed: self.bubble.is_none(),
+            tail_x: spot.tail_x,
+            texts: &self.texts,
+            icons: self.panel_icons.as_ref().map(|(_, _, icons)| *icons),
+        };
+        let mut renaming = self.renaming.take();
+        keep_renaming(&mut renaming, menu, self.page);
+        let trace = self.trace;
+        let mut outcome = ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("pacha-panel"),
+            builder,
+            |ui, _class| {
+                let in_place = spot.holds(ui.input(|input| input.viewport().inner_rect));
+                let hidden = veil
+                    .as_mut()
+                    .is_some_and(|veil| veil.after(in_place, stage_now) == After::Hidden);
+                if hidden {
+                    ui.set_invisible();
+                }
+                quiet_keys(ui.ctx(), renaming.is_some());
+                if trace {
+                    note_the_pointer(ui, stage_now);
+                }
+                let mut outcome = shown.draw(ui, &mut renaming);
+                outcome.hovered = ui.input(|input| input.pointer.hover_pos().is_some());
+                outcome.hidden = hidden;
+                outcome
+            },
+        );
+        self.renaming = renaming;
+        if outcome.focus {
+            self.ask_for_the_keyboard(ctx);
+        }
+        self.fit_the_panel(ctx, &outcome, veil, stage_now);
+        self.keep_the_card(ctx, &outcome, menu);
+        self.send(std::mem::take(&mut outcome.actions));
+        if self.trace {
+            self.note_the_controls(&outcome);
+        }
+        self.follow_the_clicks(&outcome);
+        self.close_in_time(ctx, outcome.hovered);
+        self.tell_the_hover(outcome.hovered);
+        if !self.menu {
+            self.page = false;
+        }
+        if outcome.quit {
+            self.quit = true;
+        }
+    }
+
+    fn panel_spot(&self, anchor: egui::Rect) -> Spot {
         let scale = self.look.scale(&self.model);
         let tip = egui::pos2(
             anchor.left() + 185.0 * scale,
@@ -60,13 +202,21 @@ impl Stage {
         );
         let left = (anchor.right() - PANEL_WIDTH).min(tip.x - 60.0).max(0.0);
         let height = self.panel_height;
-        let place = egui::pos2(left, tip.y - height);
-        let builder = overlay("Pacha")
-            .with_inner_size([PANEL_WIDTH, height])
-            .with_position(place);
+        Spot {
+            place: egui::pos2(left, tip.y - height),
+            height,
+            tail_x: tip.x - left,
+        }
+    }
+
+    fn panel_comes_back(&mut self, ctx: &egui::Context) -> bool {
         let frame_nr = ctx.cumulative_frame_nr();
         let fresh = self.panel_seen.is_none_or(|seen| seen + 1 < frame_nr);
         self.panel_seen = Some(frame_nr);
+        fresh
+    }
+
+    fn veil_a_new_panel(&mut self, fresh: bool, height: f32, stage_now: f64) {
         let kind = (
             self.menu,
             self.menu && self.page,
@@ -76,23 +226,17 @@ impl Stage {
                 self.bubble.as_ref().map(|bubble| bubble.id)
             },
         );
-        let now = self.time();
         if fresh || self.panel_kind != Some(kind) {
-            self.panel_veil = Some(Veil::new((PANEL_WIDTH, height), now));
+            self.panel_veil = Some(Veil::new((PANEL_WIDTH, height), stage_now));
         }
         self.panel_kind = Some(kind);
         #[cfg(all(unix, not(target_os = "macos")))]
         if fresh {
             self.clear_tries = 3;
         }
-        let mut veil = self.panel_veil.take();
-        let (bubble, state, menu, moved) = (
-            self.bubble.clone(),
-            self.state.clone(),
-            self.menu,
-            self.home.is_some(),
-        );
-        let yarn_allowed = self.bubble.is_none();
+    }
+
+    fn load_icons(&mut self, ctx: &egui::Context) {
         let icon_scale = icon_scale(ctx.pixels_per_point());
         if self
             .panel_icons
@@ -102,8 +246,10 @@ impl Stage {
             self.panel_icons =
                 panel_icons(ctx, icon_scale).map(|(handles, icons)| (icon_scale, handles, icons));
         }
-        let icons = self.panel_icons.as_ref().map(|(_, _, icons)| *icons);
-        if menu && self.page && self.flag_textures.is_empty() {
+    }
+
+    fn load_flags(&mut self, ctx: &egui::Context) {
+        if self.flag_textures.is_empty() {
             for (code, name) in languages() {
                 if let Some(pixmap) = flags::flag(code, 40) {
                     let image = egui::ColorImage::from_rgba_premultiplied([40, 40], pixmap.data());
@@ -119,13 +265,14 @@ impl Stage {
                 }
             }
         }
+    }
+
+    fn load_mascot(&mut self, ctx: &egui::Context) {
         let ppp = ctx.pixels_per_point();
-        if menu
-            && self.page
-            && self
-                .mascot
-                .as_ref()
-                .is_none_or(|(known, _)| (*known - ppp).abs() > 0.01)
+        if self
+            .mascot
+            .as_ref()
+            .is_none_or(|(known, _)| (*known - ppp).abs() > 0.01)
         {
             let height = (12.0 * ppp).round().max(5.0) as u32;
             self.mascot = mascot_pixmap(height).map(|pixmap| {
@@ -139,7 +286,10 @@ impl Stage {
                 )
             });
         }
-        let page = (menu && self.page).then(|| PageView {
+    }
+
+    fn page_view(&self) -> PageView {
+        PageView {
             coats: self
                 .coats
                 .names()
@@ -168,56 +318,28 @@ impl Stage {
                 .mascot
                 .as_ref()
                 .map(|(ppp, texture)| (texture.id(), texture.size_vec2() / *ppp)),
-        });
-        let tail_x = tip.x - left;
-        let mut renaming = self.renaming.take();
-        keep_renaming(&mut renaming, menu, self.page);
-        let trace = self.trace;
-        let texts = &self.texts;
-        let clock = now;
-        let outcome = ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("pacha-panel"), builder, |ui, _class| {
-            let in_place = ui.input(|input| input.viewport().inner_rect).is_some_and(|rect| {
-                (rect.left() - place.x).abs() <= 1.0 && (rect.top() - place.y).abs() <= 1.0 && (rect.width() - PANEL_WIDTH).abs() <= 1.0 && (rect.height() - height).abs() <= 1.0
-            });
-            let hidden = veil.as_mut().is_some_and(|veil| veil.after(in_place, clock) == After::Hidden);
-            if hidden {
-                ui.set_invisible();
-            }
-            quiet_keys(ui.ctx(), renaming.is_some());
-            if trace {
-                let (hover, pressed, released) = ui.input(|input| (input.pointer.hover_pos(), input.pointer.any_pressed(), input.pointer.any_released()));
-                if pressed || released {
-                    note(&format!("panel: pointer {hover:?}, press {pressed}, release {released}, size {:?}", ui.max_rect().size()));
-                }
-                for line in button_events(ui.ctx()) {
-                    note(&format!("panel at {clock:.3} s: {line}"));
-                }
-            }
-            let mut outcome = if let (Some(page), Some(icons)) = (&page, icons.as_ref()) {
-                settings(ui, page, tail_x, texts, icons)
-            } else if let (true, Some(icons)) = (menu, icons.as_ref()) {
-                table(ui, &state, tail_x, moved, yarn_allowed, texts, icons, &mut renaming)
-            } else if let (Some(bubble), Some(icons)) = (&bubble, icons.as_ref()) {
-                speech(ui, bubble, tail_x, texts, icons)
-            } else {
-                Outcome::default()
-            };
-            outcome.hovered = ui.input(|input| input.pointer.hover_pos().is_some());
-            outcome.hidden = hidden;
-            outcome
-        });
-        self.renaming = renaming;
-        if outcome.focus {
-            ctx.send_viewport_cmd_to(
-                egui::ViewportId::from_hash_of("pacha-panel"),
-                egui::ViewportCommand::Focus,
-            );
-            if trace {
-                note("panel: asks for the keyboard");
-            }
         }
-        if !outcome.hidden && veil.take().is_some() && trace {
-            note(&format!("panel: shown at {now:.3} s"));
+    }
+
+    fn ask_for_the_keyboard(&self, ctx: &egui::Context) {
+        ctx.send_viewport_cmd_to(
+            egui::ViewportId::from_hash_of("pacha-panel"),
+            egui::ViewportCommand::Focus,
+        );
+        if self.trace {
+            note("panel: asks for the keyboard");
+        }
+    }
+
+    fn fit_the_panel(
+        &mut self,
+        ctx: &egui::Context,
+        outcome: &Outcome,
+        mut veil: Option<Veil>,
+        stage_now: f64,
+    ) {
+        if !outcome.hidden && veil.take().is_some() && self.trace {
+            note(&format!("panel: shown at {stage_now:.3} s"));
         }
         if (outcome.height - self.panel_height).abs() > 0.5 && outcome.height > 0.0 {
             self.panel_height = outcome.height;
@@ -225,36 +347,42 @@ impl Stage {
                 Some(veil) => {
                     veil.retarget((PANEL_WIDTH, outcome.height));
                 }
-                None => veil = Some(Veil::new((PANEL_WIDTH, outcome.height), now)),
+                None => veil = Some(Veil::new((PANEL_WIDTH, outcome.height), stage_now)),
             }
         }
         if veil.is_some() {
             ctx.request_repaint();
         }
         self.panel_veil = veil;
-        let clock = ctx.input(|input| input.time);
+    }
+
+    fn keep_the_card(&mut self, ctx: &egui::Context, outcome: &Outcome, menu: bool) {
+        let egui_now = ctx.input(|input| input.time);
         if let Some(bubble) = self.bubble.as_mut() {
             if let Some(open) = outcome.bubble_open {
                 bubble.open = open;
             }
             if let Some(revealed) = outcome.bubble_revealed {
                 bubble.revealed = revealed;
-                bubble.armed_since = Some(clock);
+                bubble.armed_since = Some(egui_now);
             }
             if let Some(pressed) = outcome.bubble_pressed {
                 bubble.pressed_at = Some(pressed);
             }
             if bubble.armed_since.is_none() && !outcome.hidden && !menu {
-                bubble.armed_since = Some(clock);
+                bubble.armed_since = Some(egui_now);
             }
-            if bubble.decision.is_some() && !armed(bubble.armed_since, clock) {
+            if bubble.decision.is_some() && !armed(bubble.armed_since, egui_now) {
                 let left = bubble
                     .armed_since
-                    .map_or(ARM_SECONDS, |since| ARM_SECONDS - (clock - since));
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.02)));
+                    .map_or(ARM_SECONDS, |since| ARM_SECONDS - (egui_now - since));
+                ctx.request_repaint_after(Duration::from_secs_f64(left.max(0.02)));
             }
         }
-        for action in outcome.actions {
+    }
+
+    fn send(&mut self, actions: Vec<Action>) {
+        for action in actions {
             if self.trace {
                 note(&format!("gesture: {}", json!(action)));
             }
@@ -263,44 +391,48 @@ impl Stage {
             }
             self.cat.action(action);
         }
-        if self.trace {
-            let controls: Vec<(String, [i32; 4])> = outcome
-                .controls
-                .iter()
-                .map(|(label, rect)| {
-                    (
-                        label.clone(),
-                        [rect.left(), rect.top(), rect.width(), rect.height()]
-                            .map(|value| value.round() as i32),
-                    )
-                })
-                .collect();
-            if controls != self.noted {
-                for (label, [x, y, width, height]) in &controls {
-                    note(&format!("control \"{label}\" {x} {y} {width} {height}"));
-                }
-                self.noted = controls;
+    }
+
+    fn note_the_controls(&mut self, outcome: &Outcome) {
+        let controls: Vec<(String, [i32; 4])> = outcome
+            .controls
+            .iter()
+            .map(|(label, rect)| {
+                (
+                    label.clone(),
+                    [rect.left(), rect.top(), rect.width(), rect.height()]
+                        .map(|value| value.round() as i32),
+                )
+            })
+            .collect();
+        if controls != self.noted {
+            for (label, [x, y, width, height]) in &controls {
+                note(&format!("control \"{label}\" {x} {y} {width} {height}"));
             }
-            let scroll = outcome.card_scroll.map(|scroll| {
-                [
-                    scroll.area.left(),
-                    scroll.area.top(),
-                    scroll.area.width(),
-                    scroll.area.height(),
-                    scroll.offset,
-                    scroll.room,
-                ]
-                .map(|value| value.round() as i32)
-            });
-            if scroll != self.scroll_noted {
-                if let Some([x, y, width, height, offset, room]) = scroll {
-                    note(&format!(
-                        "card {x} {y} {width} {height} scrolled {offset} of {room}"
-                    ));
-                }
-                self.scroll_noted = scroll;
-            }
+            self.noted = controls;
         }
+        let scroll = outcome.card_scroll.map(|scroll| {
+            [
+                scroll.area.left(),
+                scroll.area.top(),
+                scroll.area.width(),
+                scroll.area.height(),
+                scroll.offset,
+                scroll.room,
+            ]
+            .map(|value| value.round() as i32)
+        });
+        if scroll != self.scroll_noted {
+            if let Some([x, y, width, height, offset, room]) = scroll {
+                note(&format!(
+                    "card {x} {y} {width} {height} scrolled {offset} of {room}"
+                ));
+            }
+            self.scroll_noted = scroll;
+        }
+    }
+
+    fn follow_the_clicks(&mut self, outcome: &Outcome) {
         if outcome.settings {
             self.page = true;
             self.startup_note = None;
@@ -331,8 +463,11 @@ impl Stage {
         if outcome.close_menu {
             self.menu = false;
         }
+    }
+
+    fn close_in_time(&mut self, ctx: &egui::Context, hovered: bool) {
         if self.menu {
-            if board_holds(outcome.hovered, self.renaming.as_ref()) {
+            if board_holds(hovered, self.renaming.as_ref()) {
                 self.panel_deadline = None;
             } else if self.panel_deadline.is_none() {
                 self.panel_deadline = self
@@ -356,17 +491,12 @@ impl Stage {
         if !self.menu {
             self.panel_deadline = None;
         }
-        if !self.menu && self.bubble.is_some() && outcome.hovered != self.bubble_hover {
-            self.bubble_hover = outcome.hovered;
-            self.cat.action(Action::BubbleHover {
-                on: outcome.hovered,
-            });
-        }
-        if !self.menu {
-            self.page = false;
-        }
-        if outcome.quit {
-            self.quit = true;
+    }
+
+    fn tell_the_hover(&mut self, hovered: bool) {
+        if !self.menu && self.bubble.is_some() && hovered != self.bubble_hover {
+            self.bubble_hover = hovered;
+            self.cat.action(Action::BubbleHover { on: hovered });
         }
     }
 
