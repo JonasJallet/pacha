@@ -223,8 +223,8 @@ pub(crate) fn home_area<'a>(
 #[cfg(test)]
 mod tests {
     use super::{
-        Area, Floor, Home, Terrain, floor_at, floors, game_field_of, home_after, home_area,
-        lowest_bottom, terrain,
+        Area, FieldFloor, Floor, Home, Terrain, floor_at, floors, game_field_of, home_after,
+        home_area, lowest_bottom, terrain,
     };
     use serde_json::json;
 
@@ -462,8 +462,20 @@ mod tests {
                 floor(800.0, 1600.0, 100.0, 500.0),
             ],
         };
+        let sent = |left, right, ground, top| FieldFloor {
+            left,
+            right,
+            ground,
+            top,
+        };
         let field = game_field_of(&terrain, 412.3, (76.1, 1480.7), 0.38, 120.0);
-        assert_eq!((field.floors[0].top, field.floors[1].top), (180.0, 380.0));
+        assert_eq!(
+            field.floors,
+            [
+                sent(0.0, 800.0, 0.0, 180.0),
+                sent(800.0, 1600.0, 100.0, 380.0)
+            ]
+        );
         assert_eq!(
             (field.top, field.left, field.right),
             (Some(380.0), Some(0.0), Some(1600.0))
@@ -471,5 +483,15 @@ mod tests {
         let widened = [412.3_f32, 76.1, 1480.7, 0.38].map(f64::from);
         assert_eq!([field.x, field.min, field.max, field.scale], widened);
         assert_eq!(field.yarn_points, None);
+        let lifted = game_field_of(&terrain, 412.3, (76.1, 1480.7), 0.38, 450.0);
+        assert_eq!(
+            lifted.floors,
+            [
+                sent(0.0, 800.0, 0.0, 0.0),
+                sent(800.0, 1600.0, 100.0, 100.0)
+            ],
+            "a top never sinks below its ground"
+        );
+        assert_eq!(lifted.top, Some(100.0));
     }
 }
