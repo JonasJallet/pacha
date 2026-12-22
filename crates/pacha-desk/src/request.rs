@@ -12,7 +12,21 @@ pub const REQUESTS: &str = "requests";
 const WAIT: Duration = Duration::from_secs(590);
 const POLL: Duration = Duration::from_millis(100);
 const CHECK: Duration = Duration::from_secs(1);
-const MAX_TEXT: usize = 12_000;
+pub const MAX_CHARS: usize = 250_000;
+const WHOLE: usize = usize::MAX;
+const STEPS: [(usize, usize, bool); 6] = [
+    (12_000, WHOLE, true),
+    (12_000, WHOLE, false),
+    (6_000, WHOLE, false),
+    (3_000, 1_000, false),
+    (500, 100, false),
+    (50, 20, false),
+];
+const OUTLINE: [&str; 4] = ["session_id", "hook_event_name", "cwd", "tool_name"];
+const OUTLINE_TEXT: usize = 1_000;
+const OUTLINE_FLAG: usize = 50;
+const SANDBOX: &str = "dangerouslyDisableSandbox";
+const PERMISSION: &str = "PermissionRequest";
 const DENIED: &str = "Denied from the Pacha bubble.";
 
 pub fn new_id() -> RequestId {
@@ -36,38 +50,108 @@ pub fn read_payload(text: &str) -> Option<Value> {
 }
 
 pub fn tag_payload(payload: &str, id: &RequestId) -> Option<String> {
-    let mut data = read_payload(payload)?;
-    let object = data.as_object_mut()?;
-    let clipped = object.get_mut("tool_input").is_some_and(clip_texts);
-    object.shift_insert(0, "pacha_request".into(), Value::from(id.as_str()));
-    if clipped {
-        object.shift_insert(1, "pacha_clipped".into(), Value::from(true));
+    let data = read_payload(payload)?;
+    let given = data.as_object()?;
+    STEPS
+        .into_iter()
+        .find_map(|(text, items, suggestions)| {
+            let mut fields = given.clone();
+            if !suggestions {
+                fields.shift_remove("permission_suggestions");
+            }
+            let input = fields.get_mut("tool_input");
+            let clipped = input.is_some_and(|input| clip(input, text, items));
+            tagged(fields, id, clipped).filter(|text| text.chars().count() <= MAX_CHARS)
+        })
+        .or_else(|| tagged(outline(given), id, true))
+}
+
+pub fn without_details(payload: &str) -> Option<String> {
+    let Some(mut data) = read_payload(payload) else {
+        return (!payload.contains(PERMISSION)).then(|| payload.to_owned());
+    };
+    if data
+        .get("hook_event_name")
+        .is_none_or(|name| name != PERMISSION)
+    {
+        return Some(payload.to_owned());
     }
+    let fields = data.as_object_mut()?;
+    fields.shift_remove("tool_input");
+    fields.shift_remove("permission_suggestions");
     serde_json::to_string(&data).ok()
 }
 
-fn clip_texts(value: &mut Value) -> bool {
+fn tagged(mut fields: Map<String, Value>, id: &RequestId, clipped: bool) -> Option<String> {
+    fields.shift_insert(0, "pacha_request".into(), Value::from(id.as_str()));
+    if clipped {
+        fields.shift_insert(1, "pacha_clipped".into(), Value::from(true));
+    }
+    serde_json::to_string(&fields).ok()
+}
+
+fn clip_text(text: &mut String, most: usize) -> bool {
+    let end = text.char_indices().nth(most).map(|(end, _)| end);
+    if let Some(end) = end {
+        text.truncate(end);
+    }
+    end.is_some()
+}
+
+fn clip(value: &mut Value, text: usize, items: usize) -> bool {
     match value {
-        Value::String(text) if text.chars().count() > MAX_TEXT => {
-            *text = text.chars().take(MAX_TEXT).collect();
-            true
-        }
-        Value::Array(items) => {
-            let mut clipped = false;
-            for item in items {
-                clipped |= clip_texts(item);
+        Value::String(value) => clip_text(value, text),
+        Value::Array(list) => {
+            let mut clipped = list.len() > items;
+            list.truncate(items);
+            for item in list {
+                clipped |= clip(item, text, items);
             }
             clipped
         }
         Value::Object(fields) => {
-            let mut clipped = false;
+            let before = fields.len();
+            let mut others: usize = 0;
+            fields.retain(|key, _| {
+                key == SANDBOX || {
+                    others += 1;
+                    others <= items
+                }
+            });
+            let mut clipped = fields.len() < before;
             for value in fields.values_mut() {
-                clipped |= clip_texts(value);
+                clipped |= clip(value, text, items);
             }
             clipped
         }
         _ => false,
     }
+}
+
+fn outline(given: &Map<String, Value>) -> Map<String, Value> {
+    let mut kept: Map<String, Value> = OUTLINE
+        .into_iter()
+        .filter_map(|key| {
+            let mut text = given.get(key)?.as_str()?.to_owned();
+            clip_text(&mut text, OUTLINE_TEXT);
+            Some((key.to_owned(), Value::from(text)))
+        })
+        .collect();
+    let mut input = Map::new();
+    if let Some(flag) = given.get("tool_input").and_then(|input| input.get(SANDBOX)) {
+        let flag = match flag {
+            Value::String(text) => {
+                let mut text = text.clone();
+                clip_text(&mut text, OUTLINE_FLAG);
+                Value::from(text)
+            }
+            Value::Array(_) | Value::Object(_) => Value::from("…"),
+            other => other.clone(),
+        };
+        input.insert(SANDBOX.to_owned(), flag);
+    }
+    kept.insert("tool_input".to_owned(), Value::Object(input));
+    kept
 }
 
 fn private_folder(folder: &Path) -> Result<(), String> {
@@ -141,7 +225,15 @@ pub fn decision_output(tool_name: &str, tool_input: &Value, reply: &Value) -> Op
         "answer" if tool_name == "AskUserQuestion" => {
             let label = reply.get("label")?.as_str()?;
             let questions = tool_input.get("questions")?.clone();
-            let question = questions.get(0)?.get("question")?.as_str()?.to_string();
+            let first = questions.get(0)?;
+            let offered = first.get("options")?.as_array()?;
+            if !offered
+                .iter()
+                .any(|option| option.get("label").and_then(Value::as_str) == Some(label))
+            {
+                return None;
+            }
+            let question = first.get("question")?.as_str()?.to_string();
             let mut answers = Map::new();
             answers.insert(question, Value::from(label));
             let input = json::object([
@@ -153,7 +245,7 @@ pub fn decision_output(tool_name: &str, tool_input: &Value, reply: &Value) -> Op
         _ => return None,
     };
     let output = json::object([
-        ("hookEventName", Value::from("PermissionRequest")),
+        ("hookEventName", Value::from(PERMISSION)),
         ("decision", decision),
     ]);
     Some(json::object([("hookSpecificOutput", output)]))

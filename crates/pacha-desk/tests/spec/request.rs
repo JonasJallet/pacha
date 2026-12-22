@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use pacha_core::ids::RequestId;
 use pacha_core::js::JSON_DEPTH;
 use pacha_desk::request::{
-    REQUESTS, decision_output, new_id, read_payload, tag_payload, valid_id, wait_reply, write_reply,
+    MAX_CHARS, REQUESTS, decision_output, new_id, read_payload, tag_payload, valid_id, wait_reply,
+    without_details, write_reply,
 };
 use serde_json::{Value, json};
 
@@ -295,4 +296,165 @@ fn the_decisions_are_written_byte_for_byte() {
         ),
         r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":{"questions":[{"question":"Je crée salut.txt ?","header":"Fichier","options":[{"label":"Oui"},{"label":"Non"}],"multiSelect":false}],"answers":{"Je crée salut.txt ?":"Oui"}}}}}"#
     );
+}
+
+fn tagged(input: &Value, suggestions: &Value) -> Value {
+    let payload = json!({
+        "session_id": "s", "cwd": "/home/x", "hook_event_name": "PermissionRequest",
+        "tool_name": "mcp__x__y", "tool_input": input, "permission_suggestions": suggestions,
+    });
+    let text = tag_payload(&payload.to_string(), &"r1-2".into()).unwrap();
+    assert!(
+        text.chars().count() <= MAX_CHARS,
+        "{}",
+        text.chars().count()
+    );
+    assert!(text.starts_with("{\"pacha_request\":\"r1-2\""));
+    serde_json::from_str(&text).unwrap()
+}
+
+fn texts(count: usize, letter: &str) -> Value {
+    let long = letter.repeat(12_000);
+    (0..count)
+        .map(|index| (format!("t{index}"), json!(long)))
+        .collect()
+}
+
+#[test]
+fn a_request_too_long_keeps_its_tool_and_its_details() {
+    let length = |value: &Value| value.as_str().unwrap().chars().count();
+    for (input, kept) in [
+        (texts(20, "x"), 12_000),
+        (texts(21, "x"), 6_000),
+        (texts(11, "\""), 6_000),
+        (texts(4, "\u{1}"), 6_000),
+        (texts(41, "x"), 6_000),
+        (texts(42, "x"), 3_000),
+    ] {
+        let sent = tagged(&input, &json!([]));
+        assert_eq!(sent["tool_name"], "mcp__x__y");
+        assert_eq!(length(&sent["tool_input"]["t0"]), kept);
+        assert_eq!(sent.get("pacha_clipped").is_some(), kept < 12_000);
+    }
+    let numbers = tagged(&json!({"list": vec![1; 125_000]}), &json!([]));
+    assert_eq!(
+        numbers["tool_input"]["list"].as_array().unwrap().len(),
+        1_000
+    );
+    assert_eq!(numbers["pacha_clipped"], true);
+    let command = "x".repeat(300_000);
+    let twice = tagged(&json!({"command": command}), &json!([{"rule": command}]));
+    assert_eq!(length(&twice["tool_input"]["command"]), 12_000);
+    assert!(twice.get("permission_suggestions").is_none());
+}
+
+#[test]
+fn a_request_that_cannot_be_shortened_keeps_its_names() {
+    let sent = tagged(&json!({("k".repeat(300_000)): 1}), &json!([]));
+    assert_eq!(sent["tool_input"], json!({}));
+    assert_eq!(sent["pacha_clipped"], true);
+    for (key, value) in [
+        ("session_id", "s"),
+        ("cwd", "/home/x"),
+        ("hook_event_name", "PermissionRequest"),
+        ("tool_name", "mcp__x__y"),
+    ] {
+        assert_eq!(sent[key], value);
+    }
+}
+
+#[test]
+fn the_names_of_a_request_that_cannot_be_shortened_are_clipped() {
+    let long = "\u{1}".repeat(50_000);
+    let payload = json!({
+        "session_id": long, "cwd": long, "hook_event_name": long, "tool_name": long,
+        "tool_input": {},
+    });
+    let text = tag_payload(&payload.to_string(), &"r1-2".into()).unwrap();
+    assert!(
+        text.chars().count() <= MAX_CHARS,
+        "{}",
+        text.chars().count()
+    );
+    let sent: Value = serde_json::from_str(&text).unwrap();
+    for key in ["session_id", "cwd", "hook_event_name", "tool_name"] {
+        assert_eq!(sent[key].as_str().unwrap().chars().count(), 1_000, "{key}");
+    }
+}
+
+#[test]
+fn the_way_out_of_the_sandbox_survives_every_shortening() {
+    let sandbox = "dangerouslyDisableSandbox";
+    let mut many: Value = (0..30_000)
+        .map(|index| (format!("k{index}"), json!(1)))
+        .collect();
+    many[sandbox] = json!(true);
+    let sent = tagged(&many, &json!([]));
+    assert_eq!(sent["tool_input"].as_object().unwrap().len(), 1_001);
+    assert_eq!(sent["pacha_clipped"], true);
+    assert_eq!(sent["tool_input"][sandbox], true);
+    for (value, kept) in [
+        (json!(true), json!(true)),
+        (json!("x".repeat(300_000)), json!("x".repeat(50))),
+        (json!([1, 2]), json!("…")),
+    ] {
+        let huge = json!({("k".repeat(300_000)): 1, sandbox: value});
+        assert_eq!(
+            tagged(&huge, &json!([]))["tool_input"],
+            json!({sandbox: kept})
+        );
+    }
+}
+
+#[test]
+fn a_request_that_fits_keeps_its_suggestions() {
+    let rule = json!([{"rule": "ls"}]);
+    let sent = tagged(&json!({"command": "ls"}), &rule);
+    assert_eq!(sent["permission_suggestions"], rule);
+    assert!(sent.get("pacha_clipped").is_none());
+    let padded = |count: usize| {
+        let mut input = texts(20, "x");
+        input["pad"] = json!("x".repeat(count));
+        tagged(&input, &rule)
+    };
+    let room = MAX_CHARS - padded(0).to_string().chars().count();
+    assert_eq!(padded(room)["permission_suggestions"], rule);
+    assert!(padded(room + 1).get("permission_suggestions").is_none());
+}
+
+#[test]
+fn an_answer_that_was_not_offered_gives_no_output() {
+    let input = json!({"questions": questions()});
+    let answer = |label: &str| {
+        decision_output(
+            "AskUserQuestion",
+            &input,
+            &json!({"decision": "answer", "label": label}),
+        )
+    };
+    assert!(answer("Oui").is_some());
+    for label in ["oui", "Oui ", "Peut-être", ""] {
+        assert_eq!(answer(label), None, "{label:?}");
+    }
+}
+
+#[test]
+fn a_request_kept_for_later_has_no_details() {
+    let asked = json!({
+        "session_id": "s", "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+        "tool_input": {"command": "secret"}, "permission_suggestions": ["secret"],
+    });
+    let kept: Value = serde_json::from_str(&without_details(&asked.to_string()).unwrap()).unwrap();
+    assert_eq!(
+        kept,
+        json!({"session_id": "s", "hook_event_name": "PermissionRequest", "tool_name": "Bash"})
+    );
+    let other = r#"{"hook_event_name":"Stop",  "tool_input":1}"#;
+    assert_eq!(without_details(other).as_deref(), Some(other));
+    assert_eq!(
+        without_details(r#"{"hook_event_name":"PermissionRequest","tool_in"#),
+        None
+    );
+    let cut = r#"{"hook_event_name":"Stop","last_"#;
+    assert_eq!(without_details(cut).as_deref(), Some(cut));
 }
