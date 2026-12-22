@@ -1186,6 +1186,16 @@ struct PageView {
     mascot: Option<(egui::TextureId, egui::Vec2)>,
 }
 
+fn view_trace(method: &str, data: &Value) -> Option<String> {
+    if method == "update" {
+        return None;
+    }
+    Some(format!(
+        "view: {method} {}",
+        data.to_string().chars().take(160).collect::<String>()
+    ))
+}
+
 impl Stage {
     fn time(&self) -> f64 {
         self.epoch.elapsed().as_secs_f64()
@@ -1193,11 +1203,8 @@ impl Stage {
 
     #[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
     fn apply_view(&mut self, method: &str, data: &Value, ctx: &egui::Context) {
-        if self.trace && method != "update" {
-            note(&format!(
-                "view: {method} {}",
-                data.to_string().chars().take(160).collect::<String>()
-            ));
+        if let Some(line) = self.trace.then(|| view_trace(method, data)).flatten() {
+            note(&line);
         }
         match method {
             "create" | "applySettings" => {
@@ -5262,9 +5269,31 @@ mod tests {
         cling_support, close_index, close_label, close_step, decision, ends_the_yarn_game, fall,
         grip_after, header_widths, icon_scale, keep_renaming, leaning, mascot_pixmap, more_below,
         offer_refused, panel_icons, quiet_keys, quota_line, settings, speech, stalled,
-        startup_note, table, tail_base, tail_points, tile_tips, tilt_toward, wall_placement,
-        work_screen, yarn_look,
+        startup_note, table, tail_base, tail_points, tile_tips, tilt_toward, view_trace,
+        wall_placement, work_screen, yarn_look,
     };
+    use serde_json::Value;
+
+    #[test]
+    fn the_view_trace_is_one_line_cut_at_160_characters() {
+        assert_eq!(view_trace("update", &json!({"sessions": []})), None);
+        assert_eq!(
+            view_trace("startPlay", &Value::Null).as_deref(),
+            Some("view: startPlay null")
+        );
+        assert_eq!(
+            view_trace("hideBubble", &json!(7)).as_deref(),
+            Some("view: hideBubble 7")
+        );
+        let line = view_trace(
+            "showBubble",
+            &json!({"type": "bubble", "id": 3, "lines": ["é".repeat(200)]}),
+        )
+        .unwrap();
+        assert!(line.starts_with(r#"view: showBubble {"type":"bubble","id":3,"lines":["éé"#));
+        assert_eq!(line.chars().count(), "view: showBubble ".len() + 160);
+    }
+
     use eframe::egui;
     use pacha_lib::texts::Texts;
 
