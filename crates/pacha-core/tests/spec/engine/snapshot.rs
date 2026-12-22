@@ -207,6 +207,25 @@ fn a_snapshot_with_whole_numbers_written_as_decimals_is_restored() {
 }
 
 #[test]
+fn a_saved_process_number_is_kept_from_zero_to_two_to_the_53() {
+    let pids = [0, 9_007_199_254_740_992, 9_007_199_254_740_994_u64];
+    let saved = json!({
+        "version": 1,
+        "sessions": pids.map(|pid| json!({"id": pid.to_string(), "state": "idle", "pid": pid}))
+    });
+    let mut engine = new_engine(json!({}));
+    engine.restore(&saved, T0);
+    let restored = copy(&engine);
+    let kept: Vec<Option<u64>> = restored["sessions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|session| session["pid"].as_u64())
+        .collect();
+    assert_eq!(kept, [Some(0), Some(9_007_199_254_740_992), None]);
+}
+
+#[test]
 fn a_snapshot_with_absurd_numbers_restores_without_panicking() {
     let saved = json!({
         "version": 1,
