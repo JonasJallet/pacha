@@ -187,6 +187,7 @@ impl Engine {
         let hook_behind = self.notices.iter().any(|notice| {
             notice.due_at <= at
                 && notice.key != shown.key
+                && is_attention_key(&notice.key)
                 && notice.priority <= shown.priority
                 && notice
                     .session_id

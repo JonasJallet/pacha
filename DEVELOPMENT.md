@@ -143,18 +143,18 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 ```bash
 tests/run-all.sh                  # everything, lightest first (--no-shell to stop before the test Shell), fails without cargo
 
-tools/cargo-capped.sh test        # the whole workspace (1,304 tests): the program, then pacha-core (below);
+tools/cargo-capped.sh test        # the whole workspace (1,305 tests): the program, then pacha-core (below);
                                   #   only the program: test -p pacha -p pacha-desk -p pacha-lib.
                                   #   The program (300): `pacha` (147: window, bubble, settings, screens, floor, font, veil, voice, yarn,
                                   #   board and nicknames 138, the hook 8, the numbers 1), `pacha-desk` (89: desk 17, host 8,
                                   #   loop 9, answers and reading of requests 11, startup 10, installer and hookup 34) and
                                   #   `pacha-lib` (64: puppet, ball and icons 38, languages and flags 9, coats 6, sounds 11)
 tools/cargo-capped.sh test -p pacha-core
-                                  # the brain (1,004: 32 in the library, 972 in `tests/spec`), many of them ported from the
+                                  # the brain (1,005: 32 in the library, 973 in `tests/spec`), many of them ported from the
                                   #   JavaScript core of 0.9:
                                   #   - 96: reading what Claude Code leaves, the settings, the text shown
                                   #   - 28: the rules kept from JavaScript, the clock, the random draws
-                                  #   - 269: sessions, bubbles, requests and quota (the engine)
+                                  #   - 270: sessions, bubbles, requests and quota (the engine)
                                   #   - 22: how the ball of yarn rolls
                                   #   - 376: how the cat moves and plays (the director)
                                   #   - 163: start, rereading the disk, settings and failures (the conductor)

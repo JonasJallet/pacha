@@ -1,10 +1,10 @@
 use super::decisions::{answer, ask, decide, reply, request_ids, shown_request};
 use super::{
     A, B, T0, advance, bubbles, close, command, hidden, hook, new_engine, permission, plan,
-    question, reminders, replies, settings, shown_at, stop,
+    question, reminders, replies, settings, shown_at, status, stop, utc,
 };
 use pacha_core::engine::{Action, BubbleClose, Effect, Engine, ReplyBody, Verdict};
-use pacha_core::reader::HookEvent;
+use pacha_core::reader::{HookEvent, Status};
 use pacha_core::time::Millis;
 use serde_json::json;
 
@@ -133,6 +133,32 @@ fn the_mouse_holds_a_permission_past_its_own_reminder() {
     engine.action(&Action::BubbleHover { on: true }, shown_at() + Millis(100));
     let effects = advance(&mut engine, T0 + Millis(300_000));
     assert_eq!(effects, Vec::<Effect>::new());
+}
+
+#[test]
+fn a_notice_of_its_own_session_does_not_take_a_permission_from_the_mouse() {
+    for never in [false, true] {
+        let mut engine = new_engine(json!({}));
+        if never {
+            engine.set_environment(&close(BubbleClose::Never), T0);
+        }
+        let context = |pct| Status {
+            context_pct: Some(pct),
+            ..status(A)
+        };
+        engine.hook_event(&hook(A, "UserPromptSubmit"), T0 - Millis(60_000));
+        engine.status_info(Some(&context(40.0)), &utc, T0 - Millis(58_000));
+        let (mut engine, _) = shown_request(A, "r1", plan(), "ExitPlanMode", engine);
+        engine.action(&Action::BubbleHover { on: true }, shown_at() + Millis(1000));
+        engine.status_info(Some(&context(72.0)), &utc, shown_at() + Millis(1000));
+        let effects = advance(&mut engine, T0 + Millis(300_000));
+        assert_eq!(hidden(&effects), Vec::<u64>::new(), "never closes: {never}");
+        assert_eq!(
+            replies(&effects),
+            Vec::<Effect>::new(),
+            "never closes: {never}"
+        );
+    }
 }
 
 #[test]
