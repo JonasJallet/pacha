@@ -367,15 +367,24 @@ fn a_character_without_width_is_written_out() {
         ('\u{34e}', "a\u{34e}b"),
         ('\u{34f}', "a\\u034fb"),
         ('\u{350}', "a\u{350}b"),
-        ('\u{180d}', "a\u{180d}b"),
+        ('\u{115e}', "a\u{115e}b"),
+        ('\u{115f}', "a\\u115fb"),
+        ('\u{1160}', "a\\u1160b"),
+        ('\u{1161}', "a\u{1161}b"),
+        ('\u{17b3}', "a\u{17b3}b"),
+        ('\u{17b4}', "a\\u17b4b"),
+        ('\u{17b5}', "a\\u17b5b"),
+        ('\u{17b6}', "a\u{17b6}b"),
+        ('\u{180a}', "a\u{180a}b"),
+        ('\u{180b}', "a\\u180bb"),
+        ('\u{180d}', "a\\u180db"),
         ('\u{180e}', "a\\u180eb"),
-        ('\u{180f}', "a\u{180f}b"),
-        ('\u{200a}', "a\u{200a}b"),
+        ('\u{180f}', "a\\u180fb"),
+        ('\u{1810}', "a\u{1810}b"),
         ('\u{200b}', "a\\u200bb"),
         ('\u{200d}', "a\\u200db"),
         ('\u{200f}', "a\\u200fb"),
         ('\u{2010}', "a\u{2010}b"),
-        ('\u{205f}', "a\u{205f}b"),
         ('\u{2060}', "a\\u2060b"),
         ('\u{2068}', "a\\u2068b"),
         ('\u{206f}', "a\\u206fb"),
@@ -384,6 +393,12 @@ fn a_character_without_width_is_written_out() {
         ('\u{fe07}', "a\\ufe07b"),
         ('\u{fe0f}', "a\\ufe0fb"),
         ('\u{fe10}', "a\u{fe10}b"),
+        ('\u{3163}', "a\u{3163}b"),
+        ('\u{3164}', "a\\u3164b"),
+        ('\u{3165}', "a\u{3165}b"),
+        ('\u{ff9f}', "a\u{ff9f}b"),
+        ('\u{ffa0}', "a\\uffa0b"),
+        ('\u{ffa1}', "a\u{ffa1}b"),
         ('\u{ffef}', "a\u{ffef}b"),
         ('\u{fff0}', "a\\ufff0b"),
         ('\u{fff4}', "a\\ufff4b"),
@@ -399,6 +414,21 @@ fn a_character_without_width_is_written_out() {
         ('\u{e0800}', "a\\ue0800b"),
         ('\u{e0fff}', "a\\ue0fffb"),
         ('\u{e1000}', "a\u{e1000}b"),
+    ]);
+}
+
+#[test]
+fn a_rare_blank_space_is_written_out_and_a_common_one_is_not() {
+    assert_each_shown(&[
+        ('\u{a0}', "a\u{a0}b"),
+        ('\u{1fff}', "a\u{1fff}b"),
+        ('\u{2000}', "a\\u2000b"),
+        ('\u{2005}', "a\\u2005b"),
+        ('\u{200a}', "a\\u200ab"),
+        ('\u{202f}', "a\u{202f}b"),
+        ('\u{205e}', "a\u{205e}b"),
+        ('\u{205f}', "a\\u205fb"),
+        ('\u{3000}', "a\u{3000}b"),
     ]);
 }
 
