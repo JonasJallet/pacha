@@ -40,6 +40,7 @@ use board::{Renaming, bubble_waits};
 use bubble::{Bubble, read_bubble};
 use games::{Game, Yarn, offer_refused};
 use input::Rub;
+use place::WorkAreas;
 use prefs::Prefs;
 use widgets::{LASER, PanelIcons};
 use window::{Look, Screen, overlay};
@@ -166,8 +167,7 @@ struct Stage {
     drawn: (u32, Duration),
     framed: (u32, Duration),
     area_reads: u32,
-    #[expect(clippy::type_complexity, reason = "split when the stage is reshaped")]
-    work_cache: Option<(String, f64, Vec<(i32, i32, u32, u32)>)>,
+    work_cache: Option<WorkAreas>,
     asked: [u32; 3],
     look: Look,
     pixmap: Option<Pixmap>,

@@ -5,13 +5,56 @@ use super::window::{Found, corner, reserved, settle, work_screen};
 use super::{Stage, note};
 use crate::floor::{Area, floor_at, home_area};
 
+#[derive(Debug)]
+struct Seen {
+    name: String,
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+    primary: bool,
+}
+
+pub(super) struct WorkAreas {
+    geometry: String,
+    read_at: f64,
+    areas: Vec<(i32, i32, u32, u32)>,
+}
+
+fn seen_by_winit(window: &winit::window::Window) -> Vec<Seen> {
+    let primary = window
+        .primary_monitor()
+        .or_else(|| window.current_monitor());
+    let handles: Vec<winit::monitor::MonitorHandle> = if cfg!(target_os = "linux") {
+        window.available_monitors().collect()
+    } else {
+        primary.clone().into_iter().collect()
+    };
+    handles
+        .iter()
+        .map(|monitor| {
+            let (origin, area) = (monitor.position(), monitor.size());
+            let name = monitor
+                .name()
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| {
+                    format!("{}x{}+{}+{}", area.width, area.height, origin.x, origin.y)
+                });
+            Seen {
+                name,
+                left: origin.x,
+                top: origin.y,
+                width: area.width,
+                height: area.height,
+                primary: primary.as_ref() == Some(monitor),
+            }
+        })
+        .collect()
+}
+
 impl Stage {
     #[cfg(all(unix, not(target_os = "macos")))]
-    #[expect(clippy::type_complexity, reason = "split when the stage is reshaped")]
-    pub(super) fn read_monitors(
-        &mut self,
-        now: f64,
-    ) -> Option<Vec<(String, i32, i32, u32, u32, bool)>> {
+    fn read_monitors(&mut self, now: f64) -> Option<Vec<Seen>> {
         let monitors = self.monitors.as_ref()?;
         if monitors.changed()
             || self
@@ -31,30 +74,21 @@ impl Stage {
         let (list, _) = self.monitor_list.as_ref()?;
         Some(
             list.iter()
-                .map(|monitor| {
-                    (
-                        monitor.name.clone(),
-                        monitor.x,
-                        monitor.y,
-                        monitor.width,
-                        monitor.height,
-                        monitor.primary,
-                    )
+                .map(|monitor| Seen {
+                    name: monitor.name.clone(),
+                    left: monitor.x,
+                    top: monitor.y,
+                    width: monitor.width,
+                    height: monitor.height,
+                    primary: monitor.primary,
                 })
                 .collect(),
         )
     }
 
     #[cfg(not(all(unix, not(target_os = "macos"))))]
-    #[expect(
-        clippy::unused_self,
-        clippy::type_complexity,
-        reason = "only Linux reads the screens itself"
-    )]
-    pub(super) fn read_monitors(
-        &mut self,
-        _now: f64,
-    ) -> Option<Vec<(String, i32, i32, u32, u32, bool)>> {
+    #[expect(clippy::unused_self, reason = "only Linux reads the screens itself")]
+    fn read_monitors(&mut self, _now: f64) -> Option<Vec<Seen>> {
         None
     }
 
@@ -69,45 +103,9 @@ impl Stage {
         }
         let scale = window.scale_factor();
         let now = self.time();
-        let monitors: Vec<(
-            String,
-            winit::dpi::PhysicalPosition<i32>,
-            winit::dpi::PhysicalSize<u32>,
-            bool,
-        )> = if let Some(list) = self.read_monitors(now) {
-            list.into_iter()
-                .map(|(name, x, y, width, height, primary)| {
-                    (
-                        name,
-                        winit::dpi::PhysicalPosition::new(x, y),
-                        winit::dpi::PhysicalSize::new(width, height),
-                        primary,
-                    )
-                })
-                .collect()
-        } else {
-            let primary = window
-                .primary_monitor()
-                .or_else(|| window.current_monitor());
-            let handles: Vec<winit::monitor::MonitorHandle> = if cfg!(target_os = "linux") {
-                window.available_monitors().collect()
-            } else {
-                primary.clone().into_iter().collect()
-            };
-            handles
-                .iter()
-                .map(|monitor| {
-                    let (origin, area) = (monitor.position(), monitor.size());
-                    let name = monitor
-                        .name()
-                        .filter(|name| !name.is_empty())
-                        .unwrap_or_else(|| {
-                            format!("{}x{}+{}+{}", area.width, area.height, origin.x, origin.y)
-                        });
-                    (name, origin, area, primary.as_ref() == Some(monitor))
-                })
-                .collect()
-        };
+        let monitors = self
+            .read_monitors(now)
+            .unwrap_or_else(|| seen_by_winit(window));
         let geometry = format!(
             "{scale} {}",
             monitors
@@ -119,7 +117,7 @@ impl Stage {
         if self
             .work_cache
             .as_ref()
-            .is_none_or(|(known, at, _)| *known != geometry || now - at > 5.0)
+            .is_none_or(|known| known.geometry != geometry || now - known.read_at > 5.0)
         {
             #[cfg(all(unix, not(target_os = "macos")))]
             let read = self
@@ -128,26 +126,30 @@ impl Stage {
                 .map_or_default(crate::shape::Shaper::work_areas);
             #[cfg(not(all(unix, not(target_os = "macos"))))]
             let read: Vec<(i32, i32, u32, u32)> = Vec::new();
-            self.work_cache = Some((geometry, now, read));
+            self.work_cache = Some(WorkAreas {
+                geometry,
+                read_at: now,
+                areas: read,
+            });
             self.area_reads += 1;
         }
         let announced = self
             .work_cache
             .as_ref()
-            .map_or_default(|(_, _, areas)| areas.clone());
+            .map_or_default(|known| known.areas.clone());
         let mut found = Vec::new();
-        for (name, origin, area, primary) in monitors {
-            let (origin, size) = ((origin.x, origin.y), (area.width, area.height));
+        for monitor in monitors {
+            let (origin, size) = ((monitor.left, monitor.top), (monitor.width, monitor.height));
             let insets = reserved(origin, size, scale, &announced);
             let screen = work_screen(origin, size, insets, scale);
             found.push(Found {
                 area: Area {
-                    name,
+                    name: monitor.name,
                     left: screen.left,
                     top: screen.top,
                     width: screen.width,
                     height: screen.height,
-                    primary,
+                    primary: monitor.primary,
                 },
                 origin,
                 size,
