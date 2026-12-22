@@ -96,6 +96,11 @@ impl Director {
             Then::Landed => {
                 self.landing_until = None;
                 self.resolve(at, false);
+                if self.yarn.is_some() {
+                    self.yarn_serve(at);
+                } else {
+                    self.chase(at);
+                }
             }
             Then::ChaseArrived => self.chase_arrived(at),
             Then::Pounce => self.pounce(at),
@@ -134,5 +139,78 @@ impl Director {
             Then::YarnWatchEnd => self.yarn_watch_end(at),
             Then::YarnNap => self.yarn_nap(at),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Director, DirectorSettings, Field, Life, Scene, YarnPoints};
+    use crate::engine::{Mood, SessionState};
+    use crate::yarn::Floor;
+
+    const T0: f64 = 1_800_000_000_000.0;
+
+    fn flat() -> Field {
+        Field {
+            x: 700.0,
+            min: 100.0,
+            max: 1880.0,
+            scale: 0.5,
+            top: Some(600.0),
+            left: Some(0.0),
+            right: Some(2000.0),
+            floors: vec![Floor {
+                left: 0.0,
+                right: 2000.0,
+                ground: 0.0,
+                top: 600.0,
+            }],
+            yarn_points: Some(YarnPoints {
+                near: [-60.0, 40.0],
+                far: [-66.0, 44.0],
+                belly: [-70.0, 0.0],
+            }),
+        }
+    }
+
+    fn watching() -> Director {
+        let mut director = Director::new(
+            DirectorSettings {
+                life: Life::Frozen,
+                ..DirectorSettings::default()
+            },
+            3,
+            false,
+        );
+        director.view(
+            &Scene {
+                sessions: vec![SessionState::Busy],
+                badge: false,
+                mood: Mood::Calm,
+                sick: false,
+            },
+            T0,
+        );
+        director
+    }
+
+    fn has_pending_moves(director: &Director) -> bool {
+        director.queue.iter().any(|item| item.game)
+    }
+
+    #[test]
+    fn stopping_a_game_forgets_its_pending_moves() {
+        let mut laser = watching();
+        laser.play(true, Some(&flat()), T0 + 1000.0);
+        laser.pointer(Some(300.0), Some(0.0), T0 + 2000.0);
+        assert!(has_pending_moves(&laser));
+        assert!(laser.stop_game(T0 + 2100.0));
+        assert!(!has_pending_moves(&laser), "laser: {:?}", laser.queue);
+
+        let mut yarn = watching();
+        yarn.yarn(true, Some(&flat()), T0 + 1000.0);
+        assert!(has_pending_moves(&yarn));
+        assert!(yarn.stop_yarn(T0 + 1100.0));
+        assert!(!has_pending_moves(&yarn), "yarn: {:?}", yarn.queue);
     }
 }

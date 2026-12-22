@@ -1,7 +1,7 @@
-use super::yarn_game::stepped;
-use super::{NOTHING, T0, drain, named, working};
+use super::yarn_game::{base, flat, new_director, stepped, timed};
+use super::{NOTHING, T0, advance, drain, named, working};
 use pacha_core::director::{
-    Attitude, Cue, CueKind, CueMood, Director, DirectorSettings, Field, Life, YarnPoints,
+    Attitude, Cue, CueKind, CueMood, Director, DirectorSettings, Field, Life,
 };
 use pacha_core::yarn::Floor;
 use serde_json::json;
@@ -179,74 +179,51 @@ fn a_game_stopped_while_landing_forgets_its_pending_moves() {
         serde_json::to_value(director.drain()).unwrap(),
         json!([{"type": "playing"}])
     );
-    assert_eq!(director.next_deadline(), Some(T0 + 410.0));
-    director.tick(T0 + 410.0);
-    assert_eq!(
-        serde_json::to_value(director.drain()).unwrap(),
-        json!([{"type": "play", "name": "wiggle"}])
-    );
     assert_eq!(director.next_deadline(), Some(T0 + 450.0));
-    director.play(false, None, T0 + 420.0);
-    assert_eq!(
-        serde_json::to_value(director.drain()).unwrap(),
-        json!([{"type": "played", "catches": 0, "x": 700}, {"type": "face", "right": false}])
-    );
     director.tick(T0 + 450.0);
     assert_eq!(
         serde_json::to_value(director.drain()).unwrap(),
-        json!([{"type": "stop", "name": "walk"}, {"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}])
+        json!([
+            {"type": "pose", "name": "stand", "seconds": 0.22, "ease": "out"},
+            {"type": "face", "right": true},
+            {"type": "play", "name": "walk"},
+            {"type": "move", "x": 750, "y": 0, "seconds": 0.455}
+        ])
+    );
+    assert_eq!(director.attitude(), Some(Attitude::Play));
+    director.play(false, None, T0 + 500.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([
+            {"type": "played", "catches": 0, "x": 706},
+            {"type": "face", "right": false},
+            {"type": "stop", "name": "walk"},
+            {"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}
+        ])
     );
     assert_eq!(director.attitude(), Some(Attitude::Watch));
 }
 
 #[test]
-fn a_yarn_stopped_under_an_endless_landing_forgets_its_pending_moves() {
-    let mut director = Director::new(
-        DirectorSettings {
-            life: Life::Frozen,
-            ..DirectorSettings::default()
-        },
-        2,
-        false,
-    );
-    let flat = Field {
-        floors: vec![Floor {
-            left: 0.0,
-            right: 2000.0,
-            ground: 0.0,
-            top: 600.0,
-        }],
-        yarn_points: Some(YarnPoints {
-            near: [-60.0, 40.0],
-            far: [-66.0, 44.0],
-            belly: [-70.0, 0.0],
-        }),
-        ..landing_field()
-    };
+fn a_yarn_under_an_endless_landing_waits_and_stops_cleanly() {
+    let mut director = new_director(base(), 2);
     director.view(&working(), T0);
     director.carry(true, T0 + 1000.0);
     director.carry(false, f64::NAN);
-    director.yarn(true, Some(&flat), T0 + 2000.0);
     director.drain();
+    director.yarn(true, Some(&flat()), T0 + 2000.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "yarnPlaying"}])
+    );
     director.tick(T0 + 2300.0);
-    assert_eq!(
-        serde_json::to_value(director.drain()).unwrap(),
-        json!([
-            {"type": "pose", "name": "stand", "seconds": 0.14, "ease": "out"},
-            {"type": "face", "right": true},
-            {"type": "play", "name": "run"},
-            {"type": "move", "x": 931, "y": 0, "seconds": 0.77}
-        ])
-    );
+    assert_eq!(drain(&mut director), Vec::<serde_json::Value>::new());
     director.tick(T0 + 3070.0);
-    assert_eq!(
-        serde_json::to_value(director.drain()).unwrap(),
-        json!([{"type": "stop", "name": "run"}, {"type": "pose", "name": "crouch", "seconds": 0.16, "ease": "out"}])
-    );
+    assert_eq!(drain(&mut director), Vec::<serde_json::Value>::new());
     director.yarn(false, None, T0 + 3100.0);
     assert_eq!(
         serde_json::to_value(director.drain()).unwrap(),
-        json!([{"type": "yarnPlayed", "x": 931}, {"type": "face", "right": false}])
+        json!([{"type": "yarnPlayed", "x": 700}, {"type": "face", "right": false}])
     );
     director.tick(T0 + 3250.0);
     assert_eq!(drain(&mut director), Vec::<serde_json::Value>::new());
@@ -254,6 +231,84 @@ fn a_yarn_stopped_under_an_endless_landing_forgets_its_pending_moves() {
     assert_eq!(drain(&mut director), Vec::<serde_json::Value>::new());
     assert_eq!(director.attitude(), Some(Attitude::Landed));
     assert!(!director.yarning());
+}
+
+#[test]
+fn a_yarn_game_started_while_landing_starts_when_the_landing_ends() {
+    let mut director = new_director(base(), 2);
+    director.view(&working(), T0);
+    director.carry(true, T0 + 1000.0);
+    director.carry(false, T0 + 1100.0);
+    director.drain();
+    director.yarn(true, Some(&flat()), T0 + 1200.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "yarnPlaying"}])
+    );
+    assert_eq!(director.next_deadline(), Some(T0 + 1350.0));
+    director.tick(T0 + 1350.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([
+            {"type": "pose", "name": "stand", "seconds": 0.22, "ease": "out"},
+            {"type": "ball", "path": [
+                [0, 750, 0], [40, 775.1, 0], [80, 798.7, 0], [120, 820.9, 0], [160, 841.7, 0],
+                [200, 861, 0], [240, 878.9, 0], [280, 895.4, 0], [320, 910.4, 0], [360, 923.9, 0],
+                [400, 936.1, 0], [440, 946.8, 0], [480, 956, 0], [520, 963.8, 0], [560, 970.2, 0],
+                [600, 975.1, 0], [640, 978.6, 0], [680, 980.6, 0], [717, 981.2, 0]
+            ]}
+        ])
+    );
+    let game = [
+        (1650.0, json!({"type": "face", "right": true})),
+        (1650.0, json!({"type": "play", "name": "run"})),
+        (1650.0, json!({"type": "move", "x": 931, "y": 0, "seconds": 0.77})),
+        (2420.0, json!({"type": "stop", "name": "run"})),
+        (2420.0, json!({"type": "pose", "name": "crouch", "seconds": 0.16, "ease": "out"})),
+        (2600.0, json!({"type": "play", "name": "wiggle"})),
+        (3220.0, json!({"type": "pose", "name": "stand", "seconds": 0.1, "ease": "out"})),
+        (3220.0, json!({"type": "play", "name": "pounce"})),
+        (3220.0, json!({"type": "leap", "x": 961, "y": 0, "seconds": 0.32, "peak": 30})),
+        (3540.0, json!({"type": "ball", "path": [
+            [0, 981.2, 0], [40, 1013.1, 0], [80, 1043.5, 0], [120, 1072.5, 0], [160, 1100, 0],
+            [200, 1126.2, 0], [240, 1150.8, 0], [280, 1174.1, 0], [320, 1195.9, 0], [360, 1216.2, 0],
+            [400, 1235.1, 0], [440, 1252.6, 0], [480, 1268.6, 0], [520, 1283.2, 0], [560, 1296.4, 0],
+            [600, 1308.1, 0], [640, 1318.3, 0], [680, 1327.2, 0], [720, 1334.6, 0], [760, 1340.5, 0],
+            [800, 1345, 0], [840, 1348.1, 0], [880, 1349.7, 0], [905, 1350, 0]
+        ]})),
+        (3840.0, json!({"type": "play", "name": "run"})),
+        (3840.0, json!({"type": "move", "x": 1300, "y": 0, "seconds": 1.13})),
+    ]
+    .map(|(after, command)| (T0 + after, command));
+    assert_eq!(timed(&mut director, T0 + 1350.0, T0 + 4000.0), game);
+}
+
+#[test]
+fn a_dot_given_while_landing_is_chased_when_the_landing_ends() {
+    let mut director = laser_director();
+    director.view(&working(), T0);
+    director.carry(true, T0 + 100.0);
+    director.carry(false, T0 + 200.0);
+    director.drain();
+    director.play(true, Some(&landing_field()), T0 + 210.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "playing"}])
+    );
+    director.pointer(Some(1200.0), Some(0.0), T0 + 210.0);
+    assert_eq!(drain(&mut director), Vec::<serde_json::Value>::new());
+    assert_eq!(director.next_deadline(), Some(T0 + 450.0));
+    assert_eq!(
+        serde_json::Value::from(advance(&mut director, T0 + 2000.0)),
+        json!([
+            {"type": "pose", "name": "stand", "seconds": 0.22, "ease": "out"},
+            {"type": "face", "right": true},
+            {"type": "play", "name": "run"},
+            {"type": "move", "x": 1150, "y": 0, "seconds": 1.5},
+            {"type": "stop", "name": "run"},
+            {"type": "pose", "name": "crouch", "seconds": 0.16, "ease": "out"}
+        ])
+    );
 }
 
 #[test]

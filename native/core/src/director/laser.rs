@@ -95,7 +95,9 @@ impl Director {
             x,
             y: js::clamp(y, ground, js::max(ground, top)),
         });
-        self.chase(at);
+        if self.landing_until.is_none() {
+            self.chase(at);
+        }
     }
 
     pub(super) fn game_end(&self) -> Option<f64> {

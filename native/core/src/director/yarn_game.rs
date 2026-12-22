@@ -138,7 +138,9 @@ impl Director {
         self.pet_until = None;
         self.emit(CatCommand::YarnPlaying);
         self.resolve(at, false);
-        self.yarn_serve(at);
+        if self.landing_until.is_none() {
+            self.yarn_serve(at);
+        }
     }
 
     pub(super) fn stop_yarn(&mut self, at: f64) -> bool {
@@ -181,7 +183,7 @@ impl Director {
         self.emit(CatCommand::Ball { path });
     }
 
-    fn yarn_serve(&mut self, at: f64) {
+    pub(super) fn yarn_serve(&mut self, at: f64) {
         let Some(yarn) = &self.yarn else {
             return;
         };
