@@ -1,5 +1,5 @@
 use super::{
-    A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, kinds, new_engine,
+    A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, kinds, new_engine, plan,
     question, record, replies, settings, shown_at, stamp,
 };
 use pacha_core::engine::{
@@ -244,22 +244,9 @@ fn requestend_closes_the_request_without_a_reply() {
 
 #[test]
 fn a_plan_or_a_multi_select_menu_shows_no_decision() {
-    let plan = shown_request(
-        A,
-        "r1",
-        Request {
-            kind: RequestKind::Plan,
-            lines: Vec::new(),
-            questions: Vec::new(),
-            truncated: false,
-        },
-        "ExitPlanMode",
-        new_engine(json!({})),
-    )
-    .1[0]
-        .clone();
-    assert_eq!(plan.decision, None);
-    assert!(plan.lines[0].contains("permission"));
+    let shown = shown_request(A, "r1", plan(), "ExitPlanMode", new_engine(json!({}))).1[0].clone();
+    assert_eq!(shown.decision, None);
+    assert!(shown.lines[0].contains("permission"));
     let several = Request {
         kind: RequestKind::Question,
         lines: Vec::new(),
@@ -427,14 +414,8 @@ fn a_decision_for_another_request_brings_the_shown_card_back() {
 #[test]
 fn a_decision_for_another_request_does_not_bring_a_plain_bubble_back() {
     let defaults = settings(json!({}));
-    let plan = Request {
-        kind: RequestKind::Plan,
-        lines: Vec::new(),
-        questions: Vec::new(),
-        truncated: false,
-    };
     let mut engine = new_engine(json!({}));
-    engine.hook_event(&ask(A, "r1", plan, "ExitPlanMode"), T0);
+    engine.hook_event(&ask(A, "r1", plan(), "ExitPlanMode"), T0);
     engine.hook_event(&ask(B, "r2", command(), "Bash"), T0 + Millis(100));
     let before = advance(&mut engine, shown_at() + Millis(1000));
     let first = bubbles(&before);

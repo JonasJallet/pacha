@@ -164,6 +164,15 @@ pub(crate) fn question() -> Request {
     }
 }
 
+pub(crate) fn plan() -> Request {
+    Request {
+        kind: RequestKind::Plan,
+        lines: Vec::new(),
+        questions: Vec::new(),
+        truncated: false,
+    }
+}
+
 pub(crate) fn record(session_id: &str, pid: u64) -> RegistryEntry {
     RegistryEntry {
         pid,
