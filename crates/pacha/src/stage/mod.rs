@@ -39,10 +39,10 @@ mod window;
 use board::{Renaming, bubble_waits};
 use bubble::{Bubble, read_bubble};
 use games::{Game, Yarn, offer_refused};
-use input::Rub;
+use input::{Pass, Rub};
 use place::WorkAreas;
 use prefs::Prefs;
-use widgets::{LASER, PanelIcons};
+use widgets::PanelIcons;
 use window::{Look, Screen, overlay};
 
 #[cfg(test)]
@@ -490,7 +490,17 @@ impl Stage {
         }
         self.was_wide = wide;
         self.was_moving = moving;
-        self.interact(&ctx, ui, whole, rect, at, wide, playing);
+        self.interact(
+            ui,
+            &Pass {
+                ctx: &ctx,
+                whole,
+                rect,
+                at,
+                wide,
+                playing,
+            },
+        );
         #[cfg(all(unix, not(target_os = "macos")))]
         if self.clear_tries > 0 {
             self.clear_tries -= 1;
@@ -516,25 +526,7 @@ impl Stage {
         {
             self.badge(ui, rect, at);
         }
-        if let Some(dot) = self
-            .game
-            .as_ref()
-            .filter(|game| !game.over)
-            .and_then(|game| game.dot)
-        {
-            let painter = ui.painter();
-            painter.circle_filled(
-                dot,
-                11.0,
-                egui::Color32::from_rgba_unmultiplied(0xff, 0x2d, 0x2d, 50),
-            );
-            painter.circle_filled(dot, 5.5, LASER);
-            painter.circle_filled(
-                dot + egui::vec2(-1.6, -1.6),
-                1.5,
-                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 210),
-            );
-        }
+        self.paint_dot(ui);
     }
 
     fn step(&mut self, ctx: &egui::Context) {

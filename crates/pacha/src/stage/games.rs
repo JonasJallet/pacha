@@ -8,6 +8,7 @@ use pacha_puppet::paint::yarn_layers;
 use serde_json::Value;
 
 use super::motion::{MIDDLE, Motion, Tilt};
+use super::widgets::LASER;
 use super::window::{BELOW, RIGHT, overlay};
 use super::{Stage, note};
 use crate::floor::{Area, Home, Terrain, floor_at, game_field_of, terrain};
@@ -339,6 +340,28 @@ impl Stage {
                 );
             },
         );
+    }
+
+    pub(super) fn paint_dot(&self, ui: &egui::Ui) {
+        if let Some(dot) = self
+            .game
+            .as_ref()
+            .filter(|game| !game.over)
+            .and_then(|game| game.dot)
+        {
+            let painter = ui.painter();
+            painter.circle_filled(
+                dot,
+                11.0,
+                egui::Color32::from_rgba_unmultiplied(0xff, 0x2d, 0x2d, 50),
+            );
+            painter.circle_filled(dot, 5.5, LASER);
+            painter.circle_filled(
+                dot + egui::vec2(-1.6, -1.6),
+                1.5,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 210),
+            );
+        }
     }
 
     pub(super) fn note_play(&self, why: &str) {

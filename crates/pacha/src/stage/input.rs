@@ -91,51 +91,27 @@ impl Stage {
     }
 }
 
+pub(super) struct Pass<'a> {
+    pub(super) ctx: &'a egui::Context,
+    pub(super) whole: egui::Rect,
+    pub(super) rect: egui::Rect,
+    pub(super) at: f64,
+    pub(super) wide: bool,
+    pub(super) playing: bool,
+}
+
 impl Stage {
-    #[expect(
-        clippy::too_many_arguments,
-        clippy::too_many_lines,
-        reason = "split when the stage is reshaped"
-    )]
-    pub(super) fn interact(
-        &mut self,
-        ctx: &egui::Context,
-        ui: &mut egui::Ui,
-        whole: egui::Rect,
-        rect: egui::Rect,
-        at: f64,
-        wide: bool,
-        playing: bool,
-    ) {
+    pub(super) fn interact(&mut self, ui: &mut egui::Ui, pass: &Pass) {
+        let &Pass { ctx, rect, at, .. } = pass;
         if self.trace {
             for line in button_events(ctx) {
                 note(&format!("cat window at {at:.3} s: {line}"));
             }
         }
-        let response = ui.allocate_rect(whole, egui::Sense::click());
+        let response = ui.allocate_rect(pass.whole, egui::Sense::click());
         if self.game.is_some() {
             self.over = false;
-            let carrying = self
-                .game
-                .as_ref()
-                .is_some_and(|game| game.carried.is_some() || game.falling);
-            if carrying {
-                self.carry_input(ctx, whole, at);
-            } else if playing && wide && self.veil.is_none() {
-                self.play_input(ctx, &response, whole, at);
-            } else if stalled(playing, wide, self.veil.is_some())
-                && let Some(game) = self.game.as_mut().filter(|game| !game.abandoned)
-            {
-                game.abandoned = true;
-                note(&format!(
-                    "game: the window ({:.0}x{:.0}) is not the play strip ({:.0}x{:.0}), the game stops",
-                    whole.width(),
-                    whole.height(),
-                    game.terrain.width,
-                    game.terrain.height
-                ));
-                self.cat.play(None);
-            }
+            self.interact_in_a_game(pass, &response);
             return;
         }
 
@@ -148,6 +124,65 @@ impl Stage {
         self.over = pointer.is_some();
         let scrolled =
             pointer.is_some() && ctx.input(|input| input.smooth_scroll_delta.length_sq() > 0.0);
+        if self.picked_up(pass) {
+            return;
+        }
+        self.pet(pointer, scrolled, at);
+        if self.trace && (response.clicked() || response.secondary_clicked()) {
+            note(&format!(
+                "click on the cat window (on the cat: {})",
+                self.over
+            ));
+        }
+        let on_badge = response
+            .hover_pos()
+            .is_some_and(|position| self.on_badge(rect, at, position));
+        self.show_the_cursor(ctx, on_badge);
+        self.click(&response, on_badge);
+        if !self.menu {
+            self.panel_deadline = None;
+            self.renaming = None;
+        }
+        if self.menu || self.bubble.is_some() {
+            self.panel(ctx);
+        }
+    }
+
+    fn interact_in_a_game(&mut self, pass: &Pass, response: &egui::Response) {
+        let &Pass {
+            ctx,
+            whole,
+            at,
+            wide,
+            playing,
+            ..
+        } = pass;
+        let carrying = self
+            .game
+            .as_ref()
+            .is_some_and(|game| game.carried.is_some() || game.falling);
+        if carrying {
+            self.carry_input(ctx, whole, at);
+        } else if playing && wide && self.veil.is_none() {
+            self.play_input(ctx, response, whole, at);
+        } else if stalled(playing, wide, self.veil.is_some())
+            && let Some(game) = self.game.as_mut().filter(|game| !game.abandoned)
+        {
+            game.abandoned = true;
+            note(&format!(
+                "game: the window ({:.0}x{:.0}) is not the play strip ({:.0}x{:.0}), \
+                 the game stops",
+                whole.width(),
+                whole.height(),
+                game.terrain.width,
+                game.terrain.height
+            ));
+            self.cat.play(None);
+        }
+    }
+
+    fn picked_up(&mut self, pass: &Pass) -> bool {
+        let &Pass { ctx, whole, at, .. } = pass;
         let (pressed_now, primary_down, latest) = ctx.input(|input| {
             (
                 input.pointer.primary_pressed(),
@@ -166,13 +201,17 @@ impl Stage {
                     self.pressed = None;
                     let corner = self.anchor.map_or(whole.min, |anchor| anchor.min);
                     self.start_carry(ctx, corner + (now - whole.min));
-                    return;
+                    return true;
                 }
                 ctx.request_repaint_after(Duration::from_secs_f64(
                     (since + GRIP_SECONDS - at).max(0.01),
                 ));
             }
         }
+        false
+    }
+
+    fn pet(&mut self, pointer: Option<egui::Pos2>, scrolled: bool, at: f64) {
         let rubbed = self.pressed.is_none()
             && self.yarn.is_none()
             && self.rub.track(pointer.map(|position| position.x), at);
@@ -180,15 +219,9 @@ impl Stage {
             self.rub.last_pet = at;
             self.cat.gesture(Gesture::Pet);
         }
-        if self.trace && (response.clicked() || response.secondary_clicked()) {
-            note(&format!(
-                "click on the cat window (on the cat: {})",
-                self.over
-            ));
-        }
-        let on_badge = response
-            .hover_pos()
-            .is_some_and(|position| self.on_badge(rect, at, position));
+    }
+
+    fn show_the_cursor(&mut self, ctx: &egui::Context, on_badge: bool) {
         let hand = self.over || on_badge;
         if hand {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -203,6 +236,9 @@ impl Stage {
                 });
             }
         }
+    }
+
+    fn click(&mut self, response: &egui::Response, on_badge: bool) {
         let clicked = response.clicked() || response.secondary_clicked();
         if self.yarn.is_some() {
             if ends_the_yarn_game(
@@ -226,14 +262,6 @@ impl Stage {
             if response.middle_clicked() && self.over {
                 self.cat.action(Action::Play);
             }
-        }
-
-        if !self.menu {
-            self.panel_deadline = None;
-            self.renaming = None;
-        }
-        if self.menu || self.bubble.is_some() {
-            self.panel(ctx);
         }
     }
 }
