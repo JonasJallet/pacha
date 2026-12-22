@@ -12,6 +12,10 @@
 
 pub mod bridge;
 pub mod desk;
+pub mod files;
+pub mod paths;
+pub mod process;
 pub mod request;
 pub mod setup;
 pub mod startup;
+pub mod watch;
