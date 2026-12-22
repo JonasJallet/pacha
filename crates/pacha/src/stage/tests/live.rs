@@ -209,6 +209,8 @@ impl Live {
             Wiring::Absent,
             "with a Claude Code folder, « Brancher » would replace the installed program"
         );
+        let before = self.at;
+        assert!(at >= before, "time goes back from {before} s to {at} s");
         let window = self.window();
         self.stage.anchor = Some(window);
         let info = egui::ViewportInfo {

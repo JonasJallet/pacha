@@ -288,9 +288,14 @@ fn the_keyboard_presses_nothing() {
         live.notes();
         let controls = live.stage.noted.len();
         for step in 1..=controls + 1 {
-            for pressed in [egui::Key::Tab, egui::Key::Enter, egui::Key::Space] {
+            let start = 5.0 + 0.1 * step as f64;
+            for (after, pressed) in [
+                (0.0, egui::Key::Tab),
+                (0.03, egui::Key::Enter),
+                (0.06, egui::Key::Space),
+            ] {
                 live.later(0.01);
-                live.frame(5.0 + 0.1 * step as f64, Vec::new(), key(pressed));
+                live.frame(start + after, Vec::new(), key(pressed));
                 let told = live.told(&["gesture: "]);
                 let told = (told.as_slice(), shown(&live), live.stage.quit);
                 let name = format!("{pressed:?} on the {what}, after {step} Tab");
@@ -422,11 +427,15 @@ fn the_board_closes_by_itself_unless_it_is_used() {
         let cat = vec![egui::Event::PointerMoved(live.on_cat())];
         live.frame(3.0, cat, Vec::new());
         assert_eq!(shown(&live), what, "the pointer is on the cat");
+        live.later(0.1);
+        live.later(0.1);
+        assert!(live.next > Duration::ZERO, "{what}, nothing to draw");
         live.notes();
         live.stage.panel_deadline = past();
         live.later(0.1);
         assert_eq!(shown(&live), "nothing", "{what}, the pointer is elsewhere");
         assert_eq!(live.stage.panel_deadline, None, "{what}, closed");
+        assert_eq!(live.next, Duration::ZERO, "{what}, taken off the screen");
         let told = live.told(&["panel: closed"]);
         assert_eq!(told, ["panel: closed by itself"], "{what}, closed");
     }
@@ -468,11 +477,11 @@ fn the_board_closes_by_itself_unless_it_is_used() {
 fn the_brain_knows_when_a_bubble_is_read() {
     let mut live = armed(message(7));
     let over = egui::Event::PointerMoved(egui::pos2(150.0, 30.0));
-    for (event, on) in [(over, true), (egui::Event::PointerGone, false)] {
+    for (at, event, on) in [(3.0, over, true), (4.0, egui::Event::PointerGone, false)] {
         live.later(0.1);
         assert_eq!(live.stage.bubble_hover, !on, "before {event:?}");
         assert_eq!(live.views(), [""; 0], "before {event:?}");
-        live.frame(3.0, Vec::new(), vec![event]);
+        live.frame(at, Vec::new(), vec![event]);
         assert_eq!(live.stage.bubble_hover, on, "the pointer on a bubble");
         assert_eq!(live.views(), ["update"], "the brain is told");
     }
@@ -513,6 +522,16 @@ fn a_denser_screen_loads_finer_pictures_at_the_same_place() {
     }
 }
 
+fn click_at(live: &mut Live, label: &str, spot: egui::Pos2) {
+    if live.stage.trace {
+        let center = live.control(label);
+        let lands = center.distance(spot) <= 1.0;
+        assert!(lands, "« {label} » is at {center:?}, not at {spot:?}");
+    }
+    live.press_panel(spot, true);
+    live.press_panel(spot, false);
+}
+
 fn an_ordinary_day(trace: bool) -> Vec<String> {
     let mut live = Live::new();
     live.stage.trace = trace;
@@ -528,24 +547,22 @@ fn an_ordinary_day(trace: bool) -> Vec<String> {
     live.show(Output::ShowBubble(card(1)));
     tell(&mut live, "a card");
     live.later(0.6);
-    for (x, y, what) in [(218.0, 122.0, "« Valider »"), (259.0, 26.0, "« Vu »")] {
-        live.press_panel(egui::pos2(x, y), true);
-        live.press_panel(egui::pos2(x, y), false);
-        tell(&mut live, what);
+    for (x, y, label) in [(218.0, 122.0, "Valider"), (259.0, 26.0, "Vu")] {
+        click_at(&mut live, label, egui::pos2(x, y));
+        tell(&mut live, label);
     }
     let cat = live.on_cat();
     live.click_cat(egui::PointerButton::Primary, cat, 5.0);
     tell(&mut live, "a click on the cat");
-    for (x, y, what) in [
-        (235.0, 168.0, "« Réglages »"),
-        (110.0, 295.0, "« Noir »"),
-        (195.0, 154.0, "« Volume »"),
-        (20.0, 26.0, "« Retour »"),
-        (280.0, 26.0, "the cross"),
+    for (x, y, label) in [
+        (235.0, 168.0, "Réglages"),
+        (110.0, 295.0, "Noir"),
+        (195.0, 154.0, "Volume"),
+        (20.0, 26.0, "Retour"),
+        (280.0, 26.0, "Fermer"),
     ] {
-        live.press_panel(egui::pos2(x, y), true);
-        live.press_panel(egui::pos2(x, y), false);
-        tell(&mut live, what);
+        click_at(&mut live, label, egui::pos2(x, y));
+        tell(&mut live, label);
     }
     live.frame(
         12.0,
