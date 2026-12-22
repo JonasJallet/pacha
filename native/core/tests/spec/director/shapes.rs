@@ -24,7 +24,7 @@ fn field() -> Field {
     }
 }
 
-fn floor(left: f64, right: f64, ground: f64, top: f64) -> Floor {
+pub(super) fn floor(left: f64, right: f64, ground: f64, top: f64) -> Floor {
     Floor {
         left,
         right,
