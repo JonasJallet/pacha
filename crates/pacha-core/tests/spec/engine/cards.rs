@@ -2,17 +2,11 @@ use super::{
     A, T0, advance, bubbles, command, discreet, hook, new_engine, question, replies, settings,
     shown_at,
 };
+use crate::reader::line;
 use pacha_core::engine::{Action, Bubble, DecisionCard, Effect, Engine, ReplyBody, Verdict};
 use pacha_core::reader::{HookEvent, Line, Request, RequestKind, Tone};
 use pacha_core::time::Millis;
 use serde_json::json;
-
-fn line(text: &str, tone: Tone) -> Line {
-    Line {
-        text: text.to_owned(),
-        tone,
-    }
-}
 
 fn request(kind: RequestKind, lines: Vec<Line>) -> Request {
     Request {

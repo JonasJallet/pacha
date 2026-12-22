@@ -1,3 +1,4 @@
+use super::reader_cards::numbered;
 use pacha_core::js;
 use pacha_core::reader::{
     Hook, HookEvent, Limit, Line, Question, RegistryEntry, Request, RequestKind, Tone,
@@ -557,13 +558,9 @@ fn an_edit_replacing_every_occurrence_says_so() {
 
 #[test]
 fn an_edit_keeps_its_added_lines_after_many_removed_ones() {
-    let removed = (0..2500)
-        .map(|index| format!("old {index}"))
-        .collect::<Vec<_>>()
-        .join("\n");
     let request = request_of(&hook(json!({
         "hook_event_name": "PermissionRequest", "tool_name": "Edit",
-        "tool_input": {"file_path": "/home/x/a.rs", "old_string": removed, "new_string": "new line"},
+        "tool_input": {"file_path": "/home/x/a.rs", "old_string": numbered("old", 2500), "new_string": "new line"},
     })));
     assert!(
         request
@@ -610,12 +607,8 @@ fn a_long_command_is_kept_whole_every_line_and_every_character() {
 
 #[test]
 fn a_long_file_is_kept_whole_in_a_write_request() {
-    let content = (0..400)
-        .map(|index| format!("line {}", index + 1))
-        .collect::<Vec<_>>()
-        .join("\n");
     let request = request_of(&hook(
-        json!({"hook_event_name": "PermissionRequest", "tool_name": "Write", "tool_input": {"file_path": "/home/demo/notes.txt", "content": content}}),
+        json!({"hook_event_name": "PermissionRequest", "tool_name": "Write", "tool_input": {"file_path": "/home/demo/notes.txt", "content": numbered("line", 400)}}),
     ));
     assert!(!request.truncated);
     assert_eq!(request.lines.len(), 401);

@@ -339,6 +339,12 @@ fn a_list_is_taken_only_when_all_its_numbers_are_within_bounds() {
 }
 
 #[test]
+fn a_text_setting_takes_the_text_it_is_given() {
+    let merged = merge_settings(&defaults(), &json!({"tone": "sober"}));
+    assert_eq!(merged["tone"], json!("sober"));
+}
+
+#[test]
 fn a_setting_of_another_shape_keeps_the_shipped_one() {
     let settings = defaults();
     for given in [
@@ -431,9 +437,10 @@ fn settings_without_a_tone_or_with_a_list_of_another_shape_do_not_read() {
         ("remind", json!([1000])),
         ("quotaSteps", json!({"fiveHour": [50, null]})),
     ] {
+        let name = format!("{key}: {value}");
         let mut map = defaults();
         map.insert(key.to_owned(), value);
-        assert_eq!(Settings::read(&map), None, "{key}");
+        assert_eq!(Settings::read(&map), None, "{name}");
     }
 }
 

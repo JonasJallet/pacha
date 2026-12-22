@@ -124,7 +124,7 @@ fn format_duration_speaks_in_minutes_hours_and_days() {
 #[test]
 fn format_duration_treats_a_negative_duration_as_zero() {
     assert_eq!(
-        format_duration(Millis(-5000), &Format::default()),
+        format_duration(Millis(-120_000), &Format::default()),
         "just now"
     );
 }
@@ -300,11 +300,14 @@ fn last_sentence_removes_the_marker_of_a_heading_a_quote_or_a_list() {
         ("# Title", "Title"),
         ("## Title", "Title"),
         ("> Quoted", "Quoted"),
+        ("># Title", "Title"),
         ("* item", "item"),
         ("+ item", "item"),
         ("1. item", "item"),
         ("12) item", "item"),
         ("   - item", "item"),
+        ("\u{a0}- item", "item"),
+        ("-\u{a0}item", "item"),
         ("#tag", "#tag"),
         ("-item", "-item"),
         ("3 item", "3 item"),
@@ -321,6 +324,7 @@ fn last_sentence_removes_up_to_three_marks_of_emphasis() {
     for (line, shown) in [
         ("_word_", "word"),
         ("***word***", "word"),
+        ("*_b_*", "b"),
         ("****word****", "****word****"),
         ("word****", "word****"),
         ("x*word*", "x*word"),
@@ -333,6 +337,7 @@ fn last_sentence_removes_up_to_three_marks_of_emphasis() {
 #[test]
 fn emphasis_opens_after_a_space_or_an_opening_sign_and_onto_a_word() {
     for (line, shown) in [
+        ("a\u{a0}*b", "a\u{a0}b"),
         ("(*a", "(a"),
         ("«*a", "«a"),
         ("\"*a", "\"a"),
@@ -366,6 +371,7 @@ fn emphasis_closes_after_a_word_or_its_sign_and_before_a_space_or_a_sign() {
         ("'a'*", "'a'"),
         ("`a`*", "a"),
         ("a-*", "a-*"),
+        ("a*\u{a0}b", "a\u{a0}b"),
         ("a*)", "a)"),
         ("a*.", "a."),
         ("a*,", "a,"),
@@ -415,6 +421,8 @@ fn a_sentence_ends_with_a_point_a_mark_or_an_ellipsis() {
         ("One! Two", "Two"),
         ("One? Two", "Two"),
         ("One… Two", "Two"),
+        ("One.\u{a0}Two", "Two"),
+        ("One. \u{a0}Two", "Two"),
         ("One; Two", "One; Two"),
     ] {
         assert_eq!(last_sentence(line), last);
@@ -437,6 +445,7 @@ fn final_question_skips_what_only_completes_the_question() {
     for extra in [
         "  ```\ncode\n  ```",
         "~~~\ncode\n~~~",
+        "\u{a0}```\ncode\n\u{a0}```",
         "[yes/no]",
         "1. yes\n12) no",
         "  * yes",
@@ -444,6 +453,10 @@ fn final_question_skips_what_only_completes_the_question() {
         let message = format!("Shall we?\n{extra}");
         assert_eq!(final_question(&message), "Shall we?", "{extra}");
     }
+}
+
+#[test]
+fn final_question_is_silent_when_something_else_follows_the_question() {
     for answer in ["# Notes", "``\ncode\n``", "-yes"] {
         let message = format!("Shall we?\n{answer}");
         assert_eq!(final_question(&message), "", "{answer}");
@@ -484,7 +497,6 @@ fn folder_of_takes_only_a_drive_or_a_share_for_a_windows_path() {
 fn format_duration_changes_unit_at_the_exact_minute() {
     const MINUTE: i64 = 60_000;
     for (duration, said) in [
-        (-2 * MINUTE, "just now"),
         (MINUTE - 1, "just now"),
         (MINUTE, "1 min"),
         (60 * MINUTE - 1, "59 min"),
@@ -525,13 +537,17 @@ fn a_format_keeps_the_shipped_word_where_the_given_one_is_not_usable() {
     ] {
         assert_eq!(Format::read(&given), shipped, "{given}");
     }
+}
+
+#[test]
+fn a_format_takes_the_list_and_the_quotes_it_is_given() {
     let given = json!({"list": " / ", "quote": ["«", "»"]});
     assert_eq!(
         Format::read(&given),
         Format {
             list: " / ".to_owned(),
             quote: ("«".to_owned(), "»".to_owned()),
-            ..shipped
+            ..Format::default()
         }
     );
 }

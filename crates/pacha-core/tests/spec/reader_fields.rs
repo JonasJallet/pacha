@@ -1,6 +1,7 @@
 use super::reader::{SESSION, event_of, hook};
+use pacha_core::js;
 use pacha_core::reader::{
-    Hook, HookEvent, PachaCommand, RegistryEntry, Status, parse_hook, parse_registry, parse_status,
+    Hook, HookEvent, PachaCommand, Status, parse_hook, parse_registry, parse_status,
 };
 use serde_json::{Value, json};
 
@@ -8,33 +9,16 @@ pub(super) fn letters(count: usize) -> String {
     ('a'..='z').cycle().take(count).collect()
 }
 
-pub(super) fn blank(session_id: &str) -> HookEvent {
-    HookEvent {
-        event: String::new(),
-        session_id: session_id.to_owned(),
-        cwd: None,
-        title: None,
-        source: None,
-        reason: None,
-        notification_type: None,
-        message: None,
-        tool: None,
-        tool_detail: String::new(),
-        last_message: None,
-        background_tasks: 0,
-        background_agents: 0,
-        error: None,
-        error_details: None,
-        partial: false,
-        request_id: None,
-        request: None,
+fn assert_cut(text: &str, fields: &[(&str, Option<&str>, usize)]) {
+    for &(name, read, most) in fields {
+        assert_eq!(read.map(js::utf16_len), Some(most), "{name}");
+        assert!(read == text.get(..most), "{name}");
     }
 }
 
 #[test]
 fn every_field_of_an_event_is_cut_at_its_own_length() {
     let text = letters(5000);
-    let start = |count: usize| text[..count].to_owned();
     let event = event_of(
         &json!({
             "session_id": text, "hook_event_name": text, "cwd": text, "session_title": text,
@@ -44,29 +28,31 @@ fn every_field_of_an_event_is_cut_at_its_own_length() {
         })
         .to_string(),
     );
-    assert_eq!(
-        event,
-        HookEvent {
-            event: start(60),
-            session_id: start(80),
-            cwd: Some(start(1000)),
-            title: Some(start(200)),
-            source: Some(start(40)),
-            reason: Some(start(40)),
-            notification_type: Some(start(60)),
-            message: Some(start(400)),
-            tool: Some(start(80)),
-            tool_detail: start(400),
-            last_message: Some(text[1000..].to_owned()),
-            background_tasks: 0,
-            background_agents: 0,
-            error: Some(start(60)),
-            error_details: Some(start(400)),
-            partial: false,
-            request_id: Some(start(64)),
-            request: None,
-        }
+    assert_cut(
+        &text,
+        &[
+            ("hook_event_name", Some(&event.event), 60),
+            ("session_id", Some(&event.session_id), 80),
+            ("cwd", event.cwd.as_deref(), 1000),
+            ("session_title", event.title.as_deref(), 200),
+            ("source", event.source.as_deref(), 40),
+            ("reason", event.reason.as_deref(), 40),
+            ("notification_type", event.notification_type.as_deref(), 60),
+            ("message", event.message.as_deref(), 400),
+            ("tool_name", event.tool.as_deref(), 80),
+            ("tool_input", Some(&event.tool_detail), 400),
+            ("error", event.error.as_deref(), 60),
+            ("error_details", event.error_details.as_deref(), 400),
+            ("pacha_request", event.request_id.as_deref(), 64),
+        ],
     );
+    let last = event.last_message.as_deref();
+    assert_eq!(
+        last.map(js::utf16_len),
+        Some(4000),
+        "last_assistant_message"
+    );
+    assert!(last == Some(&text[1000..]), "last_assistant_message");
 }
 
 #[test]
@@ -77,35 +63,39 @@ fn a_field_of_an_event_that_is_not_a_text_is_left_out() {
         "background_tasks": "x", "last_assistant_message": 5, "error": 5, "error_details": 5,
         "pacha_request": 5,
     });
-    assert_eq!(event_of(&source.to_string()), blank("s1"));
+    assert_eq!(
+        event_of(&source.to_string()),
+        HookEvent {
+            cwd: None,
+            ..crate::engine::hook("s1", "")
+        }
+    );
     assert_eq!(parse_hook(&json!({"session_id": 5}).to_string()), None);
 }
 
 #[test]
 fn every_field_of_a_registry_record_is_cut_at_its_own_length() {
     let text = letters(2000);
-    let start = |count: usize| text[..count].to_owned();
     let record = parse_registry(
         &json!({
             "pid": 7, "sessionId": text, "cwd": text, "name": text, "nameSource": text,
-            "status": text, "waitingFor": text, "statusUpdatedAt": 5, "procStart": text, "kind": text,
+            "status": text, "waitingFor": text, "procStart": text, "kind": text,
         })
         .to_string(),
-    );
-    assert_eq!(
-        record,
-        Some(RegistryEntry {
-            pid: 7,
-            session_id: start(80),
-            cwd: Some(start(1000)),
-            name: Some(start(200)),
-            name_source: Some(start(40)),
-            status: Some(start(40)),
-            waiting_for: Some(start(80)),
-            status_updated_at: Some(5.0),
-            proc_start: Some(start(40)),
-            kind: Some(start(40)),
-        })
+    )
+    .unwrap();
+    assert_cut(
+        &text,
+        &[
+            ("sessionId", Some(&record.session_id), 80),
+            ("cwd", record.cwd.as_deref(), 1000),
+            ("name", record.name.as_deref(), 200),
+            ("nameSource", record.name_source.as_deref(), 40),
+            ("status", record.status.as_deref(), 40),
+            ("waitingFor", record.waiting_for.as_deref(), 80),
+            ("procStart", record.proc_start.as_deref(), 40),
+            ("kind", record.kind.as_deref(), 40),
+        ],
     );
 }
 

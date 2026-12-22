@@ -140,9 +140,16 @@ fn session_line<'a>(scene: &'a Scene, id: &str) -> Option<&'a Value> {
 }
 
 #[test]
+fn json_is_read_down_to_six_hundred_levels() {
+    on_small_stack(|| {
+        assert!(js::parse(&nested(600)).is_some());
+        assert!(js::parse(&nested(601)).is_none());
+    });
+}
+
+#[test]
 fn json_as_deep_as_the_bound_is_read_whole() {
     on_small_stack(|| {
-        const { assert!(JSON_DEPTH >= 128) };
         let readers: [fn(&str) -> Option<Value>; 2] = [js::parse, js::parse_bounded];
         for read in readers {
             let deepest = read(&nested(JSON_DEPTH));

@@ -1,5 +1,5 @@
 use super::reader::{event_of, owned};
-use super::reader_fields::{blank, letters};
+use super::reader_fields::letters;
 use pacha_core::reader::{HookEvent, last_ai_title, parse_hook};
 
 fn cut(fields: &str) -> HookEvent {
@@ -26,7 +26,7 @@ fn a_cut_event_keeps_seven_fields_and_leaves_the_others_blank() {
             error: owned("e"),
             partial: true,
             request_id: owned("r1"),
-            ..blank("s1")
+            ..crate::engine::hook("s1", "")
         }
     );
 }
@@ -67,18 +67,23 @@ fn a_cut_event_whose_session_id_is_longer_than_eighty_units_is_nothing() {
 
 #[test]
 fn a_cut_event_needs_a_colon_and_a_quoted_session_id() {
-    let session = |source: &str| event_of(source).session_id;
-    assert_eq!(
-        session("{\"session_id\"\u{a0}:\u{3000}\"s1\",\"x\":\""),
-        "s1"
-    );
     for source in [
-        "{\"session_id\"\u{85}:\"s1\",\"x\":\"",
-        "{\"session_id\":\u{85}\"s1\",\"x\":\"",
         r#"{"session_id" "s1","x":""#,
         r#"{"session_id":12,"cwd":"/a","x":""#,
     ] {
         assert_eq!(parse_hook(source), None, "{source}");
+    }
+}
+
+#[test]
+fn the_spaces_of_a_cut_event_are_those_of_javascript() {
+    let source = "{\"session_id\"\u{a0}:\u{3000}\"s1\",\"x\":\"";
+    assert_eq!(event_of(source).session_id, "s1");
+    for source in [
+        "{\"session_id\"\u{85}:\"s1\",\"x\":\"",
+        "{\"session_id\":\u{85}\"s1\",\"x\":\"",
+    ] {
+        assert_eq!(parse_hook(source), None, "{source:?}");
     }
 }
 
@@ -118,9 +123,13 @@ fn an_escape_counts_as_one_unit_in_a_cut_event() {
 
 #[test]
 fn an_empty_title_does_not_replace_the_one_before_it() {
-    let title = |text: &str| last_ai_title(text);
-    assert_eq!(title(r#"{"aiTitle":"Kept"}{"aiTitle":""}"#), owned("Kept"));
-    assert_eq!(title(r#"{"aiTitle":"A"}"#), owned("A"));
+    let text = r#"{"aiTitle":"Kept"}{"aiTitle":""}"#;
+    assert_eq!(last_ai_title(text), owned("Kept"));
+}
+
+#[test]
+fn a_title_of_one_letter_is_read() {
+    assert_eq!(last_ai_title(r#"{"aiTitle":"A"}"#), owned("A"));
 }
 
 #[test]
