@@ -6,7 +6,7 @@ use pacha_core::brain::{Action, Brain, Input, Output, Probe};
 use pacha_core::director::{CatCommand, Sound};
 use pacha_core::host::{ChangeKind, Level};
 use pacha_core::js;
-use pacha_core::memory::{Memory, T0};
+use pacha_core::memory::{Memory, Operation, T0};
 use pacha_core::time::Millis;
 use serde_json::{Map, Value, json};
 
@@ -403,6 +403,23 @@ fn it_is_used_only_once() {
             "[pacha] stop requested by the stop file".to_owned()
         )]
     );
+
+    let mut brain = boot(|_| {});
+    brain.host_mut().fail(Operation::WriteText, &PATHS.prefs);
+    for _ in 0..25 {
+        let english = Action::Language {
+            value: "en".to_owned(),
+        };
+        act(&mut brain, english);
+    }
+    let (alive, errors, _) = running(&brain);
+    assert!(!alive, "stopped by the 25th error");
+    assert_eq!(errors, 25);
+    brain.stop(brain.host().time());
+    let seen = outputs(&mut brain);
+    assert_eq!(count(&seen, &Output::Stopped), 1);
+    assert_eq!(after_stop(&seen), Vec::<Output>::new());
+    assert!(logged(&brain, Level::Warn, "too many errors"));
 }
 
 #[test]

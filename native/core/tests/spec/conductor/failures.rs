@@ -22,6 +22,13 @@ fn warnings(brain: &Brain<Memory>) -> Vec<&str> {
         .collect()
 }
 
+fn english(brain: &mut Brain<Memory>) {
+    let english = Action::Language {
+        value: "en".to_owned(),
+    };
+    act(brain, english);
+}
+
 fn names_file(seen_at: i64) -> String {
     json!({"version": 1, "names": {A: {"name": "Shop", "seenAt": seen_at}}}).to_string()
 }
@@ -176,7 +183,7 @@ fn each_start_failure_stops_the_cat() {
     }
 }
 
-fn file_failures() -> [(String, Trigger); 6] {
+fn file_failures() -> [(String, Trigger); 7] {
     let events = |name: &str| format!("{}/{name}", PATHS.events);
     [
         (
@@ -225,10 +232,21 @@ fn file_failures() -> [(String, Trigger); 6] {
                 session_end(brain);
             },
         ),
+        (
+            format!(
+                "simulated failure: readBounded {}/languages/en.json",
+                PATHS.data
+            ),
+            |brain| {
+                let path = format!("{}/languages/en.json", PATHS.data);
+                brain.host_mut().fail(Operation::ReadBounded, &path);
+                english(brain);
+            },
+        ),
     ]
 }
 
-fn effect_failures() -> [(String, Trigger); 4] {
+fn effect_failures() -> [(String, Trigger); 5] {
     [
         (
             format!("simulated failure: readBounded {}", status_file()),
@@ -282,6 +300,17 @@ fn effect_failures() -> [(String, Trigger); 4] {
                 act(brain, decision);
             },
         ),
+        ("simulated failure: processInfo 101".to_owned(), |brain| {
+            brain.host_mut().drop_file(
+                &PATHS.registry,
+                "101.json",
+                &record(A, 101, json!({"status": "busy"})),
+            );
+            deliver(brain);
+            advance(brain, 3000);
+            brain.host_mut().fail(Operation::ProcessInfo, "101");
+            english(brain);
+        }),
     ]
 }
 

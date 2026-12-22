@@ -75,7 +75,7 @@ fn hidden(outputs: &[Output]) -> usize {
         .count()
 }
 
-fn health(outputs: &[Output]) -> Option<&str> {
+fn status_line(outputs: &[Output]) -> Option<&str> {
     last_board(outputs).map(|board| board.health.as_str())
 }
 
@@ -411,15 +411,18 @@ fn an_unreadable_personal_file_is_ignored_the_cat_starts_in_french() {
 fn the_panel_status_line_speaks_the_language_of_the_cat() {
     let mut brain = boot(|_| {});
     let seen = outputs(&mut brain);
-    assert_eq!(health(&seen), Some("aucun événement reçu · aucune erreur"));
+    assert_eq!(
+        status_line(&seen),
+        Some("aucun événement reçu · aucune erreur")
+    );
     language(&mut brain, "en");
     advance(&mut brain, 50);
     let seen = outputs(&mut brain);
-    assert_eq!(health(&seen), Some("no event received · no errors"));
+    assert_eq!(status_line(&seen), Some("no event received · no errors"));
     language(&mut brain, "ja");
     advance(&mut brain, 50);
     let seen = outputs(&mut brain);
-    assert_eq!(health(&seen), Some("イベント未受信 · エラーなし"));
+    assert_eq!(status_line(&seen), Some("イベント未受信 · エラーなし"));
     brain.stop(brain.host().time());
 }
 
