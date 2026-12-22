@@ -293,4 +293,12 @@ fn a_restored_notice_of_another_kind_than_its_session_is_dropped() {
         bubbles(&advance(&mut engine, T0 + Millis(60_000))),
         Vec::<Bubble>::new()
     );
+    let mut unknown = saved.clone();
+    unknown["notices"][0]["kind"] = json!("nonsense");
+    let mut engine = new_engine(json!({}));
+    engine.restore(&unknown, T0 + Millis(1000));
+    assert_eq!(
+        bubbles(&advance(&mut engine, T0 + Millis(60_000))),
+        Vec::<Bubble>::new()
+    );
 }
