@@ -41,7 +41,7 @@ impl Paths {
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
         };
-        let system = |name: &str| if xdg { set(name) } else { None };
+        let system = |name: &str| set(name).filter(|folder| xdg && folder.has_root());
         let config = system("XDG_CONFIG_HOME")
             .unwrap_or_else(|| home.join(".config"))
             .join(name);

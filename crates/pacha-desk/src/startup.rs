@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -25,18 +26,26 @@ pub struct Startup {
 
 impl Startup {
     pub fn from_env() -> Startup {
+        Startup::read(
+            std::env::home_dir().unwrap_or_else(|| PathBuf::from(".")),
+            |name| std::env::var_os(name),
+        )
+    }
+
+    pub fn read(home: PathBuf, variable: impl Fn(&str) -> Option<OsString>) -> Startup {
         let declared = |name: &str| {
-            std::env::var_os(name)
+            variable(name)
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
         };
+        let folder = |name: &str| declared(name).filter(|path| path.has_root());
         Startup {
-            home: std::env::home_dir().unwrap_or_else(|| PathBuf::from(".")),
-            config_home: declared("XDG_CONFIG_HOME"),
-            data_home: declared("XDG_DATA_HOME"),
+            home,
+            config_home: folder("XDG_CONFIG_HOME"),
+            data_home: folder("XDG_DATA_HOME"),
             system: match declared("XDG_CONFIG_DIRS") {
                 Some(list) => std::env::split_paths(&list)
-                    .filter(|path| !path.as_os_str().is_empty())
+                    .filter(|path| path.has_root())
                     .collect(),
                 None => vec![PathBuf::from("/etc/xdg")],
             },

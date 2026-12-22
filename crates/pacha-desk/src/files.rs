@@ -1,4 +1,5 @@
-use std::io::Read;
+use std::io::{Read, Write};
+use std::path::Path;
 use std::time::Duration;
 
 use pacha_core::host::Entry;
@@ -7,6 +8,8 @@ use pacha_core::time::Millis;
 use pacha_core::languages;
 
 use crate::clock;
+#[cfg(unix)]
+use crate::platform;
 
 pub(crate) const EMBEDDED: &str = "embedded:";
 const DATA: &[(&str, &str)] = &[("settings.json", include_str!("../../../data/settings.json"))];
@@ -94,12 +97,51 @@ pub fn retrying<T>(
 pub fn write_text(path: &str, content: &str) -> Result<(), String> {
     let temporary = format!("{path}.{}.tmp", std::process::id());
     let replace = || retrying(cfg!(windows), || std::fs::rename(&temporary, path));
-    std::fs::write(&temporary, content)
+    let _ = std::fs::remove_file(&temporary);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+        .open(&temporary)
+        .and_then(|mut file| file.write_all(content.as_bytes()))
         .and_then(|()| replace())
         .map_err(|error| {
             let _ = std::fs::remove_file(&temporary);
             failure(path, &error)
         })
+}
+
+#[cfg(unix)]
+pub fn trusted(folder: bool, owner: u32, user: u32) -> bool {
+    folder && owner == user
+}
+
+pub fn private_folder(folder: &Path) -> Result<(), String> {
+    let report = |error: std::io::Error| failure(&folder.to_string_lossy(), &error);
+    let refused = || format!("{}: not a folder of this user", folder.display());
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(folder).map_err(report)?;
+    let found = std::fs::symlink_metadata(folder).map_err(report)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if !trusted(found.is_dir(), found.uid(), platform::user()) {
+            return Err(refused());
+        }
+        if found.mode() & 0o077 != 0 {
+            let closed = std::fs::Permissions::from_mode(0o700);
+            std::fs::set_permissions(folder, closed).map_err(report)?;
+        }
+    }
+    #[cfg(not(unix))]
+    if !found.is_dir() {
+        return Err(refused());
+    }
+    Ok(())
 }
 
 pub(crate) fn list(path: &str) -> Result<Vec<Entry>, String> {

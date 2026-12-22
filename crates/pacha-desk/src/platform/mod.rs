@@ -9,7 +9,7 @@ mod unix;
 mod windows;
 
 #[cfg(unix)]
-pub(crate) use unix::utc_offset;
+pub(crate) use unix::{user, utc_offset};
 #[cfg(windows)]
 pub(crate) use windows::{process_info_by_handle as process_info, utc_offset};
 

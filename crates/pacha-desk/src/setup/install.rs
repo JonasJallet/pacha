@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 
 use super::program::{packaged, place_program};
 use super::wiring::{EVENTS, Setup, Wiring, is_our_bar, is_ours, wiring};
+use crate::files::write_text;
 use crate::json;
 
 fn read(path: &Path) -> Result<String, String> {
@@ -247,7 +248,7 @@ fn back_up(path: &Path, label: &str) -> Result<PathBuf, String> {
 fn keep_original(setup: &Setup, original: &str) -> Result<(), String> {
     std::fs::create_dir_all(&setup.config)
         .map_err(|error| format!("{}: {error}", setup.config.display()))?;
-    std::fs::write(setup.original_file(), original).map_err(|error| error.to_string())
+    write_text(&setup.original_file().to_string_lossy(), original)
 }
 
 fn create(path: &Path, settings: &Value) -> Result<(), String> {

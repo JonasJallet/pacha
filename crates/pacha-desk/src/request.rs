@@ -4,7 +4,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use pacha_core::ids::RequestId;
 use serde_json::{Map, Value};
 
-use crate::files::write_text;
+use crate::files::{private_folder, write_text};
 use crate::json;
 
 pub const REQUESTS: &str = "requests";
@@ -213,21 +213,11 @@ fn outline_input(fields: &Map<String, Value>) -> Map<String, Value> {
     kept
 }
 
-fn private_folder(folder: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
-            .map_err(|error| format!("{}: {error}", folder.display()))?;
-    }
-    Ok(())
-}
-
 pub fn write_reply(runtime: &Path, id: &RequestId, body: &Value) -> Result<(), String> {
     if !valid_id(id) {
         return Err(format!("invalid request id: {:?}", id.as_str()));
     }
+    private_folder(runtime)?;
     let folder = runtime.join(REQUESTS);
     private_folder(&folder)?;
     write_text(

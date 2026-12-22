@@ -312,3 +312,15 @@ fn the_temporary_file_is_never_more_readable_than_the_settings() {
     );
     assert!(!leftover.exists(), "no temporary file is left");
 }
+
+#[cfg(unix)]
+#[test]
+fn the_original_status_line_is_for_its_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    home.write(EXISTING);
+    install(&home.setup(), false).unwrap();
+    let original = home.0.join(".config/pacha/statusline-original");
+    let mode = std::fs::metadata(original).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}

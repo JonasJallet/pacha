@@ -1,5 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "a failed step fails the test")]
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use pacha_desk::startup::Startup;
@@ -171,4 +172,16 @@ fn a_personal_entry_disabled_by_gnome_launches_nothing() {
     );
     std::fs::write(&file, text).unwrap();
     assert!(!startup.enabled());
+}
+
+#[test]
+fn a_relative_folder_is_not_a_place_to_start_from() {
+    let startup = Startup::read(PathBuf::from("/home/j"), |name| match name {
+        "XDG_CONFIG_HOME" | "XDG_DATA_HOME" => Some(OsString::from("run")),
+        "XDG_CONFIG_DIRS" => Some(OsString::from("run:/etc/xdg")),
+        _ => None,
+    });
+    assert_eq!(startup.config_home, None);
+    assert_eq!(startup.data_home, None);
+    assert_eq!(startup.system, [PathBuf::from("/etc/xdg")]);
 }

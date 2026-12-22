@@ -1,11 +1,17 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::common::{Scratch, alone, layout, quiet_desk};
+#[cfg(unix)]
+use super::common::{mode, set_mode};
 use pacha_core::engine::ReplyBody;
 use pacha_core::host::{Hookup, Host, HostError, Level, WatchId, Wiring};
 use pacha_core::time::Millis;
 use pacha_desk::clock;
 use pacha_desk::desk::log_line;
+#[cfg(unix)]
+use pacha_desk::files::{private_folder, trusted, write_text};
+#[cfg(unix)]
+use pacha_desk::request::write_reply;
 use pacha_desk::setup::{self, Setup};
 
 fn instants() -> [Millis; 3] {
@@ -152,4 +158,88 @@ fn log_lines_name_their_level() {
     assert_eq!(log_line(Level::Warn, "x"), "[pacha] warn: x");
     assert_eq!(log_line(Level::Info, "x"), "[pacha] info: x");
     assert_eq!(log_line(Level::Error, "x"), "[pacha] error: x");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_written_file_is_for_its_owner_only() {
+    let scratch = Scratch::new();
+    let file = scratch.path("note");
+    write_text(&file, "new").unwrap();
+    assert_eq!(mode(&file), 0o600, "a new file");
+    set_mode(&file, 0o644);
+    write_text(&file, "again").unwrap();
+    assert_eq!(mode(&file), 0o600, "a file that was open");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_left_at_the_temporary_name_is_not_followed() {
+    let scratch = Scratch::new();
+    let victim = scratch.path("victim");
+    let path = scratch.path("note");
+    std::fs::write(&victim, "kept").unwrap();
+    std::os::unix::fs::symlink(&victim, format!("{path}.{}.tmp", std::process::id())).unwrap();
+    write_text(&path, "new").unwrap();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
+    assert!(std::fs::symlink_metadata(&path).unwrap().is_file());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reply_does_not_follow_an_exchange_folder_that_became_a_link() {
+    let scratch = Scratch::new();
+    let elsewhere = scratch.0.join("elsewhere");
+    let run = scratch.0.join("run");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &run).unwrap();
+    write_reply(
+        &run,
+        &"r1-2".into(),
+        &serde_json::json!({"decision": "allow"}),
+    )
+    .unwrap_err();
+    assert!(std::fs::read_dir(&elsewhere).unwrap().next().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_private_folder_is_closed_whether_new_or_open() {
+    let scratch = Scratch::new();
+    let new = scratch.0.join("new");
+    private_folder(&new).unwrap();
+    assert_eq!(mode(&new), 0o700, "a new folder");
+    for open in [0o777, 0o750] {
+        set_mode(&new, open);
+        private_folder(&new).unwrap();
+        assert_eq!(mode(&new), 0o700, "a folder in {open:o}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_private_folder_that_is_a_link_or_a_file_is_refused() {
+    let scratch = Scratch::new();
+    let target = scratch.0.join("target");
+    std::fs::create_dir(&target).unwrap();
+    set_mode(&target, 0o755);
+    let link = scratch.0.join("link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    private_folder(&link).unwrap_err();
+    assert_eq!(mode(&target), 0o755);
+    let dead = scratch.0.join("dead");
+    std::os::unix::fs::symlink(scratch.0.join("nowhere"), &dead).unwrap();
+    private_folder(&dead).unwrap_err();
+    let file = scratch.0.join("file");
+    std::fs::write(&file, "kept").unwrap();
+    private_folder(&file).unwrap_err();
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_real_folder_of_this_user_is_trusted() {
+    assert!(trusted(true, 7, 7));
+    assert!(!trusted(false, 7, 7), "not a folder");
+    assert!(!trusted(true, 0, 7), "another user's");
 }

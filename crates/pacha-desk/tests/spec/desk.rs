@@ -87,6 +87,21 @@ fn without_a_runtime_folder_everything_fits_under_home() {
 }
 
 #[test]
+fn a_relative_xdg_folder_is_ignored() {
+    let variables = |name: &str| match name {
+        "XDG_RUNTIME_DIR" => Some("run".to_string()),
+        "XDG_CONFIG_HOME" => Some("./x".to_string()),
+        "XDG_STATE_HOME" => Some("../y".to_string()),
+        _ => None,
+    };
+    let paths = Paths::locate(Path::new("/home/j"), variables, true);
+    assert!(!paths.volatile);
+    assert_eq!(paths.runtime, Path::new("/home/j/.cache/pacha"));
+    assert_eq!(paths.config, Path::new("/home/j/.config/pacha"));
+    assert_eq!(paths.state, Path::new("/home/j/.local/state/pacha"));
+}
+
+#[test]
 fn the_claude_code_folder_remembered_at_install_is_found_without_the_variable() {
     let scratch = Scratch::new();
     let home = scratch.0.join("home");

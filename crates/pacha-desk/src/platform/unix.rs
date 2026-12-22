@@ -1,5 +1,10 @@
 use pacha_core::time::Millis;
 
+pub(crate) fn user() -> u32 {
+    // SAFETY: `geteuid` takes no argument, touches no memory and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
 pub(crate) fn utc_offset(at: Millis) -> i32 {
     let Some(seconds) = libc::time_t::try_from(at.0.div_euclid(1000)).ok() else {
         return 0;
