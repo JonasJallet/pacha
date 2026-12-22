@@ -24,6 +24,7 @@ use crate::stage::{NOTES, Stage, view_trace};
 use crate::voice::Voice;
 
 const PANEL: &str = "pacha-panel";
+const EGUI_AHEAD: f64 = 100.0;
 
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
 
@@ -84,7 +85,7 @@ impl Panel {
             viewport_id: ids.this,
             viewports: std::iter::once((ids.this, info)).collect(),
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, place.size())),
-            time: Some(self.at),
+            time: Some(self.at + EGUI_AHEAD),
             events,
             ..Default::default()
         };
@@ -193,7 +194,7 @@ impl Live {
         self.stage.anchor = Some(window);
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, window.size())),
-            time: Some(at),
+            time: Some(at + EGUI_AHEAD),
             events: cat,
             ..Default::default()
         };
