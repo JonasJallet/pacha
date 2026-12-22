@@ -2,7 +2,8 @@ use super::{
     A, PATHS, act, advance, boot, bubbles, deliver, hook, kinds, last_board, last_prefs, outputs,
     running,
 };
-use pacha_core::brain::Action;
+use pacha_core::brain::{Action, Output};
+use pacha_core::conductor::ViewPrefs;
 use pacha_core::engine::{Bubble, ChoiceAction};
 use pacha_core::host::{ChangeKind, Hookup, Level, Wiring};
 use pacha_core::memory::Memory;
@@ -85,9 +86,30 @@ fn later_is_kept_the_question_does_not_come_back() {
 fn connect_hooks_up_then_says_so() {
     let mut brain = boot(unhooked);
     advance(&mut brain, 2000);
+    outputs(&mut brain);
     act(&mut brain, Action::Hookup);
+    let mut seen = outputs(&mut brain);
+    let visible: Vec<&Output> = seen
+        .iter()
+        .filter(|output| !matches!(output, Output::Cat(_)))
+        .collect();
+    assert!(
+        matches!(
+            visible.as_slice(),
+            [
+                Output::View(_),
+                Output::Prefs(ViewPrefs {
+                    hooked: Some(true),
+                    ..
+                }),
+                Output::HideBubble(1),
+                Output::View(_),
+            ]
+        ),
+        "{visible:?}"
+    );
     advance(&mut brain, 2000);
-    let seen = outputs(&mut brain);
+    seen.extend(outputs(&mut brain));
     assert_eq!(brain.host().hookups().len(), 1);
     assert_eq!(
         brain.host().json(&PATHS.prefs).expect("prefs.json")["hookupAsked"],

@@ -120,6 +120,13 @@ pub(crate) fn act(brain: &mut Brain<Memory>, action: Action) {
     brain.handle(Input::Action(action), now);
 }
 
+pub(crate) fn english(brain: &mut Brain<Memory>) {
+    let english = Action::Language {
+        value: "en".to_owned(),
+    };
+    act(brain, english);
+}
+
 pub(crate) fn outputs(brain: &mut Brain<Memory>) -> Vec<Output> {
     std::iter::from_fn(|| brain.poll_output()).collect()
 }

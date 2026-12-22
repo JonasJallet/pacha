@@ -16,7 +16,7 @@ fn limit(pct: f64, resets_at: Option<Millis>) -> Limit {
     }
 }
 
-fn five_hour(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: Millis) {
+fn feed_five_hour(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: Millis) {
     let line = Status {
         five_hour: Some(limit(pct, resets_at)),
         ..status(A)
@@ -24,7 +24,7 @@ fn five_hour(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: Milli
     engine.status_info(Some(&line), &utc, at);
 }
 
-fn seven_day(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: Millis) {
+fn feed_seven_day(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: Millis) {
     let line = Status {
         seven_day: Some(limit(pct, resets_at)),
         ..status(A)
@@ -35,8 +35,8 @@ fn seven_day(engine: &mut Engine, pct: f64, resets_at: Option<Millis>, at: Milli
 #[test]
 fn a_quota_without_a_reset_time_says_question_mark() {
     let mut engine = new_engine(json!({}));
-    five_hour(&mut engine, 40.0, None, T0);
-    five_hour(&mut engine, 51.0, None, T0 + Millis(1000));
+    feed_five_hour(&mut engine, 40.0, None, T0);
+    feed_five_hour(&mut engine, 51.0, None, T0 + Millis(1000));
     let shown = bubbles(&advance(&mut engine, T0 + Millis(20_000)));
     assert_eq!(kinds(&shown), [BubbleKind::Quota5h]);
     assert_eq!(
@@ -48,8 +48,8 @@ fn a_quota_without_a_reset_time_says_question_mark() {
 #[test]
 fn the_five_hour_high_quota_text_names_its_reset_time() {
     let mut engine = new_engine(json!({}));
-    five_hour(&mut engine, 80.0, Some(R1), T0);
-    five_hour(&mut engine, 92.0, Some(R1), T0 + Millis(1000));
+    feed_five_hour(&mut engine, 80.0, Some(R1), T0);
+    feed_five_hour(&mut engine, 92.0, Some(R1), T0 + Millis(1000));
     let shown = bubbles(&advance(&mut engine, T0 + Millis(20_000)));
     assert_eq!(kinds(&shown), [BubbleKind::Quota5hHigh]);
     assert_eq!(
@@ -61,8 +61,8 @@ fn the_five_hour_high_quota_text_names_its_reset_time() {
 #[test]
 fn the_weekly_high_quota_notice_carries_its_reset_time() {
     let mut shipped = new_engine(json!({}));
-    seven_day(&mut shipped, 80.0, Some(WEEK), T0);
-    seven_day(&mut shipped, 92.0, Some(WEEK), T0 + Millis(1000));
+    feed_seven_day(&mut shipped, 80.0, Some(WEEK), T0);
+    feed_seven_day(&mut shipped, 92.0, Some(WEEK), T0 + Millis(1000));
     let shown = bubbles(&advance(&mut shipped, T0 + Millis(20_000)));
     assert_eq!(kinds(&shown), [BubbleKind::Quota7dHigh]);
     assert_eq!(
@@ -73,8 +73,8 @@ fn the_weekly_high_quota_notice_carries_its_reset_time() {
     table["polite"]["quota7dHigh"] = json!("Quota de 7 jours à {pct} %, retour à {time}.");
     let (_, format) = french();
     let mut engine = Engine::new(settings(json!({})), Phrases::read(&table), format);
-    seven_day(&mut engine, 80.0, Some(WEEK), T0);
-    seven_day(&mut engine, 92.0, Some(WEEK), T0 + Millis(1000));
+    feed_seven_day(&mut engine, 80.0, Some(WEEK), T0);
+    feed_seven_day(&mut engine, 92.0, Some(WEEK), T0 + Millis(1000));
     let shown = bubbles(&advance(&mut engine, T0 + Millis(20_000)));
     assert_eq!(kinds(&shown), [BubbleKind::Quota7dHigh]);
     assert_eq!(shown[0].lines, ["Quota de 7 jours à 92 %, retour à 08:00."]);
@@ -83,8 +83,8 @@ fn the_weekly_high_quota_notice_carries_its_reset_time() {
 #[test]
 fn in_quiet_mode_the_quota_back_notice_is_muted() {
     let mut engine = new_engine(json!({}));
-    five_hour(&mut engine, 80.0, Some(R1), T0);
-    five_hour(&mut engine, 92.0, Some(R1), T0 + Millis(1000));
+    feed_five_hour(&mut engine, 80.0, Some(R1), T0);
+    feed_five_hour(&mut engine, 92.0, Some(R1), T0 + Millis(1000));
     advance(&mut engine, T0 + Millis(60_000));
     engine.set_environment(&quiet(true), T0 + Millis(60_000));
     assert_eq!(

@@ -1,6 +1,6 @@
 use super::{
-    A, B, PATHS, act, advance, boot, boot_first, created, deliver, health, hook, kinds, last_board,
-    outputs, record, running, views,
+    A, B, PATHS, act, advance, boot, boot_first, created, deliver, english, health, hook, kinds,
+    last_board, outputs, record, running, views,
 };
 use pacha_core::brain::{Action, Brain, Output};
 use pacha_core::host::{ChangeKind, Level};
@@ -20,13 +20,6 @@ fn warnings(brain: &Brain<Memory>) -> Vec<&str> {
         .filter(|(level, _)| *level == Level::Warn)
         .map(|(_, line)| line.as_str())
         .collect()
-}
-
-fn english(brain: &mut Brain<Memory>) {
-    let english = Action::Language {
-        value: "en".to_owned(),
-    };
-    act(brain, english);
 }
 
 fn names_file(seen_at: i64) -> String {
@@ -241,6 +234,11 @@ fn file_failures() -> [(String, Trigger); 7] {
                 let path = format!("{}/languages/en.json", PATHS.data);
                 brain.host_mut().fail(Operation::ReadBounded, &path);
                 english(brain);
+                assert_eq!(
+                    brain.host().text(&PATHS.prefs),
+                    Some(r#"{"language":"en"}"#),
+                    "the choice is written before the language is read"
+                );
             },
         ),
     ]

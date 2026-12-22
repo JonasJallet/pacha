@@ -1,6 +1,6 @@
 use super::{
-    A, PATHS, act, advance, boot, count, created, deliver, hook, kinds, last_board, logged,
-    outputs, probe_counts, record, running, views,
+    A, PATHS, act, advance, boot, count, created, deliver, english, hook, kinds, last_board,
+    logged, outputs, probe_counts, record, running, views,
 };
 use pacha_core::brain::{Action, Brain, Input, Output, Probe};
 use pacha_core::director::{CatCommand, Sound};
@@ -407,10 +407,7 @@ fn it_is_used_only_once() {
     let mut brain = boot(|_| {});
     brain.host_mut().fail(Operation::WriteText, &PATHS.prefs);
     for _ in 0..25 {
-        let english = Action::Language {
-            value: "en".to_owned(),
-        };
-        act(&mut brain, english);
+        english(&mut brain);
     }
     let (alive, errors, _) = running(&brain);
     assert!(!alive, "stopped by the 25th error");
