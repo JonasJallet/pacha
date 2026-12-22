@@ -241,6 +241,12 @@ impl Live {
         egui::pos2(x as f32 + 4.5, y as f32 + 4.5)
     }
 
+    pub(super) fn dock(&mut self) {
+        let area = &mut self.stage.areas[0];
+        (area.left, area.top) = (49.0, 32.0);
+        (area.width, area.height) = (1871.0, 1048.0);
+    }
+
     pub(super) fn corner(&self) -> egui::Pos2 {
         self.stage.anchor.unwrap().min
     }
@@ -293,6 +299,14 @@ impl Live {
                 let words = [text(command, "type"), text(command, "name")];
                 words.into_iter().flatten().collect::<Vec<_>>().join(" ")
             })
+            .collect()
+    }
+
+    pub(super) fn targets(&mut self) -> Vec<f64> {
+        let commands = self.stage.cat.take_commands();
+        let moves = commands.iter().filter(|command| command["type"] == "move");
+        moves
+            .map(|command| command["x"].as_f64().unwrap())
             .collect()
     }
 

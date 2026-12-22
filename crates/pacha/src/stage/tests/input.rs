@@ -5,7 +5,7 @@ use eframe::egui::PointerButton::{Middle, Primary, Secondary};
 use pacha_core::brain::Output;
 
 use super::live::{Live, starting};
-use super::samples::waiting_board;
+use super::samples::{message, played, waiting_board};
 use super::{press, wheel_at};
 use crate::stage::input::grip_after;
 
@@ -55,6 +55,8 @@ fn a_short_click_on_the_cat_opens_the_board_and_a_second_one_closes_it() {
             Vec::new()
         };
         assert_eq!(live.views(), refreshed, "{name}, what the brain sends");
+        let closes = live.stage.panel_deadline.is_some();
+        assert_eq!(closes, open, "{name}, will close by itself");
         let cursor = if spot == BESIDE {
             egui::CursorIcon::Default
         } else {
@@ -244,6 +246,74 @@ fn a_middle_click_on_the_cat_asks_for_the_laser() {
         let asked: &[&str] = if wanted { &["game: requested"] } else { &[] };
         assert_eq!(told, asked, "{name}");
     }
+}
+
+#[test]
+fn the_laser_dot_leads_the_cat() {
+    let mut live = Live::new();
+    live.dock();
+    live.wake();
+    live.frame(0.5, Vec::new(), Vec::new());
+    live.stage.play_wanted = true;
+    live.frame(0.6, Vec::new(), Vec::new());
+    live.step();
+    live.unveil();
+    live.targets();
+    let mut targets = Vec::new();
+    for (at, x) in [(3.0, 1000.0), (4.0, 600.0)] {
+        let dot = egui::pos2(x, 1030.0);
+        let moved = vec![egui::Event::PointerMoved(dot)];
+        live.frame(at, moved, Vec::new());
+        let game = live.stage.game.as_ref().unwrap();
+        assert_eq!(game.dot, Some(dot), "the dot at {x}");
+        let told = live.targets();
+        assert_eq!(told.len(), 1, "the dot at {x}: {told:?}");
+        targets.extend(told);
+    }
+    let beside = targets[0] - 1000.0;
+    assert!(
+        beside > 0.0 && beside < 40.0,
+        "it stops at the dot: {beside}"
+    );
+    assert_eq!(targets[1] - 600.0, beside, "it follows the dot");
+    let gone = vec![egui::Event::PointerGone];
+    live.frame(5.0, gone, Vec::new());
+    assert_eq!(live.stage.game.as_ref().unwrap().dot, None, "no dot left");
+}
+
+#[test]
+fn a_waiting_bubble_stays_away_while_the_cat_is_carried_or_plays() {
+    let mut live = Live::new();
+    live.show(Output::ShowBubble(message(7)));
+    live.frame(0.5, Vec::new(), Vec::new());
+    assert!(live.panel_asked.is_some(), "at rest");
+    let hand = live.corner() + live.on_cat().to_vec2();
+    live.frame(1.0, press(Primary, live.on_cat(), true), Vec::new());
+    assert!(live.panel_asked.is_some(), "pressed");
+    for at in [1.35, 1.4, 1.5, 1.6, 2.0] {
+        live.frame(at, Vec::new(), Vec::new());
+        assert!(live.stage.game.is_some(), "carried at {at} s");
+        assert_eq!(live.panel_asked, None, "carried at {at} s");
+    }
+    let above = hand - egui::vec2(0.0, 150.0);
+    live.frame(2.1, vec![egui::Event::PointerMoved(above)], Vec::new());
+    live.frame(2.2, press(Primary, above, false), Vec::new());
+    assert_eq!(live.panel_asked, None, "let go");
+    live.frame(2.3, Vec::new(), Vec::new());
+    assert_eq!(live.panel_asked, None, "falling");
+    live.frame(3.0, Vec::new(), Vec::new());
+    assert_eq!(live.panel_asked, None, "landing");
+    live.frame(3.1, Vec::new(), Vec::new());
+    assert!(live.panel_asked.is_some(), "landed");
+
+    live.play((400.0, 0.0));
+    for at in [3.2, 3.3, 3.4] {
+        live.frame(at, Vec::new(), Vec::new());
+        assert_eq!(live.panel_asked, None, "a laser game at {at} s");
+    }
+    live.order(played(400.0), 3.5);
+    live.frame(3.6, Vec::new(), Vec::new());
+    assert!(live.panel_asked.is_some(), "after the laser game");
 }
 
 fn told_once(live: &mut Live, who: &str, name: &str) {

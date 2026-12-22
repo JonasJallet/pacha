@@ -213,29 +213,23 @@ fn the_edges_and_the_floors_hold_a_dropped_cat() {
     }
 }
 
-#[test]
-fn a_carried_cat_follows_the_hand_then_falls_and_lands() {
-    let mut live = Live::new();
-    let hand = take(&mut live);
-    let start = held_at(&live);
-    let strip = live.stage.veil.as_ref().map(|veil| veil.size);
-    assert_eq!(
-        strip,
-        Some((1920.0, 1080.0)),
-        "the window becomes the strip"
-    );
+fn a_carry(live: &mut Live, strip: (f32, f32), lines: [&str; 2]) {
+    let hand = take(live);
+    let start = held_at(live);
+    let size = live.stage.veil.as_ref().map(|veil| veil.size);
+    assert_eq!(size, Some(strip), "the window becomes the strip");
     let early = egui::Event::PointerMoved(egui::pos2(30.0, 30.0));
     live.frame(1.4, vec![early], Vec::new());
     assert!(live.stage.veil.is_some(), "moved while the window changes");
-    assert_eq!(held_at(&live), start, "moved while the window changes");
+    assert_eq!(held_at(live), start, "moved while the window changes");
     live.unveil();
-    assert_eq!(held_at(&live), start, "the hand has not moved since");
+    assert_eq!(held_at(live), start, "the hand has not moved since");
     assert!(!live.stage.over, "a carried cat has no pointer over it");
 
-    let away = hand + egui::vec2(-200.0, -150.0);
+    let away = hand + egui::vec2(-200.0, -150.0) - live.corner().to_vec2();
     live.stage.dirty = false;
     live.frame(2.0, vec![egui::Event::PointerMoved(away)], Vec::new());
-    let moved = held_at(&live);
+    let moved = held_at(live);
     let wanted = (start.0 - 200.0, start.1 + 150.0);
     assert!(
         close(moved, wanted),
@@ -254,10 +248,6 @@ fn a_carried_cat_follows_the_hand_then_falls_and_lands() {
     assert!(close(lands, (moved.0, 0.0)), "let go in the air: {lands:?}");
     let seconds = game.motion.seconds;
     let told = live.told(&["carry: "]);
-    let lines = [
-        "carry: button Primary released at 1550,810 (veil false, button held false)",
-        "carry: dropped at (1581, 150), falling for 0.35 s",
-    ];
     assert_eq!(told, lines, "let go in the air");
 
     live.frame(2.2, Vec::new(), Vec::new());
@@ -280,6 +270,27 @@ fn a_carried_cat_follows_the_hand_then_falls_and_lands() {
     live.later(0.1);
     let quiet = live.stage.game.is_none() && !live.stage.menu;
     assert!(quiet, "landed, one frame later");
+}
+
+#[test]
+fn a_carried_cat_follows_the_hand_then_falls_and_lands() {
+    let mut live = Live::new();
+    let lines = [
+        "carry: button Primary released at 1550,810 (veil false, button held false)",
+        "carry: dropped at (1581, 150), falling for 0.35 s",
+    ];
+    a_carry(&mut live, (1920.0, 1080.0), lines);
+}
+
+#[test]
+fn a_dock_and_a_bar_do_not_move_a_carried_cat() {
+    let mut live = Live::new();
+    live.dock();
+    let lines = [
+        "carry: button Primary released at 1500,778 (veil false, button held false)",
+        "carry: dropped at (1532, 150), falling for 0.35 s",
+    ];
+    a_carry(&mut live, (1871.0, 1048.0), lines);
 }
 
 #[test]
