@@ -1,6 +1,11 @@
 mod ball;
 mod coat;
+mod common;
+mod drawing;
+mod framing;
 mod icons;
 mod languages;
-mod puppet;
+mod motion;
+mod rig;
 mod sound;
+mod sprites;
