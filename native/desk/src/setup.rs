@@ -1,6 +1,5 @@
 #![expect(
     clippy::indexing_slicing,
-    clippy::cast_possible_wrap,
     reason = "moved from pacha-lib unchanged, reshaped with the workspace layout"
 )]
 
@@ -163,7 +162,9 @@ pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(),
 fn stamp() -> String {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs()) as i64;
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
+        });
     let (days, rest) = (seconds.div_euclid(86400), seconds.rem_euclid(86400));
     let shifted = days + 719_468;
     let era = shifted.div_euclid(146_097);

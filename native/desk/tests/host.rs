@@ -24,18 +24,19 @@ fn replies_are_written_where_the_hook_waits_and_bad_ids_are_refused() {
     let runtime = layout(&scratch).runtime;
     let folder = runtime.to_string_lossy().into_owned();
     let mut desk = quiet_desk();
-    desk.reply(&folder, "r1-2", &ReplyBody::Allow).unwrap();
-    let requests = runtime.join("requests");
-    assert_eq!(
-        std::fs::read_to_string(requests.join("r1-2.json")).unwrap(),
-        r#"{"decision":"allow"}"#
-    );
     assert_eq!(
         desk.reply(&folder, "../x", &ReplyBody::Allow),
         Err(HostError("invalid request id: \"../x\"".into()))
     );
-    assert_eq!(std::fs::read_dir(&requests).unwrap().count(), 1);
-    assert!(!runtime.join("x.json").exists(), "nothing is written");
+    assert!(
+        std::fs::read_dir(&scratch.0).unwrap().next().is_none(),
+        "a refused id writes nothing, not even the requests folder"
+    );
+    desk.reply(&folder, "r1-2", &ReplyBody::Allow).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(runtime.join("requests").join("r1-2.json")).unwrap(),
+        r#"{"decision":"allow"}"#
+    );
 }
 
 #[test]

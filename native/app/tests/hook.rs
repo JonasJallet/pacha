@@ -90,33 +90,7 @@ impl Home {
         child
     }
 
-    fn events_written(&self, count: usize) -> Vec<Value> {
-        let start = Instant::now();
-        loop {
-            let mut found: Vec<(PathBuf, Value)> = std::fs::read_dir(self.events())
-                .unwrap()
-                .flatten()
-                .map(|entry| entry.path())
-                .filter(|path| {
-                    path.extension()
-                        .is_some_and(|extension| extension == "json")
-                })
-                .filter_map(|path| {
-                    Some((
-                        path.clone(),
-                        serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?,
-                    ))
-                })
-                .collect();
-            if found.len() >= count || start.elapsed() > Duration::from_secs(5) {
-                found.sort_by(|a, b| a.0.cmp(&b.0));
-                return found.into_iter().map(|(_, event)| event).collect();
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    fn event_texts(&self) -> Vec<String> {
+    fn event_files(&self) -> Vec<PathBuf> {
         let mut paths: Vec<PathBuf> = std::fs::read_dir(self.events())
             .unwrap()
             .flatten()
@@ -128,6 +102,25 @@ impl Home {
             .collect();
         paths.sort();
         paths
+    }
+
+    fn events_written(&self, count: usize) -> Vec<Value> {
+        let start = Instant::now();
+        loop {
+            let found: Vec<Value> = self
+                .event_files()
+                .iter()
+                .filter_map(|path| serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok())
+                .collect();
+            if found.len() >= count || start.elapsed() > Duration::from_secs(5) {
+                return found;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn event_texts(&self) -> Vec<String> {
+        self.event_files()
             .iter()
             .map(|path| std::fs::read_to_string(path).unwrap())
             .collect()

@@ -24,8 +24,11 @@ pub fn utc_offset(at: Millis) -> i32 {
     // into `local`, two live locals, and `local` is read only when it succeeded.
     let east = unsafe {
         let mut local: libc::tm = std::mem::zeroed();
-        let filled = !libc::localtime_r(&raw const seconds, &raw mut local).is_null();
-        filled.then_some(local.tm_gmtoff)
+        if libc::localtime_r(&raw const seconds, &raw mut local).is_null() {
+            None
+        } else {
+            Some(local.tm_gmtoff)
+        }
     };
     east.and_then(|offset| i32::try_from(offset / 60).ok())
         .unwrap_or(0)
