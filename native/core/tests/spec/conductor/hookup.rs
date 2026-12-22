@@ -9,7 +9,7 @@ use pacha_core::host::{ChangeKind, Hookup, Level, Wiring};
 use pacha_core::memory::Memory;
 use serde_json::json;
 
-fn unhooked(world: &mut Memory) {
+pub(super) fn unhooked(world: &mut Memory) {
     world.set_wiring(Ok(Wiring::Unhooked));
 }
 

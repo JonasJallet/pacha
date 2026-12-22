@@ -28,7 +28,7 @@ fn shown_name(outputs: &[Output]) -> String {
     session_of(outputs, A).map_or_default(|line| line.name.clone())
 }
 
-fn names_text(entries: &[(&str, &str, i64)]) -> String {
+pub(super) fn names_text(entries: &[(&str, &str, i64)]) -> String {
     let names: serde_json::Map<String, Value> = entries
         .iter()
         .map(|&(id, name, seen_at)| (id.to_owned(), json!({"name": name, "seenAt": seen_at})))
