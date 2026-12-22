@@ -1,15 +1,19 @@
+use super::bubbles::busy;
 use super::cards::request_end;
+use super::turns::process;
 use super::{
-    A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, kinds, new_engine, plan,
-    question, record, replies, settings, shown_at, stamp,
+    A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, idle_since, kinds,
+    new_engine, plan, question, record, replies, settings, shown_at, stop,
 };
 use pacha_core::engine::{
     Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange,
     ReplyBody, Verdict,
 };
-use pacha_core::reader::{HookEvent, Line, Question, RegistryEntry, Request, RequestKind, Tone};
+use pacha_core::reader::{HookEvent, Line, ProcState, Question, Request, RequestKind, Tone};
 use pacha_core::time::Millis;
 use serde_json::json;
+
+type Input = (&'static str, fn(&mut Engine, Millis));
 
 pub(super) fn ask(session_id: &str, request_id: &str, request: Request, tool: &str) -> HookEvent {
     HookEvent {
@@ -163,35 +167,46 @@ fn a_reply_for_another_request_id_changes_nothing() {
 }
 
 #[test]
-fn the_session_moving_on_releases_the_request_with_gone() {
-    let gone = [reply("r1", ReplyBody::Gone)];
-    let moves: [fn(&mut Engine); 4] = [
-        |engine| {
-            engine.registry_record(
-                &RegistryEntry {
-                    status: Some("busy".to_owned()),
-                    status_updated_at: Some(stamp(shown_at() + Millis(5000))),
-                    ..record(A, 4242)
-                },
-                shown_at() + Millis(5000),
-            );
-        },
-        |engine| engine.hook_event(&hook(A, "UserPromptSubmit"), shown_at() + Millis(5000)),
-        |engine| {
-            engine.hook_event(
-                &HookEvent {
-                    last_message: Some("Done.".to_owned()),
-                    ..hook(A, "Stop")
-                },
-                shown_at() + Millis(5000),
-            );
-        },
-        |engine| engine.hook_event(&hook(A, "SessionEnd"), shown_at() + Millis(5000)),
+fn the_session_moving_on_releases_the_request_with_gone_and_hides_its_card() {
+    let moves: [Input; 10] = [
+        ("busy again", |engine, at| {
+            engine.registry_record(&busy(A, 111, at), at);
+        }),
+        ("a prompt", |engine, at| {
+            engine.hook_event(&hook(A, "UserPromptSubmit"), at);
+        }),
+        ("the end of the turn", |engine, at| {
+            engine.hook_event(&stop(A, "Done."), at);
+        }),
+        ("the end of the session", |engine, at| {
+            engine.hook_event(&hook(A, "SessionEnd"), at);
+        }),
+        ("a record gone", |engine, at| engine.registry_gone(111, at)),
+        ("a scan without it", |engine, at| {
+            engine.registry_sync(&[], at);
+        }),
+        ("another session in its process", |engine, at| {
+            engine.registry_record(&record(B, 111), at);
+        }),
+        ("a program gone", |engine, at| {
+            engine.process_info(111, Some(&process(ProcState::Missing, "")), at);
+        }),
+        ("another program", |engine, at| {
+            engine.process_info(111, Some(&process(ProcState::Running, "9")), at);
+        }),
+        ("idle in the registry", |engine, at| {
+            engine.registry_record(&idle_since(A, 111, at), at);
+        }),
     ];
-    for apply in moves {
-        let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
-        apply(&mut engine);
-        assert_eq!(replies(&engine.drain_effects()), gone);
+    for (what, apply) in moves {
+        let mut engine = new_engine(json!({}));
+        engine.registry_record(&record(A, 111), T0);
+        let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
+        apply(&mut engine, T0 + Millis(10_000));
+        let effects = engine.drain_effects();
+        let gone = reply("r1", ReplyBody::Gone);
+        assert_eq!(replies(&effects), [gone], "{what}");
+        assert_eq!(hidden(&effects), [1], "{what}");
     }
 }
 

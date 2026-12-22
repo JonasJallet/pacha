@@ -4,14 +4,17 @@ use super::quota::rate_limit;
 use super::saved::restored;
 use super::snapshot::copy;
 use super::turns::process;
+use super::usage::{feed_context, shown_until};
 use super::{
-    A, B, T0, advance, bubbles, hidden, kinds, new_engine, permission, quiet, reminding, shown_at,
-    sick, speaking, stop,
+    A, B, T0, advance, bubbles, discreet, hidden, kinds, new_engine, permission, quiet, record,
+    reminding, shown_at, sick, speaking, stop,
 };
 use pacha_core::engine::{Action, Bubble, BubbleKind, Command, Effect, Engine, Mood};
 use pacha_core::reader::{HookEvent, ProcState};
 use pacha_core::time::Millis;
 use serde_json::json;
+
+type Input = (BubbleKind, fn(&mut Engine));
 
 const LATER: Millis = Millis(T0.0 + 1000);
 const MUCH_LATER: Millis = Millis(T0.0 + 60_000);
@@ -53,11 +56,18 @@ pub(super) fn restored_as_seen(event: &HookEvent) -> Engine {
 }
 
 #[test]
-fn later_takes_back_a_hookup_question_not_shown_yet() {
-    let mut engine = new_engine(json!({}));
-    engine.command(Command::Hookup, &[], T0);
-    engine.command(Command::HookupLater, &[], T0 + Millis(100));
-    assert_eq!(advance(&mut engine, MUCH_LATER), []);
+fn an_answer_about_the_hookup_takes_back_a_question_not_shown_yet() {
+    for (command, said) in [
+        (Command::HookupLater, vec![]),
+        (Command::HookupDone, vec![BubbleKind::HookupDone]),
+        (Command::HookupFailed, vec![BubbleKind::HookupFailed]),
+    ] {
+        let mut engine = new_engine(json!({}));
+        engine.command(Command::Hookup, &[], T0);
+        engine.command(command, &[], T0 + Millis(100));
+        let shown = shown_until(&mut engine, MUCH_LATER);
+        assert_eq!(shown, said, "{command:?}");
+    }
 }
 
 #[test]
@@ -281,12 +291,60 @@ fn a_setting_changed_in_quiet_mode_counts_no_bubble_twice() {
 }
 
 #[test]
-fn quiet_mode_hides_any_bubble_at_once() {
+fn quiet_or_discreet_mode_hides_any_bubble_at_once() {
+    let starts: [Input; 2] = [
+        (BubbleKind::Sick, |engine| {
+            engine.command(Command::Sick, &[], T0);
+        }),
+        (BubbleKind::DoneMany, |engine| {
+            engine.hook_event(&stop(A, "Done."), T0);
+            engine.hook_event(&stop(B, "Done."), T0);
+        }),
+    ];
+    for (kind, input) in starts {
+        for mode in [quiet(true), discreet(true)] {
+            let mut engine = new_engine(json!({}));
+            input(&mut engine);
+            assert_eq!(shown_until(&mut engine, shown_at()), [kind]);
+            engine.set_environment(&mode, LATER);
+            let effects = engine.drain_effects();
+            assert_eq!(effects, [Effect::HideBubble { id: 1 }], "{kind:?} {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn what_quiet_mode_swallows_does_not_come_back() {
+    for command in [
+        Command::Hookup,
+        Command::Hello,
+        Command::Test,
+        Command::Sick,
+    ] {
+        let mut engine = new_engine(json!({}));
+        engine.set_environment(&quiet(true), T0);
+        engine.command(command, &[], T0);
+        engine.tick(shown_at());
+        assert_eq!(engine.stats().notices, 0, "{command:?}");
+        engine.set_environment(&quiet(false), LATER);
+        let effects = advance(&mut engine, T0 + Millis(10_000));
+        assert_eq!(effects, [], "{command:?}");
+    }
+}
+
+#[test]
+fn a_context_step_and_a_stopped_program_swallowed_by_quiet_mode_do_not_come_back() {
     let mut engine = new_engine(json!({}));
-    engine.command(Command::Sick, &[], T0);
-    engine.drain_effects();
-    engine.set_environment(&quiet(true), LATER);
-    assert_eq!(engine.drain_effects(), [Effect::HideBubble { id: 1 }]);
+    engine.registry_record(&record(A, 111), T0);
+    feed_context(&mut engine, A, 40.0, T0);
+    engine.set_environment(&quiet(true), T0);
+    feed_context(&mut engine, A, 72.0, T0);
+    engine.process_info(111, Some(&process(ProcState::Stopped, "1000")), T0);
+    engine.tick(shown_at());
+    assert_eq!(engine.stats().notices, 0);
+    assert_eq!(engine.stats().bubbles_muted, 2);
+    engine.set_environment(&quiet(false), LATER);
+    assert_eq!(shown_until(&mut engine, MUCH_LATER), []);
 }
 
 #[test]

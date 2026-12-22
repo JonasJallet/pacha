@@ -275,7 +275,10 @@ fn a_high_quota_comes_before_a_high_context_and_a_plain_one_before_a_plain_one()
 
 #[test]
 fn what_is_asked_or_crossed_at_the_very_end_of_the_replay_is_not_said() {
-    let inputs: [Input; 2] = [
+    let inputs: [Input; 3] = [
+        ("a question about the hookup", 1, |engine| {
+            engine.command(Command::Hookup, &[], T0);
+        }),
         ("a greeting", 1, |engine| {
             engine.command(Command::Hello, &[], T0);
         }),

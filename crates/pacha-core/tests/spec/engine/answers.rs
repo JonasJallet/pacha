@@ -4,7 +4,7 @@ use super::decisions::{answer, ask, decide, reply, request_ids, shown_request};
 use super::usage::feed_context;
 use super::{
     A, B, T0, advance, bash, bubbles, close, command, discreet, hidden, hook, idle_since, kinds,
-    new_engine, permission, plan, question, quiet, reminding, replies, shown_at, stop,
+    new_engine, permission, plan, question, quiet, record, reminding, replies, shown_at, stop,
 };
 use pacha_core::engine::{
     Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange, Mood,
@@ -345,6 +345,58 @@ fn a_request_handed_back_by_quiet_mode_does_not_come_back_with_discreet_mode() {
 }
 
 #[test]
+fn a_request_handed_back_in_quiet_mode_gets_no_card_afterwards() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&quiet(true), T0);
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
+    assert_eq!(engine.drain_effects(), [reply("r1", ReplyBody::Gone)]);
+    engine.set_environment(&quiet(false), LATER);
+    let effects = advance(&mut engine, T0 + Millis(2000));
+    assert_eq!(replies(&effects), []);
+    assert_eq!(request_ids(&bubbles(&effects)), [None]);
+    engine.action(&decide("r1", Verdict::Allow), T0 + Millis(3000));
+    assert_eq!(engine.drain_effects(), []);
+}
+
+#[test]
+fn quiet_mode_takes_the_card_away_with_its_request() {
+    let mut engine = shown_command();
+    engine.set_environment(&quiet(true), LATER);
+    let gone = reply("r1", ReplyBody::Gone);
+    assert_eq!(engine.drain_effects(), [gone, Effect::HideBubble { id: 1 }]);
+}
+
+#[test]
+fn a_question_card_becomes_a_plain_bubble_in_discreet_mode_then_is_handed_back() {
+    let engine = new_engine(json!({}));
+    let (mut engine, _) = shown_request(A, "r1", question(), "AskUserQuestion", engine);
+    engine.set_environment(&discreet(true), LATER);
+    assert_eq!(engine.drain_effects(), [Effect::HideBubble { id: 1 }]);
+    let effects = advance(&mut engine, T0 + Millis(2200));
+    let shown = bubbles(&effects);
+    assert_eq!(replies(&effects), []);
+    assert_eq!(request_ids(&shown), [None]);
+    let closes = T0 + Millis(11_405);
+    assert_eq!(shown[0].hide_at, Some(closes));
+    assert_eq!(advance(&mut engine, closes - Millis(1)), []);
+    let gone = reply("r1", ReplyBody::Gone);
+    assert_eq!(
+        advance(&mut engine, closes),
+        [Effect::HideBubble { id: 2 }, gone]
+    );
+}
+
+#[test]
+fn discreet_mode_hides_the_bubble_of_a_plan_and_hands_it_back() {
+    let engine = new_engine(json!({}));
+    let (mut engine, _) = shown_request(A, "r1", plan(), "ExitPlanMode", engine);
+    engine.set_environment(&discreet(true), LATER);
+    let gone = reply("r1", ReplyBody::Gone);
+    assert_eq!(engine.drain_effects(), [Effect::HideBubble { id: 1 }, gone]);
+    assert_eq!(advance(&mut engine, T0 + Millis(60_000)), []);
+}
+
+#[test]
 fn another_setting_leaves_the_card_in_place() {
     let mut engine = shown_command();
     engine.set_environment(&close(BubbleClose::After(Millis(5000))), LATER);
@@ -398,6 +450,38 @@ fn a_card_closed_by_hand_comes_back_at_its_reminder_more_insistent() {
     assert!(!shown[0].sticky);
     assert!(shown[0].actions);
     assert_eq!(shown[0].hide_at, Some(T0 + Millis(590_000)));
+}
+
+#[test]
+fn a_card_closed_by_hand_with_no_reminder_to_say_is_handed_back() {
+    let engine = new_engine(reminding(&[120_000], &[], &[]));
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
+    engine.action(&Action::BubbleClosed, LATER);
+    assert_eq!(engine.drain_effects(), []);
+    let due = T0 + Millis(120_700);
+    assert_eq!(advance(&mut engine, due - Millis(1)), []);
+    engine.tick(due);
+    assert_eq!(engine.drain_effects(), [reply("r1", ReplyBody::Gone)]);
+}
+
+#[test]
+fn a_card_reminded_comes_back_at_its_first_stage() {
+    let mut engine = new_engine(reminding(&[3000], &[], &[]));
+    engine.registry_record(&record(A, 101), T0 - Millis(1000));
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
+    engine.registry_record(&confirmed(A, 101, T0), T0);
+    advance(&mut engine, shown_at());
+    engine.action(&Action::BubbleClosed, LATER);
+    let reminded = bubbles(&advance(&mut engine, T0 + Millis(5000)));
+    assert_eq!(request_ids(&reminded), [Some("r1")]);
+    assert_eq!(reminded[0].stage, 1);
+    assert_eq!(reminded[0].mood, Mood::Insisting);
+    engine.set_environment(&discreet(true), T0 + Millis(5000));
+    let again = bubbles(&advance(&mut engine, T0 + Millis(6200)));
+    assert_eq!(request_ids(&again), [Some("r1")]);
+    assert_eq!(again[0].stage, 0);
+    assert_eq!(again[0].mood, Mood::Waiting);
+    assert_eq!(engine.next_deadline(), Some(T0 + Millis(9200)));
 }
 
 #[test]

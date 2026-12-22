@@ -144,3 +144,20 @@ fn a_new_state_leaves_the_other_bubbles_of_its_session() {
         assert!(engine.bubble_shown(), "{kind:?}");
     }
 }
+
+#[test]
+fn a_rest_or_a_doubt_leaves_the_other_bubbles_of_its_session() {
+    let due = T0 + Millis(20_000);
+    for (delay, event) in [("doneRestMs", stop(A, "Done.")), ("staleMs", permission(A))] {
+        let mut engine = new_engine(json!({(delay): 20_000}));
+        engine.hook_event(&event, T0);
+        feed_context(&mut engine, A, 60.0, T0);
+        advance(&mut engine, T0 + Millis(15_000));
+        feed_context(&mut engine, A, 75.0, T0 + Millis(15_000));
+        let shown = shown_until(&mut engine, due - Millis(1));
+        assert_eq!(shown, [BubbleKind::Context], "{delay}");
+        engine.tick(due);
+        assert_eq!(engine.drain_effects(), [], "{delay}");
+        assert!(engine.bubble_shown(), "{delay}");
+    }
+}

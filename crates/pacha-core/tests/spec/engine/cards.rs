@@ -117,6 +117,27 @@ fn another_tool_request_shows_the_generic_card() {
 }
 
 #[test]
+fn a_click_on_the_card_of_any_tool_is_answered() {
+    for kind in [
+        RequestKind::Command,
+        RequestKind::Edit,
+        RequestKind::Write,
+        RequestKind::Other,
+    ] {
+        for (value, body) in [
+            (Verdict::Allow, ReplyBody::Allow),
+            (Verdict::Deny, ReplyBody::Deny),
+        ] {
+            let mut engine = new_engine(json!({}));
+            ask(&mut engine, request(kind, Vec::new()), "Tool", "x");
+            decide(&mut engine, value, shown_at() + Millis(1000));
+            let replied = replies(&engine.drain_effects());
+            assert_eq!(replied, [reply(body)], "{kind:?} {value:?}");
+        }
+    }
+}
+
+#[test]
 fn allow_or_deny_on_a_question_is_refused() {
     let mut engine = new_engine(json!({}));
     let shown = ask(&mut engine, question(), "AskUserQuestion", "");

@@ -8,8 +8,8 @@ use super::turns::process;
 use super::usage::feed_context;
 use super::view::ids;
 use super::{
-    A, B, C, T0, advance, hook, new_engine, permission, record, reminding, session, sick, speaking,
-    stop,
+    A, B, C, T0, advance, hook, idle_since, new_engine, permission, record, reminding, session,
+    sick, speaking, stop,
 };
 use pacha_core::engine::{Engine, Mood, QuotaLine};
 use pacha_core::reader::{HookEvent, ProcState, RegistryEntry};
@@ -30,9 +30,10 @@ fn label(engine: &Engine, session_id: &str, at: Millis) -> Option<String> {
 }
 
 #[test]
-fn a_cat_whose_sessions_all_failed_shows_the_error_face() {
+fn a_failure_shows_the_error_face_even_beside_an_end_of_turn() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&rate_limit(A), T0);
+    engine.hook_event(&stop(B, "Done."), T0);
     assert_eq!(engine.view(T0).mood, Mood::Error);
 }
 
@@ -101,6 +102,14 @@ fn done_sessions_go_oldest_first_and_busy_ones_newest_first() {
     engine.hook_event(&hook(C, "UserPromptSubmit"), T0 - Millis(5000));
     engine.hook_event(&hook(D, "UserPromptSubmit"), T0 - Millis(1000));
     assert_eq!(ids(&engine, T0), [B, A, D, C]);
+}
+
+#[test]
+fn idle_sessions_go_newest_first() {
+    let mut engine = new_engine(json!({}));
+    engine.registry_record(&idle_since(A, 111, T0 - Millis(2000)), T0);
+    engine.registry_record(&idle_since(B, 222, T0 - Millis(1000)), T0);
+    assert_eq!(ids(&engine, T0), [B, A]);
 }
 
 #[test]
