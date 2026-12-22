@@ -176,6 +176,7 @@ pub struct Notice {
 }
 
 const ATTENTION: &str = "attn:";
+const DECIDED: &str = "decided:";
 
 pub(super) fn attention_key(id: &str) -> String {
     format!("{ATTENTION}{id}")
@@ -183,6 +184,14 @@ pub(super) fn attention_key(id: &str) -> String {
 
 pub(super) fn is_attention_key(key: &str) -> bool {
     key.starts_with(ATTENTION)
+}
+
+pub(super) fn decided_key(id: &str) -> String {
+    format!("{DECIDED}{id}")
+}
+
+pub(super) fn is_decided_key(key: &str) -> bool {
+    key.starts_with(DECIDED)
 }
 
 pub(super) fn suspended_key(id: &str) -> String {

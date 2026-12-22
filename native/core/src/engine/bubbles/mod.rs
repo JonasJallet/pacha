@@ -6,7 +6,7 @@ pub(super) use compose::Content;
 use super::{
     Bubble, BubbleClose, BubbleKind, Command, Effect, Engine, Entry, EnvironmentChange, Notice,
     NoticeData, NoticeKind, Shown, announced, attention_key, find, find_mut, is_attention_key,
-    waits,
+    is_decided_key, waits,
 };
 use crate::js::{present, utf16_len};
 use crate::time::Millis;
@@ -168,13 +168,35 @@ impl Engine {
     }
 
     pub(super) fn hover(&mut self, on: bool, at: Millis) {
-        if let Some(shown) = &mut self.shown {
+        if let Some(shown) = &mut self.shown
+            && !is_decided_key(&shown.key)
+        {
             shown.hovered = on;
             shown.hide_at = if on {
                 None
             } else {
                 shown.until.or(shown.duration.map(|duration| at + duration))
             };
+        }
+    }
+
+    pub(super) fn make_room(&mut self, at: Millis) {
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        let hook_behind = self.notices.iter().any(|notice| {
+            notice.due_at <= at
+                && notice.key != shown.key
+                && notice.priority <= shown.priority
+                && notice
+                    .session_id
+                    .as_deref()
+                    .and_then(|id| find(&self.sessions, id))
+                    .is_some_and(|session| session.request.is_some())
+        });
+        if hook_behind {
+            shown.hovered = false;
+            shown.hide_at = shown.closes_at;
         }
     }
 
@@ -296,6 +318,7 @@ impl Engine {
             session_id: content.session_id.clone(),
             priority,
             hide_at,
+            closes_at: hide_at,
             duration,
             hovered: false,
             decision,

@@ -1,7 +1,7 @@
 use super::bubbles::Content;
 use super::{
     DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeData, NoticeKind, ReplyBody, Verdict,
-    attention_key, find, find_mut,
+    attention_key, decided_key, find, find_mut,
 };
 use crate::reader::{HookEvent, Request, RequestKind};
 use crate::time::Millis;
@@ -190,7 +190,7 @@ impl Engine {
             self.requeue_card(&other, at);
         }
         self.show(
-            &format!("decided:{id}"),
+            &decided_key(id),
             NoticeKind::Permission.priority(),
             content,
             at,

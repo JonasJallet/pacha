@@ -21,7 +21,9 @@ pub use snapshot::Snapshot;
 use crate::settings::{Phrases, Settings};
 use crate::text::Format;
 use crate::time::Millis;
-use model::{attention_key, context_key, is_attention_key, suspended_key};
+use model::{
+    attention_key, context_key, decided_key, is_attention_key, is_decided_key, suspended_key,
+};
 use std::collections::BTreeMap;
 
 const JOURNAL_MAX: usize = 200;
@@ -47,6 +49,7 @@ struct Shown {
     session_id: Option<String>,
     priority: u8,
     hide_at: Option<Millis>,
+    closes_at: Option<Millis>,
     duration: Option<Millis>,
     hovered: bool,
     decision: bool,
@@ -271,6 +274,7 @@ impl Engine {
             );
         }
         self.quota_back(at);
+        self.make_room(at);
         if self
             .shown
             .as_ref()

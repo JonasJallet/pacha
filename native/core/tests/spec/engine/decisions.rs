@@ -46,14 +46,14 @@ pub(super) fn decide(request_id: &str, value: Verdict) -> Action {
     }
 }
 
-fn answer(request_id: &str, label: &str) -> Action {
+pub(super) fn answer(request_id: &str, label: &str) -> Action {
     Action::Answer {
         request_id: request_id.to_owned(),
         label: label.to_owned(),
     }
 }
 
-fn request_ids(shown: &[Bubble]) -> Vec<Option<&str>> {
+pub(super) fn request_ids(shown: &[Bubble]) -> Vec<Option<&str>> {
     shown
         .iter()
         .map(|bubble| {
