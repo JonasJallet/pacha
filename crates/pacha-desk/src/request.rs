@@ -3,6 +3,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use pacha_core::ids::RequestId;
+use pacha_core::reader::FIELDS_ALWAYS_KEPT;
 use serde_json::{Map, Value};
 
 use crate::error::DeskError;
@@ -29,7 +30,6 @@ const OUTLINE_FLAG: usize = 50;
 const OUTLINE_FIELDS: usize = 20;
 const OUTLINE_NAME: usize = 100;
 const OUTLINE_VALUE: usize = 500;
-const NAMED: [&str; 5] = ["command", "file_path", "notebook_path", "path", "url"];
 const SANDBOX: &str = "dangerouslyDisableSandbox";
 const CUT: &str = "…";
 const PERMISSION: &str = "PermissionRequest";
@@ -109,7 +109,7 @@ fn clip_text(text: &mut String, most: usize) -> bool {
 }
 
 fn always_kept(key: &str) -> bool {
-    key == SANDBOX || NAMED.contains(&key)
+    key == SANDBOX || FIELDS_ALWAYS_KEPT.contains(&key)
 }
 
 fn exceeds(value: &Value, text: usize, items: usize) -> bool {
@@ -152,8 +152,8 @@ fn clip(value: &mut Value, text: usize, items: usize) -> bool {
             let dropped = fields.len() < before;
             let mut clipped = dropped;
             for (key, value) in fields.iter_mut() {
-                let whole =
-                    NAMED.contains(&key.as_str()) && (value.is_array() || value.is_object());
+                let whole = FIELDS_ALWAYS_KEPT.contains(&key.as_str())
+                    && (value.is_array() || value.is_object());
                 if !whole {
                     clipped |= clip(value, text, items);
                 } else if exceeds(value, text, items) {
@@ -211,7 +211,7 @@ fn outline_input(fields: &Map<String, Value>) -> Map<String, Value> {
         };
         kept.insert(SANDBOX.to_owned(), flag);
     }
-    for key in NAMED {
+    for key in FIELDS_ALWAYS_KEPT {
         if let Some(value) = fields.get(key) {
             kept.insert(key.to_owned(), short(value, OUTLINE_VALUE));
         }
