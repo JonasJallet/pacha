@@ -1,10 +1,13 @@
 use crate::brain::{RUN_CAT, START, Scene, fresh};
-use crate::conductor::{A, SETTINGS};
+use crate::conductor::{A, B, SETTINGS};
 use pacha_core::brain::{Action, Input};
 use pacha_core::js::{self, JSON_DEPTH};
-use pacha_core::reader::{Hook, parse_hook};
+use pacha_core::memory::Memory;
+use pacha_core::reader::{Hook, ProcStat, ProcState, parse_hook};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
+
+const NICKNAME: &str = "Moustache";
 
 #[expect(
     clippy::unwrap_used,
@@ -19,8 +22,12 @@ fn on_small_stack(run: impl FnOnce() + Send + 'static) {
         .unwrap();
 }
 
+fn around(depth: usize, inner: &str) -> String {
+    format!("{}{inner}{}", "[".repeat(depth), "]".repeat(depth))
+}
+
 fn nested(depth: usize) -> String {
-    format!("{}{}", "[".repeat(depth), "]".repeat(depth))
+    around(depth, "")
 }
 
 fn permission_request(depth: usize) -> String {
@@ -30,9 +37,69 @@ fn permission_request(depth: usize) -> String {
     )
 }
 
+fn question_request(depth: usize) -> String {
+    format!(
+        r#"{{"hook_event_name": "PermissionRequest", "session_id": "{A}", "pacha_request": "r2", "tool_name": "AskUserQuestion", "tool_input": {{"questions": [{{"question": {}, "multiSelect": false, "options": [{{"label": {}}}, {{"label": "No"}}]}}]}}}}"#,
+        around(depth - 4, r#""Deep?""#),
+        around(depth - 6, r#""Yes deep""#)
+    )
+}
+
+fn registry_record(depth: usize) -> String {
+    format!(
+        r#"{{"pid": 101, "sessionId": "{A}", "cwd": "/home/demo/Dev/shop", "name": "shop-101", "nameSource": "derived", "status": "idle", "waitingFor": null, "statusUpdatedAt": {}, "procStart": {}, "kind": "interactive"}}"#,
+        START.0 - 1000,
+        around(depth - 1, r#""1000""#)
+    )
+}
+
 fn with_deep_key(object: &str) -> String {
     let rest = object.trim_start().strip_prefix('{').unwrap_or_default();
     format!("{{\"deep\":{},{rest}", nested(JSON_DEPTH - 1))
+}
+
+fn deep_world() -> Memory {
+    let mut world = fresh();
+    world.mkdir(&RUN_CAT.runtime);
+    world.mkdir(&RUN_CAT.registry);
+    world.put_at(
+        &format!("{}/settings.json", RUN_CAT.data),
+        &with_deep_key(SETTINGS),
+        Millis(0),
+    );
+    world.put(&RUN_CAT.user_settings, &with_deep_key(r#"{"height": 140}"#));
+    world.put(&RUN_CAT.prefs, &with_deep_key(r#"{"quiet": false}"#));
+    let names = json!({"version": 1, "names": {A: {"name": NICKNAME, "seenAt": START.0 - 1000}}});
+    world.put(&RUN_CAT.names, &with_deep_key(&names.to_string()));
+    let saved = json!({"version": 1, "sessions": [{
+        "id": B, "state": "done", "since": START.0 - 60_000, "cwd": "/home/demo/Dev/garden",
+        "derivedName": "garden", "lastEventAt": START.0 - 60_000
+    }]});
+    world.put(&RUN_CAT.snapshot, &with_deep_key(&saved.to_string()));
+    world.put(
+        &format!("{}/101.json", RUN_CAT.registry),
+        &registry_record(JSON_DEPTH),
+    );
+    world.set_process(
+        101,
+        Some(ProcStat {
+            state: ProcState::Running,
+            start_time: "1000".to_owned(),
+            ppid: None,
+        }),
+    );
+    world
+}
+
+fn shows_bubble(scene: &Scene, wanted: impl Fn(&Value) -> bool) -> bool {
+    scene.bubbles().into_iter().any(wanted)
+}
+
+fn session_line<'a>(scene: &'a Scene, id: &str) -> Option<&'a Value> {
+    scene.last("update")?["sessions"]
+        .as_array()?
+        .iter()
+        .find(|line| line["id"] == id)
 }
 
 #[test]
@@ -49,6 +116,12 @@ fn json_as_deep_as_the_bound_is_read_whole() {
             let brackets = "[".repeat(10_000);
             assert_eq!(read(&format!("[\"{brackets}\"]")), Some(json!([brackets])));
             assert_eq!(read(r#"["\"[[["]"#), Some(json!(["\"[[["])));
+            assert!(read(&format!(r#"["\\",{}]"#, nested(JSON_DEPTH))).is_none());
+            let at_the_bound = read(&format!(r#"["\\",{}]"#, nested(JSON_DEPTH - 1)));
+            assert_eq!(
+                at_the_bound.as_ref().and_then(|value| value.get(0)),
+                Some(&json!("\\"))
+            );
         }
     });
 }
@@ -81,29 +154,16 @@ fn a_permission_request_as_deep_as_the_bound_is_read_and_described_whole() {
 #[test]
 fn a_brain_fed_files_and_an_event_as_deep_as_the_bound_runs_on_a_small_stack() {
     on_small_stack(|| {
-        let mut world = fresh();
-        world.mkdir(&RUN_CAT.runtime);
-        world.put_at(
-            &format!("{}/settings.json", RUN_CAT.data),
-            &with_deep_key(SETTINGS),
-            Millis(0),
-        );
-        world.put(&RUN_CAT.user_settings, &with_deep_key(r#"{"height": 140}"#));
-        world.put(&RUN_CAT.prefs, &with_deep_key(r#"{"quiet": false}"#));
-        let names = json!({"version": 1, "names": {A: {"name": "Shop", "seenAt": START.0 - 1000}}});
-        world.put(&RUN_CAT.names, &with_deep_key(&names.to_string()));
-        world.put(
-            &RUN_CAT.snapshot,
-            &with_deep_key(r#"{"version": 1, "sessions": []}"#),
-        );
-        let mut scene = Scene::start(world);
+        let mut scene = Scene::start(deep_world());
         scene.advance(12_000);
         scene.drop_event("1.json", &permission_request(JSON_DEPTH));
+        scene.advance(10_000);
+        scene.drop_event("2.json", &question_request(JSON_DEPTH));
         scene.advance(10_000);
         scene.send(Input::Action(Action::Sound { value: false }));
         scene.advance(10_000);
         assert_eq!(scene.calls("create").len(), 1);
-        let described = scene.bubbles().iter().any(|bubble| {
+        let described = shows_bubble(&scene, |bubble| {
             bubble["decision"]["lines"].as_array().is_some_and(|lines| {
                 lines.iter().any(|line| {
                     line["text"]
@@ -113,6 +173,13 @@ fn a_brain_fed_files_and_an_event_as_deep_as_the_bound_runs_on_a_small_stack() {
             })
         });
         assert!(described, "{:?}", scene.methods());
+        let asked = shows_bubble(&scene, |bubble| {
+            bubble["decision"]["choices"] == json!(["Yes deep", "No"])
+                && bubble["lines"]
+                    .as_array()
+                    .is_some_and(|lines| lines.iter().any(|line| line == "Deep?"))
+        });
+        assert!(asked, "{:?}", scene.bubbles());
         let settings = scene.brain.settings().unwrap();
         assert!(settings.get("deep").is_some_and(Value::is_array));
         assert_eq!(settings.get("height").and_then(Value::as_f64), Some(140.0));
@@ -120,11 +187,17 @@ fn a_brain_fed_files_and_an_event_as_deep_as_the_bound_runs_on_a_small_stack() {
         let prefs = scene.world().text(&RUN_CAT.prefs).unwrap_or_default();
         assert!(prefs.contains(&deep_key), "{}", prefs.len());
         assert!(prefs.contains("\"sound\":false"));
-        let snapshot = scene.world().text(&RUN_CAT.snapshot).unwrap_or_default();
-        assert!(
-            snapshot.contains(A) && !snapshot.contains("\"deep\""),
-            "{snapshot}"
+        assert_eq!(
+            session_line(&scene, A).map(|line| &line["nickname"]),
+            Some(&json!(NICKNAME))
         );
+        assert_eq!(
+            session_line(&scene, B).map(|line| &line["name"]),
+            Some(&json!("garden"))
+        );
+        let snapshot = scene.world().text(&RUN_CAT.snapshot).unwrap_or_default();
+        assert!(snapshot.contains(B) && !snapshot.contains("\"deep\""));
+        assert!(snapshot.contains(r#""procStart":"1000""#), "{snapshot}");
         let probe = scene.probe();
         assert_eq!(probe["errors"], 0, "{:?}", scene.world().logs());
         scene.stop();
