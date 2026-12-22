@@ -796,3 +796,28 @@ fn installing_over_an_old_wiring_replaces_our_entries() {
         "the others are kept"
     );
 }
+
+#[test]
+fn the_hooks_are_written_byte_for_byte() {
+    for (windows, stop, permission) in [
+        (
+            false,
+            r#"{"type":"command","command":"'/opt/my tools/pacha' hook","async":true}"#,
+            r#"{"type":"command","command":"'/opt/my tools/pacha' hook --wait","timeout":600}"#,
+        ),
+        (
+            true,
+            r#"{"type":"command","command":"/opt/my tools/pacha","args":["hook"],"async":true}"#,
+            r#"{"type":"command","command":"/opt/my tools/pacha","args":["hook","--wait"],"timeout":600}"#,
+        ),
+    ] {
+        let home = Home::new();
+        let mut setup = home.setup();
+        setup.windows = windows;
+        install(&setup, false).unwrap();
+        let settings = home.read();
+        let first = |event: &str| settings["hooks"][event][0]["hooks"][0].to_string();
+        assert_eq!(first("Stop"), stop, "windows: {windows}");
+        assert_eq!(first("PermissionRequest"), permission, "windows: {windows}");
+    }
+}

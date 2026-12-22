@@ -257,3 +257,26 @@ fn a_permission_request_as_deep_as_the_core_reads_is_tagged() {
         .unwrap();
     worker.join().unwrap();
 }
+
+#[test]
+fn the_decisions_are_written_byte_for_byte() {
+    let written = |tool: &str, input: &Value, reply: Value| {
+        decision_output(tool, input, &reply).unwrap().to_string()
+    };
+    assert_eq!(
+        written("Bash", &json!({}), json!({"decision": "allow"})),
+        r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#
+    );
+    assert_eq!(
+        written("Bash", &json!({}), json!({"decision": "deny"})),
+        r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from the Pacha bubble.","interrupt":true}}}"#
+    );
+    assert_eq!(
+        written(
+            "AskUserQuestion",
+            &json!({"questions": questions()}),
+            json!({"decision": "answer", "label": "Oui"})
+        ),
+        r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":{"questions":[{"question":"Je crée salut.txt ?","header":"Fichier","options":[{"label":"Oui"},{"label":"Non"}],"multiSelect":false}],"answers":{"Je crée salut.txt ?":"Oui"}}}}}"#
+    );
+}
