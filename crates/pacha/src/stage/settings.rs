@@ -319,151 +319,147 @@ pub(super) fn rule(ui: &mut egui::Ui) {
     ui.painter().rect_filled(rect, 0.0, RULE);
 }
 
-#[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
-pub(super) fn settings(
-    ui: &mut egui::Ui,
-    view: &PageView,
-    tail_x: f32,
-    texts: &Texts,
-    icons: &PanelIcons,
-) -> Outcome {
-    let mut outcome = Outcome::default();
-    let text = |label: &str| egui::RichText::new(label).size(12.5).color(INK);
-    let framed = balloon(ui, tail_x, true, Some(icons.back), |ui| {
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), 22.0),
-            egui::Layout::left_to_right(egui::Align::Center),
+fn plain(label: &str) -> egui::RichText {
+    egui::RichText::new(label).size(12.5).color(INK)
+}
+
+fn page_title(ui: &mut egui::Ui, texts: &Texts) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 22.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.add_space(22.0);
+            ui.label(
+                egui::RichText::new(texts.get("settings.title"))
+                    .size(14.5)
+                    .strong()
+                    .color(INK),
+            );
+        },
+    );
+}
+
+impl PageView {
+    fn startup_row(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        let label = texts.get("settings.startup");
+        setting_row(
+            ui,
+            Icon::Power,
+            &label,
+            self.startup_note.as_deref(),
+            40.0,
             |ui| {
-                ui.add_space(22.0);
-                ui.label(
-                    egui::RichText::new(texts.get("settings.title"))
-                        .size(14.5)
-                        .strong()
-                        .color(INK),
-                );
+                let response = switch(ui, self.startup_on);
+                outcome.controls.push((label.clone(), response.rect));
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    outcome.startup = Some(!self.startup_on);
+                }
             },
         );
-        ui.add_space(2.0);
-        egui::Frame::new()
-            .fill(GROUP)
-            .corner_radius(10)
-            .inner_margin(egui::Margin::symmetric(10, 0))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let label = texts.get("settings.startup");
-                setting_row(
+    }
+
+    fn discreet_row(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        let label = texts.get("settings.discreet");
+        setting_row(
+            ui,
+            Icon::Eye,
+            &label,
+            Some(&texts.get("settings.discreetNote")),
+            40.0,
+            |ui| {
+                let response = switch(ui, self.prefs.discreet);
+                outcome.controls.push((label.clone(), response.rect));
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    outcome.actions.push(Action::Discreet {
+                        value: !self.prefs.discreet,
+                    });
+                }
+            },
+        );
+    }
+
+    fn sound_row(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        let label = texts.get("settings.sound");
+        let volume_label = texts.get("settings.volume");
+        let volume_width = ui
+            .painter()
+            .layout_no_wrap(
+                volume_label.clone(),
+                egui::FontId::proportional(11.0),
+                MUTED,
+            )
+            .size()
+            .x;
+        setting_row(
+            ui,
+            Icon::Sound,
+            &label,
+            None,
+            34.0 + 64.0 + volume_width + 20.0,
+            |ui| {
+                let response = switch(ui, self.prefs.sound);
+                outcome.controls.push((label.clone(), response.rect));
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    outcome.actions.push(Action::Sound {
+                        value: !self.prefs.sound,
+                    });
+                }
+                ui.add_space(4.0);
+                let mut volume = self.volume;
+                ui.spacing_mut().slider_width = 64.0;
+                let response = ui.add(egui::Slider::new(&mut volume, 0..=100).show_value(false));
+                outcome.controls.push((volume_label.clone(), response.rect));
+                if response.changed() {
+                    outcome.volume_draft = Some(volume);
+                }
+                if response.drag_stopped() || response.clicked() {
+                    outcome.try_volume = Some(volume);
+                    outcome.actions.push(Action::Volume {
+                        value: f64::from(volume),
+                    });
+                }
+                ui.label(egui::RichText::new(&volume_label).size(11.0).color(MUTED));
+            },
+        );
+    }
+
+    fn closing_row(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        let label = texts.get("settings.close");
+        let index = close_index(self.prefs.close_ms);
+        setting_row(
+            ui,
+            Icon::Clock,
+            &label,
+            Some(&texts.get("settings.closeNote")),
+            100.0,
+            |ui| {
+                let last = CLOSE_CHOICES.len() - 1;
+                let (shorter, longer) = stepper(
                     ui,
-                    Icon::Power,
-                    &label,
-                    view.startup_note.as_deref(),
-                    40.0,
-                    |ui| {
-                        let response = switch(ui, view.startup_on);
-                        outcome.controls.push((label.clone(), response.rect));
-                        if response.clicked_by(egui::PointerButton::Primary) {
-                            outcome.startup = Some(!view.startup_on);
-                        }
-                    },
+                    &close_label(texts, CLOSE_CHOICES[index]),
+                    index == 0,
+                    index == last,
                 );
-                rule(ui);
-                let label = texts.get("settings.discreet");
-                setting_row(
-                    ui,
-                    Icon::Eye,
-                    &label,
-                    Some(&texts.get("settings.discreetNote")),
-                    40.0,
-                    |ui| {
-                        let response = switch(ui, view.prefs.discreet);
-                        outcome.controls.push((label.clone(), response.rect));
-                        if response.clicked_by(egui::PointerButton::Primary) {
-                            outcome.actions.push(Action::Discreet {
-                                value: !view.prefs.discreet,
-                            });
-                        }
-                    },
-                );
-                rule(ui);
-                let label = texts.get("settings.sound");
-                let volume_label = texts.get("settings.volume");
-                let volume_width = ui
-                    .painter()
-                    .layout_no_wrap(
-                        volume_label.clone(),
-                        egui::FontId::proportional(11.0),
-                        MUTED,
-                    )
-                    .size()
-                    .x;
-                setting_row(
-                    ui,
-                    Icon::Sound,
-                    &label,
-                    None,
-                    34.0 + 64.0 + volume_width + 20.0,
-                    |ui| {
-                        let response = switch(ui, view.prefs.sound);
-                        outcome.controls.push((label.clone(), response.rect));
-                        if response.clicked_by(egui::PointerButton::Primary) {
-                            outcome.actions.push(Action::Sound {
-                                value: !view.prefs.sound,
-                            });
-                        }
-                        ui.add_space(4.0);
-                        let mut volume = view.volume;
-                        ui.spacing_mut().slider_width = 64.0;
-                        let response =
-                            ui.add(egui::Slider::new(&mut volume, 0..=100).show_value(false));
-                        outcome.controls.push((volume_label.clone(), response.rect));
-                        if response.changed() {
-                            outcome.volume_draft = Some(volume);
-                        }
-                        if response.drag_stopped() || response.clicked() {
-                            outcome.try_volume = Some(volume);
-                            outcome.actions.push(Action::Volume {
-                                value: f64::from(volume),
-                            });
-                        }
-                        ui.label(egui::RichText::new(&volume_label).size(11.0).color(MUTED));
-                    },
-                );
-                rule(ui);
-                let label = texts.get("settings.close");
-                let index = close_index(view.prefs.close_ms);
-                setting_row(
-                    ui,
-                    Icon::Clock,
-                    &label,
-                    Some(&texts.get("settings.closeNote")),
-                    100.0,
-                    |ui| {
-                        let last = CLOSE_CHOICES.len() - 1;
-                        let (shorter, longer) = stepper(
-                            ui,
-                            &close_label(texts, CLOSE_CHOICES[index]),
-                            index == 0,
-                            index == last,
-                        );
-                        outcome
-                            .controls
-                            .push((texts.get("settings.shorter"), shorter.rect));
-                        outcome
-                            .controls
-                            .push((texts.get("settings.longer"), longer.rect));
-                        for (response, delta) in [(shorter, -1), (longer, 1)] {
-                            let step = close_step(index, delta);
-                            if step != index && response.clicked_by(egui::PointerButton::Primary) {
-                                outcome.actions.push(Action::CloseMs {
-                                    value: CLOSE_CHOICES[step].map(f64::from),
-                                });
-                            }
-                        }
-                    },
-                );
-            });
-        ui.add_space(2.0);
-        match (view.prefs.hooked, view.prefs.outdated) {
+                outcome
+                    .controls
+                    .push((texts.get("settings.shorter"), shorter.rect));
+                outcome
+                    .controls
+                    .push((texts.get("settings.longer"), longer.rect));
+                for (response, delta) in [(shorter, -1), (longer, 1)] {
+                    let step = close_step(index, delta);
+                    if step != index && response.clicked_by(egui::PointerButton::Primary) {
+                        outcome.actions.push(Action::CloseMs {
+                            value: CLOSE_CHOICES[step].map(f64::from),
+                        });
+                    }
+                }
+            },
+        );
+    }
+
+    fn wiring(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        match (self.prefs.hooked, self.prefs.outdated) {
             (Some(true), true) => {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -472,7 +468,7 @@ pub(super) fn settings(
                             .color(QUIT),
                     );
                     let label = texts.get("settings.update");
-                    let response = ui.button(text(&label));
+                    let response = ui.button(plain(&label));
                     outcome.controls.push((label, response.rect));
                     if response.clicked() {
                         outcome.actions.push(Action::Hookup);
@@ -481,66 +477,75 @@ pub(super) fn settings(
             }
             (Some(false), _) => {
                 let label = texts.get("settings.hookup");
-                let response = ui.button(text(&label));
+                let response = ui.button(plain(&label));
                 outcome.controls.push((label, response.rect));
                 if response.clicked() {
                     outcome.actions.push(Action::Hookup);
                 }
             }
             (Some(true), false) => {
-                let pill = egui::Frame::new()
-                    .fill(WIRED_FILL)
-                    .corner_radius(9)
-                    .inner_margin(egui::Margin::symmetric(8, 3))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            let (dot, _) =
-                                ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                            ui.painter().circle_filled(
-                                dot.center(),
-                                4.0,
-                                WIRED_FILL.lerp_to_gamma(CALM, 0.45),
-                            );
-                            ui.painter().circle_filled(dot.center(), 2.6, CALM);
-                            ui.label(
-                                egui::RichText::new(texts.get("settings.hooked"))
-                                    .size(12.0)
-                                    .color(WIRED),
-                            );
-                            if let Some((texture, size)) = view.mascot {
-                                ui.image((texture, size));
-                            }
-                        });
-                    });
-                outcome
-                    .controls
-                    .push((texts.get("settings.hooked"), pill.response.rect));
+                self.show_it_is_wired(ui, texts, outcome);
             }
             (None, _) => {}
         }
-        ui.add_space(4.0);
+    }
+
+    fn show_it_is_wired(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        let pill = egui::Frame::new()
+            .fill(WIRED_FILL)
+            .corner_radius(9)
+            .inner_margin(egui::Margin::symmetric(8, 3))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let (dot, _) =
+                        ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                    ui.painter().circle_filled(
+                        dot.center(),
+                        4.0,
+                        WIRED_FILL.lerp_to_gamma(CALM, 0.45),
+                    );
+                    ui.painter().circle_filled(dot.center(), 2.6, CALM);
+                    ui.label(
+                        egui::RichText::new(texts.get("settings.hooked"))
+                            .size(12.0)
+                            .color(WIRED),
+                    );
+                    if let Some((texture, size)) = self.mascot {
+                        ui.image((texture, size));
+                    }
+                });
+            });
+        outcome
+            .controls
+            .push((texts.get("settings.hooked"), pill.response.rect));
+    }
+
+    fn coats_row(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
         ui.horizontal(|ui| {
-            ui.label(text(&texts.get("settings.coat")));
-            for (id, label, main, light) in &view.coats {
+            ui.label(plain(&texts.get("settings.coat")));
+            for (id, label, main, light) in &self.coats {
                 let response =
-                    swatch(ui, *main, *light, *id == view.prefs.coat).on_hover_text(label.as_str());
+                    swatch(ui, *main, *light, *id == self.prefs.coat).on_hover_text(label.as_str());
                 outcome.controls.push((label.clone(), response.rect));
-                if response.clicked() && *id != view.prefs.coat {
+                if response.clicked() && *id != self.prefs.coat {
                     outcome.actions.push(Action::Coat { value: id.clone() });
                 }
             }
         });
-        ui.label(text(&texts.get("settings.pattern")));
+    }
+
+    fn patterns(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        ui.label(plain(&texts.get("settings.pattern")));
         ui.scope(|ui| {
             ui.visuals_mut().selection.bg_fill = PILL;
             ui.visuals_mut().selection.stroke = egui::Stroke::new(1.0, INK);
             ui.horizontal_wrapped(|ui| {
                 for (id, _, _) in builtin::PATTERNS {
                     let label = texts.get(&format!("pattern.{id}"));
-                    let response = ui.selectable_label(id == view.prefs.pattern, text(&label));
+                    let response = ui.selectable_label(id == self.prefs.pattern, plain(&label));
                     outcome.controls.push((label, response.rect));
-                    if response.clicked() && id != view.prefs.pattern {
+                    if response.clicked() && id != self.prefs.pattern {
                         outcome.actions.push(Action::Pattern {
                             value: id.to_string(),
                         });
@@ -548,35 +553,77 @@ pub(super) fn settings(
                 }
             });
         });
+    }
+
+    fn languages_row(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
         ui.horizontal(|ui| {
-            ui.label(text(&texts.get("settings.language")));
-            for (code, name, texture) in &view.flags {
-                let response = flag_button(ui, *texture, *code == view.prefs.language_shown)
+            ui.label(plain(&texts.get("settings.language")));
+            for (code, name, texture) in &self.flags {
+                let response = flag_button(ui, *texture, *code == self.prefs.language_shown)
                     .on_hover_text(name.as_str());
                 outcome.controls.push((name.clone(), response.rect));
-                if response.clicked() && *code != view.prefs.language {
+                if response.clicked() && *code != self.prefs.language {
                     outcome.actions.push(Action::Language {
                         value: (*code).to_string(),
                     });
                 }
             }
         });
-        ui.add_space(2.0);
+    }
+
+    fn version_line(&self, ui: &mut egui::Ui, outcome: &mut Outcome) {
         let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
         ui.allocate_ui_with_layout(
             row,
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
-                let label = egui::RichText::new(format!("Pacha {}", view.version))
+                let label = egui::RichText::new(format!("Pacha {}", self.version))
                     .size(10.5)
                     .italics()
                     .color(MUTED);
                 let response = ui.label(label);
                 outcome
                     .controls
-                    .push((format!("version {}", view.version), response.rect));
+                    .push((format!("version {}", self.version), response.rect));
             },
         );
+    }
+}
+
+pub(super) fn settings(
+    ui: &mut egui::Ui,
+    view: &PageView,
+    tail_x: f32,
+    texts: &Texts,
+    icons: &PanelIcons,
+) -> Outcome {
+    let mut outcome = Outcome::default();
+    let framed = balloon(ui, tail_x, true, Some(icons.back), |ui| {
+        page_title(ui, texts);
+        ui.add_space(2.0);
+        egui::Frame::new()
+            .fill(GROUP)
+            .corner_radius(10)
+            .inner_margin(egui::Margin::symmetric(10, 0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 0.0;
+                view.startup_row(ui, texts, &mut outcome);
+                rule(ui);
+                view.discreet_row(ui, texts, &mut outcome);
+                rule(ui);
+                view.sound_row(ui, texts, &mut outcome);
+                rule(ui);
+                view.closing_row(ui, texts, &mut outcome);
+            });
+        ui.add_space(2.0);
+        view.wiring(ui, texts, &mut outcome);
+        ui.add_space(4.0);
+        view.coats_row(ui, texts, &mut outcome);
+        view.patterns(ui, texts, &mut outcome);
+        view.languages_row(ui, texts, &mut outcome);
+        ui.add_space(2.0);
+        view.version_line(ui, &mut outcome);
     });
     outcome.height = framed.height;
     outcome
