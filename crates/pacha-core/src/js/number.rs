@@ -8,7 +8,11 @@ pub const MAX_EXACT: f64 = 9_007_199_254_740_992.0;
 )]
 pub fn whole(value: f64) -> Option<i64> {
     let bounds = -9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0;
-    (value.fract() == 0.0 && bounds.contains(&value)).then_some(value as i64)
+    if value.fract() == 0.0 && bounds.contains(&value) {
+        Some(value as i64)
+    } else {
+        None
+    }
 }
 
 pub fn serialize_number<S: serde::Serializer>(
