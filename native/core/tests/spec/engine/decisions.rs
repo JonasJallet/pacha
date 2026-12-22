@@ -407,6 +407,24 @@ fn two_waiting_requests_show_one_after_the_other_oldest_first() {
 }
 
 #[test]
+fn a_decision_for_another_request_brings_the_shown_card_back() {
+    let defaults = settings(json!({}));
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
+    engine.hook_event(&ask(B, "r2", command(), "Bash"), T0 + Millis(100));
+    let first = bubbles(&advance(&mut engine, shown_at() + Millis(1000)));
+    assert_eq!(request_ids(&first), [Some("r1")]);
+    engine.action(&decide("r2", Verdict::Allow), shown_at() + Millis(2000));
+    let after = advance(
+        &mut engine,
+        shown_at() + Millis(2000) + defaults.decision_result_ms + defaults.gap_ms + Millis(1000),
+    );
+    assert_eq!(replies(&after), [reply("r2", ReplyBody::Allow)]);
+    let shown = bubbles(&after);
+    assert_eq!(request_ids(&shown), [None, Some("r1")]);
+}
+
+#[test]
 fn vu_closes_the_decision_bubble_and_shows_the_next_one() {
     let defaults = settings(json!({}));
     let mut engine = new_engine(json!({}));

@@ -183,6 +183,15 @@ impl Engine {
         self.drop_notice(&attention_key(id));
         let line = self.phrase(phrase, vars);
         let content = Content::decided(id, line, mood, self.settings.decision_result_ms);
+        let covered = self
+            .shown
+            .as_ref()
+            .filter(|shown| shown.decision)
+            .and_then(|shown| shown.session_id.clone())
+            .filter(|other| other != id);
+        if let Some(other) = covered {
+            self.requeue_card(&other, at);
+        }
         self.show(
             &format!("decided:{id}"),
             NoticeKind::Permission.priority(),

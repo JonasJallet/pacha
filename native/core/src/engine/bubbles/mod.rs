@@ -89,14 +89,8 @@ impl Engine {
         {
             let id = shown.session_id.clone();
             self.hide(at);
-            if let Some(id) = id
-                && find(&self.sessions, &id).is_some_and(|session| session.request.is_some())
-            {
-                let data = NoticeData {
-                    session_id: Some(id.clone()),
-                    ..NoticeData::default()
-                };
-                self.add_notice(attention_key(&id), NoticeKind::Permission, at, at, data);
+            if let Some(id) = id {
+                self.requeue_card(&id, at);
             }
         }
         if was_quiet && !self.env.quiet {
@@ -108,6 +102,16 @@ impl Engine {
             self.hide(at);
         }
         self.evaluate(at);
+    }
+
+    pub(super) fn requeue_card(&mut self, id: &str, at: Millis) {
+        if find(&self.sessions, id).is_some_and(|session| session.request.is_some()) {
+            let data = NoticeData {
+                session_id: Some(id.to_owned()),
+                ..NoticeData::default()
+            };
+            self.add_notice(attention_key(id), NoticeKind::Permission, at, at, data);
+        }
     }
 
     pub fn begin_replay(&mut self) {
