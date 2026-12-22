@@ -1,4 +1,5 @@
 use eframe::egui;
+use pacha_core::director::{CatCommand, Ease, Pose};
 
 use crate::floor::{Area, terrain};
 use crate::stage::games::{Yarn, offer_refused, stalled, yarn_look};
@@ -6,39 +7,38 @@ use crate::stage::input::ends_the_yarn_game;
 use crate::stage::window::BELOW;
 use crate::yarn::BALL_RADIUS;
 
+fn stand() -> CatCommand {
+    CatCommand::Pose {
+        name: Pose::Stand,
+        seconds: 0.2,
+        ease: Ease::Inout,
+    }
+}
+
 #[test]
 fn a_game_refused_by_the_brain_does_not_block_the_next_ones() {
-    use serde_json::json;
-    let accepted = [
-        json!({"type": "pose", "name": "stand"}),
-        json!({"type": "playing"}),
-    ];
-    assert!(!offer_refused(true, &accepted, "playing"));
+    let accepted = [stand(), CatCommand::Playing];
+    let wanted = &CatCommand::Playing;
+    assert!(!offer_refused(true, &accepted, wanted));
     assert!(
-        offer_refused(true, &[json!({"type": "pose", "name": "stand"})], "playing"),
+        offer_refused(true, &[stand()], wanted),
         "no \"playing\": refused"
     );
-    assert!(offer_refused(true, &[], "playing"));
-    assert!(!offer_refused(false, &[], "playing"), "nothing was offered");
+    assert!(offer_refused(true, &[], wanted));
+    assert!(!offer_refused(false, &[], wanted), "nothing was offered");
 }
 
 #[test]
 fn a_yarn_game_refused_by_the_brain_does_not_block_the_next_ones() {
-    use serde_json::json;
-    let accepted = [
-        json!({"type": "pose", "name": "stand"}),
-        json!({"type": "yarnPlaying"}),
-    ];
-    assert!(!offer_refused(true, &accepted, "yarnPlaying"));
+    let accepted = [stand(), CatCommand::YarnPlaying];
+    let wanted = &CatCommand::YarnPlaying;
+    assert!(!offer_refused(true, &accepted, wanted));
     assert!(
-        offer_refused(true, &[json!({"type": "playing"})], "yarnPlaying"),
+        offer_refused(true, &[CatCommand::Playing], wanted),
         "a laser answer is not a yarn answer"
     );
-    assert!(offer_refused(true, &[], "yarnPlaying"));
-    assert!(
-        !offer_refused(false, &[], "yarnPlaying"),
-        "nothing was offered"
-    );
+    assert!(offer_refused(true, &[], wanted));
+    assert!(!offer_refused(false, &[], wanted), "nothing was offered");
 }
 
 #[test]

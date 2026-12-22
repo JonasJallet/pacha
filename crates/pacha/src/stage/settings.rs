@@ -436,7 +436,7 @@ impl PageView {
                 let last = CLOSE_CHOICES.len() - 1;
                 let (shorter, longer) = stepper(
                     ui,
-                    &close_label(texts, CLOSE_CHOICES[index]),
+                    &close_label(texts, CLOSE_CHOICES.get(index).copied().flatten()),
                     index == 0,
                     index == last,
                 );
@@ -448,9 +448,12 @@ impl PageView {
                     .push((texts.get("settings.longer"), longer.rect));
                 for (response, delta) in [(shorter, -1), (longer, 1)] {
                     let step = close_step(index, delta);
-                    if step != index && response.clicked_by(egui::PointerButton::Primary) {
+                    if step != index
+                        && response.clicked_by(egui::PointerButton::Primary)
+                        && let Some(&choice) = CLOSE_CHOICES.get(step)
+                    {
                         outcome.actions.push(Action::CloseMs {
-                            value: CLOSE_CHOICES[step].map(f64::from),
+                            value: choice.map(f64::from),
                         });
                     }
                 }

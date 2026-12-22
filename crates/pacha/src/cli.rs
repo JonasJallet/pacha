@@ -16,7 +16,7 @@ use pacha_desk::files::write_text;
 use pacha_desk::paths::Paths;
 use pacha_desk::setup::{self, EVENTS, Setup, calls_our_bar, has_hook, is_our_bar, is_ours};
 use pacha_desk::startup::{Startup, hidden};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 pub(crate) const USAGE: &str = "\
 Usage: pacha [COMMAND]
@@ -282,7 +282,8 @@ fn health_report(paths: &Paths) -> Option<Value> {
 fn yarn(paths: &Paths) -> i32 {
     if !paths.config.join("stop").exists()
         && paths.running()
-        && health_report(paths).is_some_and(|report| report["bubble"] == true)
+        && health_report(paths)
+            .is_some_and(|report| report.get("bubble").and_then(Value::as_bool) == Some(true))
     {
         eprintln!("A bubble is waiting: answer it or mark it seen, then the cat can play.");
         return 1;
@@ -295,11 +296,10 @@ fn remember(paths: &Paths, key: &str, value: bool) -> Result<(), String> {
     let file = paths.config.join("prefs.json");
     let mut prefs = std::fs::read_to_string(&file)
         .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| serde_json::json!({}));
-    prefs[key] = Value::Bool(value);
-    write_text(&file.to_string_lossy(), &prefs.to_string())
+        .and_then(|text| serde_json::from_str::<Map<String, Value>>(&text).ok())
+        .unwrap_or_default();
+    prefs.insert(key.to_string(), Value::Bool(value));
+    write_text(&file.to_string_lossy(), &Value::Object(prefs).to_string())
 }
 
 fn on_off(paths: &Paths, command: &str, argument: Option<&String>) -> i32 {

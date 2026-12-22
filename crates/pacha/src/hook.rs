@@ -84,7 +84,11 @@ fn answer(paths: &Paths, cat: SystemTime, data: &Value, id: &RequestId, asked: &
     }
     let _ = retrying(cfg!(windows), || std::fs::remove_file(asked));
     if paths.running() {
-        let end = json!({"session_id": data.get("session_id"), "hook_event_name": "RequestEnd", "pacha_request": id});
+        let end = json!({
+            "session_id": data.get("session_id"),
+            "hook_event_name": "RequestEnd",
+            "pacha_request": id,
+        });
         let _ = deposit(&paths.runtime.join("events"), &end.to_string());
     }
 }

@@ -123,6 +123,17 @@ fn a_run_without_a_number_stays_on_the_spot() {
 }
 
 #[test]
+fn a_negative_zero_is_obeyed_as_zero() {
+    let mut live = Live::new();
+    live.play((400.0, 0.0));
+    live.order(run(-0.0, -0.0, -0.0), 1.0);
+    assert_eq!(
+        live.notes(),
+        ["game: runs from (400, 0) to (0, 0) in 0.00 s"]
+    );
+}
+
+#[test]
 fn a_climb_without_a_height_keeps_its_own() {
     let mut live = Live::new();
     for start in [Live::play, Live::spin] {

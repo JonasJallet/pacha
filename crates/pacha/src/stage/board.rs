@@ -360,7 +360,7 @@ impl TableView<'_> {
                     .color(INK),
             );
         }
-        let shown = &sessions[..sessions.len().min(8)];
+        let shown = sessions.get(..8).unwrap_or(sessions);
         if renaming
             .as_ref()
             .is_some_and(|open| !shown.iter().any(|session| session.id == open.session))

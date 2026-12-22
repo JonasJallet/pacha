@@ -239,7 +239,9 @@ fn silhouette(pixmap: &Pixmap) -> Vec<Rectangle> {
         let bottom = (top + BAND).min(height);
         let (mut first, mut last) = (u32::MAX, 0);
         for y in top..bottom {
-            let row = &pixels[(y * width) as usize..((y + 1) * width) as usize];
+            let Some(row) = pixels.get((y * width) as usize..((y + 1) * width) as usize) else {
+                continue;
+            };
             if let Some(start) = row.iter().position(|pixel| pixel.alpha() > 24) {
                 first = first.min(start as u32);
                 let end = row

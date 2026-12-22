@@ -136,8 +136,10 @@ impl Stage {
                 .zip(self.anchor)
                 .map(|(ball, anchor)| yarn_look(ball, anchor.min, rect.min))
         });
-        if let (Some(dot), Some(eyes)) = (dot, self.model.part("eyes")) {
-            let eye = locate(&self.model, &values, eyes, self.model.parts[eyes].pivot);
+        if let (Some(dot), Some(eyes)) = (dot, self.model.part("eyes"))
+            && let Some(part) = self.model.parts.get(eyes)
+        {
+            let eye = locate(&self.model, &values, eyes, part.pivot);
             let (dx, dy) = gaze(
                 &self.model,
                 &view,
@@ -145,8 +147,10 @@ impl Stage {
                 (dot.x - rect.min.x, dot.y - rect.min.y),
                 GAZE_REACH,
             );
-            values[eyes].x += dx;
-            values[eyes].y += dy;
+            if let Some(value) = values.get_mut(eyes) {
+                value.x += dx;
+                value.y += dy;
+            }
         }
         let painter = ui.painter();
         for quad in assemble(&self.model, &values, &view, sprites) {

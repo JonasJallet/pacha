@@ -2,10 +2,9 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use pacha_core::brain::{Action, Point};
-use pacha_core::director::Field;
+use pacha_core::director::{CatCommand, Field};
 use pacha_puppet::builtin;
 use pacha_puppet::paint::yarn_layers;
-use serde_json::Value;
 
 use super::motion::{MIDDLE, Motion, Tilt};
 use super::widgets::LASER;
@@ -17,8 +16,8 @@ use crate::yarn::{
     paint_ball, spin, yarn_field, yarn_points,
 };
 
-pub(super) fn offer_refused(offered: bool, commands: &[Value], accepted: &str) -> bool {
-    offered && !commands.iter().any(|command| command["type"] == accepted)
+pub(super) fn offer_refused(offered: bool, commands: &[CatCommand], wanted: &CatCommand) -> bool {
+    offered && !commands.contains(wanted)
 }
 
 pub(super) fn yarn_look(ball: egui::Pos2, anchor: egui::Pos2, window: egui::Pos2) -> egui::Pos2 {

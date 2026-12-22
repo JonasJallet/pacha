@@ -52,8 +52,7 @@ impl Ball {
         if local <= 0.0 {
             return (x, y);
         }
-        for pair in self.path.windows(2) {
-            let ((from, x0, y0), (to, x1, y1)) = (pair[0], pair[1]);
+        for (&(from, x0, y0), &(to, x1, y1)) in self.path.iter().zip(self.path.iter().skip(1)) {
             if local <= to {
                 let share = if to > from {
                     ((local - from) / (to - from)) as f32
@@ -88,8 +87,7 @@ impl Ball {
     pub(crate) fn travel(&self, at: f64) -> f32 {
         let local = at - self.start;
         let mut total = self.turned;
-        for pair in self.path.windows(2) {
-            let ((from, x0, _), (to, x1, _)) = (pair[0], pair[1]);
+        for (&(from, x0, _), &(to, x1, _)) in self.path.iter().zip(self.path.iter().skip(1)) {
             if local >= to {
                 total += x1 - x0;
             } else {
@@ -118,10 +116,10 @@ pub(crate) struct YarnPoints {
 
 pub(crate) fn yarn_points(model: &Arc<Model>) -> Option<YarnPoints> {
     let root = model.part("cat")?;
-    let (middle, ground) = model.parts[root].pivot;
+    let (middle, ground) = model.parts.get(root)?.pivot;
     let tip = |player: &Player, part: &str, at: f64| {
         let index = model.part(part)?;
-        let (px, py) = model.parts[index].pivot;
+        let (px, py) = model.parts.get(index)?.pivot;
         Some(locate(
             model,
             &player.values(at),

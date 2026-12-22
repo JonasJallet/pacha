@@ -44,8 +44,7 @@ pub(crate) fn floors(areas: &[Area]) -> Vec<Floor> {
     cuts.sort_by(f32::total_cmp);
     cuts.dedup_by(|a, b| (*a - *b).abs() < 0.5);
     let mut out: Vec<Floor> = Vec::new();
-    for pair in cuts.windows(2) {
-        let (from, to) = (pair[0], pair[1]);
+    for (&from, &to) in cuts.iter().zip(cuts.iter().skip(1)) {
         let middle = f32::midpoint(from, to);
         let Some(best) = areas
             .iter()
@@ -67,9 +66,9 @@ pub(crate) fn floors(areas: &[Area]) -> Vec<Floor> {
             }),
         }
     }
-    for index in 1..out.len() {
-        let next = out[index].left;
-        out[index - 1].right = next;
+    let lefts: Vec<f32> = out.iter().skip(1).map(|floor| floor.left).collect();
+    for (floor, next) in out.iter_mut().zip(lefts) {
+        floor.right = next;
     }
     out
 }

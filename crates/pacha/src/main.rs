@@ -1,9 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![expect(
-    clippy::indexing_slicing,
-    reason = "written before the workspace lints, removed when the crate is reshaped"
-)]
-#![expect(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,

@@ -428,8 +428,11 @@ impl Live {
         });
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the tests build the command where they give it"
+    )]
     pub(super) fn order(&mut self, command: CatCommand, at: f64) {
-        let command = serde_json::to_value(command).unwrap();
         self.stage.apply_command(&command, at, &self.ctx);
     }
 

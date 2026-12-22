@@ -16,6 +16,7 @@ use pacha_puppet::tiny_skia::Pixmap;
 use crate::floor::{Area, Home};
 use eframe::egui;
 use pacha_core::brain::{Board, Output, WindowSettings};
+use pacha_core::director::CatCommand;
 use serde_json::{Map, Value};
 
 use crate::veil::Veil;
@@ -167,7 +168,8 @@ fn view_trace(output: &Output) -> Option<String> {
     let data = serde_json::to_value(output).unwrap_or_default();
     Some(format!(
         "view: {method} {}",
-        data["value"]
+        data.get("value")
+            .unwrap_or(&Value::Null)
             .to_string()
             .chars()
             .take(160)
@@ -508,14 +510,13 @@ impl Stage {
             self.apply_view(output, ctx);
         }
         let at = self.time();
-        let commands: Vec<Value> = self
-            .cat
-            .take_commands()
-            .iter()
-            .map(|command| serde_json::to_value(command).unwrap_or_default())
-            .collect();
-        let refused = offer_refused(self.offered.is_some(), &commands, "playing");
-        let yarn_refused = offer_refused(self.yarn_offered.is_some(), &commands, "yarnPlaying");
+        let commands = self.cat.take_commands();
+        let refused = offer_refused(self.offered.is_some(), &commands, &CatCommand::Playing);
+        let yarn_refused = offer_refused(
+            self.yarn_offered.is_some(),
+            &commands,
+            &CatCommand::YarnPlaying,
+        );
         for command in commands {
             self.apply_command(&command, at, ctx);
         }
