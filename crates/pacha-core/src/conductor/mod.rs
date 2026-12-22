@@ -285,8 +285,8 @@ impl<H: Host> Conductor<H> {
         engine.restore(&start.saved, now);
         self.names = kept_names(&start.names, now);
         let pruned = names_pruned(&start.names, self.names.len());
-        for (id, nickname) in &self.names {
-            engine.set_nickname(id, Some(nickname.name.clone()));
+        for (id, named) in &self.names {
+            engine.set_nickname(id, Some(named.name.clone()));
         }
         engine.begin_replay();
         self.replaying = true;

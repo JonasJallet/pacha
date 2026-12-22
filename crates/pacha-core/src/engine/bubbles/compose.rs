@@ -104,7 +104,7 @@ impl Engine {
             self.log(Entry::Skipped {
                 at,
                 kind: Some(notice.kind),
-                session: id.to_owned(),
+                session: id.clone(),
                 why: "unconfirmed wait",
             });
             return None;

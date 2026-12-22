@@ -61,10 +61,10 @@ impl<H: Host> Conductor<H> {
         let seen = js::exact_f64(now.0);
         let mut dirty = changed;
         for id in ids {
-            if let Some((_, nickname)) = self.names.iter_mut().find(|(other, _)| other == id)
-                && nickname.seen_at != seen
+            if let Some((_, named)) = self.names.iter_mut().find(|(other, _)| other == id)
+                && named.seen_at != seen
             {
-                nickname.seen_at = seen;
+                named.seen_at = seen;
                 dirty = true;
             }
         }
@@ -112,10 +112,10 @@ impl<H: Host> Conductor<H> {
         let names: Map<String, Value> = self
             .names
             .iter()
-            .map(|(id, nickname)| {
+            .map(|(id, named)| {
                 let mut entry = Map::new();
-                entry.insert("name".to_owned(), Value::from(nickname.name.as_str()));
-                entry.insert("seenAt".to_owned(), js::number(nickname.seen_at));
+                entry.insert("name".to_owned(), Value::from(named.name.as_str()));
+                entry.insert("seenAt".to_owned(), js::number(named.seen_at));
                 (id.to_string(), Value::Object(entry))
             })
             .collect();
