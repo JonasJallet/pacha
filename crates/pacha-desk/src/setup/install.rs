@@ -287,7 +287,12 @@ pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
         let backup = back_up(path, "before-pacha")?;
         report.push(format!("backup: {}", backup.display()));
     }
-    let original = original.or_else(|| std::fs::read_to_string(setup.original_file()).ok());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let closed = std::fs::Permissions::from_mode(0o600);
+        let _ = std::fs::set_permissions(setup.original_file(), closed);
+    }
     if let Some(original) = original {
         keep_original(setup, &original)?;
     }

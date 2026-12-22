@@ -339,4 +339,20 @@ fn an_original_status_line_left_open_is_closed_at_the_next_installation() {
     install(&home.setup(), false).unwrap();
     assert_eq!(mode(&original), 0o600);
     assert_eq!(std::fs::read_to_string(&original).unwrap(), kept);
+
+    let config = home.0.join(".config/pacha");
+    let dotfile = home.0.join("dotfiles-statusline");
+    std::fs::rename(&original, &dotfile).unwrap();
+    std::os::unix::fs::symlink(&dotfile, &original).unwrap();
+    set_mode(&dotfile, 0o644);
+    set_mode(&config, 0o500);
+    let again = install(&home.setup(), false);
+    set_mode(&config, 0o700);
+    again.expect("a read-only config folder");
+    assert!(
+        std::fs::symlink_metadata(&original).unwrap().is_symlink(),
+        "the link is kept"
+    );
+    assert_eq!(mode(&dotfile), 0o600);
+    assert_eq!(std::fs::read_to_string(&dotfile).unwrap(), kept);
 }
