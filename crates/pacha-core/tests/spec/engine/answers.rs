@@ -42,6 +42,19 @@ fn shown_command() -> Engine {
     shown_request(A, "r1", command(), "Bash", new_engine(json!({}))).0
 }
 
+#[test]
+fn only_the_first_verdict_of_a_card_is_sent() {
+    for first in [Verdict::Allow, Verdict::Deny] {
+        for second in [Verdict::Allow, Verdict::Deny] {
+            let mut engine = shown_command();
+            engine.action(&decide("r1", first), LATER);
+            engine.drain_effects();
+            engine.action(&decide("r1", second), LATER);
+            assert_eq!(engine.drain_effects(), [], "{first:?}, then {second:?}");
+        }
+    }
+}
+
 fn decided(line: &str, mood: Mood) -> Effect {
     Effect::Bubble(Bubble {
         id: 2,

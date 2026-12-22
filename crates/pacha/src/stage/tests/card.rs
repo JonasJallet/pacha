@@ -96,7 +96,8 @@ fn an_answer_waits_half_a_second_after_its_card_is_seen() {
     );
 
     let mut live = armed(card(1));
-    let next = engine::Bubble { id: 8, ..card(1) };
+    let mut next = engine::Bubble { id: 8, ..card(1) };
+    next.decision.as_mut().unwrap().request_id = "r2".into();
     live.show(Output::ShowBubble(next));
     live.unveil();
     let told = after_a_click(&mut live, "Valider");
@@ -107,7 +108,8 @@ fn an_answer_waits_half_a_second_after_its_card_is_seen() {
     );
     live.later(0.5);
     let told = after_a_click(&mut live, "Valider");
-    assert_eq!(told, does(&[ALLOW], "bubble"), "the new card later");
+    let allowed = ALLOW.replace("r1", "r2");
+    assert_eq!(told, does(&[&allowed], "bubble"), "the new card later");
 }
 
 #[test]
