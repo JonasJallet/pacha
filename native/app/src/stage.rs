@@ -360,7 +360,35 @@ struct Yarn {
     origin: f32,
     motion: Motion,
     right: bool,
-    ball: Ball,
+    ball: Option<Ball>,
+}
+
+impl Yarn {
+    fn offered(terrain: Terrain, areas: Vec<Area>, here: f32, ground: f32) -> Yarn {
+        Yarn {
+            terrain,
+            areas,
+            origin: here,
+            motion: Motion::still((here, ground)),
+            right: false,
+            ball: None,
+        }
+    }
+
+    fn roll(&mut self, at: f64, path: Vec<(f64, f32, f32)>) {
+        match &mut self.ball {
+            Some(ball) => ball.follow(at, path),
+            None => self.ball = Ball::thrown(at, path),
+        }
+    }
+
+    fn ball_center(&self, shown: Option<BallView>, at: f64, scale: f32) -> Option<egui::Pos2> {
+        let ball = self.ball.as_ref()?;
+        let radius = BALL_RADIUS * scale;
+        let view = shown
+            .unwrap_or_else(|| ball_view(None, &self.terrain, ball, at, radius, BELOW * scale));
+        Some(ball_rect(view, radius, &self.areas).1)
+    }
 }
 
 const BALL_TURN: f32 = std::f32::consts::FRAC_PI_6;
@@ -1406,7 +1434,7 @@ impl Stage {
                         })
                         .collect();
                     let seconds = path.last().map_or(0.0, |point| point.0 / 1000.0);
-                    yarn.ball.follow(at, path);
+                    yarn.roll(at, path);
                     if trace {
                         note(&format!("ball: rolls for {seconds:.2} s"));
                     }
@@ -1985,14 +2013,7 @@ impl Stage {
         if let Some(points) = yarn_points(&self.model) {
             field.yarn_points = Some(yarn_field(&points, self.look.scale(&self.model)));
         }
-        self.yarn_offered = Some(Yarn {
-            terrain,
-            areas: self.areas.clone(),
-            origin: here,
-            motion: Motion::still((here, ground)),
-            right: false,
-            ball: Ball::resting(here, ground),
-        });
+        self.yarn_offered = Some(Yarn::offered(terrain, self.areas.clone(), here, ground));
         self.cat.yarn(Some(field));
         if self.trace {
             note("yarn: offered to the brain");
@@ -2057,13 +2078,9 @@ impl Stage {
     }
 
     fn ball_center(&self, at: f64) -> Option<egui::Pos2> {
-        let yarn = self.yarn.as_ref()?;
-        let scale = self.look.scale(&self.model);
-        let radius = BALL_RADIUS * scale;
-        let view = self.ball_view.unwrap_or_else(|| {
-            ball_view(None, &yarn.terrain, &yarn.ball, at, radius, BELOW * scale)
-        });
-        Some(ball_rect(view, radius, &yarn.areas).1)
+        self.yarn
+            .as_ref()?
+            .ball_center(self.ball_view, at, self.look.scale(&self.model))
     }
 
     fn ensure_ball_layers(&mut self, ctx: &egui::Context) {
@@ -2129,19 +2146,22 @@ impl Stage {
             }
         }
         self.anchor = Some(egui::Rect::from_min_size(corner, size));
+        let Some(ball) = yarn.ball.as_ref() else {
+            return;
+        };
         let scale = self.look.scale(&self.model);
         let radius = BALL_RADIUS * scale;
         let view = ball_view(
             self.ball_view,
             &yarn.terrain,
-            &yarn.ball,
+            ball,
             at,
             radius,
             BELOW * scale,
         );
         let (rect, center) = ball_rect(view, radius, &yarn.areas);
         self.ball_view = Some(view);
-        let target = spin(yarn.ball.travel(at), radius);
+        let target = spin(ball.travel(at), radius);
         self.ball_angle = capped_turn(self.ball_angle, self.ball_mark, target, BALL_TURN);
         self.ball_mark = Some(target);
         let angle = self.ball_angle;
@@ -3409,10 +3429,9 @@ impl eframe::App for Stage {
             return;
         }
         let gliding = self.game.as_ref().is_some_and(|game| game.gliding(at))
-            || self
-                .yarn
-                .as_ref()
-                .is_some_and(|yarn| yarn.motion.gliding(at) || yarn.ball.moving(at));
+            || self.yarn.as_ref().is_some_and(|yarn| {
+                yarn.motion.gliding(at) || yarn.ball.as_ref().is_some_and(|ball| ball.moving(at))
+            });
         let fps = if gliding {
             Some(pacha_lib::anim::DEFAULT_FPS)
         } else {
@@ -5272,16 +5291,18 @@ fn settings(
 #[cfg(test)]
 mod tests {
     use super::{
-        Bubble, CARD_CLOSED, CARD_OPEN, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP,
+        BELOW, Bubble, CARD_CLOSED, CARD_OPEN, CLAUDE_MASCOT, CLING_PAD, CLING_SIDE, CLING_UP,
         CLOSE_CHOICES, CardLine, CardScroll, Insets, MIDDLE, Motion, PANEL_WIDTH, PageView, Prefs,
-        RIGHT, Renaming, TAIL, TILT_DOWN, TILT_UP, TOP, Tone, accepts, allow_enabled, answer_fits,
-        armed, badge_square, board_holds, bubble_waits, card_scrolls, card_view, choices,
-        cling_support, close_action, close_index, close_label, close_step, decision,
+        RIGHT, Renaming, TAIL, TILT_DOWN, TILT_UP, TOP, Tone, Yarn, accepts, allow_enabled,
+        answer_fits, armed, badge_square, board_holds, bubble_waits, card_scrolls, card_view,
+        choices, cling_support, close_action, close_index, close_label, close_step, decision,
         ends_the_yarn_game, fall, grip_after, header_widths, icon_scale, keep_renaming, leaning,
         mascot_pixmap, more_below, offer_refused, panel_icons, quiet_keys, quota_line, read_bubble,
         settings, speech, stalled, startup_note, table, tail_base, tail_points, tile_tips,
         tilt_toward, view_trace, wall_placement, work_screen, yarn_look,
     };
+    use crate::floor::{Area, terrain};
+    use crate::yarn::BALL_RADIUS;
     use eframe::egui;
     use pacha_core::brain::Action;
     use pacha_lib::texts::Texts;
@@ -6813,6 +6834,29 @@ mod tests {
             egui::pos2(4.0, 2.0),
         );
         assert_eq!(shifted, egui::pos2(204.0, 142.0));
+    }
+
+    #[test]
+    fn no_ball_is_shown_before_the_brain_throws_it() {
+        let areas = vec![Area {
+            name: "one".into(),
+            left: 0.0,
+            top: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+            primary: true,
+        }];
+        let strip = terrain(&areas).unwrap();
+        let (left, floor) = (strip.left, strip.top + strip.base);
+        let scale = 0.38;
+        let mut yarn = Yarn::offered(strip, areas, 700.0, 0.0);
+        assert_eq!(yarn.ball_center(None, 1.0, scale), None, "not thrown yet");
+        yarn.roll(1.0, vec![(0.0, 750.0, 0.0), (40.0, 760.0, 0.0)]);
+        for (at, x) in [(1.0, 750.0), (1.04, 760.0)] {
+            let center = yarn.ball_center(None, at, scale).expect("a thrown ball");
+            let expected = egui::pos2(left + x, floor - (BELOW + BALL_RADIUS) * scale);
+            assert!(center.distance(expected) < 1e-3, "{center:?} {expected:?}");
+        }
     }
 
     #[test]

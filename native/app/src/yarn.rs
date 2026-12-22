@@ -16,7 +16,7 @@ pub(crate) const ZONE_HIGH: f32 = 4.0;
 pub(crate) const RELAX: f32 = 0.5;
 const LAYER_HALF: f32 = 40.0 / 30.0;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Ball {
     start: f64,
     path: Vec<(f64, f32, f32)>,
@@ -24,12 +24,10 @@ pub(crate) struct Ball {
 }
 
 impl Ball {
-    pub(crate) fn resting(x: f32, y: f32) -> Ball {
-        Ball {
-            start: 0.0,
-            path: vec![(0.0, x, y)],
-            turned: 0.0,
-        }
+    pub(crate) fn thrown(at: f64, path: Vec<(f64, f32, f32)>) -> Option<Ball> {
+        let mut ball = Ball::default();
+        ball.follow(at, path);
+        (!ball.path.is_empty()).then_some(ball)
     }
 
     pub(crate) fn follow(&mut self, at: f64, path: Vec<(f64, f32, f32)>) {
@@ -392,9 +390,17 @@ mod tests {
         ]
     }
 
+    fn resting(x: f32, y: f32) -> Ball {
+        Ball {
+            start: 0.0,
+            path: vec![(0.0, x, y)],
+            turned: 0.0,
+        }
+    }
+
     fn film(lift: f32, areas: &[Area]) -> Vec<(f64, &'static str, egui::Rect, egui::Pos2)> {
         let terrain = terrain(&screens()).unwrap();
-        let mut ball = Ball::resting(300.0, 0.0);
+        let mut ball = resting(300.0, 0.0);
         let mut phases = a_bout().into_iter().peekable();
         let (mut view, mut phase, mut frames) = (None, "rest", Vec::new());
         for frame in 0..330 {
@@ -571,7 +577,7 @@ mod tests {
 
     #[test]
     fn a_ball_follows_its_path_then_rests() {
-        let mut ball = Ball::resting(0.0, 0.0);
+        let mut ball = resting(0.0, 0.0);
         ball.follow(
             10.0,
             vec![(0.0, 100.0, 0.0), (40.0, 110.0, 0.0), (80.0, 115.0, 0.0)],
@@ -632,7 +638,7 @@ mod tests {
 
     #[test]
     fn the_ball_turns_with_the_distance_rolled() {
-        let mut ball = Ball::resting(100.0, 0.0);
+        let mut ball = resting(100.0, 0.0);
         ball.follow(0.0, vec![(0.0, 100.0, 0.0), (500.0, 160.0, 0.0)]);
         assert!((ball.travel(0.25) - 30.0).abs() < 1e-3);
         assert!((ball.travel(1.0) - 60.0).abs() < 1e-3);
@@ -696,7 +702,7 @@ mod tests {
         let leaping = cat_window(&terrain, 600.0, ground(600.0) + 30.0, 76.0, size);
         assert_eq!(leaping.y + size.y, 690.0);
         let (_, ball) = ball_rect(
-            ball_view(None, &terrain, &Ball::resting(1600.0, 0.0), 0.0, 11.4, 5.0),
+            ball_view(None, &terrain, &resting(1600.0, 0.0), 0.0, 11.4, 5.0),
             11.4,
             &screens(),
         );
