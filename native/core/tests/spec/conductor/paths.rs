@@ -1,26 +1,15 @@
+use super::commands::send;
+use super::names::with_a;
 use super::{
     A, B, PATHS, act, advance, boot, bubbles, deliver, kinds, last_board, last_prefs, outputs,
-    record, running, session_of, views,
+    process, running, session_of, views,
 };
-use pacha_core::brain::{Action, Brain, Output};
+use pacha_core::brain::{Action, Output};
 use pacha_core::host::{ChangeKind, Wiring};
-use pacha_core::memory::{Memory, T0};
-use pacha_core::reader::{ProcStat, ProcState};
+use pacha_core::memory::T0;
+use pacha_core::reader::ProcState;
 use pacha_core::time::Millis;
 use serde_json::json;
-
-fn with_a(world: &mut Memory) {
-    world.put(
-        &format!("{}/101.json", PATHS.registry),
-        &record(A, 101, json!({})),
-    );
-}
-
-fn drop_command(brain: &mut Brain<Memory>, command: &str) {
-    let text = json!({"pacha": command}).to_string();
-    brain.host_mut().drop_file(&PATHS.events, "1.json", &text);
-    deliver(brain);
-}
 
 #[test]
 fn a_config_file_it_does_not_read_wakes_nothing() {
@@ -72,12 +61,9 @@ fn opening_the_menu_it_forgets_a_session_whose_program_is_gone() {
     advance(&mut brain, 20_000);
     let before = outputs(&mut brain);
     assert!(session_of(&before, A).is_some());
-    let gone = ProcStat {
-        state: ProcState::Missing,
-        start_time: String::new(),
-        ppid: None,
-    };
-    brain.host_mut().set_process(101, Some(gone));
+    brain
+        .host_mut()
+        .set_process(101, Some(process(ProcState::Missing)));
     act(&mut brain, Action::MenuOpened);
     let after = outputs(&mut brain);
     assert_eq!(views(&after), 2);
@@ -93,7 +79,7 @@ fn opening_the_menu_it_forgets_a_session_whose_program_is_gone() {
 #[test]
 fn asked_to_say_hello_it_says_hello() {
     let mut brain = boot(|_| {});
-    drop_command(&mut brain, "hello");
+    send(&mut brain, 1, "hello", None);
     advance(&mut brain, 2000);
     let seen = outputs(&mut brain);
     assert_eq!(kinds(&seen), ["hello"]);
@@ -109,7 +95,7 @@ fn an_empty_command_only_refreshes_the_diagnostics_line() {
     let mut brain = boot(|_| {});
     advance(&mut brain, 20_000);
     outputs(&mut brain);
-    drop_command(&mut brain, "");
+    send(&mut brain, 1, "", None);
     let seen = outputs(&mut brain);
     assert!(matches!(seen.as_slice(), [Output::View(_)]), "{seen:?}");
     assert_eq!(
@@ -120,7 +106,12 @@ fn an_empty_command_only_refreshes_the_diagnostics_line() {
         brain.next_deadline(),
         Some(brain.host().time() + Millis(2000))
     );
-    assert_eq!(brain.host().text(&format!("{}/1.json", PATHS.events)), None);
+    assert_eq!(
+        brain
+            .host()
+            .text(&format!("{}/command-1.json", PATHS.events)),
+        None
+    );
     brain.stop(brain.host().time());
 }
 

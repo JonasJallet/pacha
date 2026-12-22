@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 const PURR: Output = Output::Cat(CatCommand::Sound { name: Sound::Purr });
 
-fn send(brain: &mut Brain<Memory>, name: u32, command: &str, argument: Option<&str>) {
+pub(super) fn send(brain: &mut Brain<Memory>, name: u32, command: &str, argument: Option<&str>) {
     let mut text = Map::new();
     text.insert("pacha".to_owned(), json!(command));
     if let Some(argument) = argument {

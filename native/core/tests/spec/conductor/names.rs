@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 const DAY: i64 = 24 * 3600 * 1000;
 const HOUR: i64 = 3600 * 1000;
 
-fn with_a(world: &mut Memory) {
+pub(super) fn with_a(world: &mut Memory) {
     world.put(
         &format!("{}/101.json", PATHS.registry),
         &record(A, 101, json!({})),
