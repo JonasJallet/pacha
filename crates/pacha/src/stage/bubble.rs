@@ -410,7 +410,178 @@ fn show_toggles(
     );
 }
 
-#[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
+struct Speech<'a> {
+    bubble: &'a Bubble,
+    texts: &'a Texts,
+    icons: &'a PanelIcons,
+    ready: bool,
+    pressed_in_time: bool,
+}
+
+impl Speech<'_> {
+    fn header(&self, ui: &mut egui::Ui, outcome: &mut Outcome) {
+        let seen = self.texts.get("bubble.seen");
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), 22.0),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                let response = pill(ui, &seen, self.icons.check);
+                outcome.controls.push((seen.clone(), response.rect));
+                if (self.bubble.decision.is_none() || self.pressed_in_time)
+                    && response.clicked_by(egui::PointerButton::Primary)
+                {
+                    outcome.actions.push(close_action(self.bubble));
+                }
+                if let Some(decision) = &self.bubble.decision {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        card_title(ui, decision, self.texts);
+                    });
+                }
+            },
+        );
+    }
+
+    fn answers(&self, decision: &Decision) -> Vec<(String, Action, bool, bool)> {
+        let answer = |label: &String| Action::Answer {
+            request_id: decision.request_id.clone(),
+            label: label.clone(),
+        };
+        let decide = |value: &str| Action::Decide {
+            request_id: decision.request_id.clone(),
+            value: value.into(),
+        };
+        if decision.kind == "question" {
+            if answer_fits(&decision.choices) {
+                decision
+                    .choices
+                    .iter()
+                    .enumerate()
+                    .map(|(index, label)| (label.clone(), answer(label), index == 0, self.ready))
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        } else {
+            vec![
+                (
+                    self.texts.get("bubble.deny"),
+                    decide("deny"),
+                    false,
+                    self.ready,
+                ),
+                (
+                    self.texts.get("bubble.allow"),
+                    decide("allow"),
+                    true,
+                    allow_enabled(decision.masked, self.bubble.revealed, self.ready),
+                ),
+            ]
+        }
+    }
+
+    fn show_answers(&self, ui: &mut egui::Ui, decision: &Decision, outcome: &mut Outcome) {
+        let gap = 8.0;
+        let answers = self.answers(decision);
+        if !answers.is_empty() {
+            ui.add_space(2.0);
+            let width =
+                (ui.available_width() - gap * (answers.len() - 1) as f32) / answers.len() as f32;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (label, action, primary, enabled) in answers {
+                    let response = big_button(ui, &label, width, primary, enabled);
+                    outcome.controls.push((label, response.rect));
+                    if enabled
+                        && self.pressed_in_time
+                        && response.clicked_by(egui::PointerButton::Primary)
+                    {
+                        outcome.actions.push(action);
+                    }
+                }
+            });
+        }
+    }
+
+    fn show_choices(&self, ui: &mut egui::Ui, outcome: &mut Outcome) {
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            for (index, (label, action)) in self.bubble.choices.iter().enumerate() {
+                let text = egui::RichText::new(label).size(13.0).color(if index == 0 {
+                    INK
+                } else {
+                    MUTED
+                });
+                let response = ui.button(text);
+                outcome.controls.push((label.clone(), response.rect));
+                if response.clicked() {
+                    outcome.actions.push(action.clone());
+                    outcome.actions.push(Action::BubbleClosed {
+                        id: Some(self.bubble.id),
+                    });
+                }
+            }
+        });
+    }
+}
+
+fn card_title(ui: &mut egui::Ui, decision: &Decision, texts: &Texts) {
+    ui.spacing_mut().item_spacing.x = 7.0;
+    let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+    ui.painter().circle_filled(dot.center(), 4.0, URGENT);
+    let tool = format!(
+        "· {}",
+        if decision.kind == "question" {
+            texts.get("bubble.question")
+        } else {
+            decision.tool.clone()
+        }
+    );
+    let measure = |text: &str, font: egui::FontId| {
+        ui.painter()
+            .layout_no_wrap(text.to_string(), font, INK)
+            .size()
+            .x
+            + 1.0
+    };
+    let name_width = measure(&decision.name, egui::FontId::proportional(13.0));
+    let tool_width = measure(&tool, egui::FontId::proportional(13.0));
+    let (name_room, tool_room) =
+        header_widths(ui.available_width() - 8.0 - 7.0, name_width, tool_width);
+    ui.allocate_ui(egui::vec2(name_room, 18.0), |ui| {
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(&decision.name)
+                    .size(13.0)
+                    .strong()
+                    .color(INK),
+            )
+            .truncate()
+            .selectable(false),
+        );
+    });
+    ui.allocate_ui(egui::vec2(tool_room, 18.0), |ui| {
+        ui.add(
+            egui::Label::new(egui::RichText::new(&tool).size(13.0).color(MUTED))
+                .truncate()
+                .selectable(false),
+        );
+    });
+}
+
+fn show_lines(ui: &mut egui::Ui, bubble: &Bubble) {
+    for (index, line) in bubble.lines.iter().enumerate() {
+        if index == 0 {
+            let text = egui::RichText::new(line).size(15.0).color(INK);
+            let width = ui.available_width() - if bubble.actions { 0.0 } else { CROSS };
+            ui.allocate_ui(egui::vec2(width, 0.0), |ui| {
+                ui.add(egui::Label::new(text).wrap())
+            });
+        } else {
+            ui.add(egui::Label::new(egui::RichText::new(line).size(13.0).color(MUTED)).wrap());
+        }
+    }
+}
+
 pub(super) fn speech(
     ui: &mut egui::Ui,
     bubble: &Bubble,
@@ -426,161 +597,26 @@ pub(super) fn speech(
         )
     });
     outcome.bubble_pressed = pressed_now;
-    let ready = armed(bubble.armed_since, now);
-    let pressed_in_time = accepts(pressed_now.or(bubble.pressed_at), bubble.armed_since);
+    let speech = Speech {
+        bubble,
+        texts,
+        icons,
+        ready: armed(bubble.armed_since, now),
+        pressed_in_time: accepts(pressed_now.or(bubble.pressed_at), bubble.armed_since),
+    };
     let framed = balloon(ui, tail_x, !bubble.actions, None, |ui| {
         if bubble.actions {
-            let seen = texts.get("bubble.seen");
-            ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), 22.0),
-                egui::Layout::right_to_left(egui::Align::Center),
-                |ui| {
-                    let response = pill(ui, &seen, icons.check);
-                    outcome.controls.push((seen.clone(), response.rect));
-                    if (bubble.decision.is_none() || pressed_in_time)
-                        && response.clicked_by(egui::PointerButton::Primary)
-                    {
-                        outcome.actions.push(close_action(bubble));
-                    }
-                    if let Some(decision) = &bubble.decision {
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing.x = 7.0;
-                            let (dot, _) =
-                                ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                            ui.painter().circle_filled(dot.center(), 4.0, URGENT);
-                            let tool = format!(
-                                "· {}",
-                                if decision.kind == "question" {
-                                    texts.get("bubble.question")
-                                } else {
-                                    decision.tool.clone()
-                                }
-                            );
-                            let measure = |text: &str, font: egui::FontId| {
-                                ui.painter()
-                                    .layout_no_wrap(text.to_string(), font, INK)
-                                    .size()
-                                    .x
-                                    + 1.0
-                            };
-                            let name_width =
-                                measure(&decision.name, egui::FontId::proportional(13.0));
-                            let tool_width = measure(&tool, egui::FontId::proportional(13.0));
-                            let (name_room, tool_room) = header_widths(
-                                ui.available_width() - 8.0 - 7.0,
-                                name_width,
-                                tool_width,
-                            );
-                            ui.allocate_ui(egui::vec2(name_room, 18.0), |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(&decision.name)
-                                            .size(13.0)
-                                            .strong()
-                                            .color(INK),
-                                    )
-                                    .truncate()
-                                    .selectable(false),
-                                );
-                            });
-                            ui.allocate_ui(egui::vec2(tool_room, 18.0), |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(&tool).size(13.0).color(MUTED),
-                                    )
-                                    .truncate()
-                                    .selectable(false),
-                                );
-                            });
-                        });
-                    }
-                },
-            );
+            speech.header(ui, &mut outcome);
         }
-        for (index, line) in bubble.lines.iter().enumerate() {
-            if index == 0 {
-                let text = egui::RichText::new(line).size(15.0).color(INK);
-                let width = ui.available_width() - if bubble.actions { 0.0 } else { CROSS };
-                ui.allocate_ui(egui::vec2(width, 0.0), |ui| {
-                    ui.add(egui::Label::new(text).wrap())
-                });
-            } else {
-                ui.add(egui::Label::new(egui::RichText::new(line).size(13.0).color(MUTED)).wrap());
-            }
-        }
+        show_lines(ui, bubble);
         if let Some(decision) = &bubble.decision {
             if !decision.lines.is_empty() {
                 card(ui, bubble, decision, texts, &mut outcome);
             }
-            let gap = 8.0;
-            let answer = |label: &String| Action::Answer {
-                request_id: decision.request_id.clone(),
-                label: label.clone(),
-            };
-            let decide = |value: &str| Action::Decide {
-                request_id: decision.request_id.clone(),
-                value: value.into(),
-            };
-            let answers: Vec<(String, Action, bool, bool)> = if decision.kind == "question" {
-                if answer_fits(&decision.choices) {
-                    decision
-                        .choices
-                        .iter()
-                        .enumerate()
-                        .map(|(index, label)| (label.clone(), answer(label), index == 0, ready))
-                        .collect()
-                } else {
-                    Vec::new()
-                }
-            } else {
-                vec![
-                    (texts.get("bubble.deny"), decide("deny"), false, ready),
-                    (
-                        texts.get("bubble.allow"),
-                        decide("allow"),
-                        true,
-                        allow_enabled(decision.masked, bubble.revealed, ready),
-                    ),
-                ]
-            };
-            if !answers.is_empty() {
-                ui.add_space(2.0);
-                let width = (ui.available_width() - gap * (answers.len() - 1) as f32)
-                    / answers.len() as f32;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    for (label, action, primary, enabled) in answers {
-                        let response = big_button(ui, &label, width, primary, enabled);
-                        outcome.controls.push((label, response.rect));
-                        if enabled
-                            && pressed_in_time
-                            && response.clicked_by(egui::PointerButton::Primary)
-                        {
-                            outcome.actions.push(action);
-                        }
-                    }
-                });
-            }
+            speech.show_answers(ui, decision, &mut outcome);
         }
         if !bubble.choices.is_empty() {
-            ui.add_space(2.0);
-            ui.horizontal(|ui| {
-                for (index, (label, action)) in bubble.choices.iter().enumerate() {
-                    let text = egui::RichText::new(label).size(13.0).color(if index == 0 {
-                        INK
-                    } else {
-                        MUTED
-                    });
-                    let response = ui.button(text);
-                    outcome.controls.push((label.clone(), response.rect));
-                    if response.clicked() {
-                        outcome.actions.push(action.clone());
-                        outcome.actions.push(Action::BubbleClosed {
-                            id: Some(bubble.id),
-                        });
-                    }
-                }
-            });
+            speech.show_choices(ui, &mut outcome);
         }
     });
     outcome.height = framed.height;
