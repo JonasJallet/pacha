@@ -77,6 +77,16 @@ impl Instant {
 }
 
 impl Rings {
+    fn and(self, other: Rings) -> Rings {
+        Rings {
+            paired: self.paired.saturating_add(other.paired),
+            status_with_engine: self
+                .status_with_engine
+                .saturating_add(other.status_with_engine),
+            stuck: self.stuck || other.stuck,
+        }
+    }
+
     fn close(&mut self, instant: &Instant) {
         if instant.table && instant.other {
             self.paired = self.paired.saturating_add(1);
@@ -93,19 +103,17 @@ fn fresh_js(world: Memory) -> Result<JsBrain, String> {
     Ok(brain)
 }
 
-fn peek(brain: &JsBrain, now: Millis) -> (u64, bool) {
-    let seen = brain
-        .eval(&PEEK.replace("NOW", &now.0.to_string()))
-        .unwrap_or(Value::Null);
+fn peek(brain: &JsBrain, now: Millis) -> Result<(u64, bool), String> {
+    let seen = brain.eval(&PEEK.replace("NOW", &now.0.to_string()))?;
     let wakeups = seen.get(0).and_then(Value::as_u64).unwrap_or(0);
-    (wakeups, seen.get(1) == Some(&Value::Bool(true)))
+    Ok((wakeups, seen.get(1) == Some(&Value::Bool(true))))
 }
 
 fn js_due(brain: &JsBrain) -> Option<Millis> {
     brain.next_alarm().map(|at| Millis::from_f64(at.ceil()))
 }
 
-fn ring_js(brain: &mut JsBrain, to: Millis, limit: usize) -> Rings {
+fn ring_js(brain: &mut JsBrain, to: Millis, limit: usize) -> Result<Rings, String> {
     let mut rings = Rings::default();
     let mut instant = Instant::default();
     let mut last: Option<u64> = None;
@@ -114,7 +122,7 @@ fn ring_js(brain: &mut JsBrain, to: Millis, limit: usize) -> Rings {
             break;
         };
         let now = at.max(brain.world().time());
-        let (wakeups, both) = peek(brain, now);
+        let (wakeups, both) = peek(brain, now)?;
         if let Some(before) = last.take() {
             instant.saw(before, wakeups);
         }
@@ -130,15 +138,15 @@ fn ring_js(brain: &mut JsBrain, to: Millis, limit: usize) -> Rings {
         last = Some(wakeups);
     }
     if let Some(before) = last {
-        let (wakeups, _) = peek(brain, brain.world().time());
+        let (wakeups, _) = peek(brain, brain.world().time())?;
         instant.saw(before, wakeups);
     }
     rings.close(&instant);
     rings.stuck = js_due(brain).is_some_and(|at| at <= to);
-    rings
+    Ok(rings)
 }
 
-fn rest_js(brain: &mut JsBrain, now: Millis) -> Rings {
+fn rest_js(brain: &mut JsBrain, now: Millis) -> Result<Rings, String> {
     ring_js(brain, now, REST)
 }
 
@@ -172,10 +180,10 @@ impl RustSide {
     }
 }
 
-fn advance_js(brain: &mut JsBrain, to: Millis) -> Rings {
-    let rings = ring_js(brain, to, ROUNDS);
+fn advance_js(brain: &mut JsBrain, to: Millis) -> Result<Rings, String> {
+    let rings = ring_js(brain, to, ROUNDS)?;
     brain.world_mut().set_time(to);
-    rings
+    Ok(rings)
 }
 
 fn advance_rust(brain: &mut Brain<Memory>, to: Millis) -> bool {
@@ -299,7 +307,13 @@ impl Duel {
         javascript
             .start(&paths(), VERSION, now)
             .unwrap_or_else(|error| place.threw(&shown, &error));
-        let rust = place.guard(|| shown.clone(), || RustSide::start(world, now));
+        let mut rust = place.guard(|| shown.clone(), || RustSide::start(world, now));
+        let rings =
+            rest_js(&mut javascript, now).unwrap_or_else(|error| place.threw(&shown, &error));
+        let stuck = place.guard(|| shown.clone(), || rest_rust(&mut rust.brain, now));
+        if rings.stuck || stuck {
+            place.stuck(&shown, REST, &now.0);
+        }
         let mut duel = Duel {
             place,
             javascript,
@@ -379,7 +393,6 @@ impl Duel {
 
     fn finish(mut self, round: u32) -> Counts {
         self.place.round = index(round);
-        self.play(&Move::Sleep(self.state.now));
         self.play(&Move::Stop);
         self.tally.counts()
     }
@@ -536,7 +549,7 @@ fn both_brains_agree_on_a_quiet_start() {
     assert_eq!(started["views"][0][0], json!("create"));
     assert!(started["board"].is_object());
     let later = T0 + Millis(10_000);
-    advance_js(&mut javascript, later);
+    advance_js(&mut javascript, later).unwrap();
     advance_rust(&mut rust.brain, later);
     let ten = agree_at(&mut javascript, &mut rust, "after ten seconds");
     assert_eq!(ten["files"].get("/state/pacha/starting"), None);

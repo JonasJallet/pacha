@@ -135,6 +135,14 @@ fn game(on: Option<&Field>) -> Value {
 }
 
 pub(super) fn play_js(brain: &mut JsBrain, mv: &Move, now: Millis) -> Result<Rings, String> {
+    let rings = move_js(brain, mv, now)?;
+    if mv.timed() {
+        return Ok(rings);
+    }
+    Ok(rings.and(rest_js(brain, now)?))
+}
+
+fn move_js(brain: &mut JsBrain, mv: &Move, now: Millis) -> Result<Rings, String> {
     touch(&mut brain.world_mut(), mv, now);
     if delivered(mv) {
         deliver_js(brain, now)?;
@@ -151,10 +159,10 @@ pub(super) fn play_js(brain: &mut JsBrain, mv: &Move, now: Millis) -> Result<Rin
         Move::Yarn(field) => ("yarn", game(field.as_ref())),
         Move::Carry(on) => ("carry", json!([on])),
         Move::Stop => ("stop", json!([])),
-        Move::Advance(target) => return Ok(advance_js(brain, *target)),
+        Move::Advance(target) => return advance_js(brain, *target),
         Move::Sleep(target) => {
             brain.world_mut().set_time(*target);
-            return Ok(rest_js(brain, *target));
+            return rest_js(brain, *target);
         }
         Move::Start(_) => {
             let world = brain.world().clone();
@@ -168,6 +176,14 @@ pub(super) fn play_js(brain: &mut JsBrain, mv: &Move, now: Millis) -> Result<Rin
 }
 
 pub(super) fn play_rust(brain: &mut Brain<Memory>, mv: &Move, now: Millis) -> bool {
+    let stuck = move_rust(brain, mv, now);
+    if mv.timed() {
+        return stuck;
+    }
+    rest_rust(brain, now) || stuck
+}
+
+fn move_rust(brain: &mut Brain<Memory>, mv: &Move, now: Millis) -> bool {
     touch(brain.host_mut(), mv, now);
     if delivered(mv) {
         for change in brain.host_mut().take_changes() {

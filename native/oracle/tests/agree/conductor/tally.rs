@@ -11,11 +11,13 @@ use pacha_oracle::desk::paths;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+const TURNS: [&str; 3] = ["headTilt", "earTwitch", "earTwitchL"];
+
 const KNOWN: [&str; 10] = [
     "test", "hello", "dump", "seen", "pet", "play", "yarn", "home", "quiet", "discreet",
 ];
 
-pub(super) const PATHS: [&str; 121] = [
+pub(super) const PATHS: [&str; 103] = [
     "start: booted",
     "start: first run with hello",
     "start: no hello",
@@ -119,6 +121,9 @@ pub(super) const PATHS: [&str; 121] = [
     "director: carry",
     "director: hover",
     "director: pet",
+];
+
+const CONTEXT: [&str; 18] = [
     "case: starts",
     "case: restarts",
     "case: durable fault",
@@ -178,6 +183,10 @@ fn number(observation: &Value, pointer: &str) -> u64 {
         .pointer(pointer)
         .and_then(Value::as_u64)
         .unwrap_or(0)
+}
+
+fn kind(command: &Value) -> Option<&str> {
+    command.get("type").and_then(Value::as_str)
 }
 
 fn command_path(command: &str) -> String {
@@ -255,19 +264,27 @@ impl Tally {
         if after.pointer("/probe/health/registryFound") == Some(&Value::Bool(false)) {
             self.add("start: registry absent");
         }
+        let unreadable = number(after, "/probe/health/unreadable");
+        let mut read = 0;
         for (path, kind) in &boot.pending {
             if file(after, path).is_some() {
                 continue;
             }
             match kind {
-                Pending::Hook => self.add("start: pending event"),
+                Pending::Event => read += 1,
                 Pending::Played(command) => {
                     self.add("start: pending command played");
                     self.add(&command_path(command));
                 }
                 Pending::Stale => self.add("start: pending command stale"),
-                Pending::Other => self.add("start: pending unreadable"),
+                Pending::Empty => self.add("command: empty"),
             }
+        }
+        for _ in unreadable..read {
+            self.add("start: pending event");
+        }
+        for _ in 0..unreadable {
+            self.add("start: pending unreadable");
         }
         let board = lines(after);
         let titled = board.values().any(|line| {
@@ -337,9 +354,7 @@ impl Tally {
         {
             self.action(action, before, after, &logs);
         }
-        if state.viewing {
-            self.director(mv, state);
-        }
+        self.director(mv, state, after);
     }
 
     fn moved(&mut self, mv: &Move, state: &State) {
@@ -462,7 +477,7 @@ impl Tally {
                 });
             }
         }
-        let gone = self.lines(state, before, after);
+        let gone = self.lines(mv, state, before, after);
         if mv.timed() {
             let names = file(before, &p.names) != file(after, &p.names);
             if names && gone == 0 {
@@ -502,8 +517,12 @@ impl Tally {
         }
     }
 
-    fn lines(&mut self, state: &State, before: &Value, after: &Value) -> usize {
+    fn lines(&mut self, mv: &Move, state: &State, before: &Value, after: &Value) -> usize {
         let p = paths();
+        let checked = matches!(
+            mv,
+            Move::Action(Action::MenuOpened | Action::Language { .. })
+        );
         let (old, new) = (lines(before), lines(after));
         let mut gone = 0;
         for (id, line) in &old {
@@ -511,7 +530,9 @@ impl Tally {
                 gone += 1;
                 self.add("running: session forgotten");
                 let pid = line.get("pid").and_then(Value::as_u64);
-                if pid.is_some_and(|pid| self.doomed.contains(&pid)) {
+                let recorded =
+                    |pid: u64| file(after, &format!("{}/{pid}.json", p.registry)).is_some();
+                if checked && pid.is_some_and(|pid| self.doomed.contains(&pid) && recorded(pid)) {
                     self.add("running: process gone");
                     if state.bubble.is_some() && called(after, "hideBubble").is_some() {
                         self.add("running: process gone during a bubble");
@@ -607,14 +628,29 @@ impl Tally {
         self.add(&name);
     }
 
-    fn director(&mut self, mv: &Move, state: &State) {
+    fn director(&mut self, mv: &Move, state: &State, after: &Value) {
+        let cat = listed(after, "cat");
+        let played = |command: &Value| {
+            kind(command) == Some("play")
+                && command
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| TURNS.contains(&name))
+        };
+        for (game, name) in [
+            ("playing", "director: laser"),
+            ("yarnPlaying", "director: yarn game"),
+        ] {
+            if cat.iter().any(|command| kind(command) == Some(game)) {
+                self.add(name);
+            }
+        }
+        let acted = !cat.is_empty();
         let name = match mv {
-            Move::Pointer(_) => "director: pointer",
-            Move::Play(Some(_)) => "director: laser",
-            Move::Yarn(Some(_)) => "director: yarn game",
-            Move::Carry(true) if !state.carried => "director: carry",
-            Move::Gesture(Gesture::Hover) => "director: hover",
-            Move::Gesture(Gesture::Pet) => "director: pet",
+            Move::Pointer(_) if state.game && acted => "director: pointer",
+            Move::Carry(true) if state.viewing && !state.carried => "director: carry",
+            Move::Gesture(Gesture::Hover) if cat.iter().any(played) => "director: hover",
+            Move::Gesture(Gesture::Pet) if acted => "director: pet",
             _ => return,
         };
         self.add(name);
@@ -626,7 +662,7 @@ impl Tally {
     reason = "the counts of the run are read in its output"
 )]
 pub(super) fn report(name: &str, counts: &Counts) {
-    for path in PATHS {
+    for path in PATHS.iter().chain(&CONTEXT) {
         eprintln!("{name}: {path}: {}", counts.count(path));
     }
 }

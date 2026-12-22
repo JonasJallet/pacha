@@ -12,10 +12,10 @@ const NICKNAME_MAX: usize = 32;
 
 #[derive(Debug, Clone)]
 pub(super) enum Pending {
-    Hook,
+    Event,
     Played(String),
     Stale,
-    Other,
+    Empty,
 }
 
 #[derive(Debug, Default)]
@@ -49,19 +49,14 @@ fn nickname(entry: &Value) -> bool {
 }
 
 fn classify(text: &str, age: i64) -> Pending {
-    let Some(data) = js::parse(text).filter(Value::is_object) else {
-        return Pending::Other;
-    };
-    if let Some(command) = data.get("pacha").and_then(Value::as_str) {
-        return if age <= COMMAND_AGE {
-            Pending::Played(command.to_owned())
-        } else {
-            Pending::Stale
-        };
-    }
-    match data.get("session_id").and_then(Value::as_str) {
-        Some(id) if !id.is_empty() => Pending::Hook,
-        _ => Pending::Other,
+    let command = js::parse(text)
+        .filter(Value::is_object)
+        .and_then(|data| data.get("pacha").and_then(Value::as_str).map(str::to_owned));
+    match command {
+        None => Pending::Event,
+        Some(command) if command.is_empty() => Pending::Empty,
+        Some(command) if age <= COMMAND_AGE => Pending::Played(command),
+        Some(_) => Pending::Stale,
     }
 }
 

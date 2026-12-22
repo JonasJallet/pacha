@@ -386,18 +386,19 @@ fn field(draw: &mut Draw) -> Field {
     }
 }
 
+fn draw_pointer(draw: &mut Draw) -> Move {
+    Move::Pointer(draw.chance(85).then(|| Point {
+        x: f64::from(draw.below(3000)) - 500.0,
+        y: f64::from(draw.below(900)),
+    }))
+}
+
 fn draw_director(draw: &mut Draw, state: &State) -> Move {
     let free = !state.landing();
     match draw.below(100) {
-        0..=39 => {
-            let point = draw.chance(85).then(|| Point {
-                x: f64::from(draw.below(3000)) - 500.0,
-                y: f64::from(draw.below(900)),
-            });
-            Move::Pointer(point)
-        }
+        0..=39 => draw_pointer(draw),
         40..=59 => Move::Play((free && draw.chance(75)).then(|| field(draw))),
-        60..=79 => Move::Yarn((free && draw.chance(75)).then(|| field(draw))),
+        60..=79 => Move::Yarn(draw.chance(75).then(|| field(draw))),
         _ => Move::Carry(if draw.chance(75) {
             !state.carried
         } else {
@@ -451,6 +452,9 @@ pub(super) fn draw_move(draw: &mut Draw, state: &State) -> Move {
                 ppid: Some(1.0),
             }),
         );
+    }
+    if state.game && draw.chance(40) {
+        return draw_pointer(draw);
     }
     if state.durable && draw.chance(80) {
         return if draw.chance(65) {

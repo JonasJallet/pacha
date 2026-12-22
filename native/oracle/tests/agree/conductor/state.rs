@@ -32,6 +32,7 @@ pub(super) struct State {
     pub(super) truncated: Vec<(String, String)>,
     pub(super) serial: u64,
     pub(super) carried: bool,
+    pub(super) game: bool,
     pub(super) landing: Millis,
     pub(super) fault: bool,
     pub(super) durable: bool,
@@ -88,6 +89,7 @@ impl State {
             Move::Start(edits) => {
                 self.serial = self.serial.saturating_add(10);
                 self.carried = false;
+                self.game = false;
                 self.landing = Millis(0);
                 self.bubble = None;
                 for edit in edits {
@@ -124,6 +126,7 @@ impl State {
                 Some("destroy") => {
                     self.viewing = false;
                     self.carried = false;
+                    self.game = false;
                     self.bubble = None;
                 }
                 Some("applyPrefs") => self.prefs(argument),
@@ -135,6 +138,13 @@ impl State {
                         .map(str::to_owned);
                 }
                 Some("hideBubble") if argument.as_u64() == self.bubble => self.bubble = None,
+                _ => {}
+            }
+        }
+        for command in listed(after, "cat") {
+            match command.get("type").and_then(Value::as_str) {
+                Some("playing") => self.game = true,
+                Some("played") => self.game = false,
                 _ => {}
             }
         }
