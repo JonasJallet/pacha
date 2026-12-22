@@ -151,23 +151,40 @@ fn output(child: Child) -> String {
     String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
 }
 
+fn allow_the_request(home: &Home) -> Value {
+    let request = home.events_written(1).remove(0);
+    let id = request
+        .get("pacha_request")
+        .and_then(Value::as_str)
+        .unwrap();
+    pacha_desk::request::write_reply(&home.runtime(), id, &json!({"decision": "allow"})).unwrap();
+    request
+}
+
 #[test]
 fn the_hook_prints_the_decision_written_for_its_request() {
     let home = Home::new();
     let _lock = home.hold();
     let child = home.hook(20000, &permission());
-    let events = home.events_written(1);
-    let id = events[0]["pacha_request"]
-        .as_str()
-        .expect("a tagged request")
-        .to_string();
-    assert_eq!(events[0]["tool_input"]["command"], "git push");
-    pacha_desk::request::write_reply(&home.runtime(), &id, &json!({"decision": "allow"})).unwrap();
+    let request = allow_the_request(&home);
+    assert_eq!(request["tool_input"]["command"], "git push");
     let printed: Value = serde_json::from_str(output(child).trim()).expect("a JSON decision");
     assert_eq!(
         printed,
         json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}})
     );
+}
+
+#[test]
+fn the_hook_leaves_quietly_when_nobody_reads_its_answer() {
+    let home = Home::new();
+    let _lock = home.hold();
+    let mut child = home.hook(20000, &permission());
+    drop(child.stdout.take());
+    allow_the_request(&home);
+    let status = child.wait().unwrap();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(home.event_files().len(), 1, "no RequestEnd after an answer");
 }
 
 #[test]
