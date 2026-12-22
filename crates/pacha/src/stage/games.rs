@@ -23,7 +23,7 @@ pub(super) fn offer_refused(offered: bool, commands: &[Value], accepted: &str) -
 pub(super) fn yarn_look(ball: egui::Pos2, anchor: egui::Pos2, window: egui::Pos2) -> egui::Pos2 {
     window + (ball - anchor)
 }
-pub(super) const POINTER_GAP: f64 = 0.09;
+const POINTER_GAP: f64 = 0.09;
 
 #[expect(
     clippy::struct_excessive_bools,
@@ -93,7 +93,7 @@ impl Yarn {
     }
 }
 
-pub(super) const BALL_TURN: f32 = std::f32::consts::FRAC_PI_6;
+const BALL_TURN: f32 = std::f32::consts::FRAC_PI_6;
 
 pub(super) fn stalled(playing: bool, wide: bool, veiled: bool) -> bool {
     playing && !wide && !veiled

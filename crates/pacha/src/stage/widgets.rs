@@ -14,13 +14,13 @@ pub(super) const URGENT: egui::Color32 = egui::Color32::from_rgb(0xe0, 0x55, 0x4
 pub(super) const INFO: egui::Color32 = egui::Color32::from_rgb(0x3b, 0x82, 0xc4);
 pub(super) const CALM: egui::Color32 = egui::Color32::from_rgb(0x5a, 0xa8, 0x72);
 pub(super) const QUIT: egui::Color32 = egui::Color32::from_rgb(0xb4, 0x37, 0x4a);
-pub(super) const QUIT_FILL: egui::Color32 = egui::Color32::from_rgb(0xfb, 0xe8, 0xea);
+const QUIT_FILL: egui::Color32 = egui::Color32::from_rgb(0xfb, 0xe8, 0xea);
 pub(super) const WIRED: egui::Color32 = egui::Color32::from_rgb(0x2f, 0x7a, 0x4b);
 pub(super) const WIRED_FILL: egui::Color32 = egui::Color32::from_rgb(0xe4, 0xf3, 0xe8);
 pub(super) const PILL: egui::Color32 = egui::Color32::from_rgb(0xef, 0xe6, 0xdf);
 pub(super) const PILL_HOVER: egui::Color32 = egui::Color32::from_rgb(0xe6, 0xdb, 0xd3);
 pub(super) const SOFT: egui::Color32 = egui::Color32::from_rgb(0xa3, 0x94, 0x9a);
-pub(super) const INK_DEEP: egui::Color32 = egui::Color32::from_rgb(0x3a, 0x2d, 0x31);
+const INK_DEEP: egui::Color32 = egui::Color32::from_rgb(0x3a, 0x2d, 0x31);
 
 pub(super) struct Framed {
     pub(super) height: f32,
@@ -283,11 +283,11 @@ pub(super) fn icon_scale(ppp: f32) -> f32 {
     2.0 * ppp * 18.0 / 24.0
 }
 
-pub(super) const CROSS_INSET: f32 = 20.0;
-pub(super) const CROSS_DROP: f32 = 25.5;
-pub(super) const TILE_HEIGHT: f32 = 34.0;
+const CROSS_INSET: f32 = 20.0;
+const CROSS_DROP: f32 = 25.5;
+const TILE_HEIGHT: f32 = 34.0;
 pub(super) const ROUND: f32 = 28.0;
-pub(super) const FADED: f32 = 0.38;
+const FADED: f32 = 0.38;
 
 pub(super) fn draw_icon(
     painter: &egui::Painter,

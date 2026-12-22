@@ -57,7 +57,7 @@ pub(super) const CLAUDE_MASCOT: [&str; 5] = [
     "...############...",
     "....#.#....#.#....",
 ];
-pub(super) const CLAUDE_ORANGE: egui::Color32 = egui::Color32::from_rgb(0xd9, 0x77, 0x57);
+const CLAUDE_ORANGE: egui::Color32 = egui::Color32::from_rgb(0xd9, 0x77, 0x57);
 
 pub(super) fn mascot_pixmap(height: u32) -> Option<Pixmap> {
     use pacha_puppet::tiny_skia::{FillRule, Paint, PathBuilder, Rect, Transform};
@@ -158,19 +158,14 @@ pub(super) fn close_step(index: usize, delta: i32) -> usize {
     (index as i64 + i64::from(delta)).clamp(0, CLOSE_CHOICES.len() as i64 - 1) as usize
 }
 
-pub(super) fn arc(center: egui::Pos2, radius: f32, from: f32, to: f32) -> Vec<egui::Pos2> {
+fn arc(center: egui::Pos2, radius: f32, from: f32, to: f32) -> Vec<egui::Pos2> {
     (0..=16)
         .map(|step| from + (to - from) * step as f32 / 16.0)
         .map(|angle| center + egui::vec2(angle.cos(), angle.sin()) * radius)
         .collect()
 }
 
-pub(super) fn paint_icon(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    icon: Icon,
-    background: egui::Color32,
-) {
+fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, background: egui::Color32) {
     let stroke = egui::Stroke::new(1.5, MUTED);
     let center = rect.center();
     let at = |x: f32, y: f32| rect.min + egui::vec2(x, y);

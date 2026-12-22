@@ -189,7 +189,7 @@ pub(super) fn close_action(bubble: &Bubble) -> Action {
     }
 }
 
-pub(super) const CROSS: f32 = 26.0;
+const CROSS: f32 = 26.0;
 
 #[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
 pub(super) fn card(

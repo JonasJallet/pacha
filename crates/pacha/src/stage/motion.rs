@@ -8,8 +8,8 @@ use crate::floor::{floor_at, home_after, terrain};
 
 pub(super) const MIDDLE: f32 = 200.0;
 pub(super) const CLING_SIDE: f32 = 420.0;
-pub(super) const GRAVITY: f64 = 2500.0;
-pub(super) const HELD_EXTRA: f32 = 130.0;
+const GRAVITY: f64 = 2500.0;
+const HELD_EXTRA: f32 = 130.0;
 
 pub(super) fn fall(from: (f32, f32), ground: f32, start: f64) -> Motion {
     let height = from.1 - ground;

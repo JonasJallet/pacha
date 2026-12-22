@@ -43,10 +43,10 @@ pub(super) fn tile_tips(texts: &Texts, yarn_allowed: bool, moved: bool) -> [Stri
         texts.get(if moved { "table.home" } else { "table.atHome" }),
     ]
 }
-pub(super) const CROSS_ROOM: f32 = 21.0;
-pub(super) const NAME_ROW: f32 = 22.0;
-pub(super) const STATE_ROW: f32 = 20.0;
-pub(super) const NICKNAME_MAX: usize = 32;
+const CROSS_ROOM: f32 = 21.0;
+const NAME_ROW: f32 = 22.0;
+const STATE_ROW: f32 = 20.0;
+const NICKNAME_MAX: usize = 32;
 
 #[expect(
     clippy::too_many_arguments,
@@ -229,7 +229,7 @@ pub(super) fn session_row(
     );
 }
 
-pub(super) const PENCIL: f32 = 22.0;
+const PENCIL: f32 = 22.0;
 
 pub(super) fn bubble_waits(renaming: Option<&Renaming>) -> bool {
     renaming.is_some()

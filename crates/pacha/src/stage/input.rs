@@ -7,8 +7,8 @@ use pacha_core::director::Gesture;
 use super::games::stalled;
 use super::{Stage, note};
 
-pub(super) const GRIP_SECONDS: f64 = 0.3;
-pub(super) const GRIP_DISTANCE: f32 = 6.0;
+const GRIP_SECONDS: f64 = 0.3;
+const GRIP_DISTANCE: f32 = 6.0;
 
 pub(super) fn ends_the_yarn_game(clicked: bool, on_cat: bool, shaped: bool) -> bool {
     clicked && (on_cat || !shaped)
@@ -33,7 +33,7 @@ impl Rub {
         clippy::float_cmp,
         reason = "a direction is -1, 0 or 1, as signum gives it"
     )]
-    pub(super) fn track(&mut self, x: Option<f32>, at: f64) -> bool {
+    fn track(&mut self, x: Option<f32>, at: f64) -> bool {
         let Some(x) = x else {
             self.last_x = None;
             self.turns = 0;

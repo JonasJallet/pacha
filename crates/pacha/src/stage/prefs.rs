@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::settings::CLOSE_CHOICES;
 use super::{Stage, note};
 
-pub(super) const LANGUAGE_VALUES: [&str; 4] = ["auto", "fr", "en", "ja"];
+const LANGUAGE_VALUES: [&str; 4] = ["auto", "fr", "en", "ja"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Prefs {
