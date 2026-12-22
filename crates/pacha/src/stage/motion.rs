@@ -273,7 +273,6 @@ impl Stage {
         }
     }
 
-    #[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
     pub(super) fn carry_input(&mut self, ctx: &egui::Context, whole: egui::Rect, at: f64) {
         let corner = self.anchor.map_or(whole.min, |anchor| anchor.min);
         let (latest, down, moved) = ctx.input(|input| {
@@ -286,79 +285,77 @@ impl Stage {
                     .any(|event| matches!(event, egui::Event::PointerMoved(_))),
             )
         });
-        let scale = self.look.scale(&self.model);
-        let size = self.look.window(&self.model);
-        let (low, high_margin) = (
-            MIDDLE * scale,
-            (self.model.canvas.0 - MIDDLE + RIGHT) * scale,
-        );
-        let trace = self.trace;
         let veiled = self.veil.is_some();
-        if trace {
-            let seen: Vec<String> = ctx.input(|input| {
-                input
-                    .events
-                    .iter()
-                    .filter_map(|event| match event {
-                        egui::Event::PointerButton {
-                            pressed,
-                            button,
-                            pos,
-                            ..
-                        } => Some(format!(
-                            "button {button:?} {} at {:.0},{:.0}",
-                            if *pressed { "pressed" } else { "released" },
-                            pos.x,
-                            pos.y
-                        )),
-                        egui::Event::PointerGone => Some("pointer left".into()),
-                        _ => None,
-                    })
-                    .collect()
-            });
-            if !seen.is_empty() {
-                note(&format!(
-                    "carry: {} (veil {veiled}, button held {down})",
-                    seen.join(", ")
-                ));
-            }
+        if self.trace {
+            note_the_buttons(ctx, veiled, down);
         }
-        let Some(game) = self.game.as_mut() else {
+        let Some(game) = self.game.as_ref() else {
             return;
         };
         if let Some(offset) = game.carried {
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-            if let Some(position) = latest.filter(|_| moved && !veiled) {
-                game.hand = corner + (position - whole.min);
-            }
-            let terrain = &game.terrain;
-            let here = (
-                game.hand.x - terrain.left + offset.0,
-                terrain.top + terrain.base - game.hand.y + offset.1,
-            );
-            if game.motion.to != here {
-                game.motion = Motion::still(here);
-                self.dirty = true;
-            }
+            let hand = latest
+                .filter(|_| moved && !veiled)
+                .map(|position| corner + (position - whole.min));
+            self.follow_the_hand(hand, offset);
             if !down {
-                let (x, y) = game.motion.at(at);
-                let x = x.clamp(low, (game.terrain.width - high_margin).max(low));
-                let ground = floor_at(&game.terrain.floors, x).map_or(0.0, |floor| floor.ground);
-                game.carried = None;
-                game.falling = true;
-                game.motion = fall((x, y.max(ground)), ground, at);
-                if trace {
-                    note(&format!(
-                        "carry: dropped at ({x:.0}, {y:.0}), falling for {:.2} s",
-                        game.motion.seconds
-                    ));
-                }
+                self.let_go(at);
             }
             return;
         }
         if !game.falling || game.motion.gliding(at) {
             return;
         }
+        self.land(ctx);
+    }
+
+    fn follow_the_hand(&mut self, hand: Option<egui::Pos2>, offset: (f32, f32)) {
+        let Some(game) = self.game.as_mut() else {
+            return;
+        };
+        if let Some(hand) = hand {
+            game.hand = hand;
+        }
+        let terrain = &game.terrain;
+        let here = (
+            game.hand.x - terrain.left + offset.0,
+            terrain.top + terrain.base - game.hand.y + offset.1,
+        );
+        if game.motion.to != here {
+            game.motion = Motion::still(here);
+            self.dirty = true;
+        }
+    }
+
+    fn let_go(&mut self, at: f64) {
+        let scale = self.look.scale(&self.model);
+        let (low, high_margin) = (
+            MIDDLE * scale,
+            (self.model.canvas.0 - MIDDLE + RIGHT) * scale,
+        );
+        let Some(game) = self.game.as_mut() else {
+            return;
+        };
+        let (x, y) = game.motion.at(at);
+        let x = x.clamp(low, (game.terrain.width - high_margin).max(low));
+        let ground = floor_at(&game.terrain.floors, x).map_or(0.0, |floor| floor.ground);
+        game.carried = None;
+        game.falling = true;
+        game.motion = fall((x, y.max(ground)), ground, at);
+        if self.trace {
+            note(&format!(
+                "carry: dropped at ({x:.0}, {y:.0}), falling for {:.2} s",
+                game.motion.seconds
+            ));
+        }
+    }
+
+    fn land(&mut self, ctx: &egui::Context) {
+        let scale = self.look.scale(&self.model);
+        let size = self.look.window(&self.model);
+        let Some(game) = self.game.as_mut() else {
+            return;
+        };
         game.falling = false;
         game.over = true;
         let here = game.motion.to.0;
@@ -369,7 +366,7 @@ impl Stage {
         self.resize(ctx, size);
         self.dirty = true;
         self.cat.carry(false);
-        if trace {
+        if self.trace {
             note(&format!(
                 "carry: landed{}",
                 home.as_ref().map_or_default(|home| format!(
@@ -382,5 +379,35 @@ impl Stage {
             self.cat.action(home_action(&home));
             self.home = Some(home);
         }
+    }
+}
+
+fn note_the_buttons(ctx: &egui::Context, veiled: bool, down: bool) {
+    let seen: Vec<String> = ctx.input(|input| {
+        input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                egui::Event::PointerButton {
+                    pressed,
+                    button,
+                    pos,
+                    ..
+                } => Some(format!(
+                    "button {button:?} {} at {:.0},{:.0}",
+                    if *pressed { "pressed" } else { "released" },
+                    pos.x,
+                    pos.y
+                )),
+                egui::Event::PointerGone => Some("pointer left".into()),
+                _ => None,
+            })
+            .collect()
+    });
+    if !seen.is_empty() {
+        note(&format!(
+            "carry: {} (veil {veiled}, button held {down})",
+            seen.join(", ")
+        ));
     }
 }
