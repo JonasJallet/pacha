@@ -569,3 +569,30 @@ fn text_lengths_agree() {
         )
     });
 }
+
+#[test]
+fn quickjs_reads_json_as_deep_as_the_core() {
+    let reads = |depth: usize| {
+        Js::new()
+            .eval(&format!(
+                "JSON.parse('['.repeat({depth}) + ']'.repeat({depth})), true"
+            ))
+            .is_ok()
+    };
+    let (mut low, mut high): (usize, usize) = (1, 100_000);
+    while low < high {
+        let middle = low + (high - low).div_ceil(2);
+        if reads(middle) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    let max = low;
+    eprintln!(
+        "quickjs_reads_json_as_deep_as_the_core: QuickJS {max}, core {}",
+        js::JSON_DEPTH
+    );
+    assert!(reads(max));
+    assert!(js::JSON_DEPTH <= max);
+}

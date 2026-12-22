@@ -206,7 +206,6 @@ The Rust brain (`pacha_core::brain`) is `core/conductor.js` and `native/lib/js/h
 8. A registry file name above 2^53 (`9007199254740993.json`): the name gives a pid only when the watch reports the file gone. The JavaScript rounds the number, Rust reads a `u64`, or ignores the `registry_gone` if it does not fit. Both count it in `health.registry` and `lastRegistryAt`. When the file exists, the pid comes from its content: no difference. The oracle draws no such name.
 9. A non-finite number in a terrain (`Field`): JSON would turn it into `null`. The brain passes it as it is to the director. The window only measures finite numbers.
 10. A startup in one piece: `Brain::start` gives back a started cat, so a stop cannot fall in the middle of it. The oracle stops a brain and starts a new one on the same world.
-11. JSON nested 128 levels deep or more in an event file (the outer object counts): `js::parse` keeps serde_json's recursion limit, so the file does not parse. The event is salvaged as a cut one and played partial 150 ms later (at once if it was waiting at startup), or counted unreadable if no `session_id` can be salvaged. The JavaScript reads it whole. The same limit holds for the other files the brain parses, whose expected shapes are flat. The oracle never draws it. Chantier 5 sets a depth limit close to QuickJS's.
 
 The oracle draws whole-number times in `state.json` (the admitted divergence of chantier 2 on fractional milliseconds in a snapshot), and fractional ones only for `seenAt` and the marker.
 

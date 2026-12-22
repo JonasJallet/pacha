@@ -1,5 +1,8 @@
 use super::number_to_string;
+use serde::Deserialize;
 use serde_json::Value;
+
+pub const JSON_DEPTH: usize = 1_100;
 
 fn hex4(bytes: &[u8], at: usize) -> Option<u32> {
     let digits = bytes.get(at..at.checked_add(4)?)?;
@@ -58,8 +61,49 @@ fn mend_lone_halves(source: &str) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+fn within_depth(source: &str) -> bool {
+    let mut depth: usize = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &byte in source.as_bytes() {
+        if escaped {
+            escaped = false;
+        } else if in_string {
+            match byte {
+                b'\\' => escaped = true,
+                b'"' => in_string = false,
+                _ => {}
+            }
+        } else {
+            match byte {
+                b'"' => in_string = true,
+                b'[' | b'{' => {
+                    depth += 1;
+                    if depth > JSON_DEPTH {
+                        return false;
+                    }
+                }
+                b']' | b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+    true
+}
+
+pub fn parse_bounded(source: &str) -> Option<Value> {
+    if !within_depth(source) {
+        return None;
+    }
+    let mut deserializer = serde_json::Deserializer::from_str(source);
+    deserializer.disable_recursion_limit();
+    let value = Value::deserialize(&mut deserializer).ok()?;
+    deserializer.end().ok()?;
+    Some(value)
+}
+
 pub fn parse(source: &str) -> Option<Value> {
-    serde_json::from_str(&mend_lone_halves(source)).ok()
+    parse_bounded(&mend_lone_halves(source))
 }
 
 fn write_json_string(out: &mut String, text: &str) {
