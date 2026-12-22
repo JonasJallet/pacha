@@ -1,9 +1,11 @@
 use eframe::egui;
+use pacha_core::brain::Action;
 use pacha_puppet::builtin;
 use pacha_puppet::coat::Coats;
 use pacha_puppet::texts::Texts;
 use serde_json::json;
 
+use super::press;
 use crate::stage::panel::{PANEL_WIDTH, startup_note};
 use crate::stage::prefs::Prefs;
 use crate::stage::settings::{
@@ -43,6 +45,72 @@ fn page_rects(view: &PageView) -> Vec<(String, egui::Rect)> {
     });
     output.textures_delta.clear();
     rects
+}
+
+fn page_clicked(view: &PageView, label: &str) -> (Vec<bool>, Vec<Action>) {
+    let texts = Texts::new("fr");
+    let ctx = egui::Context::default();
+    let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+    let mut spot = egui::Pos2::ZERO;
+    let (mut startup, mut actions) = (Vec::new(), Vec::new());
+    for step in [None, Some(true), Some(false)] {
+        let events = step.map_or_default(|down| press(egui::PointerButton::Primary, spot, down));
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let outcome = settings(ui, view, 150.0, &texts, &icons);
+            let known = outcome.controls.iter().find(|(known, _)| known == label);
+            spot = known.unwrap_or_else(|| panic!("no « {label} »")).1.center();
+            startup.extend(outcome.startup);
+            actions.extend(outcome.actions);
+        });
+        output.textures_delta.clear();
+    }
+    (startup, actions)
+}
+
+#[test]
+fn the_startup_switch_asks_for_the_other_state() {
+    for on in [false, true] {
+        let mut view = page(&json!({"hooked": true}));
+        view.startup_on = on;
+        let asked = page_clicked(&view, "Lancer à l'ouverture de session");
+        assert_eq!(asked, (vec![!on], Vec::new()), "the switch, on: {on}");
+    }
+}
+
+#[test]
+fn claude_code_is_wired_by_the_only_button_of_its_state() {
+    let texts = Texts::new("fr");
+    let [hookup, update, hooked] =
+        ["hookup", "update", "hooked"].map(|key| texts.get(&format!("settings.{key}")));
+    for (prefs, label, wires) in [
+        (json!({"hooked": false}), Some(&hookup), true),
+        (
+            json!({"hooked": true, "outdated": true}),
+            Some(&update),
+            true,
+        ),
+        (json!({"hooked": true}), Some(&hooked), false),
+        (json!({"hooked": null}), None, false),
+        (json!({"hooked": null, "outdated": true}), None, false),
+    ] {
+        let view = page(&prefs);
+        let mut drawn = page_controls(&view);
+        drawn.retain(|label| [&hookup, &update, &hooked].contains(&label));
+        assert_eq!(drawn, Vec::from_iter(label.cloned()), "{prefs}");
+        if let Some(label) = label {
+            let wanted = if wires {
+                vec![Action::Hookup]
+            } else {
+                Vec::new()
+            };
+            let told = page_clicked(&view, label);
+            assert_eq!(told, (Vec::new(), wanted), "« {label} »");
+        }
+    }
 }
 
 #[test]
