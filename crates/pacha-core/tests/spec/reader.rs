@@ -5,17 +5,17 @@ use pacha_core::reader::{
 };
 use serde_json::{Map, Value, json};
 
-const SESSION: &str = "3980c3b7-8b21-4be9-b8ca-0be6ced79e75";
+pub(super) const SESSION: &str = "3980c3b7-8b21-4be9-b8ca-0be6ced79e75";
 
 #[expect(
     clippy::unnecessary_wraps,
     reason = "the helper stands for an expected optional field"
 )]
-fn owned(text: &str) -> Option<String> {
+pub(super) fn owned(text: &str) -> Option<String> {
     Some(text.to_owned())
 }
 
-fn hook(fields: Value) -> String {
+pub(super) fn hook(fields: Value) -> String {
     let mut object = Map::new();
     object.insert("session_id".to_owned(), json!(SESSION));
     object.insert("cwd".to_owned(), json!("/home/x/Dev/test"));
@@ -29,7 +29,7 @@ fn hook(fields: Value) -> String {
     clippy::panic,
     reason = "an answer that is not an event fails the calling test"
 )]
-fn event_of(source: &str) -> HookEvent {
+pub(super) fn event_of(source: &str) -> HookEvent {
     match parse_hook(source) {
         Some(Hook::Event(event)) => event,
         other => panic!("an event, got {other:?}"),
@@ -40,14 +40,14 @@ fn event_of(source: &str) -> HookEvent {
     clippy::panic,
     reason = "an event without a request fails the calling test"
 )]
-fn request_of(source: &str) -> Request {
+pub(super) fn request_of(source: &str) -> Request {
     match event_of(source).request {
         Some(request) => request,
         None => panic!("a request"),
     }
 }
 
-fn line(text: &str, tone: Tone) -> Line {
+pub(super) fn line(text: &str, tone: Tone) -> Line {
     Line {
         text: text.to_owned(),
         tone,

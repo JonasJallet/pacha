@@ -1,5 +1,5 @@
 use pacha_core::js;
-use pacha_core::settings::{Phrases, Settings, merge_phrases, merge_settings};
+use pacha_core::settings::{Phrases, QuotaSteps, Remind, Settings, merge_phrases, merge_settings};
 use pacha_core::time::Millis;
 use serde_json::{Map, Value, json};
 
@@ -267,4 +267,182 @@ fn the_shipped_french_phrases_read() {
         read.texts("sober", "test"),
         Some(&["Essai réussi.".to_owned()][..])
     );
+}
+
+#[test]
+fn every_number_is_brought_back_within_its_own_bounds() {
+    let settings = defaults();
+    let bounds = [
+        ("dozeMs", 0, 3_600_000),
+        ("height", 80, 600),
+        ("size", 48, 512),
+        ("marginRight", 0, 4000),
+        ("marginBottom", 0, 4000),
+        ("settleMs", 0, 10_000),
+        ("gapMs", 0, 60_000),
+        ("bubbleMs", 500, 120_000),
+        ("bubbleMsPerChar", 0, 1000),
+        ("bubbleMaxMs", 500, 300_000),
+        ("stickyMaxMs", 1000, 3_600_000),
+        ("requestWaitMs", 0, 9_007_199_254_740_991_i64),
+        ("decisionResultMs", 0, 9_007_199_254_740_991),
+        ("staleMs", 1000, 86_400_000),
+        ("doneFreshMs", 1000, 86_400_000),
+        ("doneRestMs", 1000, 86_400_000),
+        ("forgottenMs", 60_000, 2_592_000_000),
+        ("forgottenGapMs", 0, 2_592_000_000),
+        ("quotaHigh", 1, 100),
+        ("contextHigh", 1, 100),
+        ("playIdleStopMs", 1000, 600_000),
+        ("playMaxMs", 1000, 3_600_000),
+        ("yarnAwakeMs", 1000, 3_600_000),
+        ("animationBudgetMs", 0, 3_600_000),
+    ];
+    let numbers = settings.values().filter(|value| value.is_number()).count();
+    assert_eq!(bounds.len(), numbers);
+    for (name, low, high) in bounds {
+        let merged = |value: f64| merge_settings(&settings, &json!({name: value}))[name].clone();
+        assert_eq!(merged(0.0), json!(low), "{name}");
+        assert_eq!(merged(1e300), json!(high), "{name}");
+    }
+}
+
+#[test]
+fn a_list_is_taken_only_when_all_its_numbers_are_within_bounds() {
+    let settings = defaults();
+    let remind =
+        |delay: Value| json!({"remind": {"permission": [delay], "question": [], "failed": []}});
+    let quota = |step: Value| json!({"quotaSteps": {"fiveHour": [step], "sevenDay": [75, 90]}});
+    let context = |step: Value| json!({"contextSteps": [step]});
+    for given in [
+        remind(json!(1000)),
+        remind(json!(86_400_000)),
+        quota(json!(1)),
+        quota(json!(100)),
+        context(json!(1)),
+        context(json!(100)),
+    ] {
+        let mut expected = settings.clone();
+        expected.extend(given.as_object().unwrap().clone());
+        assert_eq!(merge_settings(&settings, &given), expected, "{given}");
+    }
+    for given in [
+        remind(json!(999)),
+        remind(json!(86_400_001)),
+        quota(json!(0.5)),
+        quota(json!(100.5)),
+        context(json!(0.5)),
+        context(json!(100.5)),
+    ] {
+        assert_eq!(merge_settings(&settings, &given), settings, "{given}");
+    }
+}
+
+#[test]
+fn a_setting_of_another_shape_keeps_the_shipped_one() {
+    let settings = defaults();
+    for given in [
+        json!({"contextSteps": 80}),
+        json!({"remind": 5}),
+        json!({"remind": {"other": [1000]}}),
+        json!({"tone": ""}),
+    ] {
+        assert_eq!(merge_settings(&settings, &given), settings, "{given}");
+    }
+    let mut flagged = settings;
+    flagged.insert("flag".to_owned(), json!(false));
+    assert_eq!(merge_settings(&flagged, &json!({"flag": true})), flagged);
+}
+
+#[test]
+fn a_group_of_phrases_that_is_not_an_object_keeps_the_shipped_one() {
+    let base = phrases();
+    assert_eq!(merge_phrases(&base, &json!({"polite": "x"})), base);
+    assert_eq!(merge_phrases(&base, &json!({"polite": ["x"]})), base);
+}
+
+#[test]
+fn the_reasons_the_buttons_and_the_health_stay_plain_texts() {
+    let given = json!({"reasons": {"a": "x"}, "buttons": {"a": "y"}, "health": {"a": "z"}});
+    let merged = merge_phrases(&Map::new(), &given);
+    assert_eq!(Value::Object(merged), given);
+}
+
+#[test]
+fn a_blank_text_is_a_label_but_not_a_phrase() {
+    let base = phrases();
+    let labels = |text: &str| merge_phrases(&base, &json!({"labels": {"busy": text}}));
+    assert_eq!(labels(""), base);
+    assert_eq!(labels(" ")["labels"]["busy"], json!(" "));
+    let blank = json!({"polite": {"hello": ["  ", "\u{a0}"]}});
+    assert_eq!(merge_phrases(&base, &blank), base);
+}
+
+#[test]
+fn each_setting_of_the_engine_is_read_from_its_own_key() {
+    let map = json!({
+        "tone": "sober", "settleMs": 1, "gapMs": 2, "bubbleMs": 3, "bubbleMsPerChar": 4,
+        "bubbleMaxMs": 5, "stickyMaxMs": 6, "requestWaitMs": 7, "decisionResultMs": 8,
+        "staleMs": 9, "doneRestMs": 10, "forgottenMs": 11, "forgottenGapMs": 12,
+        "remind": {"permission": [13], "question": [14], "failed": [15]},
+        "quotaSteps": {"fiveHour": [16], "sevenDay": [17]}, "quotaHigh": 18,
+        "contextSteps": [19], "contextHigh": 20,
+    });
+    assert_eq!(
+        Settings::read(map.as_object().unwrap()),
+        Some(Settings {
+            tone: "sober".to_owned(),
+            settle_ms: Millis(1),
+            gap_ms: Millis(2),
+            bubble_ms: Millis(3),
+            bubble_ms_per_char: Millis(4),
+            bubble_max_ms: Millis(5),
+            sticky_max_ms: Millis(6),
+            request_wait_ms: Millis(7),
+            decision_result_ms: Millis(8),
+            stale_ms: Millis(9),
+            done_rest_ms: Millis(10),
+            forgotten_ms: Millis(11),
+            forgotten_gap_ms: Millis(12),
+            remind: Remind {
+                permission: vec![Millis(13)],
+                question: vec![Millis(14)],
+                failed: vec![Millis(15)],
+            },
+            quota_steps: QuotaSteps {
+                five_hour: vec![16.0],
+                seven_day: vec![17.0],
+            },
+            quota_high: 18.0,
+            context_steps: vec![19.0],
+            context_high: 20.0,
+        })
+    );
+}
+
+#[test]
+fn settings_without_a_tone_or_with_a_list_of_another_shape_do_not_read() {
+    let mut map = defaults();
+    map.remove("tone");
+    assert_eq!(Settings::read(&map), None);
+    for (key, value) in [
+        ("contextSteps", json!(80)),
+        ("contextSteps", json!([80, "x"])),
+        ("remind", json!([1000])),
+        ("quotaSteps", json!({"fiveHour": [50, null]})),
+    ] {
+        let mut map = defaults();
+        map.insert(key.to_owned(), value);
+        assert_eq!(Settings::read(&map), None, "{key}");
+    }
+}
+
+#[test]
+fn settings_without_their_groups_of_lists_read_them_as_empty() {
+    let mut map = defaults();
+    map.remove("remind");
+    map.remove("quotaSteps");
+    let settings = Settings::read(&map).unwrap();
+    assert_eq!(settings.remind.failed, Vec::<Millis>::new());
+    assert_eq!(settings.quota_steps.seven_day, Vec::<f64>::new());
 }
