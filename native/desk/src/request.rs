@@ -1,9 +1,14 @@
+#![expect(
+    clippy::indexing_slicing,
+    reason = "moved from pacha-lib unchanged, reshaped with the workspace layout"
+)]
+
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
-use crate::desk::write_text;
+use crate::files::write_text;
 
 pub const REQUESTS: &str = "requests";
 
@@ -28,8 +33,12 @@ pub fn valid_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
+pub fn read_payload(text: &str) -> Option<Value> {
+    pacha_core::js::parse_bounded(text)
+}
+
 pub fn tag_payload(payload: &str, id: &str) -> Option<String> {
-    let mut data: Value = serde_json::from_str(payload).ok()?;
+    let mut data = read_payload(payload)?;
     let object = data.as_object_mut()?;
     let clipped = object.get_mut("tool_input").is_some_and(clip_texts);
     object.shift_insert(0, "pacha_request".into(), json!(id));

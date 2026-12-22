@@ -1,7 +1,8 @@
 use std::io::Read;
 use std::time::{Duration, UNIX_EPOCH};
 
-use serde_json::{Value, json};
+use pacha_core::host::Entry;
+use pacha_core::time::Millis;
 
 pub(crate) const EMBEDDED: &str = "embedded:";
 const LANGUAGES: [(&str, &str); 3] = [
@@ -106,10 +107,10 @@ pub fn write_text(path: &str, content: &str) -> Result<(), String> {
         })
 }
 
-pub(crate) fn list(path: &str) -> Result<Value, String> {
+pub(crate) fn list(path: &str) -> Result<Vec<Entry>, String> {
     let entries = match std::fs::read_dir(path) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(json!([])),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(failure(path, &error)),
     };
     let mut listed = Vec::new();
@@ -121,8 +122,13 @@ pub(crate) fn list(path: &str) -> Result<Value, String> {
             .modified()
             .ok()
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map_or(0.0, |elapsed| (elapsed.as_secs_f64() * 1000.0).floor());
-        listed.push(json!({"name": entry.file_name().to_string_lossy(), "mtime": mtime, "size": metadata.len()}));
+            .map_or(Millis(0), |elapsed| {
+                Millis(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+            });
+        listed.push(Entry {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            mtime,
+        });
     }
-    Ok(Value::Array(listed))
+    Ok(listed)
 }

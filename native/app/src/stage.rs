@@ -2,7 +2,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use pacha_desk::desk::{LOCK, Paths};
+use pacha_desk::paths::{LOCK, Paths};
 use pacha_desk::startup::Startup;
 use pacha_lib::anim::Player;
 use pacha_lib::builtin;

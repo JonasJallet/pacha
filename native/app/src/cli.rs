@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use pacha_desk::desk::{Paths, write_text};
+use pacha_desk::files::write_text;
+use pacha_desk::paths::Paths;
 use pacha_desk::setup::{self, EVENTS, Setup, is_ours};
 use pacha_desk::startup::{Startup, hidden};
 use serde_json::Value;

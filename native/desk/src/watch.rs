@@ -2,21 +2,23 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use notify::event::{AccessKind, AccessMode, ModifyKind, RenameMode};
 use notify::{
     Config, EventKind, EventKindMask, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher as _,
 };
+use pacha_core::host::{Change, ChangeKind, WatchId};
 
-const SETTLE_MS: f64 = 40.0;
+const SETTLE: Duration = Duration::from_millis(40);
 const POLL: Duration = Duration::from_secs(2);
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Change {
-    pub watch: u32,
-    pub name: String,
-    pub kind: &'static str,
+fn change(id: u32, name: String, kind: ChangeKind) -> Change {
+    Change {
+        watch: WatchId(u64::from(id)),
+        name,
+        kind,
+    }
 }
 
 struct Watch {
@@ -34,7 +36,7 @@ pub struct Watcher {
     poller: Option<PollWatcher>,
     sender: Sender<notify::Result<notify::Event>>,
     receiver: Receiver<notify::Result<notify::Event>>,
-    settling: HashMap<(u32, String), f64>,
+    settling: HashMap<(u32, String), Instant>,
     waker: Waker,
     warnings: Vec<String>,
 }
@@ -55,7 +57,8 @@ impl Watcher {
         }
     }
 
-    pub fn changes(&mut self, now: f64) -> Vec<Change> {
+    pub fn changes(&mut self) -> Vec<Change> {
+        let now = Instant::now();
         let mut changes = Vec::new();
         while let Ok(result) = self.receiver.try_recv() {
             let event = match result {
@@ -75,11 +78,7 @@ impl Watcher {
                 for id in gone {
                     if matches!(event.kind, EventKind::Remove(_)) || !path.exists() {
                         self.forget(id);
-                        changes.push(Change {
-                            watch: id,
-                            name: String::new(),
-                            kind: "gone",
-                        });
+                        changes.push(change(id, String::new(), ChangeKind::Gone));
                     }
                 }
                 let Some(name) = path
@@ -98,29 +97,18 @@ impl Watcher {
                     match classify(event.kind) {
                         Seen::Written => {
                             self.settling.remove(&(id, name.clone()));
-                            changes.push(Change {
-                                watch: id,
-                                name: name.clone(),
-                                kind: "written",
-                            });
+                            changes.push(change(id, name.clone(), ChangeKind::Written));
                         }
                         Seen::Touched => {
-                            changes.push(Change {
-                                watch: id,
-                                name: name.clone(),
-                                kind: "changed",
-                            });
+                            changes.push(change(id, name.clone(), ChangeKind::Changed));
                             if settles {
-                                self.settling.insert((id, name.clone()), now + SETTLE_MS);
+                                let due = now.checked_add(SETTLE).unwrap_or(now);
+                                self.settling.insert((id, name.clone()), due);
                             }
                         }
                         Seen::Deleted => {
                             self.settling.remove(&(id, name.clone()));
-                            changes.push(Change {
-                                watch: id,
-                                name: name.clone(),
-                                kind: "deleted",
-                            });
+                            changes.push(change(id, name.clone(), ChangeKind::Deleted));
                         }
                         Seen::Nothing => {}
                     }
@@ -135,11 +123,8 @@ impl Watcher {
             .collect();
         for key in settled {
             self.settling.remove(&key);
-            changes.push(Change {
-                watch: key.0,
-                name: key.1,
-                kind: "written",
-            });
+            let (id, name) = key;
+            changes.push(change(id, name, ChangeKind::Written));
         }
         changes
     }
@@ -202,7 +187,9 @@ impl Watcher {
                     .map_err(|error| error.to_string())?,
             );
         }
-        let watcher = self.native.as_mut().expect("watcher created");
+        let Some(watcher) = self.native.as_mut() else {
+            return Err(String::from("no system watcher"));
+        };
         watcher
             .watch(path, RecursiveMode::NonRecursive)
             .map_err(|error| error.to_string())
@@ -214,7 +201,9 @@ impl Watcher {
             self.poller =
                 Some(PollWatcher::new(self.handler(), config).map_err(|error| error.to_string())?);
         }
-        let watcher = self.poller.as_mut().expect("watcher created");
+        let Some(watcher) = self.poller.as_mut() else {
+            return Err(String::from("no polling watcher"));
+        };
         watcher
             .watch(path, RecursiveMode::NonRecursive)
             .map_err(|error| error.to_string())
@@ -251,8 +240,12 @@ impl Watcher {
         self.watches.len()
     }
 
-    pub fn settling(&self) -> impl Iterator<Item = &f64> {
-        self.settling.values()
+    pub fn settle_wait(&self) -> Option<Duration> {
+        let now = Instant::now();
+        self.settling
+            .values()
+            .min()
+            .map(|due| due.saturating_duration_since(now))
     }
 
     pub fn take_warnings(&mut self) -> Vec<String> {

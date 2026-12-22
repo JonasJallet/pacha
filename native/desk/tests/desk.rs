@@ -3,65 +3,28 @@
     clippy::panic,
     reason = "a failed step fails the test"
 )]
-#![expect(
-    clippy::cast_possible_truncation,
-    reason = "the test values are small and whole"
-)]
+
+mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use pacha_desk::bridge::Host;
-use pacha_desk::desk::{Change, Desk, Paths, now, retrying, write_text};
-use serde_json::{Value, json};
+use common::{Scratch, alone, layout, quiet_desk};
+use pacha_core::host::{Change, ChangeKind, Host, Kind};
+use pacha_core::time::Millis;
+use pacha_desk::clock;
+use pacha_desk::desk::Desk;
+use pacha_desk::files::{retrying, write_text};
+use pacha_desk::paths::Paths;
+use serde_json::Value;
 
-static SERIAL: AtomicUsize = AtomicUsize::new(0);
-static WATCHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn alone() -> std::sync::MutexGuard<'static, ()> {
-    WATCHING
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Scratch {
-        let folder = std::env::temp_dir().join(format!(
-            "pacha-test-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::SeqCst)
-        ));
-        std::fs::create_dir_all(&folder).unwrap();
-        Scratch(folder)
-    }
-
-    fn path(&self, name: &str) -> String {
-        self.0.join(name).to_string_lossy().into_owned()
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn quiet_desk() -> Desk {
-    let mut desk = Desk::new(|| {});
-    desk.verbose = false;
-    desk
-}
-
-fn wait_for(desk: &mut Desk, name: &str, kind: &str) -> Vec<Change> {
+fn wait_for(desk: &mut Desk, name: &str, kind: ChangeKind) -> Vec<Change> {
     let started = Instant::now();
     let mut seen = Vec::new();
     while started.elapsed() < Duration::from_secs(5) {
-        let clock = desk.clock();
-        seen.extend(desk.changes(clock));
+        seen.extend(desk.changes());
         if seen
             .iter()
             .any(|change| change.name == name && change.kind == kind)
@@ -70,7 +33,7 @@ fn wait_for(desk: &mut Desk, name: &str, kind: &str) -> Vec<Change> {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    panic!("no \"{kind}\" change for {name}, seen: {seen:?}");
+    panic!("no {kind:?} change for {name}, seen: {seen:?}");
 }
 
 #[test]
@@ -245,44 +208,40 @@ fn a_briefly_refused_file_is_retried_when_asked() {
 #[test]
 fn the_conductor_gets_all_its_paths() {
     let located = Paths::locate(Path::new("/home/j"), |_| None, true);
-    let paths = located.to_json();
-    for key in [
-        "runtime",
-        "config",
-        "state",
-        "events",
-        "status",
-        "snapshot",
-        "health",
-        "overflow",
-        "marker",
-        "stop",
-        "prefs",
-        "names",
-        "userSettings",
-        "registry",
-        "data",
-    ] {
-        assert!(
-            paths[key].as_str().is_some_and(|path| !path.is_empty()),
-            "path {key}"
-        );
-    }
+    let paths = located.for_brain();
+    let text = |path: PathBuf| path.to_string_lossy().into_owned();
+    assert_eq!(paths.runtime, text(located.runtime.clone()));
+    assert_eq!(paths.config, text(located.config.clone()));
+    assert_eq!(paths.state, text(located.state.clone()));
+    assert_eq!(paths.events, text(located.runtime.join("events")));
+    assert_eq!(paths.status, text(located.runtime.join("status")));
+    assert_eq!(paths.snapshot, text(located.runtime.join("state.json")));
+    assert_eq!(paths.health, text(located.runtime.join("health.json")));
+    assert_eq!(paths.overflow, text(located.runtime.join("overflow")));
+    assert_eq!(paths.marker, text(located.state.join("starting")));
+    assert_eq!(paths.stop, text(located.config.join("stop")));
+    assert_eq!(paths.prefs, text(located.config.join("prefs.json")));
+    assert_eq!(paths.names, text(located.state.join("names.json")));
     assert_eq!(
-        Path::new(paths["events"].as_str().unwrap()),
-        located.runtime.join("events")
+        paths.user_settings,
+        text(located.config.join("settings.json"))
     );
     assert_eq!(
-        Path::new(paths["stop"].as_str().unwrap()),
-        located.config.join("stop")
+        paths.registry,
+        text(Path::new("/home/j").join(".claude").join("sessions"))
     );
+    assert_eq!(paths.data, "embedded:");
+    #[cfg(unix)]
     assert_eq!(
-        Path::new(paths["names"].as_str().unwrap()),
-        located.state.join("names.json")
-    );
-    assert_eq!(
-        Path::new(paths["registry"].as_str().unwrap()),
-        Path::new("/home/j").join(".claude").join("sessions")
+        paths,
+        pacha_core::host::Paths::new(
+            &text(located.runtime.clone()),
+            &text(located.config.clone()),
+            &text(located.state.clone()),
+            &text(located.registry.clone()),
+            "embedded:",
+        ),
+        "under Unix, joining by path is joining by a slash"
     );
 }
 
@@ -292,127 +251,71 @@ fn files_are_read_written_and_listed() {
     let mut desk = quiet_desk();
     let folder = scratch.path("a/b");
     let file = scratch.path("a/b/note.json");
-    assert_eq!(desk.call("kind", &[json!(folder)]).unwrap(), Value::Null);
-    desk.call("ensureFolder", &[json!(folder)]).unwrap();
-    assert_eq!(desk.call("kind", &[json!(folder)]).unwrap(), "folder");
-    assert_eq!(
-        desk.call("readBounded", &[json!(file), json!(100)])
-            .unwrap(),
-        Value::Null,
-        "absent"
-    );
+    assert_eq!(desk.kind(&folder).unwrap(), None);
+    desk.ensure_folder(&folder).unwrap();
+    assert_eq!(desk.kind(&folder).unwrap(), Some(Kind::Folder));
+    assert_eq!(desk.read_bounded(&file, 100).unwrap(), None, "absent");
 
-    desk.call("writeText", &[json!(file), json!("héllo wörld")])
-        .unwrap();
-    assert_eq!(desk.call("kind", &[json!(file)]).unwrap(), "file");
+    desk.write_text(&file, "héllo wörld").unwrap();
+    assert_eq!(desk.kind(&file).unwrap(), Some(Kind::File));
     assert_eq!(
-        desk.call("readBounded", &[json!(file), json!(100)])
-            .unwrap(),
-        "héllo wörld"
+        desk.read_bounded(&file, 100).unwrap().as_deref(),
+        Some("héllo wörld")
     );
     assert_eq!(
-        desk.call("readBounded", &[json!(file), json!(4)])
+        desk.read_bounded(&file, 4)
             .unwrap()
-            .as_str()
             .unwrap()
             .chars()
             .count(),
         3,
         "bounded in bytes"
     );
-    let listed = desk.call("list", &[json!(folder)]).unwrap();
+    let hello = scratch.path("a/hello.txt");
+    desk.write_text(&hello, "héllo").unwrap();
     assert_eq!(
-        listed.as_array().unwrap().len(),
-        1,
-        "no leftover temporary file: {listed}"
+        desk.read_bounded(&hello, 2).unwrap().as_deref(),
+        Some("h\u{FFFD}"),
+        "cut in the middle of the é"
     );
-    assert_eq!(listed[0]["name"], "note.json");
-    assert!(listed[0]["mtime"].as_f64().unwrap() > now() - 60_000.0);
-    assert_eq!(listed[0]["size"], 13);
+    assert_eq!(desk.read_tail(&hello, 2).unwrap().as_deref(), Some("lo"));
+    let listed = desk.list(&folder).unwrap();
+    assert_eq!(listed.len(), 1, "no leftover temporary file: {listed:?}");
+    assert_eq!(listed[0].name, "note.json");
+    assert!(listed[0].mtime > clock::now() - Millis(60_000));
 
-    desk.call("remove", &[json!(file)]).unwrap();
-    desk.call("remove", &[json!(file)]).unwrap();
-    assert_eq!(desk.call("list", &[json!(folder)]).unwrap(), json!([]));
-    assert_eq!(
-        desk.call("list", &[json!(scratch.path("nowhere"))])
-            .unwrap(),
-        json!([])
-    );
-    assert!(desk.call("read-minds", &[]).is_err());
-    assert!(desk.call("readBounded", &[]).is_err(), "missing argument");
+    desk.remove(&file).unwrap();
+    desk.remove(&file).unwrap();
+    assert_eq!(desk.list(&folder).unwrap(), []);
+    assert_eq!(desk.list(&scratch.path("nowhere")).unwrap(), []);
 }
 
 #[test]
 fn shipped_data_is_read_from_the_executable() {
     let mut desk = quiet_desk();
+    assert_eq!(desk.kind("embedded:").unwrap(), Some(Kind::Folder));
     let settings = desk
-        .call(
-            "readBounded",
-            &[json!("embedded:/settings.json"), json!(65536)],
-        )
+        .read_bounded("embedded:/settings.json", 65536)
+        .unwrap()
         .unwrap();
-    let parsed: Value = serde_json::from_str(settings.as_str().unwrap()).unwrap();
+    let parsed: Value = serde_json::from_str(&settings).unwrap();
     assert_eq!(parsed["life"], "lively");
     let french = desk
-        .call(
-            "readBounded",
-            &[json!("embedded:/languages/fr.json"), json!(65536)],
-        )
+        .read_bounded("embedded:/languages/fr.json", 65536)
+        .unwrap()
         .unwrap();
-    assert!(french.as_str().unwrap().contains("polite"));
+    assert!(french.contains("polite"));
     let japanese = desk
-        .call(
-            "readBounded",
-            &[json!("embedded:/languages/ja.json"), json!(65536)],
-        )
+        .read_bounded("embedded:/languages/ja.json", 65536)
+        .unwrap()
         .unwrap();
-    assert!(japanese.as_str().unwrap().contains("日本語"));
+    assert!(japanese.contains("日本語"));
     assert_eq!(
-        desk.call(
-            "readBounded",
-            &[json!("embedded:/languages/xx.json"), json!(65536)]
-        )
-        .unwrap(),
-        Value::Null
-    );
-    assert_eq!(
-        desk.call("readBounded", &[json!("embedded:/secret"), json!(10)])
+        desk.read_bounded("embedded:/languages/xx.json", 65536)
             .unwrap(),
-        Value::Null
+        None
     );
-}
-
-#[test]
-fn alarms_ring_on_time_and_in_order() {
-    let mut desk = quiet_desk();
-    desk.call("arm", &[json!(1), json!(60)]).unwrap();
-    desk.call("arm", &[json!(2), json!(20)]).unwrap();
-    desk.call("arm", &[json!(3), json!(100_000)]).unwrap();
-    let clock = desk.clock();
-    assert_eq!(desk.due_alarms(clock), [] as [u32; 0]);
-    let next = desk.next_wake().unwrap();
-    assert!(
-        (next - clock - 20.0).abs() < 5.0,
-        "next wake in 20 ms: {}",
-        next - clock
-    );
-    assert_eq!(desk.due_alarms(clock + 80.0), [2, 1]);
-    assert_eq!(desk.alarm_count(), 1);
-    desk.call("disarm", &[json!(3)]).unwrap();
-    assert_eq!(desk.next_wake(), None);
-}
-
-#[test]
-fn the_desk_clock_moves_forward_and_never_back() {
-    let desk = quiet_desk();
-    let first = desk.clock();
-    std::thread::sleep(Duration::from_millis(15));
-    let second = desk.clock();
-    assert!(
-        first >= 0.0 && second - first >= 14.0 && second - first < 500.0,
-        "{first} then {second}"
-    );
-    assert!(second < 60_000.0 && now() > 1_600_000_000_000.0);
+    assert_eq!(desk.read_bounded("embedded:/secret", 10).unwrap(), None);
 }
 
 #[test]
@@ -427,33 +330,25 @@ fn a_file_written_in_a_watched_folder_is_reported() {
     desk.verbose = false;
     let folder = scratch.path("events");
     std::fs::create_dir_all(&folder).unwrap();
-    let watch = desk
-        .call("watch", &[json!(folder)])
-        .unwrap()
-        .as_u64()
-        .unwrap() as u32;
-    assert!(watch > 0);
+    let watch = desk.watch(&folder).unwrap();
+    assert!(watch.0 > 0);
 
     std::fs::write(scratch.0.join("events/1.json"), "{}").unwrap();
-    let seen = wait_for(&mut desk, "1.json", "written");
+    let seen = wait_for(&mut desk, "1.json", ChangeKind::Written);
     assert!(seen.iter().all(|change| change.watch == watch));
     assert!(woken.load(Ordering::SeqCst) > 0, "the window is woken");
 
     write_text(&scratch.path("events/2.json"), "{\"a\":1}").unwrap();
-    wait_for(&mut desk, "2.json", "written");
+    wait_for(&mut desk, "2.json", ChangeKind::Written);
 
     std::fs::remove_file(scratch.0.join("events/1.json")).unwrap();
-    wait_for(&mut desk, "1.json", "deleted");
+    wait_for(&mut desk, "1.json", ChangeKind::Deleted);
 
-    desk.call("unwatch", &[json!(watch)]).unwrap();
+    desk.unwatch(watch);
     assert_eq!(desk.watch_count(), 0);
     std::fs::write(scratch.0.join("events/3.json"), "{}").unwrap();
     std::thread::sleep(Duration::from_millis(100));
-    let clock = desk.clock();
-    assert!(
-        desk.changes(clock).is_empty(),
-        "nothing more after unwatching"
-    );
+    assert!(desk.changes().is_empty(), "nothing more after unwatching");
 }
 
 #[test]
@@ -463,26 +358,23 @@ fn a_watched_folder_that_disappears_is_reported_and_forgotten() {
     let mut desk = quiet_desk();
     let folder = scratch.path("watched");
     std::fs::create_dir_all(&folder).unwrap();
-    let watch = desk
-        .call("watch", &[json!(folder)])
-        .unwrap()
-        .as_u64()
-        .unwrap() as u32;
+    let watch = desk.watch(&folder).unwrap();
     std::fs::remove_dir(&folder).unwrap();
     let started = Instant::now();
     let mut seen = Vec::new();
     while started.elapsed() < Duration::from_secs(2)
-        && !seen.iter().any(|change: &Change| change.kind == "gone")
+        && !seen
+            .iter()
+            .any(|change: &Change| change.kind == ChangeKind::Gone)
     {
-        let clock = desk.clock();
-        seen.extend(desk.changes(clock));
+        seen.extend(desk.changes());
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(
         seen.contains(&Change {
             watch,
             name: String::new(),
-            kind: "gone"
+            kind: ChangeKind::Gone
         }),
         "{seen:?}"
     );
@@ -494,12 +386,11 @@ fn watching_a_missing_folder_is_a_reported_error() {
     let _alone = alone();
     let scratch = Scratch::new();
     let mut desk = quiet_desk();
-    let error = desk
-        .call("watch", &[json!(scratch.path("absent"))])
-        .unwrap_err();
+    let folder = scratch.path("absent");
+    let error = desk.watch(&folder).unwrap_err();
     assert!(
-        error.contains("cannot watch") && error.contains("absent"),
-        "{error}"
+        error.0.starts_with(&format!("cannot watch {folder}: ")),
+        "{error:?}"
     );
     assert_eq!(desk.watch_count(), 0);
 }
@@ -531,12 +422,7 @@ fn all_folders_share_a_single_system_watcher() {
     let mut ids = Vec::new();
     for name in ["events", "registry", "config"] {
         std::fs::create_dir_all(scratch.0.join(name)).unwrap();
-        ids.push(
-            desk.call("watch", &[json!(scratch.path(name))])
-                .unwrap()
-                .as_u64()
-                .unwrap() as u32,
-        );
+        ids.push(desk.watch(&scratch.path(name)).unwrap());
     }
     assert_eq!(
         inotify_instances(),
@@ -544,16 +430,16 @@ fn all_folders_share_a_single_system_watcher() {
         "a single one for three folders"
     );
     std::fs::write(scratch.0.join("registry/9.json"), "{}").unwrap();
-    let seen = wait_for(&mut desk, "9.json", "written");
+    let seen = wait_for(&mut desk, "9.json", ChangeKind::Written);
     assert!(
         seen.iter().all(|change| change.watch == ids[1]),
         "the change goes to the right folder: {seen:?}"
     );
     std::fs::write(scratch.0.join("config/settings.json"), "{}").unwrap();
-    let seen = wait_for(&mut desk, "settings.json", "written");
+    let seen = wait_for(&mut desk, "settings.json", ChangeKind::Written);
     assert!(seen.iter().all(|change| change.watch == ids[2]), "{seen:?}");
     for id in ids {
-        desk.call("unwatch", &[json!(id)]).unwrap();
+        desk.unwatch(id);
     }
     assert_eq!(desk.watch_count(), 0);
     assert!(
@@ -569,15 +455,11 @@ fn if_the_system_refuses_to_watch_the_cat_polls_the_folder() {
     #[cfg(target_os = "linux")]
     let before = settled_instances();
     let mut desk = quiet_desk();
-    desk.force_polling = true;
+    desk.force_polling();
     let folder = scratch.path("events");
     std::fs::create_dir_all(&folder).unwrap();
-    let watch = desk
-        .call("watch", &[json!(folder)])
-        .unwrap()
-        .as_u64()
-        .unwrap() as u32;
-    assert!(watch > 0);
+    let watch = desk.watch(&folder).unwrap();
+    assert!(watch.0 > 0);
     #[cfg(target_os = "linux")]
     assert_eq!(
         inotify_instances(),
@@ -586,56 +468,55 @@ fn if_the_system_refuses_to_watch_the_cat_polls_the_folder() {
     );
     let started = Instant::now();
     std::fs::write(scratch.0.join("events/1.json"), "{}").unwrap();
-    let seen = wait_for(&mut desk, "1.json", "written");
+    let seen = wait_for(&mut desk, "1.json", ChangeKind::Written);
     assert!(
-        seen.iter().any(|change| change.kind == "changed"),
+        seen.iter().any(|change| change.kind == ChangeKind::Changed),
         "{seen:?}"
     );
     println!(
         "fallback: file seen in {:.2} s",
         started.elapsed().as_secs_f64()
     );
-    desk.call("unwatch", &[json!(watch)]).unwrap();
+    desk.unwatch(watch);
     assert_eq!(desk.watch_count(), 0);
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn a_process_state_is_read() {
+    use pacha_core::reader::{ProcStat, ProcState};
     let mut desk = quiet_desk();
     let own = desk
-        .call("processInfo", &[json!(std::process::id())])
+        .process_info(u64::from(std::process::id()))
+        .unwrap()
         .unwrap();
-    assert_eq!(own["state"], "running");
-    assert!(
-        own["startTime"]
-            .as_str()
-            .is_some_and(|start| start.parse::<u64>().is_ok()),
-        "{own}"
+    assert_eq!(own.state, ProcState::Running);
+    assert!(own.start_time.parse::<u64>().is_ok(), "{own:?}");
+    assert!(own.ppid.is_some_and(|parent| parent > 0.0), "{own:?}");
+    assert_eq!(
+        desk.process_info(4_000_000_000).unwrap(),
+        Some(ProcStat {
+            state: ProcState::Missing,
+            start_time: String::new(),
+            ppid: None
+        })
     );
-    assert!(own["ppid"].as_u64().unwrap() > 0);
-    let nobody = desk
-        .call("processInfo", &[json!(4_000_000_000u64)])
-        .unwrap();
-    assert_eq!(nobody["state"], "missing");
 }
 
 #[cfg(unix)]
 #[test]
 fn a_process_state_can_also_be_asked_from_ps() {
-    use pacha_desk::desk::process_info_by_ps;
-    let own = process_info_by_ps(u64::from(std::process::id()));
-    assert_eq!(own["state"], "running", "{own}");
-    assert!(
-        own["ppid"].as_u64().is_some_and(|parent| parent > 0),
-        "{own}"
-    );
+    use pacha_core::reader::ProcState;
+    use pacha_desk::process::process_info_by_ps;
+    let state = |pid: u32| process_info_by_ps(u64::from(pid)).map(|info| info.state);
+    let own = process_info_by_ps(u64::from(std::process::id())).unwrap();
+    assert_eq!(own.state, ProcState::Running, "{own:?}");
+    assert!(own.ppid.is_some_and(|parent| parent > 0.0), "{own:?}");
     assert_eq!(
-        own["startTime"],
-        Value::Null,
+        own.start_time, "",
         "no start time comparable to the registry one"
     );
-    assert_eq!(process_info_by_ps(4_000_000)["state"], "missing");
+    assert_eq!(state(4_000_000), Some(ProcState::Missing));
 
     let mut child = std::process::Command::new("sleep")
         .arg("30")
@@ -651,27 +532,17 @@ fn a_process_state_can_also_be_asked_from_ps() {
     };
     assert!(signal("-STOP"));
     let started = Instant::now();
-    let mut state = process_info_by_ps(u64::from(child.id()));
-    while state["state"] != "stopped" && started.elapsed() < Duration::from_secs(2) {
+    let mut stopped = state(child.id());
+    while stopped != Some(ProcState::Stopped) && started.elapsed() < Duration::from_secs(2) {
         std::thread::sleep(Duration::from_millis(20));
-        state = process_info_by_ps(u64::from(child.id()));
+        stopped = state(child.id());
     }
     let _ = child.kill();
     let _ = child.wait();
-    assert_eq!(state["state"], "stopped", "{state}");
+    assert_eq!(stopped, Some(ProcState::Stopped));
     assert_eq!(
-        process_info_by_ps(u64::from(child.id()))["state"],
-        "missing",
+        state(child.id()),
+        Some(ProcState::Missing),
         "ended and reaped: missing"
     );
-}
-
-fn layout(scratch: &Scratch) -> Paths {
-    Paths {
-        runtime: scratch.0.join("run"),
-        config: scratch.0.join("config"),
-        state: scratch.0.join("state"),
-        registry: scratch.0.join("claude/sessions"),
-        volatile: true,
-    }
 }

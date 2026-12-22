@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use pacha_core::js::JSON_DEPTH;
 use pacha_desk::request::{
-    REQUESTS, decision_output, new_id, tag_payload, valid_id, wait_reply, write_reply,
+    REQUESTS, decision_output, new_id, read_payload, tag_payload, valid_id, wait_reply, write_reply,
 };
 use serde_json::{Value, json};
 
@@ -225,4 +226,34 @@ fn every_long_text_of_a_payload_is_clipped_not_only_the_first() {
         assert_eq!(length(text), 12_000);
     }
     assert_eq!(input["edits"][1]["new_string"], "y");
+}
+
+fn permission_as_deep_as(depth: usize) -> String {
+    let arrays = depth - 2;
+    format!(
+        r#"{{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"mcp__files__write","tool_input":{{"payload":{}0{}}}}}"#,
+        "[".repeat(arrays),
+        "]".repeat(arrays)
+    )
+}
+
+#[test]
+fn a_permission_request_as_deep_as_the_core_reads_is_tagged() {
+    let small = std::thread::Builder::new().stack_size(512 * 1024);
+    let worker = small
+        .spawn(|| {
+            let tagged = tag_payload(&permission_as_deep_as(JSON_DEPTH), "r1")
+                .expect("a request at the bound is tagged");
+            let read = read_payload(&tagged).expect("and read back");
+            assert_eq!(read["pacha_request"], "r1");
+            assert_eq!(read["tool_name"], "mcp__files__write");
+            drop(read);
+            assert_eq!(
+                tag_payload(&permission_as_deep_as(JSON_DEPTH + 1), "r1"),
+                None,
+                "one level more is left untagged, as beyond 128 levels before"
+            );
+        })
+        .unwrap();
+    worker.join().unwrap();
 }

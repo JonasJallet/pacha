@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+pacha-core = { path = "../core" }
 pacha-desk = { path = "../desk" }
 pacha-lib = { path = "../lib" }
 eframe = { version = "0.37", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }

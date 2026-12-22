@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use pacha_desk::desk::{Paths, write_text};
+use pacha_desk::files::write_text;
+use pacha_desk::paths::Paths;
 use pacha_lib::cat::Cat;
 use serde_json::{Value, json};
 
@@ -91,7 +92,7 @@ fn the_whole_cat_reads_an_event_on_disk_and_announces_it() {
     .unwrap();
 
     let cat = Cat::new(|| {}).expect("cat");
-    cat.desk().borrow_mut().verbose = false;
+    cat.desk().borrow_mut().desk.verbose = false;
     cat.start(&paths, "test").expect("start");
     let (views, commands) = live(&cat, Duration::from_secs(3), |views, _| {
         views.iter().any(|(method, _)| method == "update")
@@ -162,7 +163,7 @@ fn the_stop_file_keeps_the_cat_from_starting() {
     std::fs::create_dir_all(&paths.config).unwrap();
     std::fs::write(paths.config.join("stop"), "").unwrap();
     let cat = Cat::new(|| {}).expect("cat");
-    cat.desk().borrow_mut().verbose = false;
+    cat.desk().borrow_mut().desk.verbose = false;
     cat.start(&paths, "test").expect("start");
     let started = Instant::now();
     while !cat.stopped() && started.elapsed() < Duration::from_secs(2) {
@@ -187,7 +188,7 @@ fn the_cat_says_when_output_awaits_the_window() {
     std::fs::create_dir_all(&paths.config).unwrap();
     std::fs::write(paths.config.join("settings.json"), r#"{"life": "frozen"}"#).unwrap();
     let cat = Cat::new(|| {}).expect("cat");
-    cat.desk().borrow_mut().verbose = false;
+    cat.desk().borrow_mut().desk.verbose = false;
     assert!(!cat.has_output(), "nothing before start");
     cat.start(&paths, "test").expect("start");
     assert!(cat.has_output(), "start leaves the view to create");

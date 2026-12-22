@@ -1,7 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use serde_json::{Value, json};
-
 use crate::files::{EMBEDDED, failure, write_text};
 
 pub const XDG: bool = cfg!(all(unix, not(target_os = "macos")));
@@ -109,24 +107,24 @@ impl Paths {
         }
     }
 
-    pub fn to_json(&self) -> Value {
-        let text = |path: PathBuf| path.to_string_lossy().into_owned();
-        json!({
-            "runtime": text(self.runtime.clone()),
-            "config": text(self.config.clone()),
-            "state": text(self.state.clone()),
-            "events": text(self.runtime.join("events")),
-            "status": text(self.runtime.join("status")),
-            "snapshot": text(self.runtime.join("state.json")),
-            "health": text(self.runtime.join("health.json")),
-            "overflow": text(self.runtime.join("overflow")),
-            "marker": text(self.state.join("starting")),
-            "stop": text(self.config.join("stop")),
-            "prefs": text(self.config.join("prefs.json")),
-            "names": text(self.state.join("names.json")),
-            "userSettings": text(self.config.join("settings.json")),
-            "registry": text(self.registry.clone()),
-            "data": EMBEDDED,
-        })
+    pub fn for_brain(&self) -> pacha_core::host::Paths {
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        pacha_core::host::Paths {
+            runtime: text(&self.runtime),
+            config: text(&self.config),
+            state: text(&self.state),
+            events: text(&self.runtime.join("events")),
+            status: text(&self.runtime.join("status")),
+            snapshot: text(&self.runtime.join("state.json")),
+            health: text(&self.runtime.join("health.json")),
+            overflow: text(&self.runtime.join("overflow")),
+            marker: text(&self.state.join("starting")),
+            stop: text(&self.config.join("stop")),
+            prefs: text(&self.config.join("prefs.json")),
+            names: text(&self.state.join("names.json")),
+            user_settings: text(&self.config.join("settings.json")),
+            registry: text(&self.registry),
+            data: EMBEDDED.to_owned(),
+        }
     }
 }

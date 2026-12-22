@@ -6,7 +6,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use pacha_desk::desk::Paths;
+use pacha_core::js::JSON_DEPTH;
+use pacha_desk::paths::Paths;
 use serde_json::{Value, json};
 
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
@@ -114,6 +115,23 @@ impl Home {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
+
+    fn event_texts(&self) -> Vec<String> {
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(self.events())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .collect();
+        paths.sort();
+        paths
+            .iter()
+            .map(|path| std::fs::read_to_string(path).unwrap())
+            .collect()
+    }
 }
 
 impl Drop for Home {
@@ -125,6 +143,15 @@ impl Drop for Home {
 fn permission() -> Value {
     json!({"session_id": "aaaaaaaa-0000-4000-8000-000000000001", "cwd": "/tmp", "hook_event_name": "PermissionRequest",
         "tool_name": "Bash", "tool_input": {"command": "git push"}})
+}
+
+fn permission_as_deep_as(depth: usize) -> Value {
+    let mut payload = json!([]);
+    for _ in 3..depth {
+        payload = json!([payload]);
+    }
+    json!({"session_id": "aaaaaaaa-0000-4000-8000-000000000001", "cwd": "/tmp", "hook_event_name": "PermissionRequest",
+        "tool_name": "mcp__files__write", "tool_input": {"payload": payload}})
 }
 
 fn output(child: Child) -> String {
@@ -252,4 +279,35 @@ fn the_hook_reads_its_input_before_leaving() {
         "Claude Code could write the whole event: {written:?}"
     );
     assert_eq!(output(child), "");
+}
+
+#[test]
+fn a_permission_request_as_deep_as_the_core_reads_waits_for_its_card() {
+    let home = Home::new();
+    let _lock = home.hold();
+    let child = home.hook(300, &permission_as_deep_as(JSON_DEPTH));
+    assert_eq!(output(child), "");
+    let texts = home.event_texts();
+    assert_eq!(texts.len(), 2, "the request, then its end");
+    let tag = "{\"pacha_request\":\"";
+    let request = texts
+        .iter()
+        .find(|text| text.starts_with(tag))
+        .expect("the request is tagged");
+    let id = request[tag.len()..].split('"').next().unwrap();
+    let end: Value = texts
+        .iter()
+        .find(|text| !text.starts_with(tag))
+        .and_then(|text| serde_json::from_str(text).ok())
+        .expect("a flat RequestEnd");
+    assert_eq!(end["hook_event_name"], "RequestEnd");
+    assert_eq!(end["pacha_request"], id);
+
+    let deeper = Home::new();
+    let _held = deeper.hold();
+    let child = deeper.hook(300, &permission_as_deep_as(JSON_DEPTH + 1));
+    assert_eq!(output(child), "");
+    let texts = deeper.event_texts();
+    assert_eq!(texts.len(), 1, "left as it came, without waiting");
+    assert!(!texts[0].contains("pacha_request"));
 }

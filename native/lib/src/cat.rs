@@ -4,27 +4,28 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 
 use crate::brain::Brain;
-use pacha_desk::desk::{Desk, Paths};
+use pacha_desk::bridge::Bridge;
+use pacha_desk::paths::Paths;
 
 pub struct Cat {
     brain: Brain,
-    desk: Rc<RefCell<Desk>>,
+    desk: Rc<RefCell<Bridge>>,
 }
 
 impl Cat {
     pub fn new(waker: impl Fn() + Send + Sync + 'static) -> Result<Cat, String> {
-        let desk = Rc::new(RefCell::new(Desk::new(waker)));
+        let desk = Rc::new(RefCell::new(Bridge::new(waker)));
         let brain = Brain::new(desk.clone())?;
         Ok(Cat { brain, desk })
     }
 
-    pub fn desk(&self) -> &Rc<RefCell<Desk>> {
+    pub fn desk(&self) -> &Rc<RefCell<Bridge>> {
         &self.desk
     }
 
     pub fn start(&self, paths: &Paths, version: &str) -> Result<(), String> {
         self.brain
-            .send("start", json!([paths.to_json(), version]))
+            .send("start", json!([paths.for_brain(), version]))
             .map(|_| ())
     }
 
@@ -33,15 +34,11 @@ impl Cat {
     }
 
     pub fn pump(&self) -> Result<(), String> {
-        let changes = {
-            let mut desk = self.desk.borrow_mut();
-            let clock = desk.clock();
-            desk.changes(clock)
-        };
+        let changes = self.desk.borrow_mut().changes();
         for change in changes {
             self.brain.send(
                 "watchEvent",
-                json!([change.watch, change.name, change.kind]),
+                json!([change.watch.0, change.name, change.kind]),
             )?;
         }
         for _ in 0..50 {

@@ -1,9 +1,10 @@
 use std::io::{Read, Write};
 use std::path::Path;
 
-use pacha_desk::desk::{Paths, write_text};
+use pacha_desk::files::write_text;
+use pacha_desk::paths::Paths;
 use pacha_desk::request;
-use serde_json::{Value, json};
+use serde_json::json;
 
 const MAX_CHARS: usize = 250_000;
 const MAX_PENDING: usize = 300;
@@ -32,8 +33,8 @@ pub(crate) fn run(paths: &Paths, wait: bool) {
         return;
     }
     let text = String::from_utf8_lossy(&bytes);
-    let data: Option<Value> = if wait {
-        serde_json::from_str(&text).ok()
+    let data = if wait {
+        request::read_payload(&text)
     } else {
         None
     };

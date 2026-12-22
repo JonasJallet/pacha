@@ -1,6 +1,13 @@
+#![expect(
+    clippy::indexing_slicing,
+    clippy::cast_possible_wrap,
+    reason = "moved from pacha-lib unchanged, reshaped with the workspace layout"
+)]
+
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub use pacha_core::host::Wiring;
 use serde_json::{Map, Value, json};
 
 pub const EVENTS: [&str; 7] = [
@@ -145,7 +152,7 @@ pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(),
         file.sync_all()?;
         drop(file);
         std::fs::set_permissions(&temporary, permissions)?;
-        crate::desk::retrying(cfg!(windows), || std::fs::rename(&temporary, &real))
+        crate::files::retrying(cfg!(windows), || std::fs::rename(&temporary, &real))
     };
     finish().map_err(|error| {
         let _ = std::fs::remove_file(&temporary);
@@ -331,14 +338,6 @@ pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
         std::fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))?;
     }
     Ok(report)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Wiring {
-    Hooked,
-    Outdated,
-    Unhooked,
-    Absent,
 }
 
 pub fn wiring(settings: &Path) -> Wiring {
