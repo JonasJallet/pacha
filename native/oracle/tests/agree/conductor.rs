@@ -1,3 +1,4 @@
+mod constants;
 mod hops;
 
 use pacha_core::brain::{Brain, Input};
@@ -10,6 +11,20 @@ use pacha_oracle::difference;
 use serde_json::{Map, Value, json};
 
 const ROUNDS: usize = 2_000;
+
+struct RustSide {
+    brain: Brain<Memory>,
+    board: Option<Value>,
+}
+
+impl RustSide {
+    fn start(world: Memory, now: Millis) -> RustSide {
+        RustSide {
+            brain: Brain::start(world, paths(), VERSION, now),
+            board: None,
+        }
+    }
+}
 
 fn advance_js(brain: &mut JsBrain, to: Millis) {
     for _ in 0..ROUNDS {
@@ -40,13 +55,13 @@ fn advance_rust(brain: &mut Brain<Memory>, to: Millis) {
     brain.host_mut().set_time(to);
 }
 
-fn observation(world: &Memory, calls: &Calls, deadline: Option<Millis>, probe: &Value) -> Value {
-    let board = calls
-        .views
-        .iter()
-        .rev()
-        .find(|call| call[0] == "update")
-        .map(|call| call[1].clone());
+fn observation(
+    world: &Memory,
+    calls: &Calls,
+    board: Option<&Value>,
+    deadline: Option<Millis>,
+    probe: &Value,
+) -> Value {
     let files: Map<String, Value> = world
         .files()
         .into_iter()
@@ -61,6 +76,10 @@ fn observation(world: &Memory, calls: &Calls, deadline: Option<Millis>, probe: &
         "logs": log_lines(world.logs()),
         "deadline": deadline,
         "probe": probe,
+        "reads": world.reads(),
+        "setupChecks": world.setup_checks(),
+        "hookups": world.hookups(),
+        "watched": world.watched(),
     })
 }
 
@@ -73,26 +92,33 @@ fn observe_js(brain: &mut JsBrain) -> Value {
     let deadline = brain.next_alarm().map(|at| Millis::from_f64(at.ceil()));
     let now = brain.world().time();
     let probe = brain.send("probe", json!([]), now).unwrap();
+    let board = brain.board();
     let world = brain.world();
-    observation(&world, &calls, deadline, &probe)
+    observation(&world, &calls, board.as_ref(), deadline, &probe)
 }
 
 #[expect(
     clippy::unwrap_used,
     reason = "a probe that does not serialize is a mistake in the test"
 )]
-fn observe_rust(brain: &mut Brain<Memory>) -> Value {
+fn observe_rust(side: &mut RustSide) -> Value {
+    let brain = &mut side.brain;
     let outputs = std::iter::from_fn(|| brain.poll_output()).collect();
     let calls = calls_of(outputs);
+    let update = calls.views.iter().rev().find(|call| call[0] == "update");
+    if let Some(update) = update {
+        side.board = Some(update[1].clone());
+    }
     let probe = serde_json::to_value(brain.probe()).unwrap();
-    observation(brain.host(), &calls, brain.next_deadline(), &probe)
+    let deadline = brain.next_deadline();
+    observation(brain.host(), &calls, side.board.as_ref(), deadline, &probe)
 }
 
 #[expect(
     clippy::panic,
     reason = "a disagreement ends the test with the first path that differs"
 )]
-fn agree_at(javascript: &mut JsBrain, rust: &mut Brain<Memory>, moment: &str) -> Value {
+fn agree_at(javascript: &mut JsBrain, rust: &mut RustSide, moment: &str) -> Value {
     let seen = observe_js(javascript);
     if let Some(path) = difference(&seen, &observe_rust(rust)) {
         panic!("the brains differ {moment}: {path}");
@@ -176,17 +202,24 @@ fn the_javascript_brain_runs_continuations_in_the_measured_order() {
 fn both_brains_agree_on_a_quiet_start() {
     let mut javascript = JsBrain::new(default_world(T0));
     javascript.start(&paths(), VERSION, T0).unwrap();
-    let mut rust = Brain::start(default_world(T0), paths(), VERSION, T0);
+    let mut rust = RustSide::start(default_world(T0), T0);
     let started = agree_at(&mut javascript, &mut rust, "at the start");
     assert_eq!(started["views"][0][0], json!("create"));
+    assert!(started["board"].is_object());
     let later = T0 + Millis(10_000);
     advance_js(&mut javascript, later);
-    advance_rust(&mut rust, later);
-    agree_at(&mut javascript, &mut rust, "after ten seconds");
+    advance_rust(&mut rust.brain, later);
+    let ten = agree_at(&mut javascript, &mut rust, "after ten seconds");
+    assert_eq!(ten["files"].get("/state/pacha/starting"), None);
+    assert!(ten["files"].get("/run/pacha/state.json").is_some());
+    assert_eq!(ten["deadline"], json!(T0.0 + 10_700));
+    assert_ne!(ten["views"], json!([]));
+    assert!(ten["board"].is_object());
     javascript.send("stop", json!([]), later).unwrap();
-    rust.host_mut().set_time(later);
-    rust.stop(later);
+    rust.brain.host_mut().set_time(later);
+    rust.brain.stop(later);
     let stopped = agree_at(&mut javascript, &mut rust, "after the stop");
     assert_eq!(stopped["stopped"], json!(1));
     assert_eq!(stopped["probe"], json!({"alive": false}));
+    assert_eq!(stopped["board"], ten["board"]);
 }

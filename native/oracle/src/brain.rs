@@ -197,6 +197,10 @@ impl JsBrain {
         self.desk.borrow().next_alarm()
     }
 
+    pub fn board(&self) -> Option<Value> {
+        self.desk.borrow().board().cloned()
+    }
+
     pub fn take_calls(&mut self) -> Calls {
         self.desk.borrow_mut().take_calls()
     }

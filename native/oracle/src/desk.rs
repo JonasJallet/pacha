@@ -147,6 +147,7 @@ pub struct JsDesk {
     alarms: BTreeMap<u64, f64>,
     calls: Calls,
     logged: usize,
+    board: Option<Value>,
 }
 
 impl JsDesk {
@@ -156,6 +157,7 @@ impl JsDesk {
             alarms: BTreeMap::new(),
             calls: Calls::default(),
             logged: 0,
+            board: None,
         }
     }
 
@@ -165,6 +167,10 @@ impl JsDesk {
 
     pub fn world_mut(&mut self) -> &mut Memory {
         &mut self.world
+    }
+
+    pub fn board(&self) -> Option<&Value> {
+        self.board.as_ref()
     }
 
     pub fn next_alarm(&self) -> Option<f64> {
@@ -248,6 +254,9 @@ impl JsDesk {
                 .map(|hookup| json!({"ok": hookup.ok, "message": hookup.message}))
                 .map_err(failed),
             "view" => {
+                if args.first().and_then(Value::as_str) == Some("update") {
+                    self.board = args.get(1).cloned();
+                }
                 self.calls.views.push(Value::Array(args.to_vec()));
                 Ok(Value::Null)
             }

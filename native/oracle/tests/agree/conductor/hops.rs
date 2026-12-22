@@ -1,3 +1,4 @@
+use super::constants;
 use pacha_core::host::Wiring;
 use pacha_core::memory::{Memory, Operation, T0};
 use pacha_core::time::Millis;
@@ -6,8 +7,6 @@ use pacha_oracle::desk::{VERSION, default_world, paths};
 use serde_json::json;
 
 const A: &str = "a1b2c3d4-0000-4000-8000-000000000001";
-
-const LATER: &str = include_str!("../../../../core/src/conductor/later.rs");
 
 const HARNESS: &str = r"
 globalThis.__hops = (() => {
@@ -142,7 +141,7 @@ const RELOAD: &str = "c => { c._reloadConfig().catch(e => c._onError(e)); }";
 const SWITCH: &str = "c => c._act({type: 'language', value: 'en'})";
 const ASK: &str = "c => { c._askHookup(); }";
 
-const BOOT_ROW: [(&str, usize, u32); 13] = [
+const BOOT_ROW: [(&str, usize, i64); 13] = [
     ("readBounded:1.json", 0, 2),
     ("remove:1.json", 0, 3),
     ("_onError", 0, 4),
@@ -158,7 +157,7 @@ const BOOT_ROW: [(&str, usize, u32); 13] = [
     ("engine.processInfo", 0, 21),
 ];
 
-struct Hops(Vec<(String, u32)>);
+struct Hops(Vec<(String, i64)>);
 
 impl Hops {
     #[expect(
@@ -173,8 +172,8 @@ impl Hops {
         clippy::panic,
         reason = "a missing measurement ends the test with the log it searched"
     )]
-    fn nth(&self, label: &str, index: usize) -> u32 {
-        let seen: Vec<u32> = self
+    fn nth(&self, label: &str, index: usize) -> i64 {
+        let seen: Vec<i64> = self
             .0
             .iter()
             .filter(|(name, _)| name == label)
@@ -185,7 +184,7 @@ impl Hops {
             .unwrap_or_else(|| panic!("no {label} number {index} in {:?}", self.0))
     }
 
-    fn at(&self, label: &str) -> u32 {
+    fn at(&self, label: &str) -> i64 {
         self.nth(label, 0)
     }
 
@@ -193,7 +192,7 @@ impl Hops {
         clippy::panic,
         reason = "a missing measurement ends the test with the log it searched"
     )]
-    fn last(&self, label: &str) -> u32 {
+    fn last(&self, label: &str) -> i64 {
         self.0
             .iter()
             .rev()
@@ -206,7 +205,7 @@ impl Hops {
         clippy::panic,
         reason = "a missing measurement ends the test with the log it searched"
     )]
-    fn starting(&self, prefix: &str) -> u32 {
+    fn starting(&self, prefix: &str) -> i64 {
         self.0
             .iter()
             .find(|(name, _)| name.starts_with(prefix))
@@ -280,7 +279,7 @@ fn later(later: impl FnOnce(&mut Memory), act: &str) -> Hops {
     Hops::read(&running(|_| {}, later, act))
 }
 
-fn running_hops(found: &mut Vec<(&'static str, u32)>) {
+fn running_hops(found: &mut Vec<(&'static str, i64)>) {
     let p = paths();
     let check = after(|_| {}, CHECK);
     found.push(("CHECK_PROCESS_CALL", check.at("processInfo")));
@@ -372,7 +371,7 @@ fn running_hops(found: &mut Vec<(&'static str, u32)>) {
     clippy::unwrap_used,
     reason = "a JavaScript brain that fails to run the harness is a mistake in the test"
 )]
-fn registry_hops(found: &mut Vec<(&'static str, u32)>) {
+fn registry_hops(found: &mut Vec<(&'static str, i64)>) {
     let p = paths();
     let flushed = after(
         |world| {
@@ -390,12 +389,20 @@ fn registry_hops(found: &mut Vec<(&'static str, u32)>) {
     found.push(("FLUSH_PUMP", flushed.at("pump")));
     found.push(("FLUSH_PROCESS_CALL", flushed.at("processInfo")));
     found.push(("FLUSH_PROCESS_RESULT", flushed.at("engine.processInfo")));
+    found.push((
+        "RECORD_RESUME",
+        flushed.nth("engine.registryRecord", 0) - flushed.at("readBounded:101.json"),
+    ));
     let gone = after(
         |world| world.fail(Operation::ReadBounded, &file(&p.registry, "102.json")),
         FLUSH_TWO,
     );
     found.push(("FLUSH_GONE", gone.at("engine.registryGone")));
     found.push(("FLUSH_ERROR", gone.at("_onError")));
+    found.push((
+        "FLUSH_READ_ERROR",
+        gone.at("_onError") - gone.at("readBounded:102.json"),
+    ));
     let three = later(
         |world| {
             for pid in [101, 102, 103] {
@@ -412,6 +419,10 @@ fn registry_hops(found: &mut Vec<(&'static str, u32)>) {
         "FLUSH_NEXT_READ_WITHOUT_TITLE",
         three.at("readBounded:102.json"),
     ));
+    found.push((
+        "AFTER_RECORD",
+        three.at("readBounded:102.json") - three.at("engine.registryRecord"),
+    ));
     let one = later(
         |world| world.put(&file(&p.registry, "101.json"), &record(101, false)),
         FLUSH_ONE,
@@ -424,9 +435,23 @@ fn registry_hops(found: &mut Vec<(&'static str, u32)>) {
         },
         FLUSH_ONE,
     );
+    let warned = untitled.starting("warn:[pacha] unreadable session title");
+    found.push(("FLUSH_TITLE_WARNING", warned));
     found.push((
-        "FLUSH_TITLE_WARNING",
-        untitled.starting("warn:[pacha] unreadable session title"),
+        "TITLE_RESUME",
+        warned - untitled.at("engine.registryRecord"),
+    ));
+    let both = later(
+        |world| {
+            world.put(&file(&p.registry, "101.json"), &record(101, true));
+            world.put(&file(&p.registry, "102.json"), &record(102, true));
+            world.fail(Operation::ReadTail, "");
+        },
+        FLUSH_TWO,
+    );
+    found.push((
+        "AFTER_TITLE",
+        both.at("readBounded:102.json") - both.starting("warn:[pacha] unreadable session title"),
     ));
     let mut retried = running(
         |_| {},
@@ -451,7 +476,7 @@ fn partial() -> String {
     )
 }
 
-fn configuration_hops(found: &mut Vec<(&'static str, u32)>) {
+fn configuration_hops(found: &mut Vec<(&'static str, i64)>) {
     let p = paths();
     let reload = after(|_| {}, RELOAD);
     found.push(("RELOAD_READS", reload.at("readBounded:settings.json")));
@@ -500,7 +525,7 @@ fn configuration_hops(found: &mut Vec<(&'static str, u32)>) {
     found.push(("ASK_HOOKUP_ERROR", refused.at("_onError")));
 }
 
-fn boot_hops(found: &mut Vec<(&'static str, u32)>) {
+fn boot_hops(found: &mut Vec<(&'static str, i64)>) {
     let p = paths();
     let empty = at_boot(|_| {});
     let view = empty.at("createView");
@@ -595,37 +620,23 @@ fn boot_row_differences() -> Vec<String> {
         .collect()
 }
 
-fn constants() -> Vec<(&'static str, u32)> {
-    LATER
-        .lines()
-        .filter_map(|line| {
-            let (name, value) = line
-                .strip_prefix("pub(crate) const ")?
-                .split_once(": u32 = ")?;
-            Some((name, value.strip_suffix(';')?.parse().ok()?))
-        })
-        .collect()
-}
-
 pub(super) fn differences() -> Vec<String> {
-    let constants = constants();
+    let mut wrong = Vec::new();
+    let constants = constants::read(&mut wrong);
     let mut found = Vec::new();
     running_hops(&mut found);
     registry_hops(&mut found);
     configuration_hops(&mut found);
     boot_hops(&mut found);
-    let mut wrong: Vec<String> = constants
-        .iter()
-        .filter_map(|(name, value)| {
-            let seen: Vec<u32> = found
-                .iter()
-                .filter(|(other, _)| other == name)
-                .map(|(_, hop)| *hop)
-                .collect();
-            (seen.is_empty() || seen.iter().any(|hop| hop != value))
-                .then(|| format!("{name}: later.rs {value}, QuickJS {seen:?}"))
-        })
-        .collect();
+    wrong.extend(constants.iter().filter_map(|(name, value)| {
+        let seen: Vec<i64> = found
+            .iter()
+            .filter(|(other, _)| other == name)
+            .map(|(_, hop)| *hop)
+            .collect();
+        (seen.is_empty() || seen.iter().any(|hop| hop != value))
+            .then(|| format!("{name}: later.rs {value}, QuickJS {seen:?}"))
+    }));
     wrong.extend(
         found
             .iter()
