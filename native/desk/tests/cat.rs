@@ -229,10 +229,20 @@ fn the_whole_cat_reads_an_event_on_disk_and_announces_it() {
         commands[0],
         json!({"type": "pose", "name": "loaf", "seconds": 0, "ease": "inout"})
     );
-    let Probe::Running { alarms, .. } = cat.probe() else {
+    let Probe::Running {
+        alive: true,
+        watches,
+        ..
+    } = cat.probe()
+    else {
         panic!("the cat runs");
     };
-    assert!(alarms <= 2, "{alarms} alarms at rest");
+    assert_eq!(watches, 2, "events and config, the scratch has no registry");
+    assert_eq!(
+        watches,
+        cat.desk().watch_count(),
+        "at rest, the brain's watches are the desk's"
+    );
 
     let event = json!({
         "session_id": "aaaaaaaa-0000-4000-8000-000000000001", "cwd": "/home/demo/Dev/game",
@@ -271,6 +281,7 @@ fn the_whole_cat_reads_an_event_on_disk_and_announces_it() {
         "the state is saved"
     );
     assert_eq!(cat.desk().watch_count(), 0);
+    assert_eq!(cat.wait(), None, "a stopped cat asks for no wake-up");
 }
 
 #[test]
