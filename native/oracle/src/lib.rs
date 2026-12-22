@@ -1,8 +1,9 @@
 pub mod brain;
 pub mod desk;
+pub mod quickjs;
 
+use crate::quickjs::{Modules, describe};
 use pacha_core::js;
-use pacha_lib::brain::{Modules, describe};
 use rquickjs::{CatchResultExt, Context, Function, Module, Runtime};
 use serde_json::{Value, json};
 

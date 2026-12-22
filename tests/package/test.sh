@@ -65,7 +65,7 @@ unlisted() { while read -r name number; do grep -q "^$name $number: " "$copyrigh
 check "every crate built into the program is listed with its licence" '[[ $(wc -l <<< "$crates") -gt 100 && -z $(unlisted) ]]'
 check "the Apache licence is given whole" \
     'grep -q "Version 2.0, January 2004" "$copyright" && grep -q "END OF TERMS AND CONDITIONS" "$copyright"'
-check "QuickJS, compiled into the program, comes with its licence" 'grep -q "Fabrice Bellard" "$copyright"'
+check "QuickJS is no longer compiled into the program" '! grep -q "Fabrice Bellard" "$copyright"'
 check "the fonts drawn by the program come with their licences" \
     'grep -q "UBUNTU FONT LICENCE Version 1.0" "$copyright" && grep -q "SIL OPEN FONT LICENSE" "$copyright" && grep -q "BITSTREAM VERA LICENSE" "$copyright" && grep -q "Copyright 2013 Google Inc." "$copyright"'
 check "every file belongs to root" '[[ -z $(dpkg-deb -c "$package" | awk "\$2 != \"root/root\"") ]]'

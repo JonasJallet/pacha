@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 
-use pacha_lib::brain::{Modules, describe};
+use pacha_oracle::quickjs::{Modules, describe};
 use rquickjs::prelude::Func;
 use rquickjs::{CatchResultExt, Context, Function, Runtime};
 

@@ -11,8 +11,6 @@
 )]
 
 pub mod anim;
-pub mod brain;
-pub mod cat;
 pub mod coat;
 pub mod flags;
 pub mod paint;

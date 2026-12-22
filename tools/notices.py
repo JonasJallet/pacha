@@ -129,9 +129,9 @@ def main():
                     keep(read(extra / f'{path.name}.md'), where)
 
     out = ['What the program carries from other projects', '=' * 44, '',
-           'The program is built with the Rust crates below, compiled into it. QuickJS comes inside rquickjs-sys,',
-           'the fonts egui draws with inside epaint_default_fonts. Each crate is listed with its licence, then',
-           'every licence text follows once, with what it covers.', '']
+           'The program is built with the Rust crates below, compiled into it. The fonts egui draws with come',
+           'inside epaint_default_fonts. Each crate is listed with its licence, then every licence text follows',
+           'once, with what it covers.', '']
     out += listing
     out += ['', 'Fonts inside the program', '-' * 24, '']
     out += fonts or ['none']

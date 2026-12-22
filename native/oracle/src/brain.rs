@@ -1,9 +1,9 @@
 use crate::desk::{Calls, JsDesk};
+use crate::quickjs::{Modules, describe};
 use pacha_core::brain::{Call, Output};
 use pacha_core::host::{Host, Level, Paths};
 use pacha_core::memory::Memory;
 use pacha_core::time::Millis;
-use pacha_lib::brain::{Modules, describe};
 use rquickjs::prelude::Func;
 use rquickjs::{
     CatchResultExt, Context, Ctx, Exception, Function, Module, Object, Persistent, Runtime,

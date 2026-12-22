@@ -13,7 +13,7 @@ workspace = true
 
 [dependencies]
 pacha-core = { path = "../core" }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 notify = "9"
 
 [target.'cfg(unix)'.dependencies]

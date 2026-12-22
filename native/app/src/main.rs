@@ -147,3 +147,16 @@ fn main() {
     };
     std::process::exit(code);
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn json_numbers_are_read_to_the_last_digit() {
+        assert_eq!(
+            serde_json::from_str::<f64>("51.248178375505404")
+                .unwrap()
+                .to_bits(),
+            51.248_178_375_505_404_f64.to_bits()
+        );
+    }
+}
