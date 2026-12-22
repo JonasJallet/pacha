@@ -75,6 +75,22 @@ fn a_fresh_truncated_event_is_read_again_once_a_little_later() {
 }
 
 #[test]
+fn an_unreadable_event_is_read_again_150_ms_later() {
+    let mut brain = boot(|_| {});
+    let whole = hook(A, "Stop", json!({"last_assistant_message": "All done."}));
+    brain
+        .host_mut()
+        .drop_file(&PATHS.events, "1.json", &whole[..60]);
+    deliver(&mut brain);
+    brain.host_mut().put(&event_file("1.json"), &whole);
+    advance(&mut brain, 149);
+    assert_eq!(health(&brain).events, 0, "not read again before 150 ms");
+    advance(&mut brain, 1);
+    assert_eq!(health(&brain).events, 1, "read again at 150 ms");
+    brain.stop(brain.host().time());
+}
+
+#[test]
 fn still_truncated_the_event_is_used_for_what_it_contains() {
     let mut brain = boot(|_| {});
     let whole = hook(

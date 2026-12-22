@@ -56,15 +56,33 @@ fn the_javascript_brain_reads_the_files_the_rust_brain_left() {
     }
 
     let p = paths();
-    let kept = [p.snapshot, p.names, p.prefs];
+    let kept = [&p.snapshot, &p.names, &p.prefs];
     let left: Vec<(String, String)> = side
         .brain
         .host()
         .files()
         .into_iter()
-        .filter(|(path, _)| kept.contains(path))
+        .filter(|(path, _)| kept.contains(&path))
         .collect();
     assert_eq!(left.len(), kept.len(), "{left:?}");
+    let frozen = [
+        (
+            &p.snapshot,
+            include_str!("../../../../core/tests/data/read-by-0.9/state.json"),
+        ),
+        (
+            &p.names,
+            include_str!("../../../../core/tests/data/read-by-0.9/names.json"),
+        ),
+        (
+            &p.prefs,
+            include_str!("../../../../core/tests/data/read-by-0.9/prefs.json"),
+        ),
+    ];
+    for (path, text) in &left {
+        let (_, expected) = frozen.iter().find(|(name, _)| **name == *path).unwrap();
+        assert!(text == expected, "{path}: {text}");
+    }
     let t1 = T0 + Millis(60_000);
     let (mut world_js, mut world_rust) = (default_world(t1), default_world(t1));
     for (path, text) in &left {

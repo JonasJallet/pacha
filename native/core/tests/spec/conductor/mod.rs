@@ -1,5 +1,6 @@
 mod commands;
 mod deadlines;
+mod downgrade;
 mod events;
 mod failures;
 mod hookup;
