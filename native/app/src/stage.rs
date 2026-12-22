@@ -5272,6 +5272,8 @@ mod tests {
         startup_note, table, tail_base, tail_points, tile_tips, tilt_toward, view_trace,
         wall_placement, work_screen, yarn_look,
     };
+    use eframe::egui;
+    use pacha_lib::texts::Texts;
     use serde_json::Value;
 
     #[test]
@@ -5293,9 +5295,6 @@ mod tests {
         assert!(line.starts_with(r#"view: showBubble {"type":"bubble","id":3,"lines":["éé"#));
         assert_eq!(line.chars().count(), "view: showBubble ".len() + 160);
     }
-
-    use eframe::egui;
-    use pacha_lib::texts::Texts;
 
     fn decision_bubble(lines: usize, open: bool) -> Bubble {
         let card: Vec<serde_json::Value> = (0..lines).map(|index| json!({"text": format!("line {index} of a rather long command that wraps"), "tone": "plain"})).collect();
