@@ -130,6 +130,10 @@ impl Stage {
         let fresh = self.panel_comes_back(ctx);
         let stage_now = self.time();
         self.veil_a_new_panel(fresh, spot.height, stage_now);
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if fresh {
+            self.clear_tries = 3;
+        }
         let mut veil = self.panel_veil.take();
         let menu = self.menu;
         self.load_icons(ctx);
@@ -176,7 +180,7 @@ impl Stage {
         if outcome.focus {
             self.ask_for_the_keyboard(ctx);
         }
-        self.fit_the_panel(ctx, &outcome, veil, stage_now);
+        self.show_or_veil_the_panel(ctx, &outcome, veil, stage_now);
         self.keep_the_card(ctx, &outcome, menu, fresh);
         self.send(std::mem::take(&mut outcome.actions));
         if self.trace {
@@ -229,10 +233,6 @@ impl Stage {
             self.panel_veil = Some(Veil::new((PANEL_WIDTH, height), stage_now));
         }
         self.panel_kind = Some(kind);
-        #[cfg(all(unix, not(target_os = "macos")))]
-        if fresh {
-            self.clear_tries = 3;
-        }
     }
 
     fn load_icons(&mut self, ctx: &egui::Context) {
@@ -330,7 +330,7 @@ impl Stage {
         }
     }
 
-    fn fit_the_panel(
+    fn show_or_veil_the_panel(
         &mut self,
         ctx: &egui::Context,
         outcome: &Outcome,

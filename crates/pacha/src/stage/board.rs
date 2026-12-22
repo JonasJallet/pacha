@@ -110,7 +110,7 @@ impl Row<'_> {
             .circle_filled(spot.center(), 4.5, dot_color(self.session));
         let room = (ui.available_width() - PENCIL - ui.spacing().item_spacing.x).max(10.0);
         if let Some(open) = renaming.as_mut().filter(|open| open.session == self.id) {
-            if self.field(ui, room, open, outcome) {
+            if self.field_is_left(ui, room, open, outcome) {
                 *renaming = None;
             }
         } else {
@@ -119,7 +119,7 @@ impl Row<'_> {
         }
     }
 
-    fn field(
+    fn field_is_left(
         &self,
         ui: &mut egui::Ui,
         room: f32,

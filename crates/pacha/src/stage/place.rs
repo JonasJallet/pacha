@@ -21,12 +21,6 @@ pub(super) struct WorkAreas {
     areas: Vec<(i32, i32, u32, u32)>,
 }
 
-struct Opened<'a> {
-    window: &'a winit::window::Window,
-    size: winit::dpi::PhysicalSize<u32>,
-    scale: f64,
-}
-
 fn seen_by_winit(window: &winit::window::Window) -> Vec<Seen> {
     let primary = window
         .primary_monitor()
@@ -58,7 +52,7 @@ fn seen_by_winit(window: &winit::window::Window) -> Vec<Seen> {
         .collect()
 }
 
-fn less_the_work_areas(
+fn less_the_reserved_edges(
     monitors: Vec<Seen>,
     scale: f64,
     announced: &[(i32, i32, u32, u32)],
@@ -139,7 +133,7 @@ impl Stage {
             .read_monitors(now)
             .unwrap_or_else(|| seen_by_winit(window));
         let announced = self.read_work_areas(&monitors, scale, now);
-        let found = less_the_work_areas(monitors, scale, &announced);
+        let found = less_the_reserved_edges(monitors, scale, &announced);
         self.keep_screens(&found);
         let key = format!(
             "{}x{} {:?} {:?} {}",
@@ -162,15 +156,7 @@ impl Stage {
         self.screen_name = Some(area.name.clone());
         self.screen = Some(screen);
         self.stop_games_of_other_screens();
-        self.put_window(
-            &Opened {
-                window,
-                size,
-                scale,
-            },
-            found,
-            fraction,
-        );
+        self.put_window(window, size, scale, found, fraction);
         self.placed_for = Some(key);
     }
 
@@ -268,12 +254,14 @@ impl Stage {
         }
     }
 
-    fn put_window(&mut self, opened: &Opened, found: &Found, fraction: Option<f32>) {
-        let &Opened {
-            window,
-            size,
-            scale,
-        } = opened;
+    fn put_window(
+        &mut self,
+        window: &winit::window::Window,
+        size: winit::dpi::PhysicalSize<u32>,
+        scale: f64,
+        found: &Found,
+        fraction: Option<f32>,
+    ) {
         let strip = self
             .game
             .as_ref()
