@@ -213,7 +213,14 @@ const WIRED_FILL: egui::Color32 = egui::Color32::from_rgb(0xe4, 0xf3, 0xe8);
 
 const GAZE_REACH: (f32, f32) = (11.0, 7.0);
 
+#[cfg(test)]
+thread_local! {
+    static NOTES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn note(text: &str) {
+    #[cfg(test)]
+    NOTES.with_borrow_mut(|notes| notes.push(text.to_string()));
     let _ = writeln!(std::io::stderr(), "[pacha] {text}");
 }
 
@@ -659,7 +666,6 @@ impl Rub {
     }
 }
 
-#[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
 pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
     if paths.config.join("stop").exists() {
         note("the cat is stopped: \"pacha start\" to restart it");
@@ -683,7 +689,6 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
 
     let model = Arc::new(Model::parse(builtin::RIG, builtin::MOVES)?);
     let look = Look::from(&Value::Null);
-    let coats = Coats::parse(builtin::COATS)?;
     let reader = sound::pick(
         std::env::var_os("PACHA_SOUND_PLAYER").map(std::path::PathBuf::from),
         sound::on_path,
@@ -722,102 +727,19 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
                     japanese.map_or("none".into(), |path| path.display().to_string())
                 ));
             }
-            let waker = creation.egui_ctx.clone();
-            let cat = Cat::start(move || waker.request_repaint(), &paths, version);
-            let painter = Painter::new(builtin::ART, &model)?;
-            Ok(Box::new(Stage {
-                _lock: instance,
-                version,
-                cat,
-                player: Player::new(model.clone()),
-                model,
-                painter,
-                coats,
-                prefs: Prefs::default(),
-                texts: Texts::new("en"),
-                flag_textures: Vec::new(),
-                mascot: None,
-                panel_icons: None,
-                voice,
-                page: false,
-                startup: Startup::from_env(),
-                startup_on: false,
-                startup_note: None,
-                volume_draft: None,
-                noted: Vec::new(),
-                scroll_noted: None,
-                panel_deadline: None,
-                bubble_hover: false,
-                wakes: 0,
-                wakes_since: 0.0,
-                drawn: (0, Duration::ZERO),
-                framed: (0, Duration::ZERO),
-                area_reads: 0,
-                work_cache: None,
-                asked: [0; 3],
-                look,
-                pixmap: None,
-                sprites: None,
-                layer_textures: Vec::new(),
-                dirty: true,
-                was_moving: false,
-                epoch: Instant::now(),
-                #[cfg(all(unix, not(target_os = "macos")))]
-                shape_at: 0.0,
-                rendered: None,
-                drawn_at: f64::NEG_INFINITY,
-                safe: false,
-                placed_for: None,
-                anchor: None,
-                screen: None,
-                screen_name: None,
-                areas: Vec::new(),
-                home: None,
-                game: None,
-                offered: None,
-                play_wanted: false,
-                state: Value::Null,
-                bubble: None,
-                menu: false,
-                renaming: None,
-                panel_height: 120.0,
-                panel_veil: None,
-                panel_seen: None,
-                panel_kind: None,
-                over: false,
-                hand: false,
-                rub: Rub::default(),
-                badge_noted: None,
-                pressed: None,
-                quit: false,
-                trace: std::env::var_os("PACHA_TRACE").is_some(),
-                #[cfg(all(unix, not(target_os = "macos")))]
-                shaper: crate::shape::Shaper::new(),
-                #[cfg(all(unix, not(target_os = "macos")))]
-                monitors: {
-                    let waker = creation.egui_ctx.clone();
-                    (std::env::var_os("DISPLAY").is_some()
-                        && std::env::var_os("PACHA_WAYLAND").is_none())
-                    .then(|| crate::monitors::Monitors::new(move || waker.request_repaint()))
-                    .flatten()
-                },
-                #[cfg(all(unix, not(target_os = "macos")))]
-                monitor_list: None,
-                #[cfg(all(unix, not(target_os = "macos")))]
-                clear_tries: 3,
-                shaped: false,
-                was_wide: false,
-                veil: None,
-                placed_at: None,
-                yarn: None,
-                yarn_offered: None,
-                yarn_wanted: false,
-                yarn_shown: false,
-                ball_angle: 0.0,
-                ball_mark: None,
-                ball_layers: None,
-                ball_view: None,
-            }))
+            let mut stage =
+                Stage::new(&creation.egui_ctx, &paths, version, instance, model, voice)?;
+            stage.trace = std::env::var_os("PACHA_TRACE").is_some();
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                stage.shaper = crate::shape::Shaper::new();
+                let waker = creation.egui_ctx.clone();
+                stage.monitors = (std::env::var_os("DISPLAY").is_some()
+                    && std::env::var_os("PACHA_WAYLAND").is_none())
+                .then(|| crate::monitors::Monitors::new(move || waker.request_repaint()))
+                .flatten();
+            }
+            Ok(Box::new(stage))
         }),
     )
     .map_err(|error| error.to_string())
@@ -1257,6 +1179,107 @@ fn view_trace(method: &str, data: &Value) -> Option<String> {
 }
 
 impl Stage {
+    fn new(
+        ctx: &egui::Context,
+        paths: &Paths,
+        version: &'static str,
+        instance: std::fs::File,
+        model: Arc<Model>,
+        voice: Voice,
+    ) -> Result<Stage, String> {
+        let coats = Coats::parse(builtin::COATS)?;
+        let waker = ctx.clone();
+        let cat = Cat::start(move || waker.request_repaint(), paths, version);
+        let painter = Painter::new(builtin::ART, &model)?;
+        Ok(Stage {
+            _lock: instance,
+            version,
+            cat,
+            player: Player::new(model.clone()),
+            model,
+            painter,
+            coats,
+            prefs: Prefs::default(),
+            texts: Texts::new("en"),
+            flag_textures: Vec::new(),
+            mascot: None,
+            panel_icons: None,
+            voice,
+            page: false,
+            startup: Startup::from_env(),
+            startup_on: false,
+            startup_note: None,
+            volume_draft: None,
+            noted: Vec::new(),
+            scroll_noted: None,
+            panel_deadline: None,
+            bubble_hover: false,
+            wakes: 0,
+            wakes_since: 0.0,
+            drawn: (0, Duration::ZERO),
+            framed: (0, Duration::ZERO),
+            area_reads: 0,
+            work_cache: None,
+            asked: [0; 3],
+            look: Look::from(&Value::Null),
+            pixmap: None,
+            sprites: None,
+            layer_textures: Vec::new(),
+            dirty: true,
+            was_moving: false,
+            epoch: Instant::now(),
+            #[cfg(all(unix, not(target_os = "macos")))]
+            shape_at: 0.0,
+            rendered: None,
+            drawn_at: f64::NEG_INFINITY,
+            safe: false,
+            placed_for: None,
+            anchor: None,
+            screen: None,
+            screen_name: None,
+            areas: Vec::new(),
+            home: None,
+            game: None,
+            offered: None,
+            play_wanted: false,
+            state: Value::Null,
+            bubble: None,
+            menu: false,
+            renaming: None,
+            panel_height: 120.0,
+            panel_veil: None,
+            panel_seen: None,
+            panel_kind: None,
+            over: false,
+            hand: false,
+            rub: Rub::default(),
+            badge_noted: None,
+            pressed: None,
+            quit: false,
+            trace: false,
+            #[cfg(all(unix, not(target_os = "macos")))]
+            shaper: None,
+            #[cfg(all(unix, not(target_os = "macos")))]
+            monitors: None,
+            #[cfg(all(unix, not(target_os = "macos")))]
+            monitor_list: None,
+            #[cfg(all(unix, not(target_os = "macos")))]
+            clear_tries: 3,
+            shaped: false,
+            was_wide: false,
+            veil: None,
+            placed_at: None,
+            yarn: None,
+            yarn_offered: None,
+            yarn_wanted: false,
+            yarn_shown: false,
+            ball_angle: 0.0,
+            ball_mark: None,
+            ball_layers: None,
+            ball_view: None,
+        })
+    }
+
     fn time(&self) -> f64 {
         self.epoch.elapsed().as_secs_f64()
     }
@@ -3343,14 +3366,8 @@ impl Stage {
             self.panel(ctx);
         }
     }
-}
 
-impl eframe::App for Stage {
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        [0.0, 0.0, 0.0, 0.0]
-    }
-
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn step(&mut self, ctx: &egui::Context) {
         if self.trace {
             self.wakes += 1;
             let now = self.time();
@@ -3447,6 +3464,16 @@ impl eframe::App for Stage {
                 self.asked[1] += 1;
             }
         }
+    }
+}
+
+impl eframe::App for Stage {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.step(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -5289,6 +5316,9 @@ fn settings(
     }
     outcome
 }
+
+#[cfg(test)]
+mod live;
 
 #[cfg(test)]
 mod tests {
