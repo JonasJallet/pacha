@@ -1,14 +1,16 @@
+mod commands;
 mod deadlines;
 mod events;
+mod failures;
 mod life;
 mod order;
 mod prefs;
 mod start;
 
-use pacha_core::brain::{Board, Brain, Creation, Input, Output, Probe};
+use pacha_core::brain::{Action, Board, Brain, Creation, Input, Output, Probe};
 use pacha_core::conductor::Health;
 use pacha_core::engine::SessionLine;
-use pacha_core::host::Paths;
+use pacha_core::host::{Level, Paths};
 use pacha_core::memory::{Memory, T0};
 use pacha_core::reader::{ProcStat, ProcState};
 use pacha_core::time::Millis;
@@ -84,8 +86,32 @@ pub(crate) fn deliver(brain: &mut Brain<Memory>) {
     }
 }
 
+pub(crate) fn act(brain: &mut Brain<Memory>, action: Action) {
+    let now = brain.host().time();
+    brain.handle(Input::Action(action), now);
+}
+
 pub(crate) fn outputs(brain: &mut Brain<Memory>) -> Vec<Output> {
     std::iter::from_fn(|| brain.poll_output()).collect()
+}
+
+pub(crate) fn views(outputs: &[Output]) -> usize {
+    outputs
+        .iter()
+        .filter(|output| matches!(output, Output::View(_)))
+        .count()
+}
+
+pub(crate) fn count(outputs: &[Output], wanted: &Output) -> usize {
+    outputs.iter().filter(|output| *output == wanted).count()
+}
+
+pub(crate) fn logged(brain: &Brain<Memory>, level: Level, text: &str) -> bool {
+    brain
+        .host()
+        .logs()
+        .iter()
+        .any(|(at, line)| *at == level && line.contains(text))
 }
 
 pub(crate) fn kinds(outputs: &[Output]) -> Vec<&'static str> {

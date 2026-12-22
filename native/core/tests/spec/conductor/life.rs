@@ -1,5 +1,6 @@
 use super::{
-    A, PATHS, advance, boot, boot_first, deliver, hook, kinds, last_board, outputs, running,
+    A, PATHS, advance, boot, boot_first, deliver, hook, kinds, last_board, logged, outputs,
+    running, views,
 };
 use pacha_core::brain::{Brain, Output, Probe};
 use pacha_core::engine::Mood;
@@ -13,21 +14,6 @@ fn stops(outputs: &[Output]) -> usize {
         .iter()
         .filter(|output| matches!(output, Output::Stopped))
         .count()
-}
-
-fn views(outputs: &[Output]) -> usize {
-    outputs
-        .iter()
-        .filter(|output| matches!(output, Output::View(_)))
-        .count()
-}
-
-fn logged(brain: &Brain<Memory>, level: Level, text: &str) -> bool {
-    brain
-        .host()
-        .logs()
-        .iter()
-        .any(|(at, line)| *at == level && line.contains(text))
 }
 
 #[expect(

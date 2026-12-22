@@ -1,18 +1,14 @@
 use super::{
-    A, PATHS, SETTINGS, advance, boot, created, deliver, hook, kinds, last_board, outputs, running,
+    A, PATHS, SETTINGS, act, advance, boot, count, created, deliver, hook, kinds, last_board,
+    outputs, running,
 };
-use pacha_core::brain::{Action, Brain, Input, Output};
+use pacha_core::brain::{Action, Brain, Output};
 use pacha_core::conductor::{Home, ViewPrefs};
 use pacha_core::host::{ChangeKind, Level};
 use pacha_core::js;
 use pacha_core::memory::{Memory, Operation};
 use pacha_core::time::Millis;
 use serde_json::{Map, Value, json};
-
-fn act(brain: &mut Brain<Memory>, action: Action) {
-    let now = brain.host().time();
-    brain.handle(Input::Action(action), now);
-}
 
 fn settings_sent(outputs: &[Output]) -> Vec<&Map<String, Value>> {
     outputs
@@ -32,10 +28,6 @@ fn prefs_sent(outputs: &[Output]) -> Vec<&ViewPrefs> {
             _ => None,
         })
         .collect()
-}
-
-fn count(outputs: &[Output], wanted: &Output) -> usize {
-    outputs.iter().filter(|output| *output == wanted).count()
 }
 
 fn default_prefs() -> ViewPrefs {
