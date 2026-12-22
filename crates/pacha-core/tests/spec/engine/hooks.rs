@@ -18,7 +18,7 @@ use pacha_core::reader::{HookEvent, ProcState, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
 
-type Input = (&'static str, fn(&mut Engine, Millis));
+pub(super) type Input = (&'static str, fn(&mut Engine, Millis));
 
 #[expect(
     clippy::unwrap_used,

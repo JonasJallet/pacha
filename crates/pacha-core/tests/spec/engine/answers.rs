@@ -105,7 +105,14 @@ fn a_request_asked_twice_under_one_id_is_kept_and_waits_from_the_second_time() {
     engine.hook_event(&ask(A, "r1", command(), "Bash"), T0 + Millis(100));
     let effects = advance(&mut engine, T0 + Millis(800));
     assert_eq!(replies(&effects), []);
-    assert_eq!(bubbles(&effects)[0].hide_at, Some(T0 + Millis(590_100)));
+    let expiry = T0 + Millis(590_100);
+    assert_eq!(bubbles(&effects)[0].hide_at, Some(expiry));
+    assert_eq!(advance(&mut engine, expiry - Millis(1)), []);
+    let gone = reply("r1", ReplyBody::Gone);
+    assert_eq!(
+        advance(&mut engine, expiry),
+        [Effect::HideBubble { id: 1 }, gone]
+    );
 }
 
 #[test]

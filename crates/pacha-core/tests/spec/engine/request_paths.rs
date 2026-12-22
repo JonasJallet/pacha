@@ -3,8 +3,8 @@ use super::cards::request_end;
 use super::decisions::{ask, decide, reply, request_ids, shown_request};
 use super::held::seen;
 use super::{
-    A, B, C, T0, advance, bubbles, command, discreet, hidden, hook, kinds, new_engine, question,
-    reminders, replies, session, settings, shown_at, stop,
+    A, B, C, T0, advance, bubbles, command, discreet, hidden, hook, kinds, new_engine, permission,
+    question, reminders, replies, session, settings, shown_at, stop,
 };
 use pacha_core::engine::{
     Action, Badge, BadgeTone, Bubble, BubbleKind, Command, Effect, ReplyBody, Verdict,
@@ -99,22 +99,25 @@ fn a_request_that_expires_leaves_the_card_of_another_session() {
 }
 
 #[test]
-fn an_end_of_turn_at_rest_leaves_the_card_of_another_session() {
-    let asked = T0 + Millis(1_500_000);
-    let rest = T0 + settings(json!({})).done_rest_ms;
-    let mut engine = new_engine(json!({}));
-    engine.hook_event(&stop(B, "Done."), T0);
-    advance(&mut engine, asked);
-    engine.hook_event(&ask(A, "r1", command(), "Bash"), asked);
-    let shown = bubbles(&advance(&mut engine, rest - Millis(1)));
-    assert_eq!(request_ids(&shown), [Some("r1")]);
-    engine.tick(rest);
-    assert_eq!(engine.drain_effects(), []);
-    assert!(engine.bubble_shown());
+fn a_rest_or_a_doubt_leaves_the_card_and_the_requests_of_the_other_sessions() {
+    let due = T0 + Millis(20_000);
+    for (delay, event) in [("doneRestMs", stop(B, "Done.")), ("staleMs", permission(B))] {
+        let mut engine = new_engine(json!({(delay): 20_000}));
+        engine.hook_event(&event, T0);
+        advance(&mut engine, shown_at());
+        engine.action(&Action::BubbleClosed { id: 1 }, T0 + Millis(1000));
+        engine.hook_event(&ask(A, "r1", command(), "Bash"), T0 + Millis(10_000));
+        engine.hook_event(&ask(C, "r2", command(), "Bash"), T0 + Millis(10_100));
+        let shown = bubbles(&advance(&mut engine, due - Millis(1)));
+        assert_eq!(request_ids(&shown), [Some("r1")], "{delay}");
+        engine.tick(due);
+        assert_eq!(engine.drain_effects(), [], "{delay}");
+        assert!(engine.bubble_shown(), "{delay}");
+    }
 }
 
 #[test]
-fn an_answer_about_the_hookup_leaves_the_card_on_screen() {
+fn an_answer_about_the_hookup_leaves_the_card_and_the_request_behind_it() {
     for answer in [
         Command::HookupLater,
         Command::HookupDone,
@@ -122,6 +125,7 @@ fn an_answer_about_the_hookup_leaves_the_card_on_screen() {
     ] {
         let engine = new_engine(json!({}));
         let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
+        engine.hook_event(&ask(B, "r2", command(), "Bash"), T0 + Millis(800));
         engine.command(answer, &[], T0 + Millis(1000));
         assert_eq!(engine.drain_effects(), [], "{answer:?}");
         assert!(engine.bubble_shown(), "{answer:?}");

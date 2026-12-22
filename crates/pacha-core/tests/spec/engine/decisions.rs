@@ -1,5 +1,6 @@
 use super::bubbles::busy;
 use super::cards::request_end;
+use super::hooks::{Input, notification};
 use super::turns::process;
 use super::{
     A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, idle_since, kinds,
@@ -12,8 +13,6 @@ use pacha_core::engine::{
 use pacha_core::reader::{HookEvent, Line, ProcState, Question, Request, RequestKind, Tone};
 use pacha_core::time::Millis;
 use serde_json::json;
-
-type Input = (&'static str, fn(&mut Engine, Millis));
 
 pub(super) fn ask(session_id: &str, request_id: &str, request: Request, tool: &str) -> HookEvent {
     HookEvent {
@@ -168,7 +167,7 @@ fn a_reply_for_another_request_id_changes_nothing() {
 
 #[test]
 fn the_session_moving_on_releases_the_request_with_gone_and_hides_its_card() {
-    let moves: [Input; 10] = [
+    let moves: [Input; 14] = [
         ("busy again", |engine, at| {
             engine.registry_record(&busy(A, 111, at), at);
         }),
@@ -177,6 +176,22 @@ fn the_session_moving_on_releases_the_request_with_gone_and_hides_its_card() {
         }),
         ("the end of the turn", |engine, at| {
             engine.hook_event(&stop(A, "Done."), at);
+        }),
+        ("a question at the end of the turn", |engine, at| {
+            engine.hook_event(&stop(A, "Shall we go on?"), at);
+        }),
+        ("agents still running", |engine, at| {
+            let running = HookEvent {
+                background_agents: 2,
+                ..stop(A, "Done.")
+            };
+            engine.hook_event(&running, at);
+        }),
+        ("a question from an agent", |engine, at| {
+            engine.hook_event(&notification("agent_needs_input"), at);
+        }),
+        ("a permission without an id", |engine, at| {
+            engine.hook_event(&hook(A, "PermissionRequest"), at);
         }),
         ("the end of the session", |engine, at| {
             engine.hook_event(&hook(A, "SessionEnd"), at);
