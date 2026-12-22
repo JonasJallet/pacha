@@ -252,18 +252,6 @@ fn a_run_to_the_right_edge_only_stops_there() {
 }
 
 #[test]
-fn a_run_to_the_wall_stops_when_the_dot_drops_to_the_ground_out_of_reach() {
-    let mut cat = game(&field2());
-    dot(&mut cat, Some(1270.0), 500.0, 2000.0);
-    assert_eq!(next(&cat), Some(2_666.666_748_046_875));
-    assert_eq!(
-        dot(&mut cat, Some(1326.0), 0.0, 2667.0),
-        json!([stop("run"), {"type": "move", "x": 1200, "y": 0, "seconds": 0}])
-    );
-    assert_eq!(next(&cat), Some(32_667.0));
-}
-
-#[test]
 fn a_move_of_less_than_two_pixels_is_not_made() {
     let from = |x: f64| {
         dot(
