@@ -2,11 +2,13 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use pacha_core::brain::{Action, Point};
+use pacha_core::director::{Field, Gesture};
+use pacha_desk::cat::Cat;
 use pacha_desk::paths::{LOCK, Paths};
 use pacha_desk::startup::Startup;
 use pacha_lib::anim::Player;
 use pacha_lib::builtin;
-use pacha_lib::cat::Cat;
 use pacha_lib::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
 use pacha_lib::flags;
 use pacha_lib::paint::{
@@ -17,7 +19,7 @@ use pacha_lib::sound;
 use pacha_lib::texts::{Texts, languages};
 use pacha_lib::tiny_skia::{Color, Pixmap};
 
-use crate::floor::{Area, Home, Terrain, floor_at, home_after, home_area, terrain};
+use crate::floor::{Area, Home, Terrain, floor_at, game_field_of, home_after, home_area, terrain};
 use eframe::egui;
 use serde_json::{Value, json};
 
@@ -215,12 +217,6 @@ fn note(text: &str) {
     let _ = writeln!(std::io::stderr(), "[pacha] {text}");
 }
 
-fn report(result: Result<(), String>) {
-    if let Err(error) = result {
-        note(&error);
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Look {
     height: f32,
@@ -396,11 +392,11 @@ impl Game {
 
 #[derive(Debug, Clone)]
 struct Bubble {
-    id: i64,
+    id: u64,
     session: Option<String>,
     lines: Vec<String>,
     actions: bool,
-    choices: Vec<(String, Value)>,
+    choices: Vec<(String, Action)>,
     decision: Option<Decision>,
     armed_since: Option<f64>,
     pressed_at: Option<f64>,
@@ -533,20 +529,57 @@ fn answer_fits(labels: &[String]) -> bool {
         })
 }
 
-fn choices(data: &Value) -> Vec<(String, Value)> {
+fn choices(data: &Value) -> Vec<(String, Action)> {
     data["choices"].as_array().map_or_default(|list| {
         list.iter()
             .filter_map(|choice| {
-                Some((
-                    choice["label"].as_str()?.to_string(),
-                    choice
-                        .get("action")
-                        .filter(|action| action.is_object())?
-                        .clone(),
-                ))
+                let action = match choice["action"]["type"].as_str()? {
+                    "hookup" => Action::Hookup,
+                    "hookupLater" => Action::HookupLater,
+                    _ => return None,
+                };
+                Some((choice["label"].as_str()?.to_string(), action))
             })
             .collect()
     })
+}
+
+fn read_bubble(data: &Value) -> Bubble {
+    Bubble {
+        id: data["id"].as_u64().unwrap_or(0),
+        session: data["sessionId"].as_str().map(String::from),
+        lines: data["lines"].as_array().map_or_default(|lines| {
+            lines
+                .iter()
+                .filter_map(|line| line.as_str().map(String::from))
+                .collect()
+        }),
+        actions: data["actions"].as_bool().unwrap_or(false),
+        choices: choices(data),
+        decision: decision(data),
+        armed_since: None,
+        pressed_at: None,
+        open: false,
+        revealed: false,
+    }
+}
+
+fn close_action(bubble: &Bubble) -> Action {
+    match &bubble.session {
+        Some(session) => Action::Seen {
+            session_id: session.clone(),
+        },
+        None => Action::BubbleClosed {
+            id: Some(bubble.id),
+        },
+    }
+}
+
+fn home_action(home: &Home) -> Action {
+    Action::Home {
+        screen: home.screen.clone(),
+        fraction: f64::from(home.fraction),
+    }
 }
 
 #[derive(Default)]
@@ -662,8 +695,7 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
                 ));
             }
             let waker = creation.egui_ctx.clone();
-            let cat = Cat::new(move || waker.request_repaint())?;
-            cat.start(&paths, version)?;
+            let cat = Cat::start(move || waker.request_repaint(), &paths, version);
             let painter = Painter::new(builtin::ART, &model)?;
             Ok(Box::new(Stage {
                 _lock: instance,
@@ -987,7 +1019,7 @@ struct Stage {
     panel_height: f32,
     panel_veil: Option<Veil>,
     panel_seen: Option<u64>,
-    panel_kind: Option<(bool, bool, Option<i64>)>,
+    panel_kind: Option<(bool, bool, Option<u64>)>,
     over: bool,
     hand: bool,
     rub: Rub,
@@ -1131,7 +1163,7 @@ impl Prefs {
     reason = "split when the stage is reshaped"
 )]
 struct Outcome {
-    actions: Vec<Value>,
+    actions: Vec<Action>,
     close_menu: bool,
     quit: bool,
     height: f32,
@@ -1201,7 +1233,6 @@ impl Stage {
         self.epoch.elapsed().as_secs_f64()
     }
 
-    #[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
     fn apply_view(&mut self, method: &str, data: &Value, ctx: &egui::Context) {
         if let Some(line) = self.trace.then(|| view_trace(method, data)).flatten() {
             note(&line);
@@ -1225,10 +1256,10 @@ impl Stage {
                     self.dirty = true;
                     let running = self.game.as_ref().is_some_and(|game| !game.over);
                     if running || self.offered.is_some() {
-                        report(self.cat.play(None));
+                        self.cat.play(None);
                     }
                     if self.yarn.is_some() || self.yarn_offered.is_some() {
-                        report(self.cat.yarn(None));
+                        self.cat.yarn(None);
                     }
                     if !running {
                         self.resize(ctx, look.window(&self.model));
@@ -1240,23 +1271,7 @@ impl Stage {
                 self.dirty = true;
             }
             "showBubble" => {
-                self.bubble = Some(Bubble {
-                    id: data["id"].as_i64().unwrap_or(0),
-                    session: data["sessionId"].as_str().map(String::from),
-                    lines: data["lines"].as_array().map_or_default(|lines| {
-                        lines
-                            .iter()
-                            .filter_map(|line| line.as_str().map(String::from))
-                            .collect()
-                    }),
-                    actions: data["actions"].as_bool().unwrap_or(false),
-                    choices: choices(data),
-                    decision: decision(data),
-                    armed_since: None,
-                    pressed_at: None,
-                    open: false,
-                    revealed: false,
-                });
+                self.bubble = Some(read_bubble(data));
                 self.bubble_hover = false;
                 if !bubble_waits(self.renaming.as_ref()) {
                     self.menu = false;
@@ -1266,7 +1281,7 @@ impl Stage {
                 if self
                     .bubble
                     .as_ref()
-                    .is_some_and(|bubble| Some(bubble.id) == data.as_i64())
+                    .is_some_and(|bubble| Some(bubble.id) == data.as_u64())
                 {
                     self.bubble = None;
                 }
@@ -1413,7 +1428,7 @@ impl Stage {
                         })
                         .flatten()
                     {
-                        report(self.cat.action(json!({"type": "home", "screen": home.screen, "fraction": home.fraction})));
+                        self.cat.action(home_action(&home));
                         self.home = Some(home);
                     }
                     self.placed_for = None;
@@ -1565,7 +1580,7 @@ impl Stage {
                         })
                         .flatten()
                     {
-                        report(self.cat.action(json!({"type": "home", "screen": home.screen, "fraction": home.fraction})));
+                        self.cat.action(home_action(&home));
                         self.home = Some(home);
                     }
                     self.resize(ctx, size);
@@ -1820,7 +1835,7 @@ impl Stage {
             .as_ref()
             .is_some_and(|yarn| yarn.areas != self.areas)
         {
-            report(self.cat.yarn(None));
+            self.cat.yarn(None);
             self.yarn = None;
             self.yarn_offered = None;
             if self.trace {
@@ -1832,7 +1847,7 @@ impl Stage {
             .as_ref()
             .is_some_and(|game| !game.over && game.areas != self.areas)
         {
-            report(self.cat.play(None));
+            self.cat.play(None);
             if let Some(game) = self
                 .game
                 .as_mut()
@@ -1928,7 +1943,7 @@ impl Stage {
         )
     }
 
-    fn game_field(&self) -> Result<(Terrain, f32, f32, Value), &'static str> {
+    fn game_field(&self) -> Result<(Terrain, f32, f32, Field), &'static str> {
         let anchor = self.anchor.ok_or("no place yet")?;
         let terrain = terrain(&self.areas).ok_or("no screen")?;
         let scale = self.look.scale(&self.model);
@@ -1942,16 +1957,7 @@ impl Stage {
             return Err("no room to run");
         }
         let ground = floor_at(&terrain.floors, here).map_or(0.0, |floor| floor.ground);
-        let floors: Vec<Value> = terrain
-            .floors
-            .iter()
-            .map(|floor| json!({"left": floor.left, "right": floor.right, "ground": floor.ground, "top": (floor.top - window.y).max(floor.ground)}))
-            .collect();
-        let top = floors
-            .iter()
-            .filter_map(|floor| floor["top"].as_f64())
-            .fold(0.0, f64::max);
-        let field = json!({"x": here, "min": low, "max": high, "scale": scale, "top": top, "left": 0.0, "right": terrain.width, "floors": floors});
+        let field = game_field_of(&terrain, here, (low, high), scale, window.y);
         Ok((terrain, here, ground, field))
     }
 
@@ -1977,7 +1983,7 @@ impl Stage {
             }
         };
         if let Some(points) = yarn_points(&self.model) {
-            field["yarnPoints"] = yarn_field(&points, self.look.scale(&self.model));
+            field.yarn_points = Some(yarn_field(&points, self.look.scale(&self.model)));
         }
         self.yarn_offered = Some(Yarn {
             terrain,
@@ -1987,7 +1993,7 @@ impl Stage {
             right: false,
             ball: Ball::resting(here, ground),
         });
-        report(self.cat.yarn(Some(field)));
+        self.cat.yarn(Some(field));
         if self.trace {
             note("yarn: offered to the brain");
         }
@@ -2029,7 +2035,7 @@ impl Stage {
             hand: egui::Pos2::ZERO,
             abandoned: false,
         });
-        report(self.cat.play(Some(field)));
+        self.cat.play(Some(field));
         if self.trace {
             note("game: offered to the brain");
         }
@@ -2422,7 +2428,10 @@ impl Stage {
             }
         }
         if let Some(place) = send {
-            report(self.cat.pointer(place));
+            self.cat.pointer(place.map(|(x, y)| Point {
+                x: f64::from(x),
+                y: f64::from(y),
+            }));
         }
         let pressed = ctx.input(|input| input.pointer.any_pressed());
         if self.trace {
@@ -2444,7 +2453,7 @@ impl Stage {
             if self.trace {
                 note("game: click, the game stops");
             }
-            report(self.cat.play(None));
+            self.cat.play(None);
         }
     }
 
@@ -2546,7 +2555,7 @@ impl Stage {
         self.menu = false;
         self.page = false;
         self.dirty = true;
-        report(self.cat.carry(true));
+        self.cat.carry(true);
         if self.trace {
             note(&format!("carry: picked up from ({x:.0}, {ground:.0})"));
             note("cursor: grabbing");
@@ -2648,7 +2657,7 @@ impl Stage {
             .flatten();
         self.resize(ctx, size);
         self.dirty = true;
-        report(self.cat.carry(false));
+        self.cat.carry(false);
         if trace {
             note(&format!(
                 "carry: landed{}",
@@ -2659,11 +2668,7 @@ impl Stage {
             ));
         }
         if let Some(home) = home {
-            report(
-                self.cat.action(
-                    json!({"type": "home", "screen": home.screen, "fraction": home.fraction}),
-                ),
-            );
+            self.cat.action(home_action(&home));
             self.home = Some(home);
         }
     }
@@ -2947,12 +2952,12 @@ impl Stage {
         }
         for action in outcome.actions {
             if self.trace {
-                note(&format!("gesture: {action}"));
+                note(&format!("gesture: {}", json!(action)));
             }
-            if action["type"] == "bubbleClosed" {
+            if matches!(action, Action::BubbleClosed { .. }) {
                 self.bubble = None;
             }
-            report(self.cat.action(action));
+            self.cat.action(action);
         }
         if self.trace {
             let controls: Vec<(String, [i32; 4])> = outcome
@@ -3049,10 +3054,9 @@ impl Stage {
         }
         if !self.menu && self.bubble.is_some() && outcome.hovered != self.bubble_hover {
             self.bubble_hover = outcome.hovered;
-            report(
-                self.cat
-                    .action(json!({"type": "bubbleHover", "on": outcome.hovered})),
-            );
+            self.cat.action(Action::BubbleHover {
+                on: outcome.hovered,
+            });
         }
         if !self.menu {
             self.page = false;
@@ -3217,7 +3221,7 @@ impl Stage {
                     game.terrain.width,
                     game.terrain.height
                 ));
-                report(self.cat.play(None));
+                self.cat.play(None);
             }
             return;
         }
@@ -3226,7 +3230,7 @@ impl Stage {
             .hover_pos()
             .filter(|position| self.on_cat(ctx, rect, *position));
         if pointer.is_some() && !self.over {
-            report(self.cat.gesture("hover"));
+            self.cat.gesture(Gesture::Hover);
         }
         self.over = pointer.is_some();
         let scrolled =
@@ -3261,7 +3265,7 @@ impl Stage {
             && self.rub.track(pointer.map(|position| position.x), at);
         if rubbed || (scrolled && at - self.rub.last_pet > 0.4) {
             self.rub.last_pet = at;
-            report(self.cat.gesture("pet"));
+            self.cat.gesture(Gesture::Pet);
         }
         if self.trace && (response.clicked() || response.secondary_clicked()) {
             note(&format!(
@@ -3296,18 +3300,18 @@ impl Stage {
                 if self.trace {
                     note("yarn: click, the game stops");
                 }
-                report(self.cat.yarn(None));
+                self.cat.yarn(None);
             }
         } else {
             if clicked && (self.over || on_badge) {
                 self.menu = !self.menu;
                 self.page = false;
                 if self.menu {
-                    report(self.cat.action(json!({"type": "menuOpened"})));
+                    self.cat.action(Action::MenuOpened);
                 }
             }
             if response.middle_clicked() && self.over {
-                report(self.cat.action(json!({"type": "play"})));
+                self.cat.action(Action::Play);
             }
         }
 
@@ -3361,9 +3365,9 @@ impl eframe::App for Stage {
                 self.wakes_since = now;
             }
         }
-        report(self.cat.pump());
+        self.cat.pump();
         for (method, data) in self.cat.take_views() {
-            self.apply_view(&method, &data, ctx);
+            self.apply_view(method, &data, ctx);
         }
         let at = self.time();
         let commands = self.cat.take_commands();
@@ -3419,8 +3423,8 @@ impl eframe::App for Stage {
             self.asked[0] += 1;
         }
         if let Some(wait) = self.cat.wait() {
-            ctx.request_repaint_after(Duration::from_millis(wait.max(1.0) as u64));
-            if wait < 200.0 {
+            ctx.request_repaint_after(wait.max(Duration::from_millis(1)));
+            if wait < Duration::from_millis(200) {
                 self.asked[1] += 1;
             }
         }
@@ -3438,7 +3442,7 @@ impl eframe::App for Stage {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.voice.stop_all();
-        report(self.cat.stop());
+        self.cat.stop();
     }
 }
 
@@ -3877,10 +3881,7 @@ fn speech(
                     let response = pill(ui, &seen, icons.check);
                     outcome.controls.push((seen.clone(), response.rect));
                     if response.clicked_by(egui::PointerButton::Primary) {
-                        outcome.actions.push(match &bubble.session {
-                            Some(session) => json!({"type": "seen", "sessionId": session}),
-                            None => json!({"type": "bubbleClosed", "id": bubble.id}),
-                        });
+                        outcome.actions.push(close_action(bubble));
                     }
                     if let Some(decision) = &bubble.decision {
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -3953,25 +3954,31 @@ fn speech(
                 card(ui, bubble, decision, texts, &mut outcome);
             }
             let gap = 8.0;
-            let answers: Vec<(String, Value, bool, bool)> = if decision.kind == "question" {
+            let answer = |label: &String| Action::Answer {
+                request_id: decision.request_id.clone(),
+                label: label.clone(),
+            };
+            let decide = |value: &str| Action::Decide {
+                request_id: decision.request_id.clone(),
+                value: value.into(),
+            };
+            let answers: Vec<(String, Action, bool, bool)> = if decision.kind == "question" {
                 if answer_fits(&decision.choices) {
-                    decision.choices.iter().enumerate().map(|(index, label)| {
-                        (label.clone(), json!({"type": "answer", "requestId": decision.request_id, "label": label}), index == 0, ready)
-                    }).collect()
+                    decision
+                        .choices
+                        .iter()
+                        .enumerate()
+                        .map(|(index, label)| (label.clone(), answer(label), index == 0, ready))
+                        .collect()
                 } else {
                     Vec::new()
                 }
             } else {
                 vec![
-                    (
-                        texts.get("bubble.deny"),
-                        json!({"type": "decide", "requestId": decision.request_id, "value": "deny"}),
-                        false,
-                        ready,
-                    ),
+                    (texts.get("bubble.deny"), decide("deny"), false, ready),
                     (
                         texts.get("bubble.allow"),
-                        json!({"type": "decide", "requestId": decision.request_id, "value": "allow"}),
+                        decide("allow"),
                         true,
                         allow_enabled(decision.masked, bubble.revealed, ready),
                     ),
@@ -4009,9 +4016,9 @@ fn speech(
                     outcome.controls.push((label.clone(), response.rect));
                     if response.clicked() {
                         outcome.actions.push(action.clone());
-                        outcome
-                            .actions
-                            .push(json!({"type": "bubbleClosed", "id": bubble.id}));
+                        outcome.actions.push(Action::BubbleClosed {
+                            id: Some(bubble.id),
+                        });
                     }
                 }
             });
@@ -4024,9 +4031,9 @@ fn speech(
             .push((texts.get("common.close"), framed.cross));
     }
     if framed.closed {
-        outcome
-            .actions
-            .push(json!({"type": "bubbleClosed", "id": bubble.id}));
+        outcome.actions.push(Action::BubbleClosed {
+            id: Some(bubble.id),
+        });
     }
     outcome
 }
@@ -4358,9 +4365,10 @@ fn session_row(
                         .to_string();
                     let before = offered;
                     if !escaped && wanted != before && !(wanted.is_empty() && nickname.is_none()) {
-                        outcome
-                            .actions
-                            .push(json!({"type": "rename", "sessionId": id, "name": wanted}));
+                        outcome.actions.push(Action::Rename {
+                            session_id: id.to_string(),
+                            name: wanted,
+                        });
                     }
                     *renaming = None;
                 }
@@ -4432,9 +4440,9 @@ fn session_row(
                 if unseen(session)
                     && small_pill(ui, &texts.get("bubble.seen"), icons.check).clicked()
                 {
-                    outcome
-                        .actions
-                        .push(json!({"type": "seen", "sessionId": session["id"]}));
+                    outcome.actions.push(Action::Seen {
+                        session_id: id.to_string(),
+                    });
                 }
             }
         },
@@ -4498,7 +4506,7 @@ fn table(
                         let response = seen_pill(ui, &label, icons.seen);
                         outcome.controls.push((label, response.rect));
                         if response.clicked() {
-                            outcome.actions.push(json!({"type": "seenAll"}));
+                            outcome.actions.push(Action::SeenAll);
                         }
                     });
                 }
@@ -4569,7 +4577,7 @@ fn table(
                     icons.laser,
                     true,
                     laser_tip,
-                    json!({"type": "play"}),
+                    Action::Play,
                     true,
                 ),
                 (
@@ -4577,7 +4585,7 @@ fn table(
                     icons.ball,
                     yarn_allowed,
                     yarn_tip,
-                    json!({"type": "yarn"}),
+                    Action::Yarn,
                     true,
                 ),
                 (
@@ -4585,7 +4593,7 @@ fn table(
                     icons.corner,
                     moved,
                     corner_tip,
-                    json!({"type": "resetHome"}),
+                    Action::ResetHome,
                     false,
                 ),
             ];
@@ -4632,7 +4640,9 @@ fn table(
         .push((texts.get("common.close"), framed.cross));
     if framed.closed {
         outcome.close_menu = true;
-        outcome.actions.retain(|action| action["type"] != "rename");
+        outcome
+            .actions
+            .retain(|action| !matches!(action, Action::Rename { .. }));
         *renaming = None;
     }
     outcome
@@ -5043,9 +5053,9 @@ fn settings(
                         let response = switch(ui, view.prefs.discreet);
                         outcome.controls.push((label.clone(), response.rect));
                         if response.clicked_by(egui::PointerButton::Primary) {
-                            outcome
-                                .actions
-                                .push(json!({"type": "discreet", "value": !view.prefs.discreet}));
+                            outcome.actions.push(Action::Discreet {
+                                value: !view.prefs.discreet,
+                            });
                         }
                     },
                 );
@@ -5071,9 +5081,9 @@ fn settings(
                         let response = switch(ui, view.prefs.sound);
                         outcome.controls.push((label.clone(), response.rect));
                         if response.clicked_by(egui::PointerButton::Primary) {
-                            outcome
-                                .actions
-                                .push(json!({"type": "sound", "value": !view.prefs.sound}));
+                            outcome.actions.push(Action::Sound {
+                                value: !view.prefs.sound,
+                            });
                         }
                         ui.add_space(4.0);
                         let mut volume = view.volume;
@@ -5086,9 +5096,9 @@ fn settings(
                         }
                         if response.drag_stopped() || response.clicked() {
                             outcome.try_volume = Some(volume);
-                            outcome
-                                .actions
-                                .push(json!({"type": "volume", "value": volume}));
+                            outcome.actions.push(Action::Volume {
+                                value: f64::from(volume),
+                            });
                         }
                         ui.label(egui::RichText::new(&volume_label).size(11.0).color(MUTED));
                     },
@@ -5119,9 +5129,9 @@ fn settings(
                         for (response, delta) in [(shorter, -1), (longer, 1)] {
                             let step = close_step(index, delta);
                             if step != index && response.clicked_by(egui::PointerButton::Primary) {
-                                outcome
-                                    .actions
-                                    .push(json!({"type": "closeMs", "value": CLOSE_CHOICES[step]}));
+                                outcome.actions.push(Action::CloseMs {
+                                    value: CLOSE_CHOICES[step].map(f64::from),
+                                });
                             }
                         }
                     },
@@ -5140,7 +5150,7 @@ fn settings(
                     let response = ui.button(text(&label));
                     outcome.controls.push((label, response.rect));
                     if response.clicked() {
-                        outcome.actions.push(json!({"type": "hookup"}));
+                        outcome.actions.push(Action::Hookup);
                     }
                 });
             }
@@ -5149,7 +5159,7 @@ fn settings(
                 let response = ui.button(text(&label));
                 outcome.controls.push((label, response.rect));
                 if response.clicked() {
-                    outcome.actions.push(json!({"type": "hookup"}));
+                    outcome.actions.push(Action::Hookup);
                 }
             }
             (Some(true), false) => {
@@ -5192,7 +5202,7 @@ fn settings(
                     swatch(ui, *main, *light, *id == view.prefs.coat).on_hover_text(label.as_str());
                 outcome.controls.push((label.clone(), response.rect));
                 if response.clicked() && *id != view.prefs.coat {
-                    outcome.actions.push(json!({"type": "coat", "value": id}));
+                    outcome.actions.push(Action::Coat { value: id.clone() });
                 }
             }
         });
@@ -5206,9 +5216,9 @@ fn settings(
                     let response = ui.selectable_label(id == view.prefs.pattern, text(&label));
                     outcome.controls.push((label, response.rect));
                     if response.clicked() && id != view.prefs.pattern {
-                        outcome
-                            .actions
-                            .push(json!({"type": "pattern", "value": id}));
+                        outcome.actions.push(Action::Pattern {
+                            value: id.to_string(),
+                        });
                     }
                 }
             });
@@ -5220,9 +5230,9 @@ fn settings(
                     .on_hover_text(name.as_str());
                 outcome.controls.push((name.clone(), response.rect));
                 if response.clicked() && *code != view.prefs.language {
-                    outcome
-                        .actions
-                        .push(json!({"type": "language", "value": code}));
+                    outcome.actions.push(Action::Language {
+                        value: (*code).to_string(),
+                    });
                 }
             }
         });
@@ -5266,13 +5276,14 @@ mod tests {
         CLOSE_CHOICES, CardLine, CardScroll, Insets, MIDDLE, Motion, PANEL_WIDTH, PageView, Prefs,
         RIGHT, Renaming, TAIL, TILT_DOWN, TILT_UP, TOP, Tone, accepts, allow_enabled, answer_fits,
         armed, badge_square, board_holds, bubble_waits, card_scrolls, card_view, choices,
-        cling_support, close_index, close_label, close_step, decision, ends_the_yarn_game, fall,
-        grip_after, header_widths, icon_scale, keep_renaming, leaning, mascot_pixmap, more_below,
-        offer_refused, panel_icons, quiet_keys, quota_line, settings, speech, stalled,
-        startup_note, table, tail_base, tail_points, tile_tips, tilt_toward, view_trace,
-        wall_placement, work_screen, yarn_look,
+        cling_support, close_action, close_index, close_label, close_step, decision,
+        ends_the_yarn_game, fall, grip_after, header_widths, icon_scale, keep_renaming, leaning,
+        mascot_pixmap, more_below, offer_refused, panel_icons, quiet_keys, quota_line, read_bubble,
+        settings, speech, stalled, startup_note, table, tail_base, tail_points, tile_tips,
+        tilt_toward, view_trace, wall_placement, work_screen, yarn_look,
     };
     use eframe::egui;
+    use pacha_core::brain::Action;
     use pacha_lib::texts::Texts;
     use serde_json::Value;
 
@@ -5390,7 +5401,7 @@ mod tests {
         moved: bool,
         sessions: &serde_json::Value,
         click: Option<&str>,
-    ) -> (Vec<(String, egui::Rect)>, Vec<serde_json::Value>) {
+    ) -> (Vec<(String, egui::Rect)>, Vec<Action>) {
         let texts = Texts::new(language);
         let ctx = egui::Context::default();
         let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
@@ -5550,7 +5561,7 @@ mod tests {
 
     struct Frame {
         controls: Vec<(String, egui::Rect)>,
-        actions: Vec<serde_json::Value>,
+        actions: Vec<Action>,
         focus: bool,
         height: f32,
     }
@@ -5683,17 +5694,24 @@ mod tests {
         )
     }
 
-    fn renames(frames: &[Frame]) -> Vec<serde_json::Value> {
+    fn renames(frames: &[Frame]) -> Vec<Action> {
         frames
             .iter()
             .flat_map(|frame| {
                 frame
                     .actions
                     .iter()
-                    .filter(|action| action["type"] == "rename")
+                    .filter(|action| matches!(action, Action::Rename { .. }))
                     .cloned()
             })
             .collect()
+    }
+
+    fn renamed(name: &str) -> Vec<Action> {
+        vec![Action::Rename {
+            session_id: "s1".into(),
+            name: name.into(),
+        }]
     }
 
     #[test]
@@ -5754,10 +5772,7 @@ mod tests {
                 Vec::new(),
             ],
         );
-        assert_eq!(
-            renames(&typed),
-            vec![json!({"type": "rename", "sessionId": "s1", "name": "Boutique"})]
-        );
+        assert_eq!(renames(&typed), renamed("Boutique"));
         assert!(renaming.is_none());
         open_field("fr", &state, &mut renaming);
         let cancelled = drive(
@@ -5791,10 +5806,7 @@ mod tests {
                 Vec::new(),
             ],
         );
-        assert_eq!(
-            renames(&frames),
-            vec![json!({"type": "rename", "sessionId": "s1", "name": "Boutique"})]
-        );
+        assert_eq!(renames(&frames), renamed("Boutique"));
         assert!(renaming.is_none());
     }
 
@@ -5828,10 +5840,7 @@ mod tests {
                 Vec::new(),
             ],
         );
-        assert_eq!(
-            renames(&frames),
-            vec![json!({"type": "rename", "sessionId": "s1", "name": "é".repeat(32)})]
-        );
+        assert_eq!(renames(&frames), renamed(&"é".repeat(32)));
     }
 
     #[test]
@@ -5891,7 +5900,7 @@ mod tests {
         let gone = json!({"sessions": [state["sessions"][1].clone()]});
         let frames = drive("fr", &gone, &mut renaming, vec![Vec::new()]);
         assert!(renaming.is_none());
-        assert_eq!(renames(&frames), [] as [serde_json::Value; 0]);
+        assert_eq!(renames(&frames), [] as [Action; 0]);
     }
 
     #[test]
@@ -5909,10 +5918,7 @@ mod tests {
                 Vec::new(),
             ],
         );
-        assert_eq!(
-            renames(&frames),
-            vec![json!({"type": "rename", "sessionId": "s1", "name": "Boutique"})]
-        );
+        assert_eq!(renames(&frames), renamed("Boutique"));
         assert!(renaming.is_none());
     }
 
@@ -6078,7 +6084,7 @@ mod tests {
             &mut renaming,
             vec![key(egui::Key::Enter), Vec::new()],
         );
-        assert_eq!(renames(&frames), [] as [serde_json::Value; 0]);
+        assert_eq!(renames(&frames), [] as [Action; 0]);
     }
 
     #[test]
@@ -6170,10 +6176,7 @@ mod tests {
                 Vec::new(),
             ],
         );
-        assert_eq!(
-            renames(&frames),
-            vec![json!({"type": "rename", "sessionId": "s1", "name": "Bou tique"})]
-        );
+        assert_eq!(renames(&frames), renamed("Bou tique"));
     }
 
     #[test]
@@ -6370,29 +6373,17 @@ mod tests {
     #[test]
     fn the_yarn_entry_does_nothing_while_a_bubble_waits() {
         let (_, allowed) = board("fr", true, true, &json!([]), Some("Pelote"));
-        assert!(
-            allowed.iter().any(|action| action["type"] == "yarn"),
-            "{allowed:?}"
-        );
+        assert!(allowed.contains(&Action::Yarn), "{allowed:?}");
         let (_, refused) = board("fr", false, true, &json!([]), Some("Pelote"));
-        assert!(
-            !refused.iter().any(|action| action["type"] == "yarn"),
-            "{refused:?}"
-        );
+        assert!(!refused.contains(&Action::Yarn), "{refused:?}");
     }
 
     #[test]
     fn every_tile_does_what_it_says() {
         let (_, laser) = board("fr", true, true, &json!([]), Some("Laser"));
-        assert!(
-            laser.iter().any(|action| action["type"] == "play"),
-            "{laser:?}"
-        );
+        assert!(laser.contains(&Action::Play), "{laser:?}");
         let (_, corner) = board("fr", true, true, &json!([]), Some("Son coin"));
-        assert!(
-            corner.iter().any(|action| action["type"] == "resetHome"),
-            "{corner:?}"
-        );
+        assert!(corner.contains(&Action::ResetHome), "{corner:?}");
     }
 
     #[test]
@@ -6402,10 +6393,7 @@ mod tests {
             controls.iter().any(|(known, _)| known == "Son coin"),
             "the tile stays: {controls:?}"
         );
-        assert!(
-            !home.iter().any(|action| action["type"] == "resetHome"),
-            "{home:?}"
-        );
+        assert!(!home.contains(&Action::ResetHome), "{home:?}");
     }
 
     #[test]
@@ -6428,10 +6416,7 @@ mod tests {
             (pill.center().y - close.center().y).abs() < 1.0,
             "{pill:?} on the line of {close:?}"
         );
-        assert!(
-            actions.iter().any(|action| action["type"] == "seenAll"),
-            "{actions:?}"
-        );
+        assert!(actions.contains(&Action::SeenAll), "{actions:?}");
     }
 
     #[test]
@@ -7262,19 +7247,39 @@ mod tests {
             {"label": "Hook up", "action": {"type": "hookup"}},
             {"label": "Later", "action": {"type": "hookupLater"}},
             {"label": 3, "action": {"type": "x"}},
+            {"label": "Unknown", "action": {"type": "seenAll"}},
             {"label": "No action"},
         ]});
         let read = choices(&data);
         assert_eq!(
             read,
             [
-                ("Hook up".to_string(), json!({"type": "hookup"})),
-                ("Later".to_string(), json!({"type": "hookupLater"}))
+                ("Hook up".to_string(), Action::Hookup),
+                ("Later".to_string(), Action::HookupLater)
             ]
         );
         assert_eq!(
             choices(&json!({"choices": null})),
-            [] as [(String, serde_json::Value); 0]
+            [] as [(String, Action); 0]
+        );
+    }
+
+    #[test]
+    fn a_closed_bubble_is_named_by_its_brain_id() {
+        let alone = read_bubble(&json!({"id": 9_007_199_254_740_993_u64, "lines": []}));
+        assert_eq!(alone.id, 9_007_199_254_740_993);
+        assert_eq!(
+            close_action(&alone),
+            Action::BubbleClosed {
+                id: Some(9_007_199_254_740_993)
+            }
+        );
+        let seen = read_bubble(&json!({"id": 9_007_199_254_740_993_u64, "sessionId": "s1"}));
+        assert_eq!(
+            close_action(&seen),
+            Action::Seen {
+                session_id: "s1".into()
+            }
         );
     }
 

@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use eframe::egui;
+use pacha_core::director::YarnPoints as FieldPoints;
 use pacha_lib::anim::Player;
 use pacha_lib::paint::locate;
 use pacha_lib::skin::{Ease, Model};
-use serde_json::{Value, json};
 
 use crate::floor::{Area, Terrain};
 
@@ -152,9 +152,13 @@ pub(crate) fn yarn_points(model: &Arc<Model>) -> Option<YarnPoints> {
     })
 }
 
-pub(crate) fn yarn_field(points: &YarnPoints, scale: f32) -> Value {
-    let scaled = |(x, y): (f32, f32)| json!([x * scale, y * scale]);
-    json!({"near": scaled(points.near), "far": scaled(points.far), "belly": scaled(points.belly)})
+pub(crate) fn yarn_field(points: &YarnPoints, scale: f32) -> FieldPoints {
+    let scaled = |(x, y): (f32, f32)| [f64::from(x * scale), f64::from(y * scale)];
+    FieldPoints {
+        near: scaled(points.near),
+        far: scaled(points.far),
+        belly: scaled(points.belly),
+    }
 }
 
 pub(crate) fn spin(travel: f32, radius: f32) -> f32 {
@@ -555,19 +559,14 @@ mod tests {
     #[test]
     fn the_field_carries_the_contact_points() {
         let points = yarn_points(&shipped_model()).unwrap();
-        let field = yarn_field(&points, 0.38);
-        assert!(
-            (field["near"][0].as_f64().unwrap() as f32 - points.near.0 * 0.38).abs() < 1e-3,
-            "{field}"
-        );
-        assert!(
-            (field["far"][1].as_f64().unwrap() as f32 - points.far.1 * 0.38).abs() < 1e-3,
-            "{field}"
-        );
-        assert!(
-            (field["belly"][0].as_f64().unwrap() as f32 - points.belly.0 * 0.38).abs() < 1e-3,
-            "{field}"
-        );
+        let field: FieldPoints = yarn_field(&points, 0.38);
+        for (sent, point) in [
+            (field.near[0], points.near.0),
+            (field.far[1], points.far.1),
+            (field.belly[0], points.belly.0),
+        ] {
+            assert!((sent - f64::from(point * 0.38)).abs() < 1e-3, "{field:?}");
+        }
     }
 
     #[test]

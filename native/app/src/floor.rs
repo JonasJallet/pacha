@@ -1,3 +1,5 @@
+use pacha_core::director::Field;
+use pacha_core::yarn::Floor as FieldFloor;
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -129,6 +131,37 @@ pub(crate) fn home_after(
     })
 }
 
+pub(crate) fn game_field_of(
+    terrain: &Terrain,
+    here: f32,
+    range: (f32, f32),
+    scale: f32,
+    lift: f32,
+) -> Field {
+    let floors: Vec<FieldFloor> = terrain
+        .floors
+        .iter()
+        .map(|floor| FieldFloor {
+            left: f64::from(floor.left),
+            right: f64::from(floor.right),
+            ground: f64::from(floor.ground),
+            top: f64::from((floor.top - lift).max(floor.ground)),
+        })
+        .collect();
+    let top = floors.iter().map(|floor| floor.top).fold(0.0, f64::max);
+    Field {
+        x: f64::from(here),
+        min: f64::from(range.0),
+        max: f64::from(range.1),
+        scale: f64::from(scale),
+        top: Some(top),
+        left: Some(0.0),
+        right: Some(f64::from(terrain.width)),
+        floors,
+        yarn_points: None,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Home {
     pub screen: Option<String>,
@@ -189,7 +222,10 @@ pub(crate) fn home_area<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Area, Home, floor_at, floors, home_after, home_area, lowest_bottom, terrain};
+    use super::{
+        Area, Floor, Home, Terrain, floor_at, floors, game_field_of, home_after, home_area,
+        lowest_bottom, terrain,
+    };
     use serde_json::json;
 
     fn area(name: &str, left: f32, top: f32, width: f32, height: f32, primary: bool) -> Area {
@@ -404,5 +440,36 @@ mod tests {
                 .fraction,
             0.0
         );
+    }
+
+    #[test]
+    fn the_game_field_reaches_the_brain_typed() {
+        let floor = |left, right, ground, top| Floor {
+            name: String::new(),
+            left,
+            right,
+            ground,
+            top,
+        };
+        let terrain = Terrain {
+            left: 0.0,
+            top: 0.0,
+            width: 1600.0,
+            height: 500.0,
+            base: 500.0,
+            floors: vec![
+                floor(0.0, 800.0, 0.0, 300.0),
+                floor(800.0, 1600.0, 100.0, 500.0),
+            ],
+        };
+        let field = game_field_of(&terrain, 412.3, (76.1, 1480.7), 0.38, 120.0);
+        assert_eq!((field.floors[0].top, field.floors[1].top), (180.0, 380.0));
+        assert_eq!(
+            (field.top, field.left, field.right),
+            (Some(380.0), Some(0.0), Some(1600.0))
+        );
+        let widened = [412.3_f32, 76.1, 1480.7, 0.38].map(f64::from);
+        assert_eq!([field.x, field.min, field.max, field.scale], widened);
+        assert_eq!(field.yarn_points, None);
     }
 }
