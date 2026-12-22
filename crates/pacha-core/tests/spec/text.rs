@@ -1,6 +1,7 @@
 use pacha_core::js;
 use pacha_core::text::{
-    Format, fill, final_question, folder_of, last_sentence, one_line, truncate,
+    Format, fill, final_question, folder_of, last_sentence, one_line, truncate, visible,
+    written_out,
 };
 use pacha_core::time::{Millis, format_clock, format_duration};
 use serde_json::json;
@@ -550,4 +551,25 @@ fn a_format_takes_the_list_and_the_quotes_it_is_given() {
             ..Format::default()
         }
     );
+}
+
+#[test]
+fn a_hidden_character_is_written_as_its_code_between_angle_marks() {
+    for (text, shown) in [
+        ("a\u{1b}b", "a‹U+001B›b"),
+        ("\u{61c}", "‹U+061C›"),
+        ("\u{10d00}", "‹U+10D00›"),
+        ("a\tb", "a  b"),
+        ("é ü 😀", "é ü 😀"),
+    ] {
+        assert_eq!(visible(text), shown);
+    }
+    assert_eq!(written_out('\n'), "‹U+000A›");
+}
+
+#[test]
+fn a_text_already_written_out_does_not_change() {
+    let once = visible("a\u{202e}b\u{5d0}c");
+    assert_eq!(once, "a‹U+202E›b‹U+05D0›c");
+    assert_eq!(visible(&once), once);
 }

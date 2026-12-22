@@ -139,25 +139,25 @@ fn hidden_characters_are_shown_in_every_part_of_a_card() {
             "Edit",
             json!({"file_path": "/a\u{202e}b", "old_string": "c\u{1b}d", "new_string": "e\u{7}f"}),
             vec![
-                line(r"/a\u202eb", Tone::Muted),
-                line(r"c\x1bd", Tone::Removed),
-                line(r"e\x07f", Tone::Added),
+                line("/a‹U+202E›b", Tone::Muted),
+                line("c‹U+001B›d", Tone::Removed),
+                line("e‹U+0007›f", Tone::Added),
             ],
         ),
         (
             "Write",
             json!({"file_path": "/a\u{202e}b", "content": "c\u{1b}d"}),
             vec![
-                line(r"/a\u202eb", Tone::Muted),
-                line(r"c\x1bd", Tone::Plain),
+                line("/a‹U+202E›b", Tone::Muted),
+                line("c‹U+001B›d", Tone::Plain),
             ],
         ),
         (
             "mcp__x__y",
             json!({"a\u{202e}b": "c\u{1b}d", "k": ["e\u{202e}f"]}),
             vec![
-                line(r"a\u202eb: c\x1bd", Tone::Plain),
-                line(r#"k: ["e\u202ef"]"#, Tone::Plain),
+                line("a‹U+202E›b: c‹U+001B›d", Tone::Plain),
+                line(r#"k: ["e‹U+202E›f"]"#, Tone::Plain),
             ],
         ),
         (
@@ -165,7 +165,7 @@ fn hidden_characters_are_shown_in_every_part_of_a_card() {
             json!({"command": "ls", "h\u{202e}i": "c\u{1b}d"}),
             vec![
                 line("ls", Tone::Plain),
-                line(r"h\u202ei: c\x1bd", Tone::Muted),
+                line("h‹U+202E›i: c‹U+001B›d", Tone::Muted),
             ],
         ),
     ] {
@@ -248,8 +248,8 @@ fn a_blank_line_keeps_its_place_on_a_card() {
 #[test]
 fn a_line_is_measured_in_utf16_units_with_its_escapes_shown() {
     for (command, shown, cut) in [
-        ("\u{1b}".repeat(3000), r"\x1b".repeat(3000), false),
-        ("\u{1b}".repeat(3001), r"\x1b".repeat(3000), true),
+        ("\u{1b}".repeat(1500), "‹U+001B›".repeat(1500), false),
+        ("\u{1b}".repeat(1501), "‹U+001B›".repeat(1500), true),
         ("😀".repeat(6000), "😀".repeat(6000), false),
         ("😀".repeat(6001), "😀".repeat(6000), true),
         ("é".repeat(12_000), "é".repeat(12_000), false),

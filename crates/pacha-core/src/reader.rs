@@ -1,6 +1,6 @@
 use crate::ids::{RequestId, SessionId};
 use crate::js;
-use crate::text::{folder_of, one_line};
+use crate::text::{folder_of, one_line, visible};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -391,56 +391,6 @@ fn describe_tool(input: Option<&Value>) -> String {
     first(&["url", "pattern", "query", "description", "prompt"])
         .unwrap_or_default()
         .to_owned()
-}
-
-fn is_hidden(c: char) -> bool {
-    matches!(
-        c,
-        '\u{0}'..='\u{8}'
-            | '\u{b}'..='\u{1f}'
-            | '\u{7f}'..='\u{9f}'
-            | '\u{ad}'
-            | '\u{34f}'
-            | '\u{590}'..='\u{8ff}'
-            | '\u{115f}'..='\u{1160}'
-            | '\u{17b4}'..='\u{17b5}'
-            | '\u{180b}'..='\u{180f}'
-            | '\u{2000}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{205f}'..='\u{206f}'
-            | '\u{3164}'
-            | '\u{fb1d}'..='\u{fe0f}'
-            | '\u{fe70}'..='\u{feff}'
-            | '\u{ffa0}'
-            | '\u{fff0}'..='\u{fff8}'
-            | '\u{10800}'..='\u{10fff}'
-            | '\u{1d173}'..='\u{1d17a}'
-            | '\u{1e800}'..='\u{1efff}'
-            | '\u{e0000}'..='\u{e0fff}'
-    )
-}
-
-fn escaped(c: char) -> String {
-    let code = u32::from(c);
-    if code <= 0xff {
-        format!("\\x{code:02x}")
-    } else {
-        format!("\\u{code:04x}")
-    }
-}
-
-fn visible(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c == '\t' {
-            out.push_str("  ");
-        } else if is_hidden(c) {
-            out.push_str(&escaped(c));
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 fn entries(data: &Value) -> Vec<(String, &Value)> {

@@ -261,12 +261,13 @@ fn a_huge_or_escaped_command_stays_bounded_its_escapes_shown() {
         "every line is clipped"
     );
     assert!(
-        lines
-            .iter()
-            .all(|entry| entry.text.chars().all(|c| matches!(c, ' '..='~'))),
+        lines.iter().all(|entry| entry
+            .text
+            .chars()
+            .all(|c| matches!(c, ' '..='~' | '‹' | '›'))),
         "no raw control character"
     );
-    assert_eq!(lines[0].text, "\\x1b[31mrm -rf build\\x1b[0m\\x0d");
+    assert_eq!(lines[0].text, "‹U+001B›[31mrm -rf build‹U+001B›[0m‹U+000D›");
     assert!(request.truncated);
     let unterminated = request_of(&hook(
         json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "echo \u{1b}]title\nrm -rf ~"}}),
@@ -277,7 +278,7 @@ fn a_huge_or_escaped_command_stays_bounded_its_escapes_shown() {
             .iter()
             .map(|entry| entry.text.as_str())
             .collect::<Vec<_>>(),
-        ["echo \\x1b]title", "rm -rf ~"],
+        ["echo ‹U+001B›]title", "rm -rf ~"],
         "nothing is swallowed"
     );
 }
@@ -285,33 +286,33 @@ fn a_huge_or_escaped_command_stays_bounded_its_escapes_shown() {
 #[test]
 fn control_and_bidi_characters_are_escaped_and_their_neighbours_are_not() {
     let cases: &[(char, &str)] = &[
-        ('\u{0}', "a\\x00b"),
-        ('\u{8}', "a\\x08b"),
+        ('\u{0}', "a‹U+0000›b"),
+        ('\u{8}', "a‹U+0008›b"),
         ('\u{9}', "a  b"),
-        ('\u{b}', "a\\x0bb"),
-        ('\u{c}', "a\\x0cb"),
-        ('\u{d}', "a\\x0db"),
-        ('\u{1f}', "a\\x1fb"),
+        ('\u{b}', "a‹U+000B›b"),
+        ('\u{c}', "a‹U+000C›b"),
+        ('\u{d}', "a‹U+000D›b"),
+        ('\u{1f}', "a‹U+001F›b"),
         ('\u{20}', "a b"),
         ('\u{7e}', "a~b"),
-        ('\u{7f}', "a\\x7fb"),
-        ('\u{85}', "a\\x85b"),
-        ('\u{9f}', "a\\x9fb"),
+        ('\u{7f}', "a‹U+007F›b"),
+        ('\u{85}', "a‹U+0085›b"),
+        ('\u{9f}', "a‹U+009F›b"),
         ('\u{a0}', "a\u{a0}b"),
         ('\u{2028}', "a\u{2028}b"),
         ('\u{2029}', "a\u{2029}b"),
-        ('\u{202a}', "a\\u202ab"),
-        ('\u{202b}', "a\\u202bb"),
-        ('\u{202c}', "a\\u202cb"),
-        ('\u{202d}', "a\\u202db"),
-        ('\u{202e}', "a\\u202eb"),
+        ('\u{202a}', "a‹U+202A›b"),
+        ('\u{202b}', "a‹U+202B›b"),
+        ('\u{202c}', "a‹U+202C›b"),
+        ('\u{202d}', "a‹U+202D›b"),
+        ('\u{202e}', "a‹U+202E›b"),
         ('\u{202f}', "a\u{202f}b"),
-        ('\u{2065}', "a\\u2065b"),
-        ('\u{2066}', "a\\u2066b"),
-        ('\u{2067}', "a\\u2067b"),
-        ('\u{2068}', "a\\u2068b"),
-        ('\u{2069}', "a\\u2069b"),
-        ('\u{206a}', "a\\u206ab"),
+        ('\u{2065}', "a‹U+2065›b"),
+        ('\u{2066}', "a‹U+2066›b"),
+        ('\u{2067}', "a‹U+2067›b"),
+        ('\u{2068}', "a‹U+2068›b"),
+        ('\u{2069}', "a‹U+2069›b"),
+        ('\u{206a}', "a‹U+206A›b"),
     ];
     assert_each_shown(cases);
 }
@@ -336,24 +337,24 @@ fn assert_each_shown(cases: &[(char, &str)]) {
 fn a_right_to_left_script_is_written_out_up_to_its_bounds() {
     assert_each_shown(&[
         ('\u{58f}', "a\u{58f}b"),
-        ('\u{590}', "a\\u0590b"),
-        ('\u{61c}', "a\\u061cb"),
-        ('\u{8ff}', "a\\u08ffb"),
+        ('\u{590}', "a‹U+0590›b"),
+        ('\u{61c}', "a‹U+061C›b"),
+        ('\u{8ff}', "a‹U+08FF›b"),
         ('\u{900}', "a\u{900}b"),
         ('\u{fb1c}', "a\u{fb1c}b"),
-        ('\u{fb1d}', "a\\ufb1db"),
-        ('\u{fdff}', "a\\ufdffb"),
+        ('\u{fb1d}', "a‹U+FB1D›b"),
+        ('\u{fdff}', "a‹U+FDFF›b"),
         ('\u{fe6f}', "a\u{fe6f}b"),
-        ('\u{fe70}', "a\\ufe70b"),
-        ('\u{feff}', "a\\ufeffb"),
+        ('\u{fe70}', "a‹U+FE70›b"),
+        ('\u{feff}', "a‹U+FEFF›b"),
         ('\u{ff00}', "a\u{ff00}b"),
         ('\u{107ff}', "a\u{107ff}b"),
-        ('\u{10800}', "a\\u10800b"),
-        ('\u{10fff}', "a\\u10fffb"),
+        ('\u{10800}', "a‹U+10800›b"),
+        ('\u{10fff}', "a‹U+10FFF›b"),
         ('\u{11000}', "a\u{11000}b"),
         ('\u{1e7ff}', "a\u{1e7ff}b"),
-        ('\u{1e800}', "a\\u1e800b"),
-        ('\u{1efff}', "a\\u1efffb"),
+        ('\u{1e800}', "a‹U+1E800›b"),
+        ('\u{1efff}', "a‹U+1EFFF›b"),
         ('\u{1f000}', "a\u{1f000}b"),
     ]);
 }
@@ -362,57 +363,57 @@ fn a_right_to_left_script_is_written_out_up_to_its_bounds() {
 fn a_character_without_width_is_written_out() {
     assert_each_shown(&[
         ('\u{ac}', "a\u{ac}b"),
-        ('\u{ad}', "a\\xadb"),
+        ('\u{ad}', "a‹U+00AD›b"),
         ('\u{ae}', "a\u{ae}b"),
         ('\u{34e}', "a\u{34e}b"),
-        ('\u{34f}', "a\\u034fb"),
+        ('\u{34f}', "a‹U+034F›b"),
         ('\u{350}', "a\u{350}b"),
         ('\u{115e}', "a\u{115e}b"),
-        ('\u{115f}', "a\\u115fb"),
-        ('\u{1160}', "a\\u1160b"),
+        ('\u{115f}', "a‹U+115F›b"),
+        ('\u{1160}', "a‹U+1160›b"),
         ('\u{1161}', "a\u{1161}b"),
         ('\u{17b3}', "a\u{17b3}b"),
-        ('\u{17b4}', "a\\u17b4b"),
-        ('\u{17b5}', "a\\u17b5b"),
+        ('\u{17b4}', "a‹U+17B4›b"),
+        ('\u{17b5}', "a‹U+17B5›b"),
         ('\u{17b6}', "a\u{17b6}b"),
         ('\u{180a}', "a\u{180a}b"),
-        ('\u{180b}', "a\\u180bb"),
-        ('\u{180d}', "a\\u180db"),
-        ('\u{180e}', "a\\u180eb"),
-        ('\u{180f}', "a\\u180fb"),
+        ('\u{180b}', "a‹U+180B›b"),
+        ('\u{180d}', "a‹U+180D›b"),
+        ('\u{180e}', "a‹U+180E›b"),
+        ('\u{180f}', "a‹U+180F›b"),
         ('\u{1810}', "a\u{1810}b"),
-        ('\u{200b}', "a\\u200bb"),
-        ('\u{200d}', "a\\u200db"),
-        ('\u{200f}', "a\\u200fb"),
+        ('\u{200b}', "a‹U+200B›b"),
+        ('\u{200d}', "a‹U+200D›b"),
+        ('\u{200f}', "a‹U+200F›b"),
         ('\u{2010}', "a\u{2010}b"),
-        ('\u{2060}', "a\\u2060b"),
-        ('\u{2068}', "a\\u2068b"),
-        ('\u{206f}', "a\\u206fb"),
+        ('\u{2060}', "a‹U+2060›b"),
+        ('\u{2068}', "a‹U+2068›b"),
+        ('\u{206f}', "a‹U+206F›b"),
         ('\u{2070}', "a\u{2070}b"),
-        ('\u{fe00}', "a\\ufe00b"),
-        ('\u{fe07}', "a\\ufe07b"),
-        ('\u{fe0f}', "a\\ufe0fb"),
+        ('\u{fe00}', "a‹U+FE00›b"),
+        ('\u{fe07}', "a‹U+FE07›b"),
+        ('\u{fe0f}', "a‹U+FE0F›b"),
         ('\u{fe10}', "a\u{fe10}b"),
         ('\u{3163}', "a\u{3163}b"),
-        ('\u{3164}', "a\\u3164b"),
+        ('\u{3164}', "a‹U+3164›b"),
         ('\u{3165}', "a\u{3165}b"),
         ('\u{ff9f}', "a\u{ff9f}b"),
-        ('\u{ffa0}', "a\\uffa0b"),
+        ('\u{ffa0}', "a‹U+FFA0›b"),
         ('\u{ffa1}', "a\u{ffa1}b"),
         ('\u{ffef}', "a\u{ffef}b"),
-        ('\u{fff0}', "a\\ufff0b"),
-        ('\u{fff4}', "a\\ufff4b"),
-        ('\u{fff8}', "a\\ufff8b"),
+        ('\u{fff0}', "a‹U+FFF0›b"),
+        ('\u{fff4}', "a‹U+FFF4›b"),
+        ('\u{fff8}', "a‹U+FFF8›b"),
         ('\u{fff9}', "a\u{fff9}b"),
         ('\u{1d172}', "a\u{1d172}b"),
-        ('\u{1d173}', "a\\u1d173b"),
-        ('\u{1d176}', "a\\u1d176b"),
-        ('\u{1d17a}', "a\\u1d17ab"),
+        ('\u{1d173}', "a‹U+1D173›b"),
+        ('\u{1d176}', "a‹U+1D176›b"),
+        ('\u{1d17a}', "a‹U+1D17A›b"),
         ('\u{1d17b}', "a\u{1d17b}b"),
         ('\u{dffff}', "a\u{dffff}b"),
-        ('\u{e0000}', "a\\ue0000b"),
-        ('\u{e0800}', "a\\ue0800b"),
-        ('\u{e0fff}', "a\\ue0fffb"),
+        ('\u{e0000}', "a‹U+E0000›b"),
+        ('\u{e0800}', "a‹U+E0800›b"),
+        ('\u{e0fff}', "a‹U+E0FFF›b"),
         ('\u{e1000}', "a\u{e1000}b"),
     ]);
 }
@@ -422,19 +423,19 @@ fn a_rare_blank_space_is_written_out_and_a_common_one_is_not() {
     assert_each_shown(&[
         ('\u{a0}', "a\u{a0}b"),
         ('\u{1fff}', "a\u{1fff}b"),
-        ('\u{2000}', "a\\u2000b"),
-        ('\u{2005}', "a\\u2005b"),
-        ('\u{200a}', "a\\u200ab"),
+        ('\u{2000}', "a‹U+2000›b"),
+        ('\u{2005}', "a‹U+2005›b"),
+        ('\u{200a}', "a‹U+200A›b"),
         ('\u{202f}', "a\u{202f}b"),
         ('\u{205e}', "a\u{205e}b"),
-        ('\u{205f}', "a\\u205fb"),
+        ('\u{205f}', "a‹U+205F›b"),
         ('\u{3000}', "a\u{3000}b"),
     ]);
 }
 
 #[test]
 fn a_right_to_left_letter_cannot_reverse_a_line_of_the_card() {
-    for (letter, escape) in [('\u{61c}', r"\u061c"), ('\u{5d0}', r"\u05d0")] {
+    for (letter, escape) in [('\u{61c}', "‹U+061C›"), ('\u{5d0}', "‹U+05D0›")] {
         let sent = format!(": '{letter}'; sh x # txt.eton tac");
         let shown = format!(": '{escape}'; sh x # txt.eton tac");
         for (tool, input, expected) in [

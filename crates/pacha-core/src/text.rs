@@ -18,6 +18,51 @@ pub fn one_line(text: &str) -> String {
     js::trim(&out).to_owned()
 }
 
+fn is_hidden(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0}'..='\u{8}'
+            | '\u{b}'..='\u{1f}'
+            | '\u{7f}'..='\u{9f}'
+            | '\u{ad}'
+            | '\u{34f}'
+            | '\u{590}'..='\u{8ff}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{2000}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{205f}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{fb1d}'..='\u{fe0f}'
+            | '\u{fe70}'..='\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fff8}'
+            | '\u{10800}'..='\u{10fff}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{1e800}'..='\u{1efff}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
+}
+
+pub fn written_out(c: char) -> String {
+    format!("‹U+{:04X}›", u32::from(c))
+}
+
+pub fn visible(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c == '\t' {
+            out.push_str("  ");
+        } else if is_hidden(c) {
+            out.push_str(&written_out(c));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn as_float(count: usize) -> f64 {
     i64::try_from(count).map_or(f64::INFINITY, js::exact_f64)
 }

@@ -658,10 +658,10 @@ fn egui_draws_a_command_reversed_after_a_letter_written_from_right_to_left() {
 fn a_card_reads_in_order_after_a_letter_written_from_right_to_left() {
     let texts = Texts::new("fr");
     for (letter, escape) in [
-        ('\u{61c}', r"\u061c"),
-        ('\u{5d0}', r"\u05d0"),
-        ('\u{627}', r"\u0627"),
-        ('\u{10d00}', r"\u10d00"),
+        ('\u{61c}', "‹U+061C›"),
+        ('\u{5d0}', "‹U+05D0›"),
+        ('\u{627}', "‹U+0627›"),
+        ('\u{10d00}', "‹U+10D00›"),
     ] {
         let event = json!({"session_id": "s1", "hook_event_name": "PermissionRequest", "tool_name": "Bash",
             "tool_input": {"command": format!(": '{letter}'; sh x # txt.eton tac")}});
