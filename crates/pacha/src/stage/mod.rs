@@ -30,6 +30,7 @@ mod games;
 mod input;
 mod motion;
 mod panel;
+mod place;
 mod prefs;
 mod settings;
 mod widgets;
