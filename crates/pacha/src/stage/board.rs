@@ -1,7 +1,8 @@
 use crate::texts::Texts;
 use eframe::egui;
-use pacha_core::brain::Action;
-use serde_json::Value;
+use pacha_core::brain::{Action, Board};
+use pacha_core::engine::{QuotaLine, QuotaView, SessionLine, SessionState};
+use pacha_core::ids::{Nickname, SessionId};
 
 use super::bubble::CARD_EDGE;
 use super::panel::Outcome;
@@ -10,9 +11,9 @@ use super::widgets::{
     balloon, draw_icon, round_button, seen_pill, small_pill, tile,
 };
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Renaming {
-    pub(super) session: String,
+    pub(super) session: SessionId,
     pub(super) draft: String,
     pub(super) fresh: bool,
     pub(super) held: bool,
@@ -49,31 +50,31 @@ const STATE_ROW: f32 = 20.0;
 const NICKNAME_MAX: usize = 32;
 
 struct Row<'a> {
-    session: &'a Value,
-    id: &'a str,
-    name: &'a str,
-    nickname: Option<&'a str>,
+    session: &'a SessionLine,
     discreet: bool,
     texts: &'a Texts,
     icons: &'a PanelIcons,
 }
 
-fn unseen(session: &Value) -> bool {
-    session["seen"] == false
+fn unseen(session: &SessionLine) -> bool {
+    !session.seen
         && matches!(
-            session["state"].as_str(),
-            Some("permission" | "question" | "failed" | "done")
+            session.state,
+            SessionState::Permission
+                | SessionState::Question
+                | SessionState::Failed
+                | SessionState::Done
         )
 }
 
-fn dot_color(session: &Value) -> egui::Color32 {
-    let color = match session["state"].as_str() {
-        Some("permission" | "question" | "failed") => URGENT,
-        Some("done") => INFO,
-        Some("busy") => CALM,
-        _ => MUTED,
+fn dot_color(session: &SessionLine) -> egui::Color32 {
+    let color = match session.state {
+        SessionState::Permission | SessionState::Question | SessionState::Failed => URGENT,
+        SessionState::Done => INFO,
+        SessionState::Busy => CALM,
+        SessionState::Idle => MUTED,
     };
-    if session["seen"] == true {
+    if session.seen {
         egui::Color32::from_gray(200)
     } else {
         color
@@ -93,9 +94,14 @@ fn select_all(ui: &egui::Ui, field: egui::Id, open: &Renaming) {
 }
 
 impl Row<'_> {
+    fn nickname(&self) -> Option<&str> {
+        self.session.nickname.as_ref().map(Nickname::as_str)
+    }
+
     fn offered(&self) -> &str {
-        self.nickname
-            .unwrap_or_else(|| self.name.strip_suffix('…').map_or(self.name, str::trim_end))
+        let name = self.session.name.as_str();
+        self.nickname()
+            .unwrap_or_else(|| name.strip_suffix('…').map_or(name, str::trim_end))
     }
 
     fn name_line(
@@ -109,7 +115,10 @@ impl Row<'_> {
         ui.painter()
             .circle_filled(spot.center(), 4.5, dot_color(self.session));
         let room = (ui.available_width() - PENCIL - ui.spacing().item_spacing.x).max(10.0);
-        if let Some(open) = renaming.as_mut().filter(|open| open.session == self.id) {
+        if let Some(open) = renaming
+            .as_mut()
+            .filter(|open| open.session == self.session.id)
+        {
             if self.field_is_left(ui, room, open, outcome) {
                 *renaming = None;
             }
@@ -126,7 +135,7 @@ impl Row<'_> {
         open: &mut Renaming,
         outcome: &mut Outcome,
     ) -> bool {
-        let field = egui::Id::unique(("nickname", self.id));
+        let field = egui::Id::unique(("nickname", self.session.id.as_str()));
         if open.fresh {
             select_all(ui, field, open);
             open.fresh = false;
@@ -164,9 +173,9 @@ impl Row<'_> {
                 .trim()
                 .to_string();
             let before = self.offered();
-            if !escaped && wanted != before && !(wanted.is_empty() && self.nickname.is_none()) {
+            if !escaped && wanted != before && !(wanted.is_empty() && self.nickname().is_none()) {
                 outcome.actions.push(Action::Rename {
-                    session_id: self.id.into(),
+                    session_id: self.session.id.clone(),
                     name: wanted,
                 });
             }
@@ -181,7 +190,14 @@ impl Row<'_> {
                 .max_rect(rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         )
-        .add(egui::Label::new(egui::RichText::new(self.name).size(13.5).color(INK)).truncate());
+        .add(
+            egui::Label::new(
+                egui::RichText::new(&self.session.name)
+                    .size(13.5)
+                    .color(INK),
+            )
+            .truncate(),
+        );
     }
 
     fn pencil(
@@ -201,7 +217,7 @@ impl Row<'_> {
             },
         );
         if shown {
-            let label = format!("{} {}", self.texts.get("table.rename"), self.name);
+            let label = format!("{} {}", self.texts.get("table.rename"), self.session.name);
             let over = response.hovered();
             ui.painter().circle_filled(
                 rect.center(),
@@ -221,7 +237,7 @@ impl Row<'_> {
                 .clicked()
             {
                 *renaming = Some(Renaming {
-                    session: self.id.to_string(),
+                    session: self.session.id.clone(),
                     draft: self.offered().to_string(),
                     fresh: true,
                     held: false,
@@ -240,17 +256,13 @@ impl Row<'_> {
                     .color(MUTED),
             );
         } else {
-            let label = format!(
-                "{} · {}",
-                self.session["label"].as_str().unwrap_or(""),
-                self.session["sinceText"].as_str().unwrap_or("")
-            );
+            let label = format!("{} · {}", self.session.label, self.session.since_text);
             ui.label(egui::RichText::new(label).size(12.0).color(MUTED));
             if unseen(self.session)
                 && small_pill(ui, &self.texts.get("bubble.seen"), self.icons.check).clicked()
             {
                 outcome.actions.push(Action::Seen {
-                    session_id: self.id.into(),
+                    session_id: self.session.id.clone(),
                 });
             }
         }
@@ -263,7 +275,9 @@ fn session_row(
     renaming: &mut Option<Renaming>,
     outcome: &mut Outcome,
 ) {
-    let editing = renaming.as_ref().is_some_and(|open| open.session == row.id);
+    let editing = renaming
+        .as_ref()
+        .is_some_and(|open| open.session == row.session.id);
     let width = ui.available_width();
     let gap = ui.spacing().item_spacing.y;
     let area = egui::Rect::from_min_size(
@@ -271,7 +285,9 @@ fn session_row(
         egui::vec2(width, NAME_ROW + gap + STATE_ROW),
     );
     let hovered = ui.rect_contains_pointer(area);
-    outcome.controls.push((format!("row {}", row.name), area));
+    outcome
+        .controls
+        .push((format!("row {}", row.session.name), area));
     if hovered && !editing && !row.discreet {
         ui.painter()
             .rect_filled(area.expand2(egui::vec2(4.0, 2.0)), 8.0, ROW_HOVER);
@@ -296,7 +312,7 @@ pub(super) fn bubble_waits(renaming: Option<&Renaming>) -> bool {
 }
 
 pub(super) struct TableView<'a> {
-    pub(super) state: &'a Value,
+    pub(super) board: Option<&'a Board>,
     pub(super) tail_x: f32,
     pub(super) moved: bool,
     pub(super) yarn_allowed: bool,
@@ -305,7 +321,7 @@ pub(super) struct TableView<'a> {
 }
 
 impl TableView<'_> {
-    fn header(&self, ui: &mut egui::Ui, sessions: &[Value], outcome: &mut Outcome) {
+    fn header(&self, ui: &mut egui::Ui, sessions: &[SessionLine], outcome: &mut Outcome) {
         ui.allocate_ui_with_layout(
             egui::vec2(ui.available_width(), 22.0),
             egui::Layout::left_to_right(egui::Align::Center),
@@ -333,7 +349,7 @@ impl TableView<'_> {
     fn rows(
         &self,
         ui: &mut egui::Ui,
-        sessions: &[Value],
+        sessions: &[SessionLine],
         renaming: &mut Option<Renaming>,
         outcome: &mut Outcome,
     ) {
@@ -344,24 +360,20 @@ impl TableView<'_> {
                     .color(INK),
             );
         }
-        let shown: Vec<&Value> = sessions.iter().take(8).collect();
-        if renaming.as_ref().is_some_and(|open| {
-            !shown
-                .iter()
-                .any(|session| session["id"].as_str() == Some(open.session.as_str()))
-        }) {
+        let shown = &sessions[..sessions.len().min(8)];
+        if renaming
+            .as_ref()
+            .is_some_and(|open| !shown.iter().any(|session| session.id == open.session))
+        {
             *renaming = None;
         }
-        let discreet = self.state["discreet"] == true;
+        let discreet = self.board.is_some_and(|board| board.view.discreet);
         if discreet {
             *renaming = None;
         }
         for session in shown {
             let row = Row {
                 session,
-                id: session["id"].as_str().unwrap_or(""),
-                name: session["name"].as_str().unwrap_or("session"),
-                nickname: session["nickname"].as_str(),
                 discreet,
                 texts: self.texts,
                 icons: self.icons,
@@ -381,11 +393,10 @@ impl TableView<'_> {
     }
 
     fn quota(&self, ui: &mut egui::Ui) {
-        if let Some(line) = quota_line(
-            self.texts,
-            self.state["quota"]["fiveHour"]["pct"].as_f64(),
-            self.state["quota"]["sevenDay"]["pct"].as_f64(),
-        ) {
+        if let Some(line) = self
+            .board
+            .and_then(|board| quota_line(self.texts, &board.view.quota))
+        {
             ui.label(egui::RichText::new(line).size(12.0).color(MUTED));
         }
     }
@@ -434,11 +445,11 @@ impl TableView<'_> {
     }
 
     fn health(&self, ui: &mut egui::Ui) {
-        if let Some(health) = self.state["health"].as_str() {
+        if let Some(board) = self.board.filter(|board| !board.health.is_empty()) {
             ui.vertical(|ui| {
                 ui.set_max_width(ui.available_width() - 2.0 * ROUND - 6.0 - 8.0);
                 ui.spacing_mut().item_spacing.y = 1.0;
-                for line in health.split(" · ") {
+                for line in board.health.split(" · ") {
                     ui.label(egui::RichText::new(line).size(10.5).color(MUTED));
                 }
             });
@@ -483,12 +494,11 @@ pub(super) fn table(
 ) -> Outcome {
     let mut outcome = Outcome::default();
     let framed = balloon(ui, view.tail_x, true, None, |ui| {
-        let sessions = view.state["sessions"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        view.header(ui, &sessions, &mut outcome);
-        view.rows(ui, &sessions, renaming, &mut outcome);
+        let sessions = view
+            .board
+            .map_or(&[][..], |board| board.view.sessions.as_slice());
+        view.header(ui, sessions, &mut outcome);
+        view.rows(ui, sessions, renaming, &mut outcome);
         view.quota(ui);
         separator(ui);
         view.tiles(ui, &mut outcome);
@@ -512,20 +522,17 @@ pub(super) fn table(
     outcome
 }
 
-pub(super) fn quota_line(
-    texts: &Texts,
-    five_hour: Option<f64>,
-    seven_day: Option<f64>,
-) -> Option<String> {
-    let part = |label: &str, pct: f64| {
-        texts.fill(
+pub(super) fn quota_line(texts: &Texts, quota: &QuotaView) -> Option<String> {
+    let part = |label: &str, line: Option<QuotaLine>| {
+        let pct = line.map(|line| line.pct).filter(|pct| pct.is_finite())? + 0.0;
+        Some(texts.fill(
             "table.quotaPart",
             &[("label", &texts.get(label)), ("pct", &format!("{pct:.0}"))],
-        )
+        ))
     };
     let parts: Vec<String> = [
-        five_hour.map(|pct| part("quota.5h", pct)),
-        seven_day.map(|pct| part("quota.7d", pct)),
+        part("quota.5h", quota.five_hour),
+        part("quota.7d", quota.seven_day),
     ]
     .into_iter()
     .flatten()

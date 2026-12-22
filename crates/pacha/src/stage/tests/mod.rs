@@ -17,11 +17,15 @@ mod window;
 
 use eframe::egui;
 use eframe::egui::epaint::text::ByteRangeExt;
+use pacha_core::engine::{SessionLine, SessionState};
 
 use super::widgets::{PanelIcons, panel_icons};
 
-fn waiting() -> serde_json::Value {
-    serde_json::json!([{"id": "s1", "name": "Billing API", "state": "permission", "seen": false, "label": "Permission", "sinceText": "12 s"}])
+fn waiting() -> Vec<SessionLine> {
+    vec![SessionLine {
+        label: "Permission".into(),
+        ..samples::line("s1", "Billing API", SessionState::Permission, false)
+    }]
 }
 
 fn press(button: egui::PointerButton, pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {

@@ -2,9 +2,9 @@ use std::time::{Duration, Instant};
 
 use crate::texts::{Texts, languages};
 use eframe::egui;
-use pacha_core::brain::Action;
+use pacha_core::brain::{Action, Board};
 use pacha_puppet::flags;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::board::{Renaming, TableView, board_holds, keep_renaming, table};
 use super::bubble::{ARM_SECONDS, Bubble, armed, speech};
@@ -69,7 +69,7 @@ impl Spot {
 struct Shown<'a> {
     menu: bool,
     page: Option<PageView>,
-    state: Value,
+    board: Option<&'a Board>,
     bubble: Option<Bubble>,
     moved: bool,
     yarn_allowed: bool,
@@ -85,7 +85,7 @@ impl Shown<'_> {
             settings(ui, page, self.tail_x, self.texts, icons)
         } else if let (true, Some(icons)) = (self.menu, icons) {
             let view = TableView {
-                state: &self.state,
+                board: self.board,
                 tail_x: self.tail_x,
                 moved: self.moved,
                 yarn_allowed: self.yarn_allowed,
@@ -144,7 +144,7 @@ impl Stage {
         let shown = Shown {
             menu,
             page: (menu && self.page).then(|| self.page_view()),
-            state: self.state.clone(),
+            board: self.board.as_ref(),
             bubble: self.bubble.clone(),
             moved: self.home.is_some(),
             yarn_allowed: self.bubble.is_none(),

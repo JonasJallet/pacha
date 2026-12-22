@@ -1,10 +1,12 @@
 use crate::texts::Texts;
 use eframe::egui;
-use pacha_core::brain::Action;
+use pacha_core::brain::{Action, Board};
+use pacha_core::engine::{SessionLine, SessionState};
+use pacha_core::ids::Nickname;
 use pacha_core::languages;
-use serde_json::json;
 
 use super::press;
+use super::samples::{board_of, line};
 use crate::stage::board::{Renaming, TableView, board_holds, bubble_waits, keep_renaming, table};
 use crate::stage::input::quiet_keys;
 use crate::stage::panel::PANEL_WIDTH;
@@ -17,11 +19,23 @@ pub(super) struct Frame {
     height: f32,
 }
 
-fn two() -> serde_json::Value {
-    json!({"sessions": [
-        {"id": "s1", "name": "shop", "nickname": null, "state": "done", "seen": true, "label": "Fini", "sinceText": "12 s"},
-        {"id": "s2", "name": "pacha", "nickname": null, "state": "busy", "seen": true, "label": "Travaille", "sinceText": "3 min"},
-    ]})
+fn done(name: &str) -> SessionLine {
+    SessionLine {
+        label: "Fini".into(),
+        ..line("s1", name, SessionState::Done, true)
+    }
+}
+
+fn busy() -> SessionLine {
+    SessionLine {
+        label: "Travaille".into(),
+        since_text: "3 min".into(),
+        ..line("s2", "pacha", SessionState::Busy, true)
+    }
+}
+
+fn two() -> Board {
+    board_of(vec![done("shop"), busy()])
 }
 
 thread_local! {
@@ -31,7 +45,7 @@ thread_local! {
 
 pub(super) fn drive(
     language: &str,
-    state: &serde_json::Value,
+    state: &Board,
     renaming: &mut Option<Renaming>,
     frames: Vec<Vec<egui::Event>>,
 ) -> Vec<Frame> {
@@ -50,7 +64,7 @@ pub(super) fn drive(
         (ctx.clone(), *icons)
     });
     let view = TableView {
-        state,
+        board: Some(state),
         tail_x: 150.0,
         moved: true,
         yarn_allowed: true,
@@ -111,11 +125,7 @@ pub(super) fn key(key: egui::Key) -> Vec<egui::Event> {
     }]
 }
 
-fn open_field(
-    language: &str,
-    state: &serde_json::Value,
-    renaming: &mut Option<Renaming>,
-) -> Vec<Frame> {
+fn open_field(language: &str, state: &Board, renaming: &mut Option<Renaming>) -> Vec<Frame> {
     let first = drive(language, state, renaming, Vec::new());
     let row = at(&first[0], "row shop");
     let hovered = drive(
@@ -317,7 +327,7 @@ fn the_board_keeps_its_height_and_width_while_renaming() {
 #[test]
 fn in_discreet_mode_there_is_no_pencil() {
     let mut state = two();
-    state["discreet"] = json!(true);
+    state.view.discreet = true;
     let mut renaming = None;
     let first = drive("fr", &state, &mut renaming, Vec::new());
     let row = at(&first[0], "row shop");
@@ -335,7 +345,8 @@ fn the_field_follows_its_session_not_its_row() {
     let state = two();
     let mut renaming = None;
     open_field("fr", &state, &mut renaming);
-    let swapped = json!({"sessions": [state["sessions"][1].clone(), state["sessions"][0].clone()]});
+    let [first, second] = [0, 1].map(|row| state.view.sessions[row].clone());
+    let swapped = board_of(vec![second.clone(), first]);
     let frames = drive("fr", &swapped, &mut renaming, vec![Vec::new()]);
     let field = at(frames.last().unwrap(), "Surnom");
     let other = at(frames.last().unwrap(), "row pacha");
@@ -343,7 +354,7 @@ fn the_field_follows_its_session_not_its_row() {
         field.y > other.y,
         "the field stays on the row of s1, now second: {field:?} {other:?}"
     );
-    let gone = json!({"sessions": [state["sessions"][1].clone()]});
+    let gone = board_of(vec![second]);
     let frames = drive("fr", &gone, &mut renaming, vec![Vec::new()]);
     assert!(renaming.is_none());
     assert_eq!(renames(&frames), [] as [Action; 0]);
@@ -381,7 +392,7 @@ fn the_field_waits_for_the_keyboard_before_leaving_counts() {
     let ctx = egui::Context::default();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let view = TableView {
-        state: &state,
+        board: Some(&state),
         tail_x: 150.0,
         moved: true,
         yarn_allowed: true,
@@ -463,8 +474,8 @@ fn the_cross_cancels_what_was_typed() {
 #[test]
 fn tab_and_enter_after_renaming_click_nothing() {
     let mut state = two();
-    state["sessions"][1]["state"] = json!("permission");
-    state["sessions"][1]["seen"] = json!(false);
+    state.view.sessions[1].state = SessionState::Permission;
+    state.view.sessions[1].seen = false;
     let mut renaming = None;
     open_field("fr", &state, &mut renaming);
     drive(
@@ -496,16 +507,28 @@ fn tab_and_enter_after_renaming_click_nothing() {
     );
 }
 
+fn typed_in(held: bool) -> Renaming {
+    Renaming {
+        session: "s1".into(),
+        draft: String::new(),
+        fresh: false,
+        held,
+    }
+}
+
 #[test]
 fn a_bubble_waits_while_a_nickname_is_typed() {
-    assert!(bubble_waits(Some(&Renaming::default())));
+    assert!(bubble_waits(Some(&typed_in(false))));
     assert!(!bubble_waits(None));
 }
 
 #[test]
 fn a_renamed_session_offers_its_nickname_to_edit() {
-    let state = json!({"sessions": [{"id": "s1", "name": "Boutique", "nickname": "Boutique", "state": "done", "seen": true, "label": "Fini", "sinceText": "12 s"},
-            {"id": "s2", "name": "pacha", "nickname": null, "state": "busy", "seen": true, "label": "Travaille", "sinceText": "3 min"}]});
+    let renamed_row = SessionLine {
+        nickname: Nickname::read("Boutique"),
+        ..done("Boutique")
+    };
+    let state = board_of(vec![renamed_row, busy()]);
     let mut renaming = None;
     let first = drive("fr", &state, &mut renaming, Vec::new());
     let row = at(&first[0], "row Boutique");
@@ -543,7 +566,7 @@ fn a_renamed_session_offers_its_nickname_to_edit() {
 fn an_emptied_field_takes_the_nickname_away() {
     let mut state = two();
     for (nickname, wanted) in [(None, Vec::new()), (Some("shop"), renamed(""))] {
-        state["sessions"][0]["nickname"] = json!(nickname);
+        state.view.sessions[0].nickname = nickname.and_then(Nickname::read);
         let mut renaming = None;
         open_field("fr", &state, &mut renaming);
         renaming.as_mut().unwrap().draft.clear();
@@ -556,14 +579,8 @@ fn an_emptied_field_takes_the_nickname_away() {
 
 #[test]
 fn the_board_stays_open_while_renaming() {
-    let typing = Some(Renaming {
-        held: true,
-        ..Renaming::default()
-    });
-    let waiting = Some(Renaming {
-        held: false,
-        ..Renaming::default()
-    });
+    let typing = Some(typed_in(true));
+    let waiting = Some(typed_in(false));
     assert!(board_holds(true, None));
     assert!(board_holds(false, typing.as_ref()));
     assert!(!board_holds(false, None));
@@ -594,7 +611,7 @@ fn no_other_pencil_shows_while_a_name_is_typed() {
 
 #[test]
 fn a_cut_claude_name_is_offered_without_its_ellipsis() {
-    let state = json!({"sessions": [{"id": "s1", "name": "Corriger la connexion du…", "nickname": null, "state": "done", "seen": true, "label": "Fini", "sinceText": "12 s"}]});
+    let state = board_of(vec![done("Corriger la connexion du…")]);
     let mut renaming = None;
     let first = drive("fr", &state, &mut renaming, Vec::new());
     let row = at(&first[0], "row Corriger la connexion du…");
@@ -652,7 +669,7 @@ fn discreet_mode_closes_the_field() {
     let mut renaming = None;
     open_field("fr", &state, &mut renaming);
     let mut discreet = state.clone();
-    discreet["discreet"] = json!(true);
+    discreet.view.discreet = true;
     let frames = drive(
         "fr",
         &discreet,

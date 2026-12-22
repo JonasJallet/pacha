@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use eframe::egui;
+use pacha_core::engine::{Badge, BadgeTone};
 use pacha_puppet::paint::{BADGE_AT, View, assemble, gaze, locate};
 #[cfg(any(test, all(unix, not(target_os = "macos"))))]
 use pacha_puppet::skin::Model;
@@ -167,13 +168,17 @@ impl Stage {
         }
     }
 
+    pub(super) fn counted_badge(&self) -> Option<Badge> {
+        let badge = self.board.as_ref()?.view.badge;
+        badge.filter(|badge| badge.count > 0)
+    }
+
     pub(super) fn badge_spot(
         &self,
         rect: egui::Rect,
         at: f64,
-    ) -> Option<(egui::Pos2, f32, u64, bool)> {
-        let badge = &self.state["badge"];
-        let count = badge["count"].as_u64().filter(|count| *count > 0)?;
+    ) -> Option<(egui::Pos2, f32, usize, bool)> {
+        let badge = self.counted_badge()?;
         let head = self.model.part("head")?;
         let view = self.view(1.0, at);
         let (x, y) = locate(&self.model, &self.player.values(at), head, BADGE_AT);
@@ -181,7 +186,8 @@ impl Stage {
             rect.left() + view.x(&self.model, x),
             rect.top() + view.dy + y * view.scale,
         );
-        Some((point, view.scale, count, badge["tone"] == "urgent"))
+        let urgent = badge.tone == BadgeTone::Urgent;
+        Some((point, view.scale, badge.count, urgent))
     }
 
     pub(super) fn badge_radius(&self) -> f32 {

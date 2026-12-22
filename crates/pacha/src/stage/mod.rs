@@ -15,7 +15,7 @@ use pacha_puppet::tiny_skia::Pixmap;
 
 use crate::floor::{Area, Home};
 use eframe::egui;
-use pacha_core::brain::{Output, WindowSettings};
+use pacha_core::brain::{Board, Output, WindowSettings};
 use pacha_core::engine::Effect;
 use serde_json::{Map, Value};
 
@@ -115,7 +115,7 @@ struct Stage {
     game: Option<Game>,
     offered: Option<Game>,
     play_wanted: bool,
-    state: Value,
+    board: Option<Board>,
     bubble: Option<Bubble>,
     menu: bool,
     renaming: Option<Renaming>,
@@ -126,7 +126,7 @@ struct Stage {
     over: bool,
     hand: bool,
     rub: Rub,
-    badge_noted: Option<(u64, i32, i32)>,
+    badge_noted: Option<(usize, i32, i32)>,
     pressed: Option<(f64, egui::Pos2)>,
     quit: bool,
     trace: bool,
@@ -240,7 +240,7 @@ impl Stage {
             game: None,
             offered: None,
             play_wanted: false,
-            state: Value::Null,
+            board: None,
             bubble: None,
             menu: false,
             renaming: None,
@@ -295,7 +295,7 @@ impl Stage {
             }
             Output::Settings(settings) => self.apply_look(Look::from(&settings), ctx),
             Output::View(board) => {
-                self.state = serde_json::to_value(board).unwrap_or_default();
+                self.board = Some(board);
                 self.dirty = true;
             }
             Output::ShowBubble(bubble) => {

@@ -209,10 +209,7 @@ impl Stage {
     pub(super) fn shape(&mut self, frame: &eframe::Frame, density: f32, at: f64) {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let mut extra = Vec::new();
-        if self.state["badge"]["count"]
-            .as_u64()
-            .is_some_and(|count| count > 0)
-        {
+        if self.counted_badge().is_some() {
             let reach = (16.0 * density * (self.look.height / 170.0)).max(12.0);
             if let Some((left, top, width, height)) = badge_square(
                 &self.model,

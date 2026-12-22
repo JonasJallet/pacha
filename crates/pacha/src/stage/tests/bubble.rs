@@ -4,6 +4,7 @@ use pacha_core::brain::Action;
 use pacha_core::reader::{Hook, parse_hook};
 use serde_json::json;
 
+use super::samples::board_of;
 use super::{Written, press, shapes_of, texts_in, waiting, written};
 use crate::stage::board::{TableView, table};
 use crate::stage::bubble::{
@@ -75,10 +76,10 @@ fn the_seen_pills_carry_the_check() {
         .1;
     let crossed = shapes.iter().any(|shape| matches!(shape, egui::epaint::Shape::LineSegment { points, .. } if points.iter().all(|point| seen.contains(*point))));
     assert!(!crossed, "no cross inside the « Vu » pill");
-    let state = json!({"sessions": waiting()});
+    let state = board_of(waiting());
     let (_, shapes, icons) = shapes_of(|ui, icons| {
         let view = TableView {
-            state: &state,
+            board: Some(&state),
             tail_x: 150.0,
             moved: true,
             yarn_allowed: true,

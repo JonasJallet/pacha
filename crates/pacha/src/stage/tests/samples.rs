@@ -135,18 +135,18 @@ pub(super) fn question(labels: &[&str]) -> engine::Bubble {
     asked(RequestKind::Question, Some(labels), false, 0)
 }
 
-pub(super) fn waiting_board() -> Board {
-    let session = SessionLine {
-        id: "s1".into(),
+pub(super) fn line(id: &str, name: &str, state: SessionState, seen: bool) -> SessionLine {
+    SessionLine {
+        id: id.into(),
         pid: None,
-        name: "shop".into(),
+        name: name.into(),
         nickname: None,
         folder: "/home/demo/shop".into(),
-        state: SessionState::Permission,
-        label: "attend ta permission".into(),
+        state,
+        label: state.name().into(),
         since: Millis(0),
         since_text: "12 s".into(),
-        seen: false,
+        seen,
         tracked: true,
         suspended: false,
         uncertain: false,
@@ -154,6 +154,20 @@ pub(super) fn waiting_board() -> Board {
         background: 0,
         context_pct: None,
         rank: 0,
+    }
+}
+
+pub(super) fn board_of(sessions: Vec<SessionLine>) -> Board {
+    let mut board = board();
+    board.view.sessions = sessions;
+    board.health = String::new();
+    board
+}
+
+pub(super) fn waiting_board() -> Board {
+    let session = SessionLine {
+        label: "attend ta permission".into(),
+        ..line("s1", "shop", SessionState::Permission, false)
     };
     let mut board = board();
     board.view.sessions = vec![session];
