@@ -29,6 +29,7 @@ const OUTLINE_NAME: usize = 100;
 const OUTLINE_VALUE: usize = 500;
 const NAMED: [&str; 5] = ["command", "file_path", "notebook_path", "path", "url"];
 const SANDBOX: &str = "dangerouslyDisableSandbox";
+const CUT: &str = "…";
 const PERMISSION: &str = "PermissionRequest";
 const DENIED: &str = "Denied from the Pacha bubble.";
 
@@ -102,7 +103,7 @@ fn clip_text(text: &mut String, most: usize) -> bool {
     }
     if let Some((end, _)) = text.char_indices().nth(most.saturating_sub(1)) {
         text.truncate(end);
-        text.push('…');
+        text.push_str(CUT);
     }
     true
 }
@@ -130,7 +131,10 @@ fn clip(value: &mut Value, text: usize, items: usize) -> bool {
         Value::String(value) => clip_text(value, text),
         Value::Array(list) => {
             let mut clipped = list.len() > items;
-            list.truncate(items);
+            if clipped {
+                list.truncate(items.saturating_sub(1));
+                list.push(Value::from(CUT));
+            }
             for item in list {
                 clipped |= clip(item, text, items);
             }
@@ -145,16 +149,24 @@ fn clip(value: &mut Value, text: usize, items: usize) -> bool {
                     others <= items
                 }
             });
-            let mut clipped = fields.len() < before;
-            for (key, value) in fields {
+            let dropped = fields.len() < before;
+            let mut clipped = dropped;
+            for (key, value) in fields.iter_mut() {
                 let whole =
                     NAMED.contains(&key.as_str()) && (value.is_array() || value.is_object());
-                if whole && exceeds(value, text, items) {
+                if !whole {
+                    clipped |= clip(value, text, items);
+                } else if exceeds(value, text, items) {
                     *value = short(value, text);
                     clipped = true;
-                } else {
-                    clipped |= clip(value, text, items);
                 }
+            }
+            if dropped {
+                let mut name = CUT.to_owned();
+                while fields.contains_key(&name) {
+                    name.push_str(CUT);
+                }
+                fields.insert(name, Value::from(CUT));
             }
             clipped
         }
@@ -194,7 +206,7 @@ fn outline_input(fields: &Map<String, Value>) -> Map<String, Value> {
     let mut kept = Map::new();
     if let Some(flag) = fields.get(SANDBOX) {
         let flag = match flag {
-            Value::Array(_) | Value::Object(_) => Value::from("…"),
+            Value::Array(_) | Value::Object(_) => Value::from(CUT),
             other => short(other, OUTLINE_FLAG),
         };
         kept.insert(SANDBOX.to_owned(), flag);

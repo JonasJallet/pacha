@@ -317,6 +317,12 @@ fn cut(letter: &str, length: usize) -> String {
     letter.repeat(length - 1) + "…"
 }
 
+fn marked(item: impl Into<Value>, count: usize) -> Vec<Value> {
+    let mut list = vec![item.into(); count];
+    list.push(json!("…"));
+    list
+}
+
 fn cut_name() -> String {
     cut("k", 100)
 }
@@ -351,10 +357,9 @@ fn a_request_too_long_keeps_its_tool_and_its_details() {
         assert_eq!(sent.get("pacha_clipped").is_some(), kept < 12_000);
     }
     let numbers = tagged(&json!({"list": vec![1; 125_000]}), &json!([]));
-    assert_eq!(
-        numbers["tool_input"]["list"].as_array().unwrap().len(),
-        1_000
-    );
+    let list = numbers["tool_input"]["list"].as_array().unwrap();
+    assert_eq!(list.len(), 1_000);
+    assert_eq!(list.last(), Some(&json!("…")));
     assert_eq!(numbers["pacha_clipped"], true);
     let command = "x".repeat(300_000);
     let twice = tagged(&json!({"command": command}), &json!([{"rule": command}]));
@@ -404,7 +409,7 @@ fn the_way_out_of_the_sandbox_survives_every_shortening() {
         .collect();
     many[sandbox] = json!(true);
     let sent = tagged(&many, &json!([]));
-    assert_eq!(sent["tool_input"].as_object().unwrap().len(), 1_001);
+    assert_eq!(sent["tool_input"].as_object().unwrap().len(), 1_002);
     assert_eq!(sent["pacha_clipped"], true);
     assert_eq!(sent["tool_input"][sandbox], true);
     for (value, kept) in [
@@ -499,7 +504,7 @@ fn a_command_stays_after_more_fields_than_are_kept() {
         .collect();
     many["command"] = json!("rm -rf ~");
     let input = shortened(&many);
-    assert_eq!(input.as_object().unwrap().len(), 101);
+    assert_eq!(input.as_object().unwrap().len(), 102);
     assert_eq!(input["command"], "rm -rf ~");
 }
 
@@ -556,7 +561,7 @@ fn the_last_resort_holds_at_its_largest() {
 #[test]
 fn a_long_list_keeps_its_first_texts_cut_with_a_mark() {
     let input = shortened(&json!({"list": vec!["x".repeat(600); 1_000]}));
-    assert_eq!(input["list"], json!(vec![cut("x", 500); 100]));
+    assert_eq!(input["list"], json!(marked(cut("x", 500), 99)));
 }
 
 #[test]
@@ -589,4 +594,48 @@ fn the_mark_of_a_cut_is_kept_when_the_next_step_cuts_nothing() {
     );
     assert_eq!(sent["tool_input"]["command"], cut("x", 12_000));
     assert_eq!(sent["pacha_clipped"], true);
+}
+
+#[test]
+fn a_list_cut_past_its_last_shown_item_ends_with_a_mark() {
+    let mut steps = vec!["ls"; 100];
+    steps.push("rm -rf ~");
+    let input = shortened(&json!({"steps": steps, "filler": vec!["x".repeat(600); 1_000]}));
+    assert_eq!(input["steps"], json!(marked("ls", 99)));
+}
+
+#[test]
+fn a_cut_object_ends_with_a_mark_that_takes_the_place_of_no_field() {
+    let mut many = json!({"…": "mine", "……": "also mine"});
+    for index in 0..30_000 {
+        many[format!("k{index}")] = json!(1);
+    }
+    let input = shortened(&many);
+    let fields = input.as_object().unwrap();
+    assert_eq!(fields.len(), 1_001);
+    assert_eq!(input["…"], "mine");
+    assert_eq!(input["……"], "also mine");
+    let last = fields.iter().next_back().unwrap();
+    assert_eq!(last, (&"………".to_owned(), &json!("…")));
+}
+
+fn time_to_tag_nested(key: &str) -> Duration {
+    let depth = 590;
+    let payload = format!(
+        r#"{{"tool_name":"T","tool_input":{}[{}1]{}}}"#,
+        format!(r#"{{"{key}":"#).repeat(depth),
+        "1,".repeat(500_000),
+        "}".repeat(depth)
+    );
+    let start = Instant::now();
+    assert!(tag_payload(&payload, &"r1-2".into()).is_some());
+    start.elapsed()
+}
+
+#[test]
+fn nested_paths_are_not_read_again_at_each_level() {
+    let plain = time_to_tag_nested("pxth");
+    let named = time_to_tag_nested("path");
+    println!("plain {plain:?}, named {named:?}");
+    assert!(named < plain * 6, "plain {plain:?}, named {named:?}");
 }
