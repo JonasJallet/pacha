@@ -132,7 +132,8 @@ tools/cargo-capped.sh test        # the whole workspace (1,046 tests): the progr
 tools/cargo-capped.sh test -p pacha-core
                                   # the Rust core being ported (686): text, settings and reader (99, 82 of them ported
                                   #   from tests/core), JavaScript's rules it follows, the clock and the random
-                                  #   source (28, 3 of them own, for `js::exact_f64`), the engine (239: 195 ported from
+                                  #   source (28, 3 of them own: the cut characters, the whole-number bound and the float
+                                  #   conversion of `js::exact_f64`), the engine (239: 195 ported from
                                   #   tests/core, 44 of its own, 31 of them pinning paths no test covered), the ball of yarn (8, all ported), the director
                                   #   (137: 120 ported from tests/core, 17 of its own), the Host port and the
                                   #   in-memory host (14), the conductor (131: 82 ported from conductor.test.js, 10
@@ -193,7 +194,7 @@ The Rust director (`pacha_core::director`) follows `core/director.js` except in 
 - A timer for a move that the current rhythm lacks is not rescheduled, where the JavaScript would throw. The director never asks for one.
 - A laser game stopped during the 250 ms landing forgets its pending moves at once. In the JavaScript they still run inside the landing window, and throw or act on a later game. The oracle never draws `play(true)` while the cat is landing.
 
-The Rust brain (`pacha_core::brain`) is `core/conductor.js` and `native/lib/js/host.js` in Rust: `Brain::start` boots it on a `Host` and a clock, `stop` ends it, `probe` reports its state (alive, errors, last error, alarms, watches), `handle` takes one `Input` at a time (a change of a watched folder, a timer, a window action, a gesture, the pointer, the games, carrying), `poll_output` gives back what the window and the system must do (`Output`), and `next_deadline` says when to call it again. It has no clock and no thread: the caller passes the time with every input. It follows the JavaScript except in these places, and the oracle draws none of them unless said otherwise:
+The Rust brain (`pacha_core::brain`) is `core/conductor.js` and `native/lib/js/host.js` in Rust: `Brain::start` boots it on a `Host` and the time, `stop` ends it, `probe` reports its state (alive, errors, last error, safe mode, health, alarms, watches), `handle` takes one `Input` at a time (a change of a watched folder, a timer, a window action, a gesture, the pointer, the games, carrying), `poll_output` gives back what the window and the system must do (`Output`), and `next_deadline` says when to call it again. It has no clock and no thread: the caller passes the time with every input. It follows the JavaScript except in these places, and the oracle draws none of them unless said otherwise:
 
 1. A key shaped like an index (`"0"`, `"12"`) in a file read back and rewritten (`prefs.json`, `names.json`): JavaScript sorts it first, Rust keeps the insertion order. Real session ids are UUIDs with dashes. The oracle draws ids with a dash and no such key.
 2. A lone half of a surrogate pair (`\ud800`) in a file read back and rewritten, or made by cutting `lastError` at 300 units (`health.json`): JavaScript writes it escaped, Rust writes U+FFFD. The log is the same on both sides. The oracle draws no message long enough to be cut.
@@ -205,6 +206,7 @@ The Rust brain (`pacha_core::brain`) is `core/conductor.js` and `native/lib/js/h
 8. A registry file name above 2^53 (`9007199254740993.json`): the name gives a pid only when the watch reports the file gone. The JavaScript rounds the number, Rust reads a `u64`, or ignores the `registry_gone` if it does not fit. Both count it in `health.registry` and `lastRegistryAt`. When the file exists, the pid comes from its content: no difference. The oracle draws no such name.
 9. A non-finite number in a terrain (`Field`): JSON would turn it into `null`. The brain passes it as it is to the director. The window only measures finite numbers.
 10. A startup in one piece: `Brain::start` gives back a started cat, so a stop cannot fall in the middle of it. The oracle stops a brain and starts a new one on the same world.
+11. JSON nested 128 levels deep or more in an event file (the outer object counts): `js::parse` keeps serde_json's recursion limit, so the file does not parse. The event is salvaged as a cut one and played partial 150 ms later (at once if it was waiting at startup), or counted unreadable if no `session_id` can be salvaged. The JavaScript reads it whole. The same limit holds for the other files the brain parses, whose expected shapes are flat. The oracle never draws it. Chantier 5 sets a depth limit close to QuickJS's.
 
 The oracle draws whole-number times in `state.json` (the admitted divergence of chantier 2 on fractional milliseconds in a snapshot), and fractional ones only for `seenAt` and the marker.
 
@@ -233,7 +235,14 @@ The window and the system are the caller's (chantier 5 writes the real desk, whi
 | `watch.cancel`, `view.destroy` or `platform.stopped` throwing | `Host::unwatch` without an error; `Destroy` and `Stopped` are outputs | the host |
 | a view without `applyPrefs`, a platform without `createCancel`, `isCancelled` or `stopped` | not applicable | none |
 
-Also the caller's: `read_bounded` and `read_tail` cut in the host's unit (`Memory` in UTF-16 units, the real desk in bytes, then `from_utf8_lossy`), and `has_setup` is `true` for the real desk.
+Also the caller's:
+
+- The timers: once `next_deadline()` has come, call `handle(Input::Timer, now)` while `next_deadline() <= now`, at most 50 rounds, as `cat.rs` does. Each call rings only the alarms that were due when it started (chantier 4 plan, "Minuteries").
+- The changes: one change per `Input::Changed`, in the order they arrived, as `cat.rs` sends each `watchEvent` on its own. The order of the continuations relies on it.
+- The time: `now` is the wall clock, in whole milliseconds since the epoch. It is written into `state.json`, `names.json` and `health.json`, and `next_deadline` is on the same timeline.
+- A `Host::watch` that fails returns `cannot watch <folder>`, `host.js`'s message (`desk.rs` adds its reason after a colon; `Memory` says `simulated failure: watch <folder>`).
+- `Paths::new` joins with `/`, for `Memory` and the tests. The real desk builds its paths the way `desk.rs` does (`PathBuf::join`, the embedded data folder).
+- `read_bounded` and `read_tail` cut in the host's unit (`Memory` in UTF-16 units, the real desk in bytes, then `from_utf8_lossy`), and `has_setup` is `true` for the real desk.
 
 ## Checks
 
