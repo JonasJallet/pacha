@@ -17,6 +17,32 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
         note("the cat is stopped: \"pacha start\" to restart it");
         return Ok(());
     }
+    let instance = take_the_lock(&paths)?;
+    let model = Arc::new(Model::parse(builtin::RIG, builtin::MOVES)?);
+    let look = Look::from(&Value::Null);
+    let reader = sound::pick(
+        std::env::var_os("PACHA_SOUND_PLAYER").map(std::path::PathBuf::from),
+        sound::on_path,
+    );
+    let voice = Voice::new(paths.state.join("sounds"), reader);
+    let options = window_options(look.window(&model));
+    eframe::run_native(
+        "pacha",
+        options,
+        Box::new(move |creation| {
+            let ctx = &creation.egui_ctx;
+            dress(ctx);
+            let mut stage = Stage::new(ctx, &paths, version, instance, model, voice)?;
+            stage.trace = std::env::var_os("PACHA_TRACE").is_some();
+            #[cfg(all(unix, not(target_os = "macos")))]
+            stage.connect_to_x11(ctx);
+            Ok(Box::new(stage))
+        }),
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn take_the_lock(paths: &Paths) -> Result<std::fs::File, String> {
     std::fs::create_dir_all(&paths.state)
         .map_err(|error| format!("{}: {error}", paths.state.display()))?;
     let instance =
@@ -32,16 +58,12 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
     if !held {
         return Err("the cat is already running (only one at a time)".into());
     }
+    Ok(instance)
+}
 
-    let model = Arc::new(Model::parse(builtin::RIG, builtin::MOVES)?);
-    let look = Look::from(&Value::Null);
-    let reader = sound::pick(
-        std::env::var_os("PACHA_SOUND_PLAYER").map(std::path::PathBuf::from),
-        sound::on_path,
-    );
-    let voice = Voice::new(paths.state.join("sounds"), reader);
-    let options = eframe::NativeOptions {
-        viewport: overlay("Pacha").with_inner_size(look.window(&model)),
+fn window_options(size: egui::Vec2) -> eframe::NativeOptions {
+    eframe::NativeOptions {
+        viewport: overlay("Pacha").with_inner_size(size),
         renderer: eframe::Renderer::Glow,
         event_loop_builder: Some(Box::new(|builder| {
             #[cfg(all(unix, not(target_os = "macos")))]
@@ -60,33 +82,28 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
             let _ = builder;
         })),
         ..Default::default()
-    };
-    eframe::run_native(
-        "pacha",
-        options,
-        Box::new(move |creation| {
-            creation.egui_ctx.set_visuals(egui::Visuals::light());
-            let japanese = crate::fonts::install(&creation.egui_ctx);
-            if std::env::var_os("PACHA_TRACE").is_some() {
-                note(&format!(
-                    "Japanese font: {}",
-                    japanese.map_or("none".into(), |path| path.display().to_string())
-                ));
-            }
-            let mut stage =
-                Stage::new(&creation.egui_ctx, &paths, version, instance, model, voice)?;
-            stage.trace = std::env::var_os("PACHA_TRACE").is_some();
-            #[cfg(all(unix, not(target_os = "macos")))]
-            {
-                stage.shaper = crate::shape::Shaper::new();
-                let waker = creation.egui_ctx.clone();
-                stage.monitors = (std::env::var_os("DISPLAY").is_some()
-                    && std::env::var_os("PACHA_WAYLAND").is_none())
-                .then(|| crate::monitors::Monitors::new(move || waker.request_repaint()))
-                .flatten();
-            }
-            Ok(Box::new(stage))
-        }),
-    )
-    .map_err(|error| error.to_string())
+    }
+}
+
+fn dress(ctx: &egui::Context) {
+    ctx.set_visuals(egui::Visuals::light());
+    let japanese = crate::fonts::install(ctx);
+    if std::env::var_os("PACHA_TRACE").is_some() {
+        note(&format!(
+            "Japanese font: {}",
+            japanese.map_or("none".into(), |path| path.display().to_string())
+        ));
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+impl Stage {
+    fn connect_to_x11(&mut self, ctx: &egui::Context) {
+        self.shaper = crate::shape::Shaper::new();
+        let waker = ctx.clone();
+        self.monitors = (std::env::var_os("DISPLAY").is_some()
+            && std::env::var_os("PACHA_WAYLAND").is_none())
+        .then(|| crate::monitors::Monitors::new(move || waker.request_repaint()))
+        .flatten();
+    }
 }
