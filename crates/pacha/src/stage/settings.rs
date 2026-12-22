@@ -8,7 +8,7 @@ use super::panel::Outcome;
 use super::prefs::Prefs;
 use super::widgets::{
     CALM, EDGE, GROUP, INK, MUTED, PAPER, PILL, PanelIcons, QUIT, RULE, SWITCH_OFF, WIRED,
-    WIRED_FILL, balloon,
+    WIRED_FILL, balloon, flag_button, swatch,
 };
 
 pub(super) const CLOSE_CHOICES: [Option<u32>; 8] = [
@@ -93,57 +93,6 @@ pub(super) fn mascot_pixmap(height: u32) -> Option<Pixmap> {
         );
     }
     Some(pixmap)
-}
-
-pub(super) fn flag_button(
-    ui: &mut egui::Ui,
-    texture: egui::TextureId,
-    chosen: bool,
-) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
-    let (center, radius) = (rect.center(), 10.0);
-    let painter = ui.painter();
-    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-    painter.image(
-        texture,
-        egui::Rect::from_center_size(center, egui::vec2(2.0 * radius, 2.0 * radius)),
-        uv,
-        egui::Color32::WHITE,
-    );
-    painter.circle_stroke(center, radius, egui::Stroke::new(1.0, INK));
-    if chosen {
-        painter.circle_stroke(center, radius + 3.0, egui::Stroke::new(2.0, INK));
-    }
-    response
-}
-
-pub(super) fn swatch(
-    ui: &mut egui::Ui,
-    main: [u8; 3],
-    light: [u8; 3],
-    chosen: bool,
-) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
-    let color = |rgb: [u8; 3]| egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
-    let (center, radius) = (rect.center(), 10.0);
-    let painter = ui.painter();
-    painter.circle_filled(center, radius, color(light));
-    let half: Vec<egui::Pos2> = (0..=20)
-        .map(|step| {
-            let angle = std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * step as f32 / 20.0;
-            center + egui::vec2(angle.cos(), angle.sin()) * radius
-        })
-        .collect();
-    painter.add(egui::Shape::convex_polygon(
-        half,
-        color(main),
-        egui::Stroke::NONE,
-    ));
-    painter.circle_stroke(center, radius, egui::Stroke::new(1.0, INK));
-    if chosen {
-        painter.circle_stroke(center, radius + 3.0, egui::Stroke::new(2.0, INK));
-    }
-    response
 }
 
 #[derive(Clone, Copy)]
