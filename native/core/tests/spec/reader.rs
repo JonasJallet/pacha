@@ -1,7 +1,7 @@
 use pacha_core::js;
 use pacha_core::reader::{
-    Hook, HookEvent, Limit, Line, ProcStat, ProcState, Question, RegistryEntry, Request,
-    RequestKind, Tone, last_ai_title, parse_hook, parse_proc_stat, parse_registry, parse_status,
+    Hook, HookEvent, Limit, Line, Question, RegistryEntry, Request, RequestKind, Tone,
+    last_ai_title, parse_hook, parse_registry, parse_status,
 };
 use serde_json::{Map, Value, json};
 
@@ -321,49 +321,6 @@ fn parse_status_tolerates_missing_quota_and_context() {
     assert_eq!(info.context_pct, None);
     assert_eq!(info.five_hour, None);
     assert_eq!(info.seven_day, None);
-}
-
-fn stat_fields() -> Vec<String> {
-    (0..49).map(|i| (i + 4).to_string()).collect()
-}
-
-#[test]
-fn parse_proc_stat_tells_a_suspended_process_from_a_running_one() {
-    let mut fields = stat_fields();
-    fields[18] = "9655".to_owned();
-    let line = |state: &str| format!("11533 (claude) {state} {}", fields.join(" "));
-    assert_eq!(
-        parse_proc_stat(&line("T")),
-        Some(ProcStat {
-            state: ProcState::Stopped,
-            start_time: "9655".to_owned(),
-            ppid: Some(4.0)
-        })
-    );
-    assert_eq!(
-        parse_proc_stat(&line("S")).map(|stat| stat.state),
-        Some(ProcState::Running)
-    );
-    assert_eq!(
-        parse_proc_stat(&line("Z")).map(|stat| stat.state),
-        Some(ProcState::Missing)
-    );
-}
-
-#[test]
-fn parse_proc_stat_copes_with_a_program_name_containing_parentheses() {
-    let mut fields = vec!["1".to_owned(); 49];
-    fields[18] = "777".to_owned();
-    let line = format!("42 (my (odd) name) R {}", fields.join(" "));
-    assert_eq!(
-        parse_proc_stat(&line).map(|stat| stat.start_time),
-        owned("777")
-    );
-}
-
-#[test]
-fn parse_proc_stat_returns_null_for_unreadable_content() {
-    assert_eq!(parse_proc_stat(""), None);
 }
 
 fn real(name: &str) -> HookEvent {

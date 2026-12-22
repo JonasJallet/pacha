@@ -503,6 +503,37 @@ fn a_process_state_is_read() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stat_line_tells_a_suspended_or_ended_process_whatever_its_name() {
+    use pacha_core::reader::{ProcStat, ProcState};
+    use pacha_desk::process::parse_stat;
+    let mut fields: Vec<String> = (4..53).map(|field| field.to_string()).collect();
+    fields[18] = "9655".to_owned();
+    let fields = fields.join(" ");
+    for name in ["claude", "my (odd) name", "a) T 7 (b", ") Z"] {
+        for (letter, state) in [
+            ("R", ProcState::Running),
+            ("S", ProcState::Running),
+            ("T", ProcState::Stopped),
+            ("t", ProcState::Stopped),
+            ("Z", ProcState::Missing),
+            ("X", ProcState::Missing),
+        ] {
+            let line = format!("11533 ({name}) {letter} {fields}\n");
+            let expected = ProcStat {
+                state,
+                start_time: "9655".to_owned(),
+                ppid: Some(4.0),
+            };
+            assert_eq!(parse_stat(&line), Some(expected), "{line}");
+        }
+    }
+    for unreadable in ["", "11533", "11533 (claude)", "11533 (claude) S 4 5"] {
+        assert_eq!(parse_stat(unreadable), None, "{unreadable}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_process_state_can_also_be_asked_from_ps() {

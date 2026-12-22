@@ -1,7 +1,6 @@
 use pacha_core::js;
 use pacha_core::text::{
-    Format, clip, clip_end, ends_with_question, final_question, folder_of, last_sentence, one_line,
-    truncate,
+    Format, clip, clip_end, final_question, folder_of, last_sentence, one_line, truncate,
 };
 use pacha_core::time::{Millis, format_clock, format_duration};
 
@@ -111,14 +110,6 @@ fn last_sentence_returns_an_empty_string_for_an_empty_message() {
 }
 
 #[test]
-fn ends_with_question_recognizes_a_question_despite_markup() {
-    assert!(ends_with_question("Shall we go on?"));
-    assert!(ends_with_question("**Shall we go on?**  \n"));
-    assert!(!ends_with_question("It is done."));
-    assert!(!ends_with_question("Why? Because the test fails."));
-}
-
-#[test]
 fn format_duration_speaks_in_minutes_hours_and_days() {
     let say = |ms: i64| format_duration(Millis(ms), &Format::default());
     assert_eq!(say(20 * 1000), "just now");
@@ -180,10 +171,14 @@ fn last_sentence_keeps_underscores_and_asterisks_inside_words() {
 }
 
 #[test]
+fn final_question_reads_a_question_written_in_bold() {
+    assert_eq!(final_question("**Shall we go on?**  \n"), "Shall we go on?");
+}
+
+#[test]
 fn final_question_finds_the_question_followed_by_a_list_of_choices() {
     let message = "It is ready.\n\nWhich option do you prefer?\n- A: migrate everything\n- B: migrate in batches";
     assert_eq!(final_question(message), "Which option do you prefer?");
-    assert!(ends_with_question(message));
 }
 
 #[test]

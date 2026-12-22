@@ -326,10 +326,6 @@ pub fn final_question(text: &str) -> String {
     }
 }
 
-pub fn ends_with_question(text: &str) -> bool {
-    !final_question(text).is_empty()
-}
-
 fn starts_windows_path(path: &str) -> bool {
     let bytes = path.as_bytes();
     let drive = bytes.first().is_some_and(u8::is_ascii_alphabetic)

@@ -100,6 +100,11 @@ fn process_info_by_proc(pid: u64) -> Option<ProcStat> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(gone()),
         Err(_) => return None,
     };
+    parse_stat(&stat)
+}
+
+#[cfg(target_os = "linux")]
+pub fn parse_stat(stat: &str) -> Option<ProcStat> {
     let end = stat.rfind(')')?;
     let fields: Vec<&str> = stat.get(end + 1..)?.split_whitespace().collect();
     let state = match *fields.first()? {

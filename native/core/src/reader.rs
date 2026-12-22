@@ -237,32 +237,6 @@ pub fn parse_status(source: &str) -> Option<Status> {
     })
 }
 
-pub fn parse_proc_stat(source: &str) -> Option<ProcStat> {
-    let end = source.rfind(')')?;
-    let rest = source.get(end..)?;
-    let mut chars = rest.chars();
-    chars.next();
-    chars.next();
-    let fields: Vec<&str> = js::trim(chars.as_str()).split(' ').collect();
-    if fields.len() < 20 {
-        return None;
-    }
-    let state = match fields.first().copied() {
-        Some("T" | "t") => ProcState::Stopped,
-        Some("Z" | "X" | "x") => ProcState::Missing,
-        _ => ProcState::Running,
-    };
-    let ppid = fields
-        .get(1)
-        .map(|field| js::to_number(field))
-        .filter(|ppid| !ppid.is_nan());
-    Some(ProcStat {
-        state,
-        start_time: (*fields.get(19)?).to_owned(),
-        ppid,
-    })
-}
-
 fn is_unit_space(unit: u16) -> bool {
     char::from_u32(u32::from(unit)).is_some_and(js::is_space)
 }
