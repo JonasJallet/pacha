@@ -16,10 +16,7 @@ impl Engine {
             self.release(id);
         }
         if self.env.quiet {
-            self.effects.push(Effect::Reply {
-                request_id: request_id.to_owned(),
-                body: ReplyBody::Gone,
-            });
+            self.hand_back(request_id);
             return;
         }
         let request = event.request.clone().unwrap_or(Request {

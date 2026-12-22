@@ -4,7 +4,7 @@ use pacha_core::host::ChangeKind;
 use pacha_core::memory::Memory;
 use serde_json::json;
 
-fn drop_event(brain: &mut Brain<Memory>, name: &str, text: &str) {
+pub(super) fn drop_event(brain: &mut Brain<Memory>, name: &str, text: &str) {
     brain
         .host_mut()
         .put(&format!("{}/{name}", PATHS.events), text);
@@ -14,7 +14,7 @@ fn drop_event(brain: &mut Brain<Memory>, name: &str, text: &str) {
     deliver(brain);
 }
 
-fn ask(brain: &mut Brain<Memory>, tool: &str, input: &serde_json::Value) {
+pub(super) fn ask(brain: &mut Brain<Memory>, tool: &str, input: &serde_json::Value) {
     let text = hook(
         A,
         "PermissionRequest",
@@ -24,7 +24,7 @@ fn ask(brain: &mut Brain<Memory>, tool: &str, input: &serde_json::Value) {
     advance(brain, 2000);
 }
 
-fn replies(brain: &Brain<Memory>) -> Vec<(String, String)> {
+pub(super) fn replies(brain: &Brain<Memory>) -> Vec<(String, String)> {
     let requests = format!("{}/requests/", PATHS.runtime);
     brain
         .host()

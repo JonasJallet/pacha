@@ -80,9 +80,7 @@ impl Engine {
             self.env.close = close;
         }
         if !was_quiet && self.env.quiet {
-            for id in self.ids() {
-                self.release(&id);
-            }
+            self.release_all();
         }
         if was_discreet != self.env.discreet
             && let Some(shown) = self.shown.as_ref().filter(|shown| shown.decision)

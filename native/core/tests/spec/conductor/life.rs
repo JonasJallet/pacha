@@ -1,6 +1,7 @@
+use super::window::{ask, drop_event, replies};
 use super::{
-    A, PATHS, advance, boot, boot_first, count, deliver, hook, kinds, last_board, logged, outputs,
-    probe_counts, running, views,
+    A, B, PATHS, advance, boot, boot_first, count, deliver, hook, kinds, last_board, logged,
+    outputs, probe_counts, running, views,
 };
 use pacha_core::brain::{Action, Brain, Input, Output};
 use pacha_core::engine::Mood;
@@ -9,6 +10,15 @@ use pacha_core::js;
 use pacha_core::memory::{Memory, Operation, T0};
 use pacha_core::time::Millis;
 use serde_json::json;
+
+type Stop = (&'static str, fn(&mut Brain<Memory>));
+
+fn gone(request_id: &str) -> (String, String) {
+    (
+        format!("{}/requests/{request_id}.json", PATHS.runtime),
+        r#"{"decision":"gone"}"#.to_owned(),
+    )
+}
 
 fn drop_prompts(brain: &mut Brain<Memory>, numbers: std::ops::RangeInclusive<u32>) {
     let prompt = hook(A, "UserPromptSubmit", json!({"prompt": "x"}));
@@ -277,6 +287,51 @@ fn a_stop_right_after_the_start_is_not_an_error() {
     assert!(!logged(&brain, Level::Warn, "[pacha] error"));
     assert_eq!(brain.host().failures().len(), 0);
     assert_eq!(count(&seen, &Output::Stopped), 1);
+}
+
+#[test]
+fn a_brain_that_stops_hands_back_the_requests_it_holds() {
+    let stops: [Stop; 2] = [
+        ("stop", |brain| brain.stop(brain.host().time())),
+        ("stop file", |brain| {
+            brain.host_mut().drop_file(&PATHS.config, "stop", "");
+            deliver(brain);
+            advance(brain, 500);
+        }),
+    ];
+    for (name, stop) in stops {
+        let mut brain = boot(|_| {});
+        ask(&mut brain, "Bash", &json!({"command": "git push"}));
+        let queued =
+            json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "pacha_request": "r1-2"});
+        drop_event(&mut brain, "2.json", &hook(B, "PermissionRequest", queued));
+        assert_eq!(replies(&brain), [], "{name}");
+        stop(&mut brain);
+        assert_eq!(replies(&brain), [gone("r1-1"), gone("r1-2")], "{name}");
+        assert!(!logged(&brain, Level::Warn, "[pacha] error"), "{name}");
+    }
+}
+
+#[test]
+fn a_start_that_fails_hands_back_the_requests_it_replayed() {
+    let mut brain = boot(|world| {
+        let request = json!({"tool_name": "Bash", "tool_input": {"command": "git push"}, "pacha_request": "r1-1"});
+        for (name, text) in [
+            (
+                "1.json",
+                hook(A, "UserPromptSubmit", json!({"prompt": "x"})),
+            ),
+            ("2.json", hook(A, "PermissionRequest", request)),
+        ] {
+            world.put(&format!("{}/{name}", PATHS.events), &text);
+        }
+        world.fail(Operation::List, &PATHS.registry);
+    });
+    let (alive, _, _) = running(&brain);
+    assert!(!alive);
+    assert_eq!(replies(&brain), [gone("r1-1")]);
+    assert_eq!(kinds(&outputs(&mut brain)), Vec::<&str>::new());
+    assert_eq!(brain.next_deadline(), None);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use super::decisions::{ask, decide, reply};
 use super::{
-    A, B, T0, advance, bubbles, close, command, discreet, hidden, new_engine, plan, quiet, replies,
-    settings, shown_at, stop,
+    A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, new_engine, plan, quiet,
+    replies, settings, shown_at, stop,
 };
 use pacha_core::engine::{Action, BubbleClose, Effect, Engine, ReplyBody, Verdict};
 use pacha_core::time::Millis;
@@ -214,4 +214,18 @@ fn a_request_asked_during_the_replay_gets_its_card() {
     assert_eq!(shown.len(), 1);
     let card = shown[0].decision.as_ref();
     assert_eq!(card.map(|card| card.request_id.as_str()), Some("r1"));
+}
+
+#[test]
+fn a_request_from_a_session_that_just_ended_is_handed_back_at_once() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&hook(A, "UserPromptSubmit"), T0 - Millis(5000));
+    engine.hook_event(&hook(A, "SessionEnd"), T0 - Millis(1000));
+    engine.drain_effects();
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
+    assert_eq!(engine.drain_effects(), [reply("r1", ReplyBody::Gone)]);
+    let later = advance(&mut engine, shown_at() + Millis(60_000));
+    assert_eq!(bubbles(&later).len(), 0);
+    assert_eq!(replies(&later), Vec::<Effect>::new());
+    assert_eq!(engine.view(T0).sessions.len(), 0);
 }

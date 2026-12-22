@@ -352,6 +352,10 @@ impl<H: Host> Conductor<H> {
             self.host.unwatch(watch);
         }
         self.deadlines.clear_all();
+        let replies = self.engine.as_mut().map(Engine::last_replies);
+        for reply in replies.unwrap_or_default() {
+            self.apply(stage, reply, now);
+        }
         if was_booted {
             self.marker.queue(MarkerOperation::Remove, &mut self.later);
             if let Some(engine) = self.engine.as_ref() {

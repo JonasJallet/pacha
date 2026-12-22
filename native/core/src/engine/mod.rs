@@ -182,6 +182,13 @@ impl Engine {
         std::mem::take(&mut self.effects)
     }
 
+    pub fn last_replies(&mut self) -> Vec<Effect> {
+        self.release_all();
+        let mut effects = self.drain_effects();
+        effects.retain(|effect| matches!(effect, Effect::Reply { .. }));
+        effects
+    }
+
     pub fn stats(&self) -> Stats {
         Stats {
             events: self.counters.events,

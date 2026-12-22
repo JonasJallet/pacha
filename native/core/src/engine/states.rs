@@ -56,6 +56,9 @@ impl Engine {
             .map(|&(_, ended_at)| ended_at);
         if let Some(ended_at) = ended_at {
             if event.event != "SessionStart" && at - ended_at < ENDED_KEPT {
+                if let Some(request_id) = present(event.request_id.as_deref()) {
+                    self.hand_back(request_id);
+                }
                 self.log(Entry::Skipped {
                     at,
                     kind: None,
@@ -274,11 +277,21 @@ impl Engine {
             return;
         };
         if let Some(request) = session.request.take() {
-            self.effects.push(Effect::Reply {
-                request_id: request.id,
-                body: ReplyBody::Gone,
-            });
+            self.hand_back(&request.id);
         }
+    }
+
+    pub(super) fn release_all(&mut self) {
+        for id in self.ids() {
+            self.release(&id);
+        }
+    }
+
+    pub(super) fn hand_back(&mut self, request_id: &str) {
+        self.effects.push(Effect::Reply {
+            request_id: request_id.to_owned(),
+            body: ReplyBody::Gone,
+        });
     }
 
     pub(super) fn release_unshown(&mut self) {
