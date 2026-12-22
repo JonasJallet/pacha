@@ -281,6 +281,16 @@ impl Engine {
         }
     }
 
+    pub(super) fn release_unshown(&mut self) {
+        for id in self.ids() {
+            let key = attention_key(&id);
+            let shown = self.shown.as_ref().is_some_and(|shown| shown.key == key);
+            if !shown && !self.notices.iter().any(|notice| notice.key == key) {
+                self.release(&id);
+            }
+        }
+    }
+
     fn remember_ended(&mut self, id: &str, at: Millis) {
         put(&mut self.ended, (id.to_owned(), at), |(ended, _)| {
             ended.as_str()

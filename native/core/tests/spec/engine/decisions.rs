@@ -10,7 +10,7 @@ use pacha_core::reader::{HookEvent, Line, Question, RegistryEntry, Request, Requ
 use pacha_core::time::Millis;
 use serde_json::json;
 
-fn ask(session_id: &str, request_id: &str, request: Request, tool: &str) -> HookEvent {
+pub(super) fn ask(session_id: &str, request_id: &str, request: Request, tool: &str) -> HookEvent {
     HookEvent {
         tool: Some(tool.to_owned()),
         tool_detail: "git push".to_owned(),
@@ -20,7 +20,7 @@ fn ask(session_id: &str, request_id: &str, request: Request, tool: &str) -> Hook
     }
 }
 
-fn reply(request_id: &str, body: ReplyBody) -> Effect {
+pub(super) fn reply(request_id: &str, body: ReplyBody) -> Effect {
     Effect::Reply {
         request_id: request_id.to_owned(),
         body,
@@ -39,7 +39,7 @@ fn shown_request(
     (engine, shown)
 }
 
-fn decide(request_id: &str, value: Verdict) -> Action {
+pub(super) fn decide(request_id: &str, value: Verdict) -> Action {
     Action::Decide {
         request_id: request_id.to_owned(),
         value,
@@ -442,7 +442,7 @@ fn vu_closes_the_decision_bubble_and_shows_the_next_one() {
         shown_at() + Millis(2000) + defaults.gap_ms + Millis(1000),
     );
     assert!(hidden(&after).contains(&first[0].id));
-    assert_eq!(replies(&after), Vec::<Effect>::new());
+    assert_eq!(replies(&after), [reply("r1", ReplyBody::Gone)]);
     let shown = bubbles(&after);
     assert_eq!(request_ids(&shown), [Some("r2")]);
 }

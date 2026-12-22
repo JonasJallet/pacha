@@ -273,6 +273,7 @@ impl Engine {
             self.hide(at);
         }
         self.pick(at);
+        self.release_unshown();
     }
 
     fn add_notice(

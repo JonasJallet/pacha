@@ -159,7 +159,7 @@ impl Engine {
     }
 
     pub(super) fn pet(&mut self, at: Millis) {
-        let Some(shown) = &self.shown else {
+        let Some(shown) = self.shown.as_ref().filter(|shown| !shown.decision) else {
             return;
         };
         if is_attention_key(&shown.key)
