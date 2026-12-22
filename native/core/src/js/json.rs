@@ -2,7 +2,7 @@ use super::number_to_string;
 use serde::Deserialize;
 use serde_json::Value;
 
-pub const JSON_DEPTH: usize = 1_100;
+pub const JSON_DEPTH: usize = 600;
 
 fn hex4(bytes: &[u8], at: usize) -> Option<u32> {
     let digits = bytes.get(at..at.checked_add(4)?)?;
