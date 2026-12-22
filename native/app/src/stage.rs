@@ -6853,12 +6853,21 @@ mod tests {
         let scale = 0.38;
         let mut yarn = Yarn::offered(strip, areas, 700.0, 0.0);
         assert_eq!(yarn.ball_center(None, 1.0, scale), None, "not thrown yet");
+        yarn.roll(1.0, vec![]);
+        yarn.roll(1.0, vec![(f64::NAN, 750.0, 0.0)]);
+        assert_eq!(
+            yarn.ball_center(None, 1.0, scale),
+            None,
+            "nothing to follow"
+        );
         yarn.roll(1.0, vec![(0.0, 750.0, 0.0), (40.0, 760.0, 0.0)]);
         for (at, x) in [(1.0, 750.0), (1.04, 760.0)] {
             let center = yarn.ball_center(None, at, scale).expect("a thrown ball");
             let expected = egui::pos2(left + x, floor - (BELOW + BALL_RADIUS) * scale);
             assert!(center.distance(expected) < 1e-3, "{center:?} {expected:?}");
         }
+        yarn.roll(2.0, vec![(0.0, 760.0, 0.0), (40.0, 750.0, 0.0)]);
+        assert_eq!(yarn.ball.as_ref().map(|ball| ball.travel(3.0)), Some(0.0));
     }
 
     #[test]
