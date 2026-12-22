@@ -245,12 +245,12 @@ impl Engine {
             {
                 forgotten = true;
             }
-            if let Some(request) =
-                find(&self.sessions, &id).and_then(|session| session.request.as_ref())
-                && at >= request.since + self.settings.request_wait_ms
+            if find(&self.sessions, &id)
+                .and_then(|session| session.request.as_ref())
+                .is_some_and(|request| at >= request.since + self.settings.request_wait_ms)
             {
-                let request_id = request.id.clone();
-                self.end(&id, Some(&request_id), at);
+                self.drop_notice(&attention_key(&id));
+                self.hide_session(&id, at);
             }
         }
         if forgotten

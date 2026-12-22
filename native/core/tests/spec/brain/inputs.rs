@@ -159,7 +159,12 @@ fn a_decision_with_an_unknown_value_only_moves_the_engine_on() {
     );
     assert_eq!(decided.brain.next_deadline(), Some(at + Millis(2000)));
     assert_eq!(ticked.brain.next_deadline(), Some(at + Millis(2000)));
-    assert!(!decided.world().has("/run/cat/requests/r1-1.json"));
+    for scene in [&decided, &ticked] {
+        assert_eq!(
+            scene.world().text("/run/cat/requests/r1-1.json"),
+            Some(r#"{"decision":"gone"}"#)
+        );
+    }
     assert_eq!(decided.probe()["errors"], 0);
 }
 

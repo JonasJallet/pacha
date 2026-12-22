@@ -465,7 +465,7 @@ fn a_request_expires_after_requestwaitms() {
     let (mut engine, shown) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
     let effects = advance(&mut engine, T0 + defaults.request_wait_ms + Millis(1));
     assert!(hidden(&effects).contains(&shown[0].id));
-    assert_eq!(replies(&effects), Vec::<Effect>::new());
+    assert_eq!(replies(&effects), [reply("r1", ReplyBody::Gone)]);
     engine.action(
         &decide("r1", Verdict::Allow),
         T0 + defaults.request_wait_ms + Millis(1000),

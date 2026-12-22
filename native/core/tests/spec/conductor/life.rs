@@ -315,13 +315,15 @@ fn a_brain_that_stops_hands_back_the_requests_it_holds() {
 #[test]
 fn a_start_that_fails_hands_back_the_requests_it_replayed() {
     let mut brain = boot(|world| {
-        let request = json!({"tool_name": "Bash", "tool_input": {"command": "git push"}, "pacha_request": "r1-1"});
+        let request = |id: &str| json!({"tool_name": "Bash", "tool_input": {"command": "git push"}, "pacha_request": id});
         for (name, text) in [
             (
                 "1.json",
                 hook(A, "UserPromptSubmit", json!({"prompt": "x"})),
             ),
-            ("2.json", hook(A, "PermissionRequest", request)),
+            ("2.json", hook(A, "PermissionRequest", request("r1-1"))),
+            ("3.json", hook(B, "SessionEnd", json!({}))),
+            ("4.json", hook(B, "PermissionRequest", request("r1-2"))),
         ] {
             world.put(&format!("{}/{name}", PATHS.events), &text);
         }
@@ -329,7 +331,7 @@ fn a_start_that_fails_hands_back_the_requests_it_replayed() {
     });
     let (alive, _, _) = running(&brain);
     assert!(!alive);
-    assert_eq!(replies(&brain), [gone("r1-1")]);
+    assert_eq!(replies(&brain), [gone("r1-1"), gone("r1-2")]);
     assert_eq!(kinds(&outputs(&mut brain)), Vec::<&str>::new());
     assert_eq!(brain.next_deadline(), None);
 }
