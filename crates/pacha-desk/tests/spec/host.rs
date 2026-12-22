@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::common::{Scratch, alone, layout, quiet_desk};
@@ -67,12 +68,19 @@ fn the_desk_reads_the_wiring_of_the_settings_it_is_given() {
     assert_eq!(desk.setup_status(&path).unwrap(), Wiring::Absent);
     std::fs::create_dir_all(&claude).unwrap();
     assert_eq!(desk.setup_status(&path).unwrap(), Wiring::Unhooked);
-    let setup = Setup {
+    let mut setup = Setup {
         exe: scratch.0.join("bin").join("pacha"),
         settings,
         config: scratch.0.join("config"),
         windows: false,
     };
+    std::fs::create_dir_all(scratch.0.join("bin")).unwrap();
+    std::fs::write(&setup.exe, "program").unwrap();
+    setup::install(&setup, false).unwrap();
+    assert_eq!(desk.setup_status(&path).unwrap(), Wiring::Hooked);
+    std::fs::remove_file(&setup.exe).unwrap();
+    assert_eq!(desk.setup_status(&path).unwrap(), Wiring::Outdated);
+    setup.exe = PathBuf::from("pacha");
     setup::install(&setup, false).unwrap();
     assert_eq!(desk.setup_status(&path).unwrap(), Wiring::Hooked);
 }

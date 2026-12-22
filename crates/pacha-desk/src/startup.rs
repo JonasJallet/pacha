@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::paths::XDG;
+use crate::setup;
 
 const WINDOWS_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -80,7 +81,7 @@ impl Startup {
         if installed.is_file() {
             return installed;
         }
-        std::env::current_exe().unwrap_or(installed)
+        setup::current().unwrap_or(installed)
     }
 
     pub fn file(&self) -> Option<PathBuf> {
@@ -192,6 +193,9 @@ impl Startup {
             for character in exe.display().to_string().chars() {
                 if matches!(character, '"' | '`' | '$' | '\\') {
                     path.push('\\');
+                }
+                if character == '%' {
+                    path.push('%');
                 }
                 path.push(character);
             }

@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Map, Value};
 
 use super::program::{packaged, place_program};
-use super::wiring::{EVENTS, Setup, Wiring, is_our_bar, is_ours, wiring};
+use super::wiring::{EVENTS, Setup, Wiring, calls_our_bar, is_our_bar, is_ours, wiring};
 use crate::files::write_text;
 use crate::json;
 
@@ -131,7 +131,7 @@ fn original_from_backups(path: &Path) -> Option<String> {
         .find_map(|backup| {
             let settings = parse(&read(backup).ok()?).ok()?;
             let command = settings.get("statusLine")?.get("command")?.as_str()?;
-            (!is_our_bar(command)).then(|| command.to_string())
+            (!calls_our_bar(command)).then(|| command.to_string())
         })
 }
 
@@ -228,6 +228,9 @@ fn wrap_bar(
             }
             set_bar(settings, ours);
         }
+        (Some(command), Some(_)) if calls_our_bar(&command) => report.push(
+            "status line: left as is, it already runs the cat's inside another command".into(),
+        ),
         (Some(command), Some(ours)) => {
             original = Some(command);
             set_bar(settings, ours);
@@ -300,7 +303,7 @@ pub fn hookup(
     settings: &Path,
     config: &Path,
 ) -> Result<String, String> {
-    if wiring(settings) == Wiring::Absent {
+    if wiring(settings, |_| true) == Wiring::Absent {
         let folder = settings.parent().unwrap_or(settings);
         return Err(format!("no Claude Code folder ({})", folder.display()));
     }
@@ -321,7 +324,7 @@ pub fn hookup(
         place_program(current, installed, windows)?;
     }
     install(&setup, false)?;
-    match wiring(settings) {
+    match wiring(settings, |program| program == exe) {
         Wiring::Hooked => Ok("hooked up to Claude Code".into()),
         _ => Err("the Claude Code settings did not keep the cat's scripts".into()),
     }

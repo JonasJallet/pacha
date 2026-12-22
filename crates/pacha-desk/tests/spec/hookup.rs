@@ -8,25 +8,39 @@ fn the_hookup_state_is_read() {
     let home = Home::new();
     let settings = home.0.join(".claude/settings.json");
     assert_eq!(
-        wiring(&settings),
+        wiring(&settings, |_| true),
         Wiring::Unhooked,
         "no settings: not hooked up"
     );
     home.write("{broken");
     assert_eq!(
-        wiring(&settings),
+        wiring(&settings, |_| true),
         Wiring::Unhooked,
         "unreadable: not hooked up (hooking up will say why)"
     );
     home.write("{}");
     install(&home.setup(), false).unwrap();
-    assert_eq!(wiring(&settings), Wiring::Hooked);
+    assert_eq!(wiring(&settings, |_| true), Wiring::Hooked);
     let empty = std::env::temp_dir().join(format!("pacha-no-claude-{}", std::process::id()));
     std::fs::create_dir_all(&empty).unwrap();
     assert_eq!(
-        wiring(&empty.join(".claude/settings.json")),
+        wiring(&empty.join(".claude/settings.json"), |_| true),
         Wiring::Absent,
         "no Claude Code"
+    );
+}
+
+#[test]
+fn a_hookup_to_a_program_that_is_gone_is_outdated() {
+    let home = Home::new();
+    home.write("{}");
+    let setup = home.setup();
+    install(&setup, false).unwrap();
+    assert_eq!(wiring(&setup.settings, |_| false), Wiring::Outdated);
+    assert_eq!(wiring(&setup.settings, |_| true), Wiring::Hooked);
+    assert_eq!(
+        wiring(&setup.settings, |path| path == setup.exe),
+        Wiring::Hooked
     );
 }
 
@@ -56,7 +70,7 @@ fn hooking_up_from_the_package_copies_nothing() {
     assert!(!installed.exists(), "the packaged program is used as is");
     let text = std::fs::read_to_string(&settings).unwrap();
     assert!(text.contains("'/usr/bin/pacha' hook"), "{text}");
-    assert_eq!(wiring(&settings), Wiring::Hooked);
+    assert_eq!(wiring(&settings, |_| true), Wiring::Hooked);
 }
 
 #[test]
@@ -82,7 +96,7 @@ fn hooking_up_outside_the_package_copies_the_program() {
         .as_str()
         .unwrap();
     assert!(command.contains(&*installed.to_string_lossy()), "{command}");
-    assert_eq!(wiring(&settings), Wiring::Hooked);
+    assert_eq!(wiring(&settings, |_| true), Wiring::Hooked);
 }
 
 #[test]

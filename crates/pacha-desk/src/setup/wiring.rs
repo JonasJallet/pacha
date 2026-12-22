@@ -77,25 +77,47 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
-pub fn is_ours(hook: &Value) -> bool {
-    let Some(command) = hook.get("command").and_then(Value::as_str) else {
-        return false;
-    };
-    let named = |path: &str| {
-        path.rsplit(['/', '\\'])
-            .next()
-            .is_some_and(|name| name.starts_with("pacha"))
-    };
-    if hook.get("args") == Some(&Value::from(vec!["hook"]))
-        || hook.get("args") == Some(&Value::from(vec!["hook", WAIT_FLAG]))
-    {
-        return named(command);
+const SEPARATORS: [char; 10] = ['\'', '"', '`', ';', '&', '|', '<', '>', '(', ')'];
+
+fn is_pacha(program: &str) -> bool {
+    let program = program.trim_end_matches(" (deleted)");
+    let name = program.rsplit(['/', '\\']).next();
+    matches!(name, Some("pacha" | "pacha.exe"))
+}
+
+fn word(text: &str) -> Option<String> {
+    let inside = |mark: char| text.strip_prefix(mark)?.strip_suffix(mark);
+    if let Some(quoted) = inside('\'') {
+        let pieces: Vec<&str> = quoted.split("'\\''").collect();
+        let whole = pieces.iter().all(|piece| !piece.contains('\''));
+        return whole.then(|| pieces.join("'"));
     }
-    let trimmed = command.trim_end();
-    let program = trimmed
-        .strip_suffix(" hook")
-        .or_else(|| trimmed.strip_suffix(" hook --wait"));
-    program.is_some_and(|program| named(program.trim_matches(['\'', '"'])))
+    if let Some(quoted) = inside('"') {
+        return (!quoted.contains('"')).then(|| quoted.to_string());
+    }
+    let breaks = |c: char| c.is_whitespace() || c == '=' || SEPARATORS.contains(&c);
+    (!text.contains(breaks)).then(|| text.to_string())
+}
+
+fn program_of(hook: &Value) -> Option<PathBuf> {
+    let command = hook.get("command").and_then(Value::as_str)?;
+    let program = if let Some(args) = hook.get("args") {
+        let ours =
+            *args == Value::from(vec!["hook"]) || *args == Value::from(vec!["hook", WAIT_FLAG]);
+        ours.then(|| command.to_string())?
+    } else {
+        let command = command.trim_end();
+        word(
+            command
+                .strip_suffix(" hook --wait")
+                .or_else(|| command.strip_suffix(" hook"))?,
+        )?
+    };
+    is_pacha(&program).then(|| PathBuf::from(program))
+}
+
+pub fn is_ours(hook: &Value) -> bool {
+    program_of(hook).is_some()
 }
 
 fn waits(hook: &Value) -> bool {
@@ -112,11 +134,29 @@ fn waits(hook: &Value) -> bool {
             .is_some_and(|timeout| *timeout == WAIT_SECONDS)
 }
 
-pub(super) fn is_our_bar(command: &str) -> bool {
-    command.contains("pacha") && command.trim_end().ends_with(" statusline")
+pub fn is_our_bar(command: &str) -> bool {
+    command
+        .trim_end()
+        .strip_suffix(" statusline")
+        .and_then(word)
+        .is_some_and(|program| is_pacha(&program))
 }
 
-pub fn wiring(settings: &Path) -> Wiring {
+pub(super) fn calls_our_bar(command: &str) -> bool {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    words.windows(2).any(|pair| {
+        let [program, argument] = pair else {
+            return false;
+        };
+        let program = program
+            .trim_end_matches(SEPARATORS)
+            .rsplit(SEPARATORS)
+            .next();
+        argument.split(SEPARATORS).next() == Some("statusline") && program.is_some_and(is_pacha)
+    })
+}
+
+pub fn wiring(settings: &Path, present: impl Fn(&Path) -> bool) -> Wiring {
     if !settings.parent().is_some_and(Path::is_dir) {
         return Wiring::Absent;
     }
@@ -129,14 +169,17 @@ pub fn wiring(settings: &Path) -> Wiring {
     if !EVENTS.iter().all(|event| has_hook(&value, event, is_ours)) {
         return Wiring::Unhooked;
     }
-    if has_hook(&value, WAITING, waits) {
+    let alive = |hook: &Value| program_of(hook).is_some_and(|program| present(&program));
+    if EVENTS.iter().all(|event| has_hook(&value, event, alive))
+        && has_hook(&value, WAITING, |hook| waits(hook) && alive(hook))
+    {
         Wiring::Hooked
     } else {
         Wiring::Outdated
     }
 }
 
-fn has_hook(settings: &Value, event: &str, wanted: fn(&Value) -> bool) -> bool {
+fn has_hook(settings: &Value, event: &str, wanted: impl Fn(&Value) -> bool) -> bool {
     settings
         .get("hooks")
         .and_then(|hooks| hooks.get(event))
@@ -146,7 +189,7 @@ fn has_hook(settings: &Value, event: &str, wanted: fn(&Value) -> bool) -> bool {
                 group
                     .get("hooks")
                     .and_then(Value::as_array)
-                    .is_some_and(|hooks| hooks.iter().any(wanted))
+                    .is_some_and(|hooks| hooks.iter().any(&wanted))
             })
         })
 }

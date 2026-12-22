@@ -1,4 +1,4 @@
-use pacha_desk::setup::{place_program, remove_program};
+use pacha_desk::setup::{place_program, remove_program, settled};
 
 use crate::home::Home;
 
@@ -93,4 +93,16 @@ fn a_program_that_cannot_be_removed_is_reported() {
     let error = remove_program(&target).unwrap_err();
     assert!(error.contains("pacha.exe"), "{error}");
     assert!(target.exists());
+}
+
+#[test]
+fn a_program_replaced_under_the_cat_is_named_as_before() {
+    assert_eq!(
+        settled(std::path::Path::new("/nowhere/pacha (deleted)")),
+        std::path::Path::new("/nowhere/pacha")
+    );
+    let home = Home::new();
+    let real = home.0.join("x (deleted)");
+    std::fs::write(&real, "x").unwrap();
+    assert_eq!(settled(&real), real);
 }

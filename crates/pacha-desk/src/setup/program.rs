@@ -4,6 +4,19 @@ pub fn packaged(exe: &Path) -> bool {
     cfg!(unix) && exe.starts_with("/usr")
 }
 
+pub fn settled(exe: &Path) -> PathBuf {
+    if exe.exists() {
+        return exe.to_path_buf();
+    }
+    exe.to_str()
+        .and_then(|text| text.strip_suffix(" (deleted)"))
+        .map_or_else(|| exe.to_path_buf(), PathBuf::from)
+}
+
+pub fn current() -> std::io::Result<PathBuf> {
+    std::env::current_exe().map(|exe| settled(&exe))
+}
+
 fn sibling(path: &Path, label: &str) -> PathBuf {
     match path.extension() {
         Some(extension) => path.with_extension(format!("{label}.{}", extension.to_string_lossy())),

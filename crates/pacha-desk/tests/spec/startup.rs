@@ -73,6 +73,15 @@ fn the_path_is_escaped() {
 }
 
 #[test]
+fn a_percent_in_the_path_is_doubled() {
+    let home = scratch("percent");
+    let startup = startup(&home);
+    startup.set(Path::new("/opt/50%/pacha"), true).unwrap();
+    let text = std::fs::read_to_string(startup.file().unwrap()).unwrap();
+    assert!(text.contains(r#"Exec="/opt/50%%/pacha""#), "{text}");
+}
+
+#[test]
 fn installed_target_when_present() {
     let home = scratch("target");
     let startup = startup(&home);

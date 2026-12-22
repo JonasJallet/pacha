@@ -145,11 +145,13 @@ impl Host for Desk {
     }
 
     fn setup_status(&mut self, claude_settings: &str) -> Result<Wiring, HostError> {
-        Ok(setup::wiring(Path::new(claude_settings)))
+        Ok(setup::wiring(Path::new(claude_settings), |program| {
+            !program.is_absolute() || program.is_file()
+        }))
     }
 
     fn hookup(&mut self, claude_settings: &str, config: &str) -> Result<Hookup, HostError> {
-        let current = std::env::current_exe().map_err(|error| HostError(error.to_string()))?;
+        let current = setup::current().map_err(|error| HostError(error.to_string()))?;
         let installed = Startup::from_env().installed_exe();
         Ok(
             match setup::hookup(

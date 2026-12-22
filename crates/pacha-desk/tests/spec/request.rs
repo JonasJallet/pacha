@@ -636,6 +636,5 @@ fn time_to_tag_nested(key: &str) -> Duration {
 fn nested_paths_are_not_read_again_at_each_level() {
     let plain = time_to_tag_nested("pxth");
     let named = time_to_tag_nested("path");
-    println!("plain {plain:?}, named {named:?}");
     assert!(named < plain * 6, "plain {plain:?}, named {named:?}");
 }

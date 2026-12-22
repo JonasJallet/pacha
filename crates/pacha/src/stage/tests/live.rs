@@ -206,7 +206,7 @@ impl Live {
     pub(super) fn frame(&mut self, at: f64, cat: Vec<egui::Event>, panel: Vec<egui::Event>) {
         let settings = self.folder.0.join("claude").join("settings.json");
         assert_eq!(
-            wiring(&settings),
+            wiring(&settings, |_| true),
             Wiring::Absent,
             "with a Claude Code folder, « Brancher » would replace the installed program"
         );
