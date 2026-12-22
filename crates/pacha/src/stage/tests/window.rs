@@ -66,6 +66,26 @@ fn the_corner_follows_the_margins_the_fraction_and_the_strip() {
         margin_bottom: 7.0,
     };
     let half = Some(0.5);
+    let found = |origin, right| Found {
+        area: Area {
+            name: "DP-1".into(),
+            left: 1544.0,
+            top: 25.6,
+            width: 2040.0,
+            height: 1088.0,
+            primary: true,
+        },
+        origin,
+        size: (2560, 1440),
+        insets: Insets {
+            left: 10,
+            top: 32,
+            right,
+            bottom: 48,
+        },
+    };
+    let lower = corner(&found((1920, 200), 0), (300, 250), 1.25, &look, None, None);
+    assert_eq!(lower, (4122, 1334), "a screen that starts lower");
     for (right, window, fraction, strip, wanted, name) in [
         (0, (300, 250), None, None, (4122, 1134), "the margins"),
         (
@@ -103,25 +123,14 @@ fn the_corner_follows_the_margins_the_fraction_and_the_strip() {
             "a rounded strip",
         ),
     ] {
-        let found = Found {
-            area: Area {
-                name: "DP-1".into(),
-                left: 1544.0,
-                top: 25.6,
-                width: 2040.0,
-                height: 1088.0,
-                primary: true,
-            },
-            origin: (1920, 0),
-            size: (2560, 1440),
-            insets: Insets {
-                left: 10,
-                top: 32,
-                right,
-                bottom: 48,
-            },
-        };
-        let placed = corner(&found, window, 1.25, &look, fraction, strip);
+        let placed = corner(
+            &found((1920, 0), right),
+            window,
+            1.25,
+            &look,
+            fraction,
+            strip,
+        );
         assert_eq!(placed, wanted, "{name}");
     }
 }

@@ -316,3 +316,32 @@ fn a_cat_put_back_where_it_was_keeps_its_place() {
     let quiet = live.stage.game.is_none() && !live.stage.menu;
     assert!(quiet, "{name}, one frame later");
 }
+
+#[test]
+fn a_cat_let_go_while_the_window_changes_lands_where_it_was() {
+    let mut live = Live::new();
+    take(&mut live);
+    let start = held_at(&live);
+    live.notes();
+    live.answers();
+    live.frame(
+        1.4,
+        press(Primary, egui::pos2(30.0, 30.0), false),
+        Vec::new(),
+    );
+    assert!(live.stage.veil.is_some(), "under its veil");
+    assert_eq!(held_at(&live), start, "under its veil");
+    live.unveil();
+    live.later(0.1);
+    let told = live.told(&["carry: "]);
+    let lines = [
+        "carry: button Primary released at 30,30 (veil true, button held false)",
+        "carry: dropped at (1781, 0), falling for 0.00 s",
+        "carry: landed",
+    ];
+    assert_eq!(told, lines, "let go under the veil");
+    assert_eq!(live.answers(), ["stop dangle", "pose crouch"]);
+    assert_eq!((&live.stage.home, live.saved_home()), (&None, None));
+    let quiet = live.stage.game.is_none() && !live.stage.menu;
+    assert!(quiet, "the cat is back on its feet");
+}
