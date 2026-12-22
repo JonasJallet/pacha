@@ -2,6 +2,7 @@ mod config;
 mod deadlines;
 mod events;
 mod health;
+mod hookup;
 mod later;
 mod names;
 mod prefs;
@@ -78,6 +79,7 @@ pub(crate) struct Conductor<H: Host> {
     manual_quiet: bool,
     health: Health,
     hooked: Option<bool>,
+    hooking: bool,
     outdated: bool,
     prefs: Map<String, Value>,
     system_language: String,
@@ -135,6 +137,7 @@ impl<H: Host> Conductor<H> {
             manual_quiet: false,
             health: Health::new(Millis(0)),
             hooked: None,
+            hooking: false,
             outdated: false,
             prefs: Map::new(),
             system_language: FALLBACK_LANGUAGE.to_owned(),
@@ -335,6 +338,7 @@ impl<H: Host> Conductor<H> {
             engine.command(Command::Hello, &[], now);
         }
         self.pump(stage, now);
+        self.ask_hookup();
     }
 
     pub(crate) fn stop(&mut self, stage: &mut Stage, now: Millis) {
@@ -601,6 +605,8 @@ impl<H: Host> Conductor<H> {
                 user_settings,
                 language,
             } => self.reload_apply(stage, &user_settings, language, now),
+            Step::Wiring(wiring) => self.wiring_read(stage, wiring, now),
+            Step::Hookup(result) => self.hookup_answered(stage, &result, now),
         }
     }
 }

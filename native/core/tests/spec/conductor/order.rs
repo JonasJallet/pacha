@@ -1,7 +1,7 @@
 use super::{A, PATHS, advance, boot, deliver, hook, outputs, process, record, running};
 use pacha_core::brain::Output;
 use pacha_core::engine::Mood;
-use pacha_core::host::ChangeKind;
+use pacha_core::host::{ChangeKind, Wiring};
 use pacha_core::js;
 use pacha_core::memory::{Operation, T0};
 use pacha_core::reader::ProcState;
@@ -37,6 +37,12 @@ fn calls(outputs: &[Output]) -> Vec<String> {
                     .map_or("undefined", |id| &id[..1])
             )),
             Output::HideBubble(id) => Some(format!("hideBubble({id})")),
+            Output::Create(_) => Some("create".to_owned()),
+            Output::Prefs(prefs) => Some(format!(
+                "applyPrefs(hooked={}, outdated={})",
+                json!(prefs.hooked),
+                prefs.outdated
+            )),
             _ => None,
         })
         .collect()
@@ -163,5 +169,34 @@ fn a_fifth_write_error_makes_the_cat_sick_after_the_pump() {
         Some("simulated failure: writeText /run/pacha/health.json")
     );
     assert!(alive);
+    brain.stop(brain.host().time());
+}
+
+#[test]
+fn the_hookup_question_comes_before_the_process_check_at_start() {
+    let mut brain = boot(|world| {
+        world.put(&PATHS.user_settings, r#"{"settleMs":0}"#);
+        world.put(
+            &format!("{}/101.json", PATHS.registry),
+            &record(A, 101, json!({})),
+        );
+        world.set_process(101, Some(process(ProcState::Missing)));
+        world.set_wiring(Ok(Wiring::Unhooked));
+    });
+    let seen = outputs(&mut brain);
+    assert_eq!(
+        calls(&seen),
+        [
+            "create",
+            r#"update([["a","idle",null]], badge=null)"#,
+            "applyPrefs(hooked=false, outdated=false)",
+            "showBubble(hookup, id=1, session=undefined)",
+            r#"update([["a","idle",null]], badge=null)"#,
+            "update([], badge=null)",
+            "update([], badge=null)",
+        ]
+    );
+    let (_, errors, last_error) = running(&brain);
+    assert_eq!(errors, 0, "{last_error:?}");
     brain.stop(brain.host().time());
 }

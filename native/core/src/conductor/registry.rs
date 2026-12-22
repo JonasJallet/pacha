@@ -41,7 +41,7 @@ fn is_separator(c: char) -> bool {
     c == '/' || c == '\\'
 }
 
-fn claude_folder(registry: &str) -> &str {
+pub(super) fn claude_folder(registry: &str) -> &str {
     let trimmed = registry.trim_end_matches(is_separator);
     match trimmed.rfind(is_separator) {
         Some(last) => trimmed

@@ -2,7 +2,7 @@ use super::config::Words;
 use super::events::Event;
 use super::registry::Records;
 use crate::engine::ReplyBody;
-use crate::host::Entry;
+use crate::host::{Entry, Hookup, Wiring};
 use crate::reader::ProcStat;
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -86,11 +86,8 @@ pub(crate) const RELOAD_LANGUAGE_ERROR: u32 = 7;
 pub(crate) const SWITCH_LANGUAGE_APPLY: u32 = 4;
 #[expect(dead_code, reason = "used by _switchLanguage, Task 12")]
 pub(crate) const SWITCH_LANGUAGE_ERROR: u32 = 5;
-#[expect(dead_code, reason = "used by _hookup, Task 11")]
 pub(crate) const HOOKUP_RESULT: u32 = 1;
-#[expect(dead_code, reason = "used by _askHookup, Task 11")]
 pub(crate) const ASK_HOOKUP_RESULT: u32 = 1;
-#[expect(dead_code, reason = "used by _askHookup, Task 11")]
 pub(crate) const ASK_HOOKUP_ERROR: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,6 +158,8 @@ pub(crate) enum Step {
         user_settings: Value,
         language: Option<Box<Words>>,
     },
+    Wiring(Wiring),
+    Hookup(Hookup),
 }
 
 #[derive(Debug)]

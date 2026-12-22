@@ -24,8 +24,8 @@ pub(super) fn is_session_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
 }
 
-fn valid_nickname(value: &Value) -> Option<String> {
-    let clean = js::trim(value.as_str()?);
+fn valid_nickname(value: &str) -> Option<String> {
+    let clean = js::trim(value);
     (clean.chars().count() <= NICKNAME_MAX
         && !clean.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}'))
     .then(|| clean.to_owned())
@@ -52,6 +52,7 @@ pub(super) fn kept_names(saved: &Value, now: Millis) -> Vec<(String, Nickname)> 
         let name = entry
             .as_object()
             .and_then(|entry| entry.get("name"))
+            .and_then(Value::as_str)
             .and_then(valid_nickname)
             .filter(|name| !name.is_empty());
         let seen_at = entry
@@ -89,6 +90,40 @@ impl<H: Host> Conductor<H> {
         if dirty {
             self.write_names();
         }
+    }
+
+    pub(super) fn rename(&mut self, session_id: &str, name: &str, now: Millis) {
+        let Some(name) = valid_nickname(name) else {
+            return;
+        };
+        if !is_session_id(session_id) {
+            return;
+        }
+        let Some(engine) = self.engine.as_mut() else {
+            return;
+        };
+        if !engine
+            .view(now)
+            .sessions
+            .iter()
+            .any(|line| line.id == session_id)
+        {
+            return;
+        }
+        if name.is_empty() {
+            self.names.retain(|(id, _)| id != session_id);
+        } else {
+            let nickname = Nickname {
+                name: name.clone(),
+                seen_at: js::exact_f64(now.0),
+            };
+            match self.names.iter_mut().find(|(id, _)| id == session_id) {
+                Some((_, entry)) => *entry = nickname,
+                None => self.names.push((session_id.to_owned(), nickname)),
+            }
+        }
+        engine.set_nickname(session_id, &name);
+        self.write_names();
     }
 
     fn write_names(&mut self) {
