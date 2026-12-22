@@ -16,6 +16,7 @@ mod settings;
 mod window;
 
 use eframe::egui;
+use eframe::egui::epaint::text::ByteRangeExt;
 
 fn waiting() -> serde_json::Value {
     serde_json::json!([{"id": "s1", "name": "Billing API", "state": "permission", "seen": false, "label": "Permission", "sinceText": "12 s"}])
@@ -42,4 +43,30 @@ fn wheel_at(spot: egui::Pos2, down: f32) -> Vec<egui::Event> {
         modifiers: egui::Modifiers::default(),
     };
     vec![egui::Event::PointerMoved(spot), turned]
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Written {
+    text: String,
+    size: f32,
+    color: egui::Color32,
+}
+
+fn written(text: &str, size: f32, color: egui::Color32) -> Written {
+    let text = text.into();
+    Written { text, size, color }
+}
+
+fn texts_in(shapes: &[egui::Shape]) -> Vec<Written> {
+    let mut read = Vec::new();
+    for shape in shapes {
+        if let egui::Shape::Text(shape) = shape {
+            let job = &shape.galley.job;
+            read.extend(job.sections.iter().map(|section| {
+                let text = section.byte_range.slice(&job.text).trim_end();
+                written(text, section.format.font_id.size, section.format.color)
+            }));
+        }
+    }
+    read
 }

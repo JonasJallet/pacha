@@ -4,7 +4,7 @@ use pacha_core::reader::{Hook, parse_hook};
 use pacha_puppet::texts::Texts;
 use serde_json::json;
 
-use super::{press, waiting};
+use super::{Written, press, texts_in, waiting, written};
 use crate::stage::board::table;
 use crate::stage::bubble::{
     Bubble, CARD_CLOSED, CARD_OPEN, CardLine, Tone, accepts, allow_enabled, answer_fits, armed,
@@ -12,7 +12,7 @@ use crate::stage::bubble::{
     read_bubble, speech,
 };
 use crate::stage::panel::CardScroll;
-use crate::stage::widgets::{TAIL, panel_icons, tail_base, tail_points};
+use crate::stage::widgets::{INK, MUTED, QUIT, TAIL, WIRED, panel_icons, tail_base, tail_points};
 
 fn decision_bubble(lines: usize, open: bool) -> Bubble {
     let card: Vec<serde_json::Value> = (0..lines).map(|index| json!({"text": format!("line {index} of a rather long command that wraps"), "tone": "plain"})).collect();
@@ -322,9 +322,12 @@ fn a_closed_bubble_is_named_by_its_brain_id() {
     );
 }
 
-fn seen_clicked(mut bubble: Bubble, pressed: f64, released: f64) -> Vec<Action> {
+fn seen_clicked(bubble: Bubble, pressed: f64, released: f64) -> Vec<Action> {
+    clicked(bubble, "Vu", pressed, released)
+}
+
+fn clicked(mut bubble: Bubble, label: &str, pressed: f64, released: f64) -> Vec<Action> {
     let texts = Texts::new("fr");
-    let seen = texts.get("bubble.seen");
     let ctx = egui::Context::default();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let appeared = 10.0;
@@ -347,8 +350,8 @@ fn seen_clicked(mut bubble: Bubble, pressed: f64, released: f64) -> Vec<Action> 
             spot = outcome
                 .controls
                 .iter()
-                .find(|(label, _)| *label == seen)
-                .expect("seen")
+                .find(|(known, _)| known == label)
+                .unwrap_or_else(|| panic!("no « {label} »"))
                 .1
                 .center();
             bubble.pressed_at = outcome.bubble_pressed.or(bubble.pressed_at);
@@ -374,6 +377,99 @@ fn seen_acts_at_once_on_a_bubble_without_a_card() {
     plain.decision = None;
     let seen = close_action(&plain);
     assert_eq!(seen_clicked(plain, 0.2, 0.25), [seen]);
+}
+
+#[test]
+fn an_answer_that_wires_claude_code_closes_its_bubble() {
+    let mut bubble = decision_bubble(1, false);
+    bubble.decision = None;
+    bubble.choices = vec![
+        ("Brancher".into(), Action::Hookup),
+        ("Plus tard".into(), Action::HookupLater),
+    ];
+    for (label, action) in bubble.choices.clone() {
+        let told = clicked(bubble.clone(), &label, 0.2, 0.25);
+        let closed = Action::BubbleClosed { id: Some(1) };
+        assert_eq!(told, [action, closed], "« {label} »");
+    }
+}
+
+fn read(bubble: &Bubble) -> Vec<Written> {
+    let texts = Texts::new("fr");
+    let (_, shapes, _) = shapes_of(|ui, icons| speech(ui, bubble, 150.0, &texts, icons).controls);
+    texts_in(&shapes)
+}
+
+fn said(bubble: &Bubble, text: &str) -> bool {
+    read(bubble).iter().any(|line| line.text.contains(text))
+}
+
+const DOTS: &str = "•••••• ••• ••••••••";
+
+#[test]
+fn a_masked_card_keeps_its_command_until_it_is_shown() {
+    let mut bubble = decision_bubble(1, false);
+    for (masked, revealed) in [(true, false), (true, true), (false, false)] {
+        bubble.decision.as_mut().unwrap().masked = masked;
+        bubble.revealed = revealed;
+        let hidden = masked && !revealed;
+        let name = format!("masked {masked}, revealed {revealed}");
+        assert_eq!(said(&bubble, "line 0"), !hidden, "the command, {name}");
+        assert_eq!(said(&bubble, DOTS), hidden, "the dots, {name}");
+    }
+}
+
+#[test]
+fn a_cut_card_says_that_its_end_is_missing() {
+    let cut = Texts::new("fr").get("bubble.cut");
+    let mut bubble = decision_bubble(1, false);
+    for (truncated, masked, revealed, wanted) in [
+        (true, false, false, true),
+        (true, true, false, false),
+        (true, true, true, true),
+        (false, false, false, false),
+    ] {
+        let decision = bubble.decision.as_mut().unwrap();
+        decision.truncated = truncated;
+        decision.masked = masked;
+        bubble.revealed = revealed;
+        let name = format!("cut {truncated}, masked {masked}, revealed {revealed}");
+        assert_eq!(said(&bubble, &cut), wanted, "{name}");
+    }
+}
+
+#[test]
+fn each_line_of_a_card_has_the_colour_of_its_tone() {
+    let tones = [
+        (Tone::Plain, INK),
+        (Tone::Muted, MUTED),
+        (Tone::Removed, QUIT),
+        (Tone::Added, WIRED),
+    ];
+    let mut bubble = decision_bubble(0, true);
+    let line = |tone: Tone| CardLine {
+        text: format!("{tone:?} line"),
+        tone,
+    };
+    bubble.decision.as_mut().unwrap().lines = tones.map(|(tone, _)| line(tone)).into();
+    let mut told = read(&bubble);
+    told.retain(|line| line.text.ends_with(" line"));
+    let wanted = tones.map(|(tone, color)| written(&line(tone).text, 13.0, color));
+    assert_eq!(told, wanted);
+}
+
+#[test]
+fn the_first_line_of_a_bubble_stands_out() {
+    let mut bubble = decision_bubble(0, false);
+    bubble.decision = None;
+    bubble.actions = false;
+    bubble.lines = ["shop", "a finie", "la troisième"].map(String::from).into();
+    let wanted = [
+        written("shop", 15.0, INK),
+        written("a finie", 13.0, MUTED),
+        written("la troisième", 13.0, MUTED),
+    ];
+    assert_eq!(read(&bubble), wanted);
 }
 
 #[test]
