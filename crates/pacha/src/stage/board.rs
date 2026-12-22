@@ -295,38 +295,31 @@ pub(super) fn bubble_waits(renaming: Option<&Renaming>) -> bool {
     renaming.is_some()
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    reason = "split when the stage is reshaped"
-)]
-pub(super) fn table(
-    ui: &mut egui::Ui,
-    state: &Value,
-    tail_x: f32,
-    moved: bool,
-    yarn_allowed: bool,
-    texts: &Texts,
-    icons: &PanelIcons,
-    renaming: &mut Option<Renaming>,
-) -> Outcome {
-    let mut outcome = Outcome::default();
-    let framed = balloon(ui, tail_x, true, None, |ui| {
-        let sessions = state["sessions"].as_array().cloned().unwrap_or_default();
+pub(super) struct TableView<'a> {
+    pub(super) state: &'a Value,
+    pub(super) tail_x: f32,
+    pub(super) moved: bool,
+    pub(super) yarn_allowed: bool,
+    pub(super) texts: &'a Texts,
+    pub(super) icons: &'a PanelIcons,
+}
+
+impl TableView<'_> {
+    fn header(&self, ui: &mut egui::Ui, sessions: &[Value], outcome: &mut Outcome) {
         ui.allocate_ui_with_layout(
             egui::vec2(ui.available_width(), 22.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.label(
-                    egui::RichText::new(texts.get("table.title"))
+                    egui::RichText::new(self.texts.get("table.title"))
                         .size(12.5)
                         .color(MUTED),
                 );
                 if sessions.iter().any(unseen) {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(CROSS_ROOM);
-                        let label = texts.get("table.allSeen");
-                        let response = seen_pill(ui, &label, icons.seen);
+                        let label = self.texts.get("table.allSeen");
+                        let response = seen_pill(ui, &label, self.icons.seen);
                         outcome.controls.push((label, response.rect));
                         if response.clicked() {
                             outcome.actions.push(Action::SeenAll);
@@ -335,9 +328,18 @@ pub(super) fn table(
                 }
             },
         );
+    }
+
+    fn rows(
+        &self,
+        ui: &mut egui::Ui,
+        sessions: &[Value],
+        renaming: &mut Option<Renaming>,
+        outcome: &mut Outcome,
+    ) {
         if sessions.is_empty() {
             ui.label(
-                egui::RichText::new(texts.get("table.empty"))
+                egui::RichText::new(self.texts.get("table.empty"))
                     .size(14.0)
                     .color(INK),
             );
@@ -350,7 +352,7 @@ pub(super) fn table(
         }) {
             *renaming = None;
         }
-        let discreet = state["discreet"] == true;
+        let discreet = self.state["discreet"] == true;
         if discreet {
             *renaming = None;
         }
@@ -361,60 +363,60 @@ pub(super) fn table(
                 name: session["name"].as_str().unwrap_or("session"),
                 nickname: session["nickname"].as_str(),
                 discreet,
-                texts,
-                icons,
+                texts: self.texts,
+                icons: self.icons,
             };
-            session_row(ui, &row, renaming, &mut outcome);
+            session_row(ui, &row, renaming, outcome);
         }
         if sessions.len() > 8 {
             ui.label(
                 egui::RichText::new(
-                    texts.fill("table.more", &[("n", &(sessions.len() - 8).to_string())]),
+                    self.texts
+                        .fill("table.more", &[("n", &(sessions.len() - 8).to_string())]),
                 )
                 .size(12.0)
                 .color(MUTED),
             );
         }
+    }
 
+    fn quota(&self, ui: &mut egui::Ui) {
         if let Some(line) = quota_line(
-            texts,
-            state["quota"]["fiveHour"]["pct"].as_f64(),
-            state["quota"]["sevenDay"]["pct"].as_f64(),
+            self.texts,
+            self.state["quota"]["fiveHour"]["pct"].as_f64(),
+            self.state["quota"]["sevenDay"]["pct"].as_f64(),
         ) {
             ui.label(egui::RichText::new(line).size(12.0).color(MUTED));
         }
-        let (rule, _) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 9.0), egui::Sense::hover());
-        ui.painter().hline(
-            rule.x_range(),
-            rule.center().y,
-            egui::Stroke::new(1.0, CARD_EDGE),
-        );
+    }
+
+    fn tiles(&self, ui: &mut egui::Ui, outcome: &mut Outcome) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let width = (ui.available_width() - 12.0) / 3.0;
-            let [laser_tip, yarn_tip, corner_tip] = tile_tips(texts, yarn_allowed, moved);
+            let [laser_tip, yarn_tip, corner_tip] =
+                tile_tips(self.texts, self.yarn_allowed, self.moved);
             let tiles = [
                 (
-                    texts.get("table.laser"),
-                    icons.laser,
+                    self.texts.get("table.laser"),
+                    self.icons.laser,
                     true,
                     laser_tip,
                     Action::Play,
                     true,
                 ),
                 (
-                    texts.get("table.ball"),
-                    icons.ball,
-                    yarn_allowed,
+                    self.texts.get("table.ball"),
+                    self.icons.ball,
+                    self.yarn_allowed,
                     yarn_tip,
                     Action::Yarn,
                     true,
                 ),
                 (
-                    texts.get("table.corner"),
-                    icons.corner,
-                    moved,
+                    self.texts.get("table.corner"),
+                    self.icons.corner,
+                    self.moved,
                     corner_tip,
                     Action::ResetHome,
                     false,
@@ -429,38 +431,77 @@ pub(super) fn table(
                 }
             }
         });
-        ui.add_space(2.0);
-        ui.horizontal(|ui| {
-            if let Some(health) = state["health"].as_str() {
-                ui.vertical(|ui| {
-                    ui.set_max_width(ui.available_width() - 2.0 * ROUND - 6.0 - 8.0);
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    for line in health.split(" · ") {
-                        ui.label(egui::RichText::new(line).size(10.5).color(MUTED));
-                    }
-                });
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let (settings_label, quit_label) =
-                    (texts.get("table.settings"), texts.get("table.quit"));
-                let quit = round_button(ui, icons.quit, true, &quit_label);
-                let settings = round_button(ui, icons.settings, false, &settings_label);
-                outcome.controls.push((settings_label, settings.rect));
-                outcome.controls.push((quit_label, quit.rect));
-                if settings.clicked() {
-                    outcome.settings = true;
-                }
-                if quit.clicked() {
-                    outcome.quit = true;
+    }
+
+    fn health(&self, ui: &mut egui::Ui) {
+        if let Some(health) = self.state["health"].as_str() {
+            ui.vertical(|ui| {
+                ui.set_max_width(ui.available_width() - 2.0 * ROUND - 6.0 - 8.0);
+                ui.spacing_mut().item_spacing.y = 1.0;
+                for line in health.split(" · ") {
+                    ui.label(egui::RichText::new(line).size(10.5).color(MUTED));
                 }
             });
+        }
+    }
+
+    fn round_buttons(&self, ui: &mut egui::Ui, outcome: &mut Outcome) {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let (settings_label, quit_label) = (
+                self.texts.get("table.settings"),
+                self.texts.get("table.quit"),
+            );
+            let quit = round_button(ui, self.icons.quit, true, &quit_label);
+            let settings = round_button(ui, self.icons.settings, false, &settings_label);
+            outcome.controls.push((settings_label, settings.rect));
+            outcome.controls.push((quit_label, quit.rect));
+            if settings.clicked() {
+                outcome.settings = true;
+            }
+            if quit.clicked() {
+                outcome.quit = true;
+            }
+        });
+    }
+}
+
+fn separator(ui: &mut egui::Ui) {
+    let (rule, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 9.0), egui::Sense::hover());
+    ui.painter().hline(
+        rule.x_range(),
+        rule.center().y,
+        egui::Stroke::new(1.0, CARD_EDGE),
+    );
+}
+
+pub(super) fn table(
+    ui: &mut egui::Ui,
+    view: &TableView,
+    renaming: &mut Option<Renaming>,
+) -> Outcome {
+    let mut outcome = Outcome::default();
+    let framed = balloon(ui, view.tail_x, true, None, |ui| {
+        let sessions = view.state["sessions"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        view.header(ui, &sessions, &mut outcome);
+        view.rows(ui, &sessions, renaming, &mut outcome);
+        view.quota(ui);
+        separator(ui);
+        view.tiles(ui, &mut outcome);
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            view.health(ui);
+            view.round_buttons(ui, &mut outcome);
         });
     });
     outcome.height = framed.height;
     outcome
         .controls
-        .push((texts.get("common.close"), framed.cross));
+        .push((view.texts.get("common.close"), framed.cross));
     if framed.closed {
         outcome.close_menu = true;
         outcome

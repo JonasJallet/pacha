@@ -6,7 +6,7 @@ use pacha_puppet::flags;
 use pacha_puppet::texts::{Texts, languages};
 use serde_json::{Value, json};
 
-use super::board::{Renaming, board_holds, keep_renaming, table};
+use super::board::{Renaming, TableView, board_holds, keep_renaming, table};
 use super::bubble::{ARM_SECONDS, Bubble, armed, speech};
 use super::input::{button_events, quiet_keys};
 use super::settings::{PageView, mascot_pixmap, settings};
@@ -84,16 +84,15 @@ impl Shown<'_> {
         if let (Some(page), Some(icons)) = (&self.page, icons) {
             settings(ui, page, self.tail_x, self.texts, icons)
         } else if let (true, Some(icons)) = (self.menu, icons) {
-            table(
-                ui,
-                &self.state,
-                self.tail_x,
-                self.moved,
-                self.yarn_allowed,
-                self.texts,
+            let view = TableView {
+                state: &self.state,
+                tail_x: self.tail_x,
+                moved: self.moved,
+                yarn_allowed: self.yarn_allowed,
+                texts: self.texts,
                 icons,
-                renaming,
-            )
+            };
+            table(ui, &view, renaming)
         } else if let (Some(bubble), Some(icons)) = (&self.bubble, icons) {
             speech(ui, bubble, self.tail_x, self.texts, icons)
         } else {

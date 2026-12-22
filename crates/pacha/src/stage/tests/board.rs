@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::renaming::drive;
 use super::{press, shapes_of, texts_in, waiting, written};
-use crate::stage::board::{quota_line, table, tile_tips};
+use crate::stage::board::{TableView, quota_line, table, tile_tips};
 use crate::stage::panel::PANEL_WIDTH;
 use crate::stage::widgets::{CALM, INFO, INK, MUTED, URGENT, panel_icons};
 
@@ -20,19 +20,17 @@ fn board(
     let ctx = egui::Context::default();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let state = serde_json::json!({"sessions": sessions});
+    let view = TableView {
+        state: &state,
+        tail_x: 150.0,
+        moved,
+        yarn_allowed,
+        texts: &texts,
+        icons: &icons,
+    };
     let mut controls = Vec::new();
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        controls = table(
-            ui,
-            &state,
-            150.0,
-            moved,
-            yarn_allowed,
-            &texts,
-            &icons,
-            &mut None,
-        )
-        .controls;
+        controls = table(ui, &view, &mut None).controls;
     });
     output.textures_delta.clear();
     let mut actions = Vec::new();
@@ -59,19 +57,7 @@ fn board(
                     ..Default::default()
                 },
                 |ui| {
-                    actions.extend(
-                        table(
-                            ui,
-                            &state,
-                            150.0,
-                            moved,
-                            yarn_allowed,
-                            &texts,
-                            &icons,
-                            &mut None,
-                        )
-                        .actions,
-                    );
+                    actions.extend(table(ui, &view, &mut None).actions);
                 },
             );
             output.textures_delta.clear();
@@ -88,19 +74,18 @@ fn board_shapes(
     let texts = Texts::new("fr");
     let ctx = egui::Context::default();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+    let view = TableView {
+        state,
+        tail_x: 150.0,
+        moved,
+        yarn_allowed,
+        texts: &texts,
+        icons: &icons,
+    };
     let mut controls = Vec::new();
     let mut height = 0.0;
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        let outcome = table(
-            ui,
-            state,
-            150.0,
-            moved,
-            yarn_allowed,
-            &texts,
-            &icons,
-            &mut None,
-        );
+        let outcome = table(ui, &view, &mut None);
         controls = outcome.controls;
         height = outcome.height;
     });
@@ -315,7 +300,15 @@ fn session(id: &str, state: &str, seen: bool) -> serde_json::Value {
 fn board_drawn(state: &serde_json::Value) -> (Vec<(String, egui::Rect)>, Vec<egui::Shape>) {
     let texts = Texts::new("fr");
     let (controls, shapes, _) = shapes_of(|ui, icons| {
-        table(ui, state, 150.0, true, true, &texts, icons, &mut None).controls
+        let view = TableView {
+            state,
+            tail_x: 150.0,
+            moved: true,
+            yarn_allowed: true,
+            texts: &texts,
+            icons,
+        };
+        table(ui, &view, &mut None).controls
     });
     (controls, shapes)
 }

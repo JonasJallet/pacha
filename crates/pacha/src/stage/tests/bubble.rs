@@ -5,7 +5,7 @@ use pacha_puppet::texts::Texts;
 use serde_json::json;
 
 use super::{Written, press, shapes_of, texts_in, waiting, written};
-use crate::stage::board::table;
+use crate::stage::board::{TableView, table};
 use crate::stage::bubble::{
     Bubble, CARD_CLOSED, CARD_OPEN, CardLine, Tone, accepts, allow_enabled, answer_fits, armed,
     card_scrolls, card_view, choices, close_action, decision, header_widths, more_below,
@@ -77,7 +77,15 @@ fn the_seen_pills_carry_the_check() {
     assert!(!crossed, "no cross inside the « Vu » pill");
     let state = json!({"sessions": waiting()});
     let (_, shapes, icons) = shapes_of(|ui, icons| {
-        table(ui, &state, 150.0, true, true, &texts, icons, &mut None).controls
+        let view = TableView {
+            state: &state,
+            tail_x: 150.0,
+            moved: true,
+            yarn_allowed: true,
+            texts: &texts,
+            icons,
+        };
+        table(ui, &view, &mut None).controls
     });
     assert!(
         uses_texture(&shapes, icons.check),

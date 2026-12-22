@@ -4,7 +4,7 @@ use pacha_puppet::texts::Texts;
 use serde_json::json;
 
 use super::press;
-use crate::stage::board::{Renaming, board_holds, bubble_waits, keep_renaming, table};
+use crate::stage::board::{Renaming, TableView, board_holds, bubble_waits, keep_renaming, table};
 use crate::stage::input::quiet_keys;
 use crate::stage::panel::PANEL_WIDTH;
 use crate::stage::widgets::panel_icons;
@@ -48,6 +48,14 @@ pub(super) fn drive(
             .expect("board");
         (ctx.clone(), *icons)
     });
+    let view = TableView {
+        state,
+        tail_x: 150.0,
+        moved: true,
+        yarn_allowed: true,
+        texts: &texts,
+        icons: &icons,
+    };
     let mut runs = Vec::new();
     for events in std::iter::once(Vec::new()).chain(frames) {
         let mut frame = None;
@@ -60,7 +68,7 @@ pub(super) fn drive(
             },
             |ui| {
                 quiet_keys(ui.ctx(), renaming.is_some());
-                let outcome = table(ui, state, 150.0, true, true, &texts, &icons, renaming);
+                let outcome = table(ui, &view, renaming);
                 frame = Some(Frame {
                     controls: outcome.controls,
                     actions: outcome.actions,
@@ -371,6 +379,14 @@ fn the_field_waits_for_the_keyboard_before_leaving_counts() {
     let texts = Texts::new("fr");
     let ctx = egui::Context::default();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+    let view = TableView {
+        state: &state,
+        tail_x: 150.0,
+        moved: true,
+        yarn_allowed: true,
+        texts: &texts,
+        icons: &icons,
+    };
     let mut actions = Vec::new();
     for _ in 0..3 {
         let mut output = ctx.run_ui(
@@ -379,9 +395,7 @@ fn the_field_waits_for_the_keyboard_before_leaving_counts() {
                 ..Default::default()
             },
             |ui| {
-                actions.extend(
-                    table(ui, &state, 150.0, true, true, &texts, &icons, &mut renaming).actions,
-                );
+                actions.extend(table(ui, &view, &mut renaming).actions);
             },
         );
         output.textures_delta.clear();
