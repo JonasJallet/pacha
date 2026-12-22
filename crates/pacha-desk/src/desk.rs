@@ -19,6 +19,20 @@ pub struct Desk {
     pub verbose: bool,
 }
 
+pub fn hook_up(current: &Path, installed: &Path, settings: &Path, config: &Path) -> Hookup {
+    if !current.is_file() {
+        let message = format!(
+            "the program is no longer there ({}): restart the cat, then try again",
+            current.display()
+        );
+        return Hookup { ok: false, message };
+    }
+    match setup::hookup(current, installed, settings, config) {
+        Ok(message) => Hookup { ok: true, message },
+        Err(message) => Hookup { ok: false, message },
+    }
+}
+
 pub fn log_line(level: Level, text: &str) -> String {
     let name = match level {
         Level::Info => "info",
@@ -153,17 +167,12 @@ impl Host for Desk {
     fn hookup(&mut self, claude_settings: &str, config: &str) -> Result<Hookup, HostError> {
         let current = setup::current().map_err(|error| HostError(error.to_string()))?;
         let installed = Startup::from_env().installed_exe();
-        Ok(
-            match setup::hookup(
-                &current,
-                &installed,
-                Path::new(claude_settings),
-                Path::new(config),
-            ) {
-                Ok(message) => Hookup { ok: true, message },
-                Err(message) => Hookup { ok: false, message },
-            },
-        )
+        Ok(hook_up(
+            &current,
+            &installed,
+            Path::new(claude_settings),
+            Path::new(config),
+        ))
     }
 
     fn reply(

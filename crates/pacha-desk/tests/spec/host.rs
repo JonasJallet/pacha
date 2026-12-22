@@ -8,7 +8,7 @@ use pacha_core::engine::ReplyBody;
 use pacha_core::host::{Hookup, Host, HostError, Level, WatchId, Wiring};
 use pacha_core::time::Millis;
 use pacha_desk::clock;
-use pacha_desk::desk::log_line;
+use pacha_desk::desk::{hook_up, log_line};
 #[cfg(unix)]
 use pacha_desk::files::{private_folder, trusted, write_text};
 #[cfg(unix)]
@@ -105,6 +105,33 @@ fn the_real_desk_hooks_up_through_setup() {
         }
     );
     assert!(!nowhere.exists(), "nothing is created");
+}
+
+#[test]
+fn a_program_that_is_gone_is_not_hooked_up() {
+    let scratch = Scratch::new();
+    let claude = scratch.0.join("claude");
+    std::fs::create_dir_all(&claude).unwrap();
+    let settings = claude.join("settings.json");
+    std::fs::write(&settings, "{}").unwrap();
+    let gone = std::path::Path::new("/usr/nowhere/pacha");
+    let hookup = hook_up(
+        gone,
+        &scratch.0.join("installed/pacha"),
+        &settings,
+        &scratch.0.join("config"),
+    );
+    assert_eq!(
+        hookup,
+        Hookup {
+            ok: false,
+            message: format!(
+                "the program is no longer there ({}): restart the cat, then try again",
+                gone.display()
+            ),
+        }
+    );
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{}");
 }
 
 #[test]

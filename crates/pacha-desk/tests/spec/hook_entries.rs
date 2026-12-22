@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use pacha_desk::setup::{EVENTS, Wiring, install, is_our_bar, is_ours, uninstall, wiring};
 use serde_json::json;
 
-use crate::home::{Home, ours};
+use crate::home::{EXISTING, Home, ours};
 
 fn old_wiring() -> String {
     let old = json!({"type": "command", "command": "'/opt/my tools/pacha' hook", "async": true});
@@ -214,6 +214,7 @@ fn every_form_the_cat_has_written_is_recognized() {
         "/home/o'brien/.local/share/pacha/pacha",
     ] {
         let home = Home::new();
+        home.write(EXISTING);
         let mut setup = home.setup();
         setup.exe = PathBuf::from(program);
         install(&setup, false).unwrap();
@@ -222,7 +223,7 @@ fn every_form_the_cat_has_written_is_recognized() {
             assert_eq!(ours(&settings, event), 1, "{program}: {event}");
         }
         let bar = settings["statusLine"]["command"].as_str();
-        assert!(bar.is_none_or(is_our_bar), "{bar:?}");
+        assert!(bar.is_some_and(is_our_bar), "{bar:?}");
         assert_eq!(
             wiring(&setup.settings, |path| path == setup.exe),
             Wiring::Hooked,
@@ -233,6 +234,8 @@ fn every_form_the_cat_has_written_is_recognized() {
         "pacha hook",
         "/usr/bin/pacha hook --wait",
         "\"/opt/my tools/pacha\" hook",
+        " /usr/bin/pacha hook",
+        "/usr/bin/pacha  hook",
         "'/home/o'\\''brien/pacha' hook",
     ] {
         assert!(is_ours(&command_of(command)), "{command}");
@@ -247,6 +250,7 @@ fn every_form_the_cat_has_written_is_recognized() {
         "'/usr/bin/pacha (deleted)' statusline",
         "'/home/o'\\''brien/pacha' statusline",
         "pacha statusline",
+        "  /usr/bin/pacha  statusline ",
     ] {
         assert!(is_our_bar(bar), "{bar}");
     }
@@ -260,6 +264,7 @@ fn a_status_line_that_runs_the_cat_among_other_things_is_left_as_it_is() {
         "echo $(pacha statusline)",
         "sh -c \"/usr/bin/pacha statusline\"",
         "cat|pacha statusline>/tmp/bar",
+        "~/h.sh | '/usr/bin/pacha (deleted)' statusline",
     ] {
         assert!(!is_our_bar(bar), "{bar}");
         let home = Home::new();
@@ -283,6 +288,10 @@ fn a_composed_status_line_in_a_backup_is_not_taken_as_the_original() {
     backup(
         "settings.json.before-pacha-20260201-000000",
         "~/hud.sh | pacha statusline",
+    );
+    backup(
+        "settings.json.before-pacha-20260301-000000",
+        "'/usr/bin/pacha (deleted)' statusline",
     );
     home.write(&json!({"statusLine": command_of("pacha statusline")}).to_string());
     install(&home.setup(), false).unwrap();

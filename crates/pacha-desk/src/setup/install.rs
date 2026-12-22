@@ -4,7 +4,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Map, Value};
 
 use super::program::{packaged, place_program};
-use super::wiring::{EVENTS, Setup, Wiring, calls_our_bar, is_our_bar, is_ours, wiring};
+use super::wiring::{
+    EVENTS, Setup, Wiring, calls_our_bar, calls_our_hook, is_our_bar, is_ours, is_pacha, wiring,
+};
 use crate::files::write_text;
 use crate::json;
 
@@ -309,11 +311,8 @@ pub fn hookup(
         return Err(format!("no Claude Code folder ({})", folder.display()));
     }
     let windows = cfg!(windows);
-    let exe = if packaged(current) {
-        current
-    } else {
-        installed
-    };
+    let as_is = packaged(current) && current.to_str().is_some_and(is_pacha);
+    let exe = if as_is { current } else { installed };
     let setup = Setup {
         exe: exe.to_path_buf(),
         settings: settings.to_path_buf(),
@@ -321,7 +320,7 @@ pub fn hookup(
         windows,
     };
     install(&setup, true)?;
-    if !packaged(current) {
+    if !as_is {
         place_program(current, installed, windows)?;
     }
     install(&setup, false)?;
@@ -329,6 +328,18 @@ pub fn hookup(
         Wiring::Hooked => Ok("hooked up to Claude Code".into()),
         _ => Err("the Claude Code settings did not keep the cat's scripts".into()),
     }
+}
+
+fn left_running_a_hook(settings: &Map<String, Value>) -> bool {
+    let events = settings.get("hooks").and_then(Value::as_object);
+    events
+        .into_iter()
+        .flat_map(Map::values)
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(|group| group.get("hooks").and_then(Value::as_array))
+        .flatten()
+        .any(calls_our_hook)
 }
 
 pub fn uninstall(setup: &Setup) -> Result<Vec<String>, String> {
@@ -358,11 +369,23 @@ pub fn uninstall(setup: &Setup) -> Result<Vec<String>, String> {
         }
     }
 
-    let wrapped = settings
+    if left_running_a_hook(&settings) {
+        report.push("hooks: left as is, one still runs the cat's inside another command".into());
+    }
+
+    let bar = settings
         .get("statusLine")
         .and_then(|bar| bar.get("command"))
-        .and_then(Value::as_str)
-        .is_some_and(is_our_bar);
+        .and_then(Value::as_str);
+    let wrapped = bar.is_some_and(is_our_bar);
+    let composed = !wrapped && bar.is_some_and(calls_our_bar);
+    if composed {
+        report.push(
+            "status line: left as is, it still runs the cat's inside another command, \
+             edit it before removing the program"
+                .into(),
+        );
+    }
     if wrapped {
         let original = std::fs::read_to_string(setup.original_file())
             .ok()
@@ -389,6 +412,8 @@ pub fn uninstall(setup: &Setup) -> Result<Vec<String>, String> {
         "event scripts removed, backup: {}",
         backup.display()
     ));
-    let _ = std::fs::remove_file(setup.original_file());
+    if !composed {
+        let _ = std::fs::remove_file(setup.original_file());
+    }
     Ok(report)
 }

@@ -1,5 +1,5 @@
 use pacha_desk::setup::{install, uninstall};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::home::{EXISTING, Home};
 
@@ -89,4 +89,70 @@ fn a_lost_original_command_is_taken_from_the_latest_backup() {
         "bar-B",
         "the user's latest status line, not the first"
     );
+}
+
+#[test]
+fn a_composed_status_line_keeps_what_it_still_shows() {
+    let home = Home::new();
+    home.write(EXISTING);
+    install(&home.setup(), false).unwrap();
+    let composed = "~/x.sh; '/opt/my tools/pacha' statusline";
+    let mut settings = home.read();
+    settings["statusLine"]["command"] = composed.into();
+    home.write(&settings.to_string());
+    let original = home.0.join(".config/pacha/statusline-original");
+    let shown = std::fs::read_to_string(&original).unwrap();
+
+    let report = uninstall(&home.setup()).unwrap();
+
+    assert_eq!(home.read()["statusLine"]["command"], composed);
+    assert_eq!(std::fs::read_to_string(&original).unwrap(), shown);
+    let said = "status line: left as is, it still runs the cat's inside another command, \
+                edit it before removing the program";
+    assert!(report.iter().any(|line| line == said), "{report:?}");
+    assert!(
+        !report.iter().any(|line| line.starts_with("hooks:")),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn a_restored_status_line_that_runs_the_cat_does_not_keep_the_original_file() {
+    let home = Home::new();
+    home.write(r#"{"statusLine": {"type": "command", "command": "pacha statusline"}}"#);
+    let config = home.0.join(".config/pacha");
+    std::fs::create_dir_all(&config).unwrap();
+    let original = config.join("statusline-original");
+    std::fs::write(&original, "~/x.sh; pacha statusline").unwrap();
+    uninstall(&home.setup()).unwrap();
+    assert!(!original.exists(), "it would call itself");
+}
+
+#[test]
+fn a_hook_of_the_user_that_still_runs_the_cat_is_reported() {
+    let said = "hooks: left as is, one still runs the cat's inside another command";
+    for (hook, expected) in [
+        (json!({"command": "nice '/opt/my tools/pacha' hook"}), true),
+        (json!({"command": "sh -c 'pacha hook --wait'"}), true),
+        (
+            json!({"command": "true; '/usr/bin/pacha (deleted)' hook"}),
+            true,
+        ),
+        (
+            json!({"command": "nice", "args": ["/usr/bin/pacha", "hook"]}),
+            true,
+        ),
+        (json!({"command": "~/bin/pacha-notify hook"}), false),
+        (json!({"command": "echo pacha"}), false),
+    ] {
+        let home = Home::new();
+        home.write(&json!({"hooks": {"Stop": [{"hooks": [hook.clone()]}]}}).to_string());
+        let report = uninstall(&home.setup()).unwrap();
+        assert_eq!(
+            report.iter().any(|line| line == said),
+            expected,
+            "{hook}: {report:?}"
+        );
+        assert_eq!(home.read()["hooks"]["Stop"][0]["hooks"][0], hook);
+    }
 }

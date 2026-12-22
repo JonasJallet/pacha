@@ -79,7 +79,7 @@ fn quote(text: &str) -> String {
 
 const SEPARATORS: [char; 10] = ['\'', '"', '`', ';', '&', '|', '<', '>', '(', ')'];
 
-fn is_pacha(program: &str) -> bool {
+pub(super) fn is_pacha(program: &str) -> bool {
     let program = program.trim_end_matches(" (deleted)");
     let name = program.rsplit(['/', '\\']).next();
     matches!(name, Some("pacha" | "pacha.exe"))
@@ -106,12 +106,11 @@ fn program_of(hook: &Value) -> Option<PathBuf> {
             *args == Value::from(vec!["hook"]) || *args == Value::from(vec!["hook", WAIT_FLAG]);
         ours.then(|| command.to_string())?
     } else {
-        let command = command.trim_end();
-        word(
-            command
-                .strip_suffix(" hook --wait")
-                .or_else(|| command.strip_suffix(" hook"))?,
-        )?
+        let command = command.trim();
+        let program = command
+            .strip_suffix(" hook --wait")
+            .or_else(|| command.strip_suffix(" hook"))?;
+        word(program.trim_end())?
     };
     is_pacha(&program).then(|| PathBuf::from(program))
 }
@@ -136,13 +135,14 @@ fn waits(hook: &Value) -> bool {
 
 pub fn is_our_bar(command: &str) -> bool {
     command
-        .trim_end()
+        .trim()
         .strip_suffix(" statusline")
-        .and_then(word)
+        .and_then(|program| word(program.trim_end()))
         .is_some_and(|program| is_pacha(&program))
 }
 
-pub(super) fn calls_our_bar(command: &str) -> bool {
+fn runs(command: &str, verb: &str) -> bool {
+    let command = command.replace(" (deleted)", "");
     let words: Vec<&str> = command.split_whitespace().collect();
     words.windows(2).any(|pair| {
         let [program, argument] = pair else {
@@ -152,8 +152,22 @@ pub(super) fn calls_our_bar(command: &str) -> bool {
             .trim_end_matches(SEPARATORS)
             .rsplit(SEPARATORS)
             .next();
-        argument.split(SEPARATORS).next() == Some("statusline") && program.is_some_and(is_pacha)
+        argument.split(SEPARATORS).next() == Some(verb) && program.is_some_and(is_pacha)
     })
+}
+
+pub(super) fn calls_our_bar(command: &str) -> bool {
+    runs(command, "statusline")
+}
+
+pub(super) fn calls_our_hook(hook: &Value) -> bool {
+    let command = hook.get("command").and_then(Value::as_str);
+    let args = hook.get("args").and_then(Value::as_array);
+    let line: Vec<&str> = command
+        .into_iter()
+        .chain(args.into_iter().flatten().filter_map(Value::as_str))
+        .collect();
+    runs(&line.join(" "), "hook")
 }
 
 pub fn wiring(settings: &Path, present: impl Fn(&Path) -> bool) -> Wiring {
