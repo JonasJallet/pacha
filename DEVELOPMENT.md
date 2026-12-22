@@ -52,7 +52,7 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
   The window decides nothing, and sleeps when nothing moves.
 - A game started while the cat lands (the 250 ms after it is put down) is accepted at once and begins when the landing ends: until then no ball is thrown or drawn, and the cat does not run after the laser. Stopped before that, it leaves nothing pending.
 - A window must never be entirely off the screens: Xwayland then gives it one frame a second, and since the ball is drawn in the same loop as the cat, the whole program would freeze for about a second (seen on 2026-12-04, past an outer edge and in the gap under a smaller screen). The ball never leaves the screens and rolls on the floor under it, and the program brings back any window whose center would be off every screen.
-- Answering from the bubble: Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook --wait`, no `async`, `timeout` 600 s); a connection made before 0.7.0 calls plain `pacha hook`, which never waits, and the bubble keeps only “Seen”. While the cat runs, `pacha hook --wait` tags the event with a request id (`pacha_request`), drops it in `events/` as usual, then waits up to 590 s for `requests/<id>.json` in the runtime folder (private, 0700). The brain keeps the request with its session and shows a decision bubble; a click becomes a `reply` effect that the host writes to that file, and `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`). The card shows control characters as escapes (`\x1b`) and says when it is cut. On a card, a press on an answer or on “Seen” must begin at least 0.5 s after the card is on screen. The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. That happens when the session moves on (answer given where it runs) or ends, when the card is seen or closed, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision and, if the cat still runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request. `PACHA_REQUEST_WAIT_MS` shortens the wait for the tests.
+- Answering from the bubble: Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook --wait`, no `async`, `timeout` 600 s); a connection made before 0.7.0 calls plain `pacha hook`, which never waits, and the bubble keeps only “Seen”. While the cat runs, `pacha hook --wait` tags the event with a request id (`pacha_request`), drops it in `events/` as usual, then waits up to 590 s for `requests/<id>.json` in the runtime folder (private, 0700). The brain keeps the request with its session and shows a decision bubble; a click becomes a `reply` effect that the host writes to that file, and `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`). The card shows control characters as escapes (`\x1b`) and says when it is cut. On a card, a press on an answer or on “Seen” must begin at least 0.5 s after the card is on screen. The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. That happens when the session moves on (answer given where it runs) or ends, when the card is marked seen, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision and, if the cat still runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request. `PACHA_REQUEST_WAIT_MS` shortens the wait for the tests.
 - The truth is on disk: the state is rebuilt at each start, what happened during an absence is not retold, only the sessions still waiting get their bubble.
 
 ### The cat's drawing
@@ -143,21 +143,21 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 ```bash
 tests/run-all.sh                  # everything, lightest first (--no-shell to stop before the test Shell), fails without cargo
 
-tools/cargo-capped.sh test        # the whole workspace (1,288 tests): the program, then pacha-core (below);
+tools/cargo-capped.sh test        # the whole workspace (1,304 tests): the program, then pacha-core (below);
                                   #   only the program: test -p pacha -p pacha-desk -p pacha-lib.
-                                  #   The program (299): `pacha` (147: window, bubble, settings, screens, floor, font, veil, voice, yarn,
-                                  #   board and nicknames 138, the hook 8, the numbers 1), `pacha-desk` (88: desk 16, host 8,
+                                  #   The program (300): `pacha` (147: window, bubble, settings, screens, floor, font, veil, voice, yarn,
+                                  #   board and nicknames 138, the hook 8, the numbers 1), `pacha-desk` (89: desk 17, host 8,
                                   #   loop 9, answers and reading of requests 11, startup 10, installer and hookup 34) and
                                   #   `pacha-lib` (64: puppet, ball and icons 38, languages and flags 9, coats 6, sounds 11)
 tools/cargo-capped.sh test -p pacha-core
-                                  # the brain (989: 32 in the library, 957 in `tests/spec`), many of them ported from the
+                                  # the brain (1,004: 32 in the library, 972 in `tests/spec`), many of them ported from the
                                   #   JavaScript core of 0.9:
-                                  #   - 99: reading what Claude Code leaves, the settings, the text shown
+                                  #   - 96: reading what Claude Code leaves, the settings, the text shown
                                   #   - 28: the rules kept from JavaScript, the clock, the random draws
-                                  #   - 253: sessions, bubbles, requests and quota (the engine)
+                                  #   - 269: sessions, bubbles, requests and quota (the engine)
                                   #   - 22: how the ball of yarn rolls
-                                  #   - 375: how the cat moves and plays (the director)
-                                  #   - 162: start, rereading the disk, settings and failures (the conductor)
+                                  #   - 376: how the cat moves and plays (the director)
+                                  #   - 163: start, rereading the disk, settings and failures (the conductor)
                                   #   - 33: the whole brain, from what the window sends to what it gets back
                                   #   - 14: the `Host` port and the in-memory host
                                   #   - 3: deeply nested JSON, in a 512 KiB thread
@@ -199,6 +199,7 @@ Coming from 0.9, a user can notice that:
 
 - Petting the cat no longer hides a permission card. In 0.9 it marked the session as seen.
 - “Seen”, “All seen”, `pacha seen`, and a permission bubble without a card that closes hand the question back to Claude Code at once. 0.9 kept the hook waiting, up to 590 s.
+- After an answer, the next session's card shows on time even if the mouse stays where it clicked, and a permission bubble without a card no longer stays under the mouse when a card waits behind it. In 0.9 that card waited until the mouse moved, up to 590 s.
 - On a card, a click on “Seen” begun in the first half second is ignored. 0.9 took it.
 - A game started while the cat lands begins when the landing ends. In 0.9 the ball of yarn froze, and the laser ran during the landing then stopped.
 

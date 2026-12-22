@@ -10,7 +10,7 @@ step() {
 }
 if [[ ! -x ${CARGO:-$HOME/.cargo/bin/cargo} ]]; then
     echo
-    echo "══ Program: cargo is missing, series skipped"
+    echo "══ cargo is missing, nothing can run"
     exit 1
 fi
 step "Workspace: program and Rust core" "$root/tools/cargo-capped.sh" test

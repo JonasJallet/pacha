@@ -117,7 +117,7 @@ In the cat: the round settings button at the bottom of the board. Each choice ap
   - **Launch at login**: the switch shows what the system will actually do.
   - **Discreet mode**: bubbles keep commands and messages to themselves.
   - **Sounds** and their **Volume** (see below).
-  - **Auto close** (10 s by default): a “‹ 10 s ›” selector, 5 s to 3 min, or Never. Bubbles, board and settings page close on their own, while the mouse is over them, the countdown pauses. A bubble with answer buttons does not follow this countdown.
+  - **Auto close** (10 s by default): a “‹ 10 s ›” selector, 5 s to 3 min, or Never. Bubbles, board and settings page close on their own, while the mouse is over them, the countdown pauses, unless another session's card is waiting behind. A bubble with answer buttons does not follow this countdown.
 - **Connect to Claude Code**: until it is done, “Update” when the connection predates answering from the bubble, then the green pill, with Claude Code's little character (drawn after its terminal logo, an Anthropic trademark, for personal use).
 - **Coat**: taupe (the original cat), black, blue grey, ginger, cream, chocolate. **Pattern**: patches, solid, tabby, Siamese, tuxedo, calico.
 - **Sounds** (on, volume 50 % by default):
