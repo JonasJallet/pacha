@@ -21,77 +21,9 @@ pub(crate) fn face(bytes: &[u8], index: u32) -> Option<u32> {
 }
 
 #[cfg(unix)]
-struct Mapped {
-    pointer: *const u8,
-    length: usize,
-}
-
-#[cfg(unix)]
-#[expect(unsafe_code, reason = "a raw mapping is not Send by itself")]
-// SAFETY: the mapping is read-only, owned by this value and unmapped only on drop,
-// so any thread may read it.
-unsafe impl Send for Mapped {}
-#[cfg(unix)]
-#[expect(unsafe_code, reason = "a raw mapping is not Sync by itself")]
-// SAFETY: nothing writes through the mapping, so shared reads from several threads cannot race.
-unsafe impl Sync for Mapped {}
-
-#[cfg(unix)]
-impl AsRef<[u8]> for Mapped {
-    #[expect(
-        unsafe_code,
-        reason = "the font bytes are read straight from the mapping"
-    )]
-    fn as_ref(&self) -> &[u8] {
-        // SAFETY: pointer and length come from a successful mmap that stays mapped until drop,
-        // which cannot run while self is borrowed. The bytes stay put as long as font files are
-        // replaced rather than rewritten in place, which is how packages update them.
-        unsafe { std::slice::from_raw_parts(self.pointer, self.length) }
-    }
-}
-
-#[cfg(unix)]
-impl Drop for Mapped {
-    #[expect(unsafe_code, reason = "the mapping is given back to the system")]
-    fn drop(&mut self) {
-        // SAFETY: pointer and length are the ones mmap returned,
-        // and this is the only place that unmaps them.
-        unsafe {
-            libc::munmap(self.pointer as *mut libc::c_void, self.length);
-        }
-    }
-}
-
-#[cfg(unix)]
-#[expect(
-    unsafe_code,
-    reason = "fonts are mapped rather than copied into memory"
-)]
 fn map(path: &Path) -> Option<Blob> {
-    use std::os::fd::AsRawFd;
-    let file = std::fs::File::open(path).ok()?;
-    let length = usize::try_from(file.metadata().ok()?.len())
-        .ok()
-        .filter(|length| *length > 0)?;
-    // SAFETY: a read-only private mapping of an open file, with a non-zero length and no fixed
-    // address, its result checked against MAP_FAILED below.
-    let pointer = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            length,
-            libc::PROT_READ,
-            libc::MAP_PRIVATE,
-            file.as_raw_fd(),
-            0,
-        )
-    };
-    if pointer == libc::MAP_FAILED {
-        return None;
-    }
-    Some(Arc::new(Mapped {
-        pointer: pointer as *const u8,
-        length,
-    }))
+    let mapped = crate::platform::map_file(path)?;
+    Some(Arc::new(mapped))
 }
 
 #[cfg(not(unix))]

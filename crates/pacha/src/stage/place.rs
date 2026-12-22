@@ -1,7 +1,7 @@
 use eframe::egui;
 
 use super::motion::Motion;
-use super::window::{Found, corner, reserved, settle, work_screen};
+use super::window::{Found, corner, reserved, work_screen};
 use super::{Stage, note};
 use crate::floor::{Area, floor_at, home_area};
 
@@ -294,7 +294,7 @@ impl Stage {
         );
         window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
         self.placed_at = Some((x, y));
-        settle(window);
+        crate::platform::settle(window);
         let scale = scale as f32;
         self.anchor = Some(egui::Rect::from_min_size(
             egui::pos2(x as f32 / scale, y as f32 / scale),

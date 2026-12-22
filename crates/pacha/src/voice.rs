@@ -54,7 +54,7 @@ pub(crate) struct Voice {
     purring: bool,
     limit: Duration,
     #[cfg(windows)]
-    buffer: Option<Vec<u8>>,
+    speaker: crate::platform::Speaker,
     #[cfg(test)]
     heard: Vec<String>,
 }
@@ -76,7 +76,7 @@ impl Voice {
             purring: false,
             limit: LIMIT,
             #[cfg(windows)]
-            buffer: None,
+            speaker: crate::platform::Speaker::default(),
             #[cfg(test)]
             heard: Vec::new(),
         }
@@ -148,7 +148,7 @@ impl Voice {
             playing.stop();
         }
         #[cfg(windows)]
-        self.memory_stop();
+        self.speaker.stop();
     }
 
     fn reap(&mut self) {
@@ -195,13 +195,6 @@ impl Voice {
         not(any(windows, test)),
         expect(clippy::unused_self, reason = "only Windows plays a sound from memory")
     )]
-    #[cfg_attr(
-        windows,
-        expect(
-            unsafe_code,
-            reason = "Windows plays a sound from memory through its C interface"
-        )
-    )]
     fn play_memory(&mut self, name: &str) -> Result<Playing, String> {
         let (_, bytes) = pacha_puppet::builtin::SOUNDS
             .iter()
@@ -209,26 +202,8 @@ impl Voice {
             .ok_or("unknown sound")?;
         let length = sound::duration(bytes).ok_or("unreadable sound")?;
         #[cfg(windows)]
-        {
-            use windows_sys::Win32::Media::Audio::{
-                PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT,
-            };
-            self.memory_stop();
-            let buffer = self.buffer.insert(sound::scaled(bytes, self.volume));
-            // SAFETY: the bytes are one of the program's own WAV files, copied whole by
-            // sound::scaled with only its samples changed, so PlaySoundW reads a complete
-            // file. They live in self.buffer, which is only replaced or dropped after
-            // memory_stop has stopped the sound that reads them.
-            let done = unsafe {
-                PlaySoundW(
-                    buffer.as_ptr().cast(),
-                    std::ptr::null_mut(),
-                    SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
-                )
-            };
-            if done == 0 {
-                return Err("PlaySound refused the sound".into());
-            }
+        if !self.speaker.play(sound::scaled(bytes, self.volume)) {
+            return Err("PlaySound refused the sound".into());
         }
         #[cfg(test)]
         self.heard.push(name.to_string());
@@ -237,15 +212,6 @@ impl Voice {
             started: now,
             how: How::Until(now + length),
         })
-    }
-
-    #[cfg(windows)]
-    #[expect(unsafe_code, reason = "Windows stops a sound through its C interface")]
-    fn memory_stop(&mut self) {
-        use windows_sys::Win32::Media::Audio::PlaySoundW;
-        // SAFETY: a null sound with no flags only stops the sound playing, it reads no memory.
-        unsafe { PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0) };
-        self.buffer = None;
     }
 
     #[cfg(all(test, unix, not(target_os = "macos")))]

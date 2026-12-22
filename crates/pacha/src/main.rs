@@ -50,31 +50,9 @@ fn declared() -> Paths {
     Paths::locate(&home(), variable, XDG)
 }
 
-#[cfg_attr(
-    windows,
-    expect(
-        unsafe_code,
-        reason = "the Windows console is reached through its C interface"
-    )
-)]
-fn attach_console() {
-    #[cfg(windows)]
-    // SAFETY: AttachConsole takes a plain process id and has no memory precondition,
-    // a failure only leaves the program without a console.
-    unsafe {
-        use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
-        AttachConsole(ATTACH_PARENT_PROCESS);
-    }
-}
-
 #[cfg(unix)]
-#[expect(
-    unsafe_code,
-    reason = "pre_exec runs code in the child between fork and exec"
-)]
 fn detach() -> bool {
     use std::io::IsTerminal;
-    use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
     if !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal()) {
         return false;
@@ -87,17 +65,7 @@ fn detach() -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    // SAFETY: between fork and exec the closure only calls setsid and reads errno,
-    // both async-signal-safe.
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() == -1 {
-                Err(std::io::Error::last_os_error())
-            } else {
-                Ok(())
-            }
-        });
-    }
+    platform::leave_session(&mut command);
     command.spawn().is_ok()
 }
 
@@ -111,7 +79,7 @@ fn main() {
     let command = arguments.first().map_or("", String::as_str);
     let rest = arguments.get(1..).unwrap_or(&[]);
     if !matches!(command, "" | "run" | "hook" | "statusline") {
-        attach_console();
+        platform::attach_console();
     }
     let code = match command {
         "hook" => {

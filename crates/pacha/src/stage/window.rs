@@ -141,13 +141,6 @@ pub(super) fn overlay(title: &str) -> egui::ViewportBuilder {
     not(target_os = "macos"),
     expect(unused_variables, reason = "only macOS converts points with the scale")
 )]
-#[cfg_attr(
-    windows,
-    expect(
-        unsafe_code,
-        reason = "Windows gives its work area through its C interface"
-    )
-)]
 pub(super) fn reserved(
     origin: (i32, i32),
     area: (u32, u32),
@@ -170,55 +163,21 @@ pub(super) fn reserved(
             })
     };
     #[cfg(windows)]
+    if let Some(insets) = crate::platform::work_area()
+        .and_then(|(left, top, right, bottom)| inside((left, top, right - left, bottom - top)))
     {
-        use windows_sys::Win32::Foundation::RECT;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW};
-        let mut work = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        // SAFETY: work is a live RECT that the call fills, as SPI_GETWORKAREA expects.
-        let known =
-            unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut work).cast(), 0) } != 0;
-        if let Some(insets) = known
-            .then(|| {
-                inside((
-                    work.left,
-                    work.top,
-                    work.right - work.left,
-                    work.bottom - work.top,
-                ))
-            })
-            .flatten()
-        {
-            return insets;
-        }
+        return insets;
     }
     #[cfg(target_os = "macos")]
-    {
-        use objc2_app_kit::NSScreen;
-        use objc2_foundation::MainThreadMarker;
-        if let Some(screen) = MainThreadMarker::new().and_then(|main| {
-            NSScreen::screens(main)
-                .iter()
-                .next()
-                .map(|screen| (screen.frame(), screen.visibleFrame()))
-        }) {
-            let (frame, visible) = screen;
-            let pixels = |points: f64| (points.max(0.0) * scale).round() as i32;
-            return Insets {
-                left: pixels(visible.origin.x - frame.origin.x),
-                top: pixels(
-                    (frame.origin.y + frame.size.height) - (visible.origin.y + visible.size.height),
-                ),
-                right: pixels(
-                    (frame.origin.x + frame.size.width) - (visible.origin.x + visible.size.width),
-                ),
-                bottom: pixels(visible.origin.y - frame.origin.y),
-            };
-        }
+    if let Some(edges) = crate::platform::screen_edges() {
+        let [left, top, right, bottom] =
+            edges.map(|points| (points.max(0.0) * scale).round() as i32);
+        return Insets {
+            left,
+            top,
+            right,
+            bottom,
+        };
     }
     let clipped = |(x, y, width, height): (i32, i32, i32, i32)| {
         (x < right && y < bottom && x + width > origin.0 && y + height > origin.1).then(|| Insets {
@@ -234,47 +193,6 @@ pub(super) fn reserved(
         .find_map(|quad| inside(rect(quad)))
         .or_else(|| announced.last().and_then(|quad| clipped(rect(quad))))
         .unwrap_or_default()
-}
-
-#[cfg_attr(
-    not(any(windows, target_os = "macos")),
-    expect(unused_variables, reason = "Linux needs nothing more from the window")
-)]
-#[cfg_attr(
-    target_os = "macos",
-    expect(
-        unsafe_code,
-        reason = "AppKit is reached through the raw view winit hands out"
-    )
-)]
-pub(super) fn settle(window: &winit::window::Window) {
-    #[cfg(windows)]
-    {
-        use winit::platform::windows::WindowExtWindows;
-        window.set_undecorated_shadow(false);
-        window.set_skip_taskbar(true);
-    }
-    #[cfg(target_os = "macos")]
-    {
-        use objc2_app_kit::{NSView, NSWindowCollectionBehavior};
-        use objc2_foundation::MainThreadMarker;
-        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        if let (Some(_main), Ok(RawWindowHandle::AppKit(handle))) = (
-            MainThreadMarker::new(),
-            window.window_handle().map(|handle| handle.as_raw()),
-        ) {
-            // SAFETY: winit gives the NSView of this live window, which outlives the borrow
-            // of window for the whole call, and the marker proves this is the main thread.
-            let view: &NSView = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-            if let Some(native) = view.window() {
-                let everywhere = NSWindowCollectionBehavior::CanJoinAllSpaces
-                    | NSWindowCollectionBehavior::Stationary;
-                // SAFETY: the marker proves this is the main thread, as AppKit requires,
-                // and the mask holds two valid behaviors.
-                unsafe { native.setCollectionBehavior(everywhere) };
-            }
-        }
-    }
 }
 
 impl Stage {
