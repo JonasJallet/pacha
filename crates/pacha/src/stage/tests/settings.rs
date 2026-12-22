@@ -1,8 +1,9 @@
+use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
+use pacha_core::languages;
 use pacha_puppet::builtin;
 use pacha_puppet::coat::Coats;
-use pacha_puppet::texts::Texts;
 use serde_json::json;
 
 use super::press;
@@ -328,7 +329,7 @@ fn the_character_is_painted_without_seams() {
 #[test]
 fn every_coat_and_every_pattern_has_its_name_in_every_language() {
     let coats = Coats::parse(builtin::COATS).unwrap();
-    for code in ["fr", "en", "ja"] {
+    for code in languages::ALL.map(|language| language.code) {
         let texts = Texts::new(code);
         for id in coats.names() {
             assert!(texts.has(&format!("coat.{id}")), "{code} coat.{id}");

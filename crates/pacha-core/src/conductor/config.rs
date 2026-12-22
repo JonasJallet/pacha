@@ -6,13 +6,12 @@ use super::{Conductor, Timer, UNREADABLE};
 use crate::brain::Stage;
 use crate::host::{Host, HostError, Kind, Level, Paths};
 use crate::js;
+use crate::languages;
 use crate::settings::{Phrases, Settings, merge_phrases, merge_settings};
 use crate::text::Format;
 use crate::time::Millis;
 use serde_json::{Map, Value};
 
-pub const LANGUAGES: [&str; 3] = ["fr", "en", "ja"];
-pub const SOURCE_LANGUAGE: &str = "fr";
 pub const FALLBACK_LANGUAGE: &str = "en";
 pub const FALLBACK_HEALTH: [(&str, &str); 7] = [
     ("safe", "safe mode"),
@@ -32,8 +31,9 @@ const RELOAD_DELAY: Millis = Millis(400);
 
 pub fn system_language(locale: Option<&str>) -> &'static str {
     let code = locale.map(|locale| js::head(locale, 2).to_lowercase());
-    LANGUAGES
+    languages::ALL
         .into_iter()
+        .map(|language| language.code)
         .find(|language| code.as_deref() == Some(*language))
         .unwrap_or(FALLBACK_LANGUAGE)
 }
@@ -98,9 +98,9 @@ pub(super) fn load_language<H: Host>(
     let read = |host: &mut H, path: String| read_json(host, &path, SMALL_MAX);
     let source = read(
         host,
-        format!("{}/languages/{SOURCE_LANGUAGE}.json", paths.data),
+        format!("{}/languages/{}.json", paths.data, languages::SOURCE),
     );
-    let shipped = if code == SOURCE_LANGUAGE {
+    let shipped = if code == languages::SOURCE {
         Ok(Value::Null)
     } else {
         read(host, format!("{}/languages/{code}.json", paths.data))

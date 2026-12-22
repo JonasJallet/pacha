@@ -7,6 +7,7 @@ pub mod engine;
 pub mod host;
 pub mod ids;
 pub mod js;
+pub mod languages;
 pub mod memory;
 mod named;
 pub mod reader;

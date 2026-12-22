@@ -26,6 +26,7 @@ mod fonts;
 mod hook;
 mod platform;
 mod stage;
+mod texts;
 mod veil;
 mod voice;
 mod yarn;

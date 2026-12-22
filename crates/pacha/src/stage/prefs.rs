@@ -1,13 +1,12 @@
+use crate::texts::Texts;
+use pacha_core::languages;
 use pacha_puppet::builtin;
 use pacha_puppet::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
 use pacha_puppet::paint::Painter;
-use pacha_puppet::texts::Texts;
 use serde_json::Value;
 
 use super::settings::CLOSE_CHOICES;
 use super::{Stage, note};
-
-const LANGUAGE_VALUES: [&str; 4] = ["auto", "fr", "en", "ja"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Prefs {
@@ -73,15 +72,15 @@ impl Prefs {
             discreet: value["discreet"].as_bool().unwrap_or(false),
             language: value["language"]
                 .as_str()
-                .filter(|code| LANGUAGE_VALUES.contains(code))
+                .filter(|code| *code == "auto" || languages::file(code).is_some())
                 .map_or(defaults.language, String::from),
             language_shown: value["languageShown"]
                 .as_str()
-                .filter(|code| LANGUAGE_VALUES[1..].contains(code))
+                .filter(|code| languages::file(code).is_some())
                 .map_or(defaults.language_shown, String::from),
             language_system: value["languageSystem"]
                 .as_str()
-                .filter(|code| LANGUAGE_VALUES[1..].contains(code))
+                .filter(|code| languages::file(code).is_some())
                 .map_or(defaults.language_system, String::from),
         }
     }

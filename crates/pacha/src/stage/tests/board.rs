@@ -1,6 +1,7 @@
+use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
-use pacha_puppet::texts::Texts;
+use pacha_core::languages;
 use serde_json::json;
 
 use super::renaming::drive;
@@ -263,7 +264,7 @@ fn settings_and_quit_close_the_board_row() {
 
 #[test]
 fn the_board_fits_its_width_in_every_language() {
-    for language in ["fr", "en", "ja"] {
+    for language in languages::ALL.map(|language| language.code) {
         let (controls, _) = board(language, true, true, &waiting(), None);
         assert!(controls.len() >= 7, "{language}: {controls:?}");
         for (label, rect) in &controls {

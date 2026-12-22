@@ -1,6 +1,7 @@
+use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
-use pacha_puppet::texts::Texts;
+use pacha_core::languages;
 use serde_json::json;
 
 use super::press;
@@ -291,7 +292,7 @@ fn the_field_is_cut_at_thirty_two_characters() {
 
 #[test]
 fn the_board_keeps_its_height_and_width_while_renaming() {
-    for language in ["fr", "en", "ja"] {
+    for language in languages::ALL.map(|language| language.code) {
         let state = two();
         let mut renaming = None;
         let before = drive(language, &state, &mut renaming, Vec::new());

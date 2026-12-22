@@ -1,7 +1,7 @@
+use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
 use pacha_core::reader::{Hook, parse_hook};
-use pacha_puppet::texts::Texts;
 use serde_json::json;
 
 use super::{Written, press, shapes_of, texts_in, waiting, written};

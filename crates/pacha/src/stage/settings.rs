@@ -1,7 +1,7 @@
+use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
 use pacha_puppet::builtin;
-use pacha_puppet::texts::Texts;
 use pacha_puppet::tiny_skia::Pixmap;
 
 use super::panel::Outcome;

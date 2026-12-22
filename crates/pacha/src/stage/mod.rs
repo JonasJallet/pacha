@@ -2,6 +2,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::texts::Texts;
 use pacha_desk::cat::Cat;
 use pacha_desk::paths::Paths;
 use pacha_desk::startup::Startup;
@@ -10,7 +11,6 @@ use pacha_puppet::builtin;
 use pacha_puppet::coat::Coats;
 use pacha_puppet::paint::{Painter, Sprites};
 use pacha_puppet::skin::Model;
-use pacha_puppet::texts::Texts;
 use pacha_puppet::tiny_skia::Pixmap;
 
 use crate::floor::{Area, Home};

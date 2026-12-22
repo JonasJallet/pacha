@@ -4,15 +4,11 @@ use std::time::Duration;
 use pacha_core::host::Entry;
 use pacha_core::time::Millis;
 
+use pacha_core::languages;
+
 use crate::clock;
 
 pub(crate) const EMBEDDED: &str = "embedded:";
-const LANGUAGES: [(&str, &str); 3] = [
-    ("fr", include_str!("../../../data/languages/fr.json")),
-    ("en", include_str!("../../../data/languages/en.json")),
-    ("ja", include_str!("../../../data/languages/ja.json")),
-];
-
 const DATA: &[(&str, &str)] = &[("settings.json", include_str!("../../../data/settings.json"))];
 
 pub(crate) fn failure(path: &str, error: &std::io::Error) -> String {
@@ -55,10 +51,7 @@ pub(crate) fn read_bounded(path: &str, max: u64) -> Result<Option<String>, Strin
             .strip_prefix("languages/")
             .and_then(|file| file.strip_suffix(".json"))
         {
-            return Ok(LANGUAGES
-                .iter()
-                .find(|(known, _)| *known == code)
-                .map(|(_, content)| content.to_string()));
+            return Ok(languages::file(code).map(String::from));
         }
         return Ok(DATA
             .iter()

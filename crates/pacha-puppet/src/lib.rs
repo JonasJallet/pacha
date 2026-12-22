@@ -12,7 +12,6 @@ pub mod flags;
 pub mod paint;
 pub mod skin;
 pub mod sound;
-pub mod texts;
 
 pub use resvg::tiny_skia;
 
@@ -23,11 +22,6 @@ pub mod builtin {
     pub const YARN: &str = include_str!("../../../skins/polite/yarn.svg");
     pub const ICONS: &str = include_str!("../../../skins/polite/icons.svg");
     pub const COATS: &str = include_str!("../../../skins/polite/coats.json");
-    pub const LANGUAGES: [(&str, &str); 3] = [
-        ("fr", include_str!("../../../data/languages/fr.json")),
-        ("en", include_str!("../../../data/languages/en.json")),
-        ("ja", include_str!("../../../data/languages/ja.json")),
-    ];
     pub const PATTERNS: [(&str, &str, &str); 6] = [
         (
             "spots",

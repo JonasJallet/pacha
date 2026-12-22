@@ -1,9 +1,9 @@
 use std::time::{Duration, Instant};
 
+use crate::texts::{Texts, languages};
 use eframe::egui;
 use pacha_core::brain::Action;
 use pacha_puppet::flags;
-use pacha_puppet::texts::{Texts, languages};
 use serde_json::{Value, json};
 
 use super::board::{Renaming, TableView, board_holds, keep_renaming, table};

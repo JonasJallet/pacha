@@ -1,9 +1,9 @@
 use super::Conductor;
-use super::config::LANGUAGES;
 use crate::brain::{Action, Stage};
 use crate::engine::{self, BubbleClose, Engine, EnvironmentChange, Verdict};
 use crate::host::{Host, Level};
 use crate::js::{self, serialize_number, serialize_optional_number};
+use crate::languages;
 use crate::time::Millis;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -51,7 +51,7 @@ fn pref_name(value: &str) -> bool {
 }
 
 pub(super) fn valid_language(value: &str) -> bool {
-    value == "auto" || LANGUAGES.contains(&value)
+    value == "auto" || languages::file(value).is_some()
 }
 
 fn valid_pref(key: &str, value: &Value) -> bool {

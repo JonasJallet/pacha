@@ -1,6 +1,6 @@
+use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
-use pacha_puppet::texts::Texts;
 use serde_json::Value;
 
 use super::bubble::CARD_EDGE;

@@ -3,8 +3,9 @@ use super::{
     hook, last_board, last_prefs, outputs, running, session_of,
 };
 use pacha_core::brain::{Action, Brain, Output};
-use pacha_core::conductor::{LANGUAGES, SOURCE_LANGUAGE, ViewPrefs, system_language};
+use pacha_core::conductor::{ViewPrefs, system_language};
 use pacha_core::js;
+use pacha_core::languages;
 use pacha_core::memory::Memory;
 use pacha_core::text::Format;
 use pacha_core::time::{Millis, format_duration};
@@ -168,12 +169,13 @@ fn truthy(value: &Value) -> bool {
 }
 
 fn same_keys_and_variables_as_french(code: &str) {
-    let generated: Vec<&str> = LANGUAGES
+    let generated: Vec<&str> = languages::ALL
         .into_iter()
-        .filter(|language| *language != SOURCE_LANGUAGE)
+        .map(|language| language.code)
+        .filter(|language| *language != languages::SOURCE)
         .collect();
     assert_eq!(generated, ["en", "ja"], "one test per language but French");
-    let found = differences(&file(SOURCE_LANGUAGE), &file(code), "");
+    let found = differences(&file(languages::SOURCE), &file(code), "");
     let found: Vec<&str> = found
         .iter()
         .map(String::as_str)
@@ -469,9 +471,9 @@ fn the_personal_file_is_reloaded_live() {
 
 #[test]
 fn each_language_has_a_file_with_its_name_written_in_that_language() {
-    let names: Vec<Value> = LANGUAGES
+    let names: Vec<Value> = languages::ALL
         .into_iter()
-        .map(|code| entry(code, "/language"))
+        .map(|language| entry(language.code, "/language"))
         .collect();
     assert_eq!(
         names,
@@ -509,7 +511,7 @@ fn ja_same_keys_and_same_variables_as_french() {
 
 #[test]
 fn quotes_are_a_pair_of_texts() {
-    for code in LANGUAGES {
+    for code in languages::ALL.map(|language| language.code) {
         let quote = entry(code, "/format/quote");
         assert!(
             quote

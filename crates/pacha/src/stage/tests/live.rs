@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::{Call, Output, Probe};
 use pacha_core::director::CatCommand;
@@ -13,7 +14,6 @@ use pacha_desk::setup::{Wiring, wiring};
 use pacha_desk::startup::Startup;
 use pacha_puppet::builtin;
 use pacha_puppet::skin::Model;
-use pacha_puppet::texts::Texts;
 use serde_json::Value;
 
 use super::press;

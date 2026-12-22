@@ -8,7 +8,7 @@ mod names;
 mod prefs;
 mod registry;
 
-pub use config::{FALLBACK_HEALTH, FALLBACK_LANGUAGE, LANGUAGES, SOURCE_LANGUAGE, system_language};
+pub use config::{FALLBACK_HEALTH, FALLBACK_LANGUAGE, system_language};
 pub use deadlines::{Deadlines, Serial, Spin, Timer};
 pub use health::Health;
 pub use prefs::{Home, ViewPrefs};
