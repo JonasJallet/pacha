@@ -2,6 +2,7 @@ pub mod cat;
 pub mod clock;
 pub mod desk;
 pub mod files;
+mod json;
 pub mod paths;
 mod platform;
 pub mod process;

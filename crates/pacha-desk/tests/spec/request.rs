@@ -121,6 +121,12 @@ fn gone_gives_no_output() {
         decision_output("Bash", &json!({}), &json!({"decision": "gone"})),
         None
     );
+    write_reply(&scratch.0, "r1-10", &json!({"label": "Oui"})).unwrap();
+    assert_eq!(
+        wait_reply(&scratch.0, "r1-10", Duration::from_secs(2), || true),
+        Some(json!({"label": "Oui"})),
+        "only \"gone\" is swallowed"
+    );
 }
 
 #[test]

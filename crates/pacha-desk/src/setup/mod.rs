@@ -1,8 +1,3 @@
-#![expect(
-    clippy::indexing_slicing,
-    reason = "moved from pacha-puppet unchanged, reshaped with the workspace layout"
-)]
-
 mod install;
 mod program;
 mod wiring;

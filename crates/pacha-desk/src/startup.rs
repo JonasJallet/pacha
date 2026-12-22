@@ -147,8 +147,12 @@ impl Startup {
         };
         let package = self.system_entry().is_some();
         if package && !enable {
-            return write(&file, "[Desktop Entry]\nType=Application\nName=Pacha\nHidden=true\nX-GNOME-Autostart-enabled=false\n")
-                .map(|()| "does not start at login".into());
+            return write(
+                &file,
+                "[Desktop Entry]\nType=Application\nName=Pacha\nHidden=true\n\
+                 X-GNOME-Autostart-enabled=false\n",
+            )
+            .map(|()| "does not start at login".into());
         }
         if !enable || package {
             return match std::fs::remove_file(&file) {
@@ -166,7 +170,13 @@ impl Startup {
                 .replace('&', "&amp;")
                 .replace('<', "&lt;");
             format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>Label</key><string>local.pacha</string>\n  <key>ProgramArguments</key><array><string>{path}</string></array>\n  <key>RunAtLoad</key><true/>\n</dict>\n</plist>\n"
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+                 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
+                 \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+                 <plist version=\"1.0\">\n<dict>\n  \
+                 <key>Label</key><string>local.pacha</string>\n  \
+                 <key>ProgramArguments</key><array><string>{path}</string></array>\n  \
+                 <key>RunAtLoad</key><true/>\n</dict>\n</plist>\n"
             )
         } else {
             let mut path = String::new();
@@ -177,7 +187,9 @@ impl Startup {
                 path.push(character);
             }
             format!(
-                "[Desktop Entry]\nType=Application\nName=Pacha\nComment=The cat that watches over your Claude Code sessions\nExec=\"{path}\"\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
+                "[Desktop Entry]\nType=Application\nName=Pacha\n\
+                 Comment=The cat that watches over your Claude Code sessions\n\
+                 Exec=\"{path}\"\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
             )
         };
         write(&file, &content)?;

@@ -1,14 +1,10 @@
-#![expect(
-    clippy::indexing_slicing,
-    reason = "moved from pacha-puppet unchanged, reshaped with the workspace layout"
-)]
-
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::files::write_text;
+use crate::json;
 
 pub const REQUESTS: &str = "requests";
 
@@ -41,9 +37,9 @@ pub fn tag_payload(payload: &str, id: &str) -> Option<String> {
     let mut data = read_payload(payload)?;
     let object = data.as_object_mut()?;
     let clipped = object.get_mut("tool_input").is_some_and(clip_texts);
-    object.shift_insert(0, "pacha_request".into(), json!(id));
+    object.shift_insert(0, "pacha_request".into(), Value::from(id));
     if clipped {
-        object.shift_insert(1, "pacha_clipped".into(), json!(true));
+        object.shift_insert(1, "pacha_clipped".into(), Value::from(true));
     }
     serde_json::to_string(&data).ok()
 }
@@ -111,7 +107,10 @@ pub fn wait_reply(
         if let Ok(text) = std::fs::read_to_string(&path) {
             let _ = std::fs::remove_file(&path);
             let reply: Value = serde_json::from_str(&text).ok()?;
-            return (reply["decision"] != "gone").then_some(reply);
+            let gone = reply
+                .get("decision")
+                .is_some_and(|decision| decision == "gone");
+            return (!gone).then_some(reply);
         }
         if start.elapsed() >= limit {
             return None;
@@ -130,22 +129,32 @@ pub fn wait_reply(
 }
 
 pub fn decision_output(tool_name: &str, tool_input: &Value, reply: &Value) -> Option<Value> {
-    let decision = match reply["decision"].as_str()? {
-        "allow" => json!({"behavior": "allow"}),
-        "deny" => json!({"behavior": "deny", "message": DENIED, "interrupt": true}),
+    let decision = match reply.get("decision")?.as_str()? {
+        "allow" => json::object([("behavior", Value::from("allow"))]),
+        "deny" => json::object([
+            ("behavior", Value::from("deny")),
+            ("message", Value::from(DENIED)),
+            ("interrupt", Value::from(true)),
+        ]),
         "answer" if tool_name == "AskUserQuestion" => {
-            let label = reply["label"].as_str()?;
+            let label = reply.get("label")?.as_str()?;
             let questions = tool_input.get("questions")?.clone();
             let question = questions.get(0)?.get("question")?.as_str()?.to_string();
             let mut answers = Map::new();
-            answers.insert(question, json!(label));
-            json!({"behavior": "allow", "updatedInput": {"questions": questions, "answers": answers}})
+            answers.insert(question, Value::from(label));
+            let input = json::object([
+                ("questions", questions),
+                ("answers", Value::Object(answers)),
+            ]);
+            json::object([("behavior", Value::from("allow")), ("updatedInput", input)])
         }
         _ => return None,
     };
-    Some(
-        json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}),
-    )
+    let output = json::object([
+        ("hookEventName", Value::from("PermissionRequest")),
+        ("decision", decision),
+    ]);
+    Some(json::object([("hookSpecificOutput", output)]))
 }
 
 pub fn wait_limit() -> Duration {

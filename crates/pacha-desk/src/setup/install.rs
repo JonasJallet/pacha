@@ -1,10 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use super::program::{packaged, place_program};
 use super::wiring::{EVENTS, Setup, Wiring, is_our_bar, is_ours, wiring};
+use crate::json;
 
 fn read(path: &Path) -> Result<String, String> {
     let text =
@@ -32,7 +33,9 @@ pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(),
     let real =
         std::fs::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))?;
     if read(&real)? != raw_before {
-        return Err("the settings changed during the operation: nothing was written, run the command again.".into());
+        return Err("the settings changed during the operation: \
+                    nothing was written, run the command again."
+            .into());
     }
     let text = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())? + "\n";
     let temporary = PathBuf::from(format!("{}.pacha-tmp", real.display()));
@@ -131,10 +134,127 @@ fn original_from_backups(path: &Path) -> Option<String> {
         })
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one step after the other, split when the setup is reshaped"
-)]
+fn without_ours(groups: Vec<Value>) -> (Vec<Value>, bool) {
+    let mut kept = Vec::new();
+    let mut removed = false;
+    for mut group in groups {
+        let Some(list) = group.get("hooks").and_then(Value::as_array) else {
+            kept.push(group);
+            continue;
+        };
+        let others: Vec<Value> = list.iter().filter(|hook| !is_ours(hook)).cloned().collect();
+        removed |= others.len() != list.len();
+        if !others.is_empty() {
+            if let Some(slot) = group.get_mut("hooks") {
+                *slot = Value::Array(others);
+            }
+            kept.push(group);
+        }
+    }
+    (kept, removed)
+}
+
+fn set_bar(settings: &mut Map<String, Value>, command: String) {
+    if let Some(slot) = settings
+        .get_mut("statusLine")
+        .and_then(|bar| bar.get_mut("command"))
+    {
+        *slot = Value::String(command);
+    }
+}
+
+fn wire_events(setup: &Setup, settings: &mut Map<String, Value>) -> Result<(), String> {
+    let unexpected = |what: &str| {
+        format!(
+            "unexpected settings ({what} does not have the shape Claude Code expects): \
+             nothing was changed."
+        )
+    };
+    let mut hooks = match settings.get("hooks") {
+        Some(Value::Object(hooks)) => hooks.clone(),
+        None | Some(Value::Null) => Map::new(),
+        Some(_) => return Err(unexpected("\"hooks\"")),
+    };
+    for event in EVENTS {
+        let groups = match hooks.get(event) {
+            Some(Value::Array(groups)) => groups.clone(),
+            None | Some(Value::Null) => Vec::new(),
+            Some(_) => return Err(unexpected(&format!("\"hooks.{event}\""))),
+        };
+        let (mut kept, _) = without_ours(groups);
+        let list = Value::Array(vec![setup.hook_for(event)]);
+        kept.push(json::object([("hooks", list)]));
+        hooks.insert(event.to_string(), Value::Array(kept));
+    }
+    settings.insert("hooks".into(), Value::Object(hooks));
+    Ok(())
+}
+
+fn wrap_bar(
+    setup: &Setup,
+    settings: &mut Map<String, Value>,
+    report: &mut Vec<String>,
+) -> Option<String> {
+    let current = settings
+        .get("statusLine")
+        .filter(|bar| bar.get("type").is_some_and(|kind| kind == "command"))
+        .and_then(|bar| bar.get("command"))
+        .and_then(Value::as_str)
+        .map(String::from);
+    let mut original = None;
+    match (current, setup.bar()) {
+        (None, _) => report.push(
+            "status line: no command configured, the cat will have neither quota nor context"
+                .into(),
+        ),
+        (Some(_), None) => report.push(
+            "status line: left as is on Windows, the cat will have neither quota nor context"
+                .into(),
+        ),
+        (Some(command), Some(ours)) if is_our_bar(&command) => {
+            if setup.original_file().exists() {
+                report.push("status line: already wrapped".into());
+            } else {
+                original = original_from_backups(&setup.settings);
+                report.push(match original {
+                    Some(_) => {
+                        "status line: original command recovered from a settings backup".into()
+                    }
+                    None => "status line: wrapped, but the original command cannot be found, \
+                             the line will stay empty"
+                        .to_string(),
+                });
+            }
+            set_bar(settings, ours);
+        }
+        (Some(command), Some(ours)) => {
+            original = Some(command);
+            set_bar(settings, ours);
+            report.push(
+                "status line: wrapped, the original command is kept in statusline-original".into(),
+            );
+        }
+    }
+    original
+}
+
+fn back_up(path: &Path, label: &str) -> Result<PathBuf, String> {
+    let backup = backup_name(path, label);
+    std::fs::copy(path, &backup).map_err(|error| format!("{}: {error}", backup.display()))?;
+    Ok(backup)
+}
+
+fn keep_original(setup: &Setup, original: &str) -> Result<(), String> {
+    std::fs::create_dir_all(&setup.config)
+        .map_err(|error| format!("{}: {error}", setup.config.display()))?;
+    std::fs::write(setup.original_file(), original).map_err(|error| error.to_string())
+}
+
+fn create(path: &Path, settings: &Value) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())? + "\n";
+    std::fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))
+}
+
 pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
     let mut report = Vec::new();
     let path = &setup.settings;
@@ -149,98 +269,26 @@ pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
     let raw = if exists { read(path)? } else { String::new() };
     let mut settings = parse(&raw)?;
 
-    let unexpected = |what: &str| {
-        format!(
-            "unexpected settings ({what} does not have the shape Claude Code expects): nothing was changed."
-        )
-    };
-    let mut hooks = match settings.get("hooks") {
-        Some(Value::Object(hooks)) => hooks.clone(),
-        None | Some(Value::Null) => Map::new(),
-        Some(_) => return Err(unexpected("\"hooks\"")),
-    };
-    for event in EVENTS {
-        let groups = match hooks.get(event) {
-            Some(Value::Array(groups)) => groups.clone(),
-            None | Some(Value::Null) => Vec::new(),
-            Some(_) => return Err(unexpected(&format!("\"hooks.{event}\""))),
-        };
-        let mut kept = Vec::new();
-        for group in groups {
-            let Some(list) = group.get("hooks").and_then(Value::as_array) else {
-                kept.push(group);
-                continue;
-            };
-            let others: Vec<Value> = list.iter().filter(|hook| !is_ours(hook)).cloned().collect();
-            if !others.is_empty() {
-                let mut group = group.clone();
-                group["hooks"] = Value::Array(others);
-                kept.push(group);
-            }
-        }
-        kept.push(json!({"hooks": [setup.hook_for(event)]}));
-        hooks.insert(event.to_string(), Value::Array(kept));
-    }
-    settings.insert("hooks".into(), Value::Object(hooks));
+    wire_events(setup, &mut settings)?;
     report.push(format!("event scripts: {}", EVENTS.join(", ")));
-
-    let mut original = None;
-    let current = settings
-        .get("statusLine")
-        .filter(|bar| bar["type"] == "command")
-        .and_then(|bar| bar["command"].as_str())
-        .map(String::from);
-    match (current, setup.bar()) {
-        (None, _) => report.push(
-            "status line: no command configured, the cat will have neither quota nor context"
-                .into(),
-        ),
-        (Some(_), None) => report.push(
-            "status line: left as is on Windows, the cat will have neither quota nor context"
-                .into(),
-        ),
-        (Some(command), Some(ours)) if is_our_bar(&command) => {
-            if setup.original_file().exists() {
-                report.push("status line: already wrapped".into());
-            } else {
-                original = original_from_backups(path);
-                report.push(match original {
-                    Some(_) => "status line: original command recovered from a settings backup".into(),
-                    None => "status line: wrapped, but the original command cannot be found, the line will stay empty".to_string(),
-                });
-            }
-            settings["statusLine"]["command"] = Value::String(ours);
-        }
-        (Some(command), Some(ours)) => {
-            original = Some(command);
-            settings["statusLine"]["command"] = Value::String(ours);
-            report.push(
-                "status line: wrapped, the original command is kept in statusline-original".into(),
-            );
-        }
-    }
+    let original = wrap_bar(setup, &mut settings, &mut report);
 
     if dry {
         report.push("dry run: nothing was written".into());
         return Ok(report);
     }
     if exists {
-        let backup = backup_name(path, "before-pacha");
-        std::fs::copy(path, &backup).map_err(|error| format!("{}: {error}", backup.display()))?;
+        let backup = back_up(path, "before-pacha")?;
         report.push(format!("backup: {}", backup.display()));
     }
     if let Some(original) = original {
-        std::fs::create_dir_all(&setup.config)
-            .map_err(|error| format!("{}: {error}", setup.config.display()))?;
-        std::fs::write(setup.original_file(), original).map_err(|error| error.to_string())?;
+        keep_original(setup, &original)?;
     }
+    let settings = Value::Object(settings);
     if exists {
-        write_back(path, &raw, &Value::Object(settings))?;
+        write_back(path, &raw, &settings)?;
     } else {
-        let text = serde_json::to_string_pretty(&Value::Object(settings))
-            .map_err(|error| error.to_string())?
-            + "\n";
-        std::fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))?;
+        create(path, &settings)?;
     }
     Ok(report)
 }
@@ -295,23 +343,8 @@ pub fn uninstall(setup: &Setup) -> Result<Vec<String>, String> {
             let Some(groups) = hooks.get(&event).and_then(Value::as_array).cloned() else {
                 continue;
             };
-            let mut kept = Vec::new();
-            for group in groups {
-                let Some(list) = group.get("hooks").and_then(Value::as_array) else {
-                    kept.push(group);
-                    continue;
-                };
-                let others: Vec<Value> =
-                    list.iter().filter(|hook| !is_ours(hook)).cloned().collect();
-                if others.len() != list.len() {
-                    changed = true;
-                }
-                if !others.is_empty() {
-                    let mut group = group.clone();
-                    group["hooks"] = Value::Array(others);
-                    kept.push(group);
-                }
-            }
+            let (kept, removed) = without_ours(groups);
+            changed |= removed;
             if kept.is_empty() {
                 hooks.shift_remove(&event);
             } else {
@@ -331,7 +364,7 @@ pub fn uninstall(setup: &Setup) -> Result<Vec<String>, String> {
             .or_else(|| original_from_backups(path));
         match original {
             Some(original) => {
-                settings["statusLine"]["command"] = Value::String(original);
+                set_bar(&mut settings, original);
                 report.push("status line: original command restored".into());
                 changed = true;
             }
@@ -345,8 +378,7 @@ pub fn uninstall(setup: &Setup) -> Result<Vec<String>, String> {
         report.push("nothing to remove".into());
         return Ok(report);
     }
-    let backup = backup_name(path, "before-removal-pacha");
-    std::fs::copy(path, &backup).map_err(|error| format!("{}: {error}", backup.display()))?;
+    let backup = back_up(path, "before-removal-pacha")?;
     write_back(path, &raw, &Value::Object(settings))?;
     report.push(format!(
         "event scripts removed, backup: {}",

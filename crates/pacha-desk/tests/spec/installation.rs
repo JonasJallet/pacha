@@ -304,6 +304,15 @@ fn what_has_an_unexpected_shape_is_kept_as_is() {
             .any(|line| line.contains("neither quota nor context")),
         "{report:?}"
     );
+
+    let other = json!({"type": "static", "command": "x"});
+    home.write(&json!({"statusLine": other}).to_string());
+    install(&home.setup(), false).unwrap();
+    assert_eq!(
+        home.read()["statusLine"],
+        other,
+        "only a command is wrapped"
+    );
 }
 
 #[test]
@@ -770,6 +779,7 @@ fn on_windows_the_waiting_hook_runs_without_a_shell() {
     assert!(is_ours(hook));
     assert!(hook.get("async").is_none(), "{hook}");
     assert_eq!(hook["timeout"], 600);
+    assert_eq!(wiring(&setup.settings), Wiring::Hooked);
 }
 
 #[test]
@@ -780,6 +790,18 @@ fn an_old_wiring_is_outdated() {
     assert_eq!(wiring(&settings), Wiring::Outdated);
     install(&home.setup(), false).unwrap();
     assert_eq!(wiring(&settings), Wiring::Hooked);
+
+    let wired = home.read();
+    for (key, value) in [
+        ("timeout", json!(60)),
+        ("async", json!(true)),
+        ("command", json!("'/opt/my tools/pacha' hook")),
+    ] {
+        let mut changed = wired.clone();
+        changed["hooks"]["PermissionRequest"][1]["hooks"][0][key] = value;
+        home.write(&changed.to_string());
+        assert_eq!(wiring(&settings), Wiring::Outdated, "{key}");
+    }
 }
 
 #[test]

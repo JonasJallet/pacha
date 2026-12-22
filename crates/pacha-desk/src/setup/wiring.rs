@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
 pub use pacha_core::host::Wiring;
-use serde_json::{Value, json};
+use serde_json::Value;
+
+use crate::json;
 
 pub const EVENTS: [&str; 7] = [
     "SessionStart",
@@ -27,10 +29,18 @@ pub struct Setup {
 impl Setup {
     fn hook(&self) -> Value {
         let exe = self.exe.to_string_lossy();
+        let kind = ("type", Value::from("command"));
+        let unattended = ("async", Value::from(true));
         if self.windows {
-            json!({"type": "command", "command": exe, "args": ["hook"], "async": true})
+            json::object([
+                kind,
+                ("command", Value::from(exe)),
+                ("args", Value::from(vec!["hook"])),
+                unattended,
+            ])
         } else {
-            json!({"type": "command", "command": format!("{} hook", quote(&exe)), "async": true})
+            let command = format!("{} hook", quote(&exe));
+            json::object([kind, ("command", Value::from(command)), unattended])
         }
     }
 
@@ -39,10 +49,18 @@ impl Setup {
             return self.hook();
         }
         let exe = self.exe.to_string_lossy();
+        let kind = ("type", Value::from("command"));
+        let timeout = ("timeout", Value::from(WAIT_SECONDS));
         if self.windows {
-            json!({"type": "command", "command": exe, "args": ["hook", WAIT_FLAG], "timeout": WAIT_SECONDS})
+            json::object([
+                kind,
+                ("command", Value::from(exe)),
+                ("args", Value::from(vec!["hook", WAIT_FLAG])),
+                timeout,
+            ])
         } else {
-            json!({"type": "command", "command": format!("{} hook {WAIT_FLAG}", quote(&exe)), "timeout": WAIT_SECONDS})
+            let command = format!("{} hook {WAIT_FLAG}", quote(&exe));
+            json::object([kind, ("command", Value::from(command)), timeout])
         }
     }
 
@@ -68,8 +86,8 @@ pub fn is_ours(hook: &Value) -> bool {
             .next()
             .is_some_and(|name| name.starts_with("pacha"))
     };
-    if hook.get("args") == Some(&json!(["hook"]))
-        || hook.get("args") == Some(&json!(["hook", WAIT_FLAG]))
+    if hook.get("args") == Some(&Value::from(vec!["hook"]))
+        || hook.get("args") == Some(&Value::from(vec!["hook", WAIT_FLAG]))
     {
         return named(command);
     }
@@ -81,7 +99,7 @@ pub fn is_ours(hook: &Value) -> bool {
 }
 
 fn waits(hook: &Value) -> bool {
-    let flagged = hook.get("args") == Some(&json!(["hook", WAIT_FLAG]))
+    let flagged = hook.get("args") == Some(&Value::from(vec!["hook", WAIT_FLAG]))
         || hook
             .get("command")
             .and_then(Value::as_str)
@@ -89,7 +107,9 @@ fn waits(hook: &Value) -> bool {
     is_ours(hook)
         && flagged
         && hook.get("async").is_none_or(|flag| flag == false)
-        && hook["timeout"] == WAIT_SECONDS
+        && hook
+            .get("timeout")
+            .is_some_and(|timeout| *timeout == WAIT_SECONDS)
 }
 
 pub(super) fn is_our_bar(command: &str) -> bool {
@@ -106,28 +126,27 @@ pub fn wiring(settings: &Path) -> Wiring {
     let Ok(value) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) else {
         return Wiring::Unhooked;
     };
-    let wired = EVENTS.iter().all(|event| {
-        value["hooks"][*event].as_array().is_some_and(|groups| {
-            groups.iter().any(|group| {
-                group["hooks"]
-                    .as_array()
-                    .is_some_and(|hooks| hooks.iter().any(is_ours))
-            })
-        })
-    });
-    if !wired {
+    if !EVENTS.iter().all(|event| has_hook(&value, event, is_ours)) {
         return Wiring::Unhooked;
     }
-    let waits = value["hooks"][WAITING].as_array().is_some_and(|groups| {
-        groups.iter().any(|group| {
-            group["hooks"]
-                .as_array()
-                .is_some_and(|hooks| hooks.iter().any(waits))
-        })
-    });
-    if waits {
+    if has_hook(&value, WAITING, waits) {
         Wiring::Hooked
     } else {
         Wiring::Outdated
     }
+}
+
+fn has_hook(settings: &Value, event: &str, wanted: fn(&Value) -> bool) -> bool {
+    settings
+        .get("hooks")
+        .and_then(|hooks| hooks.get(event))
+        .and_then(Value::as_array)
+        .is_some_and(|groups| {
+            groups.iter().any(|group| {
+                group
+                    .get("hooks")
+                    .and_then(Value::as_array)
+                    .is_some_and(|hooks| hooks.iter().any(wanted))
+            })
+        })
 }
