@@ -1,6 +1,6 @@
 use super::yarn_game::{base, flat, new_director, plain, started, timed};
 use super::{T0, advance, drain, of, plays, working};
-use pacha_core::director::{Director, DirectorSettings, Field};
+use pacha_core::director::{Attitude, Director, DirectorSettings, Field, Gesture};
 use pacha_core::yarn::Floor;
 use serde_json::{Value, json};
 
@@ -134,6 +134,25 @@ fn stopping_the_laser_leaves_the_yarn_game_alone() {
     director.play(false, None, T0 + 4200.0);
     assert_eq!(drain(&mut director), Vec::<Value>::new());
     assert!(director.yarning());
+}
+
+#[test]
+fn a_pet_during_a_yarn_game_is_ignored() {
+    let mut director = laser_sites();
+    director.drain();
+    director.gesture(Gesture::Pet, T0 + 4100.0);
+    assert_eq!(drain(&mut director), Vec::<Value>::new());
+    director.yarn(false, None, T0 + 4200.0);
+    assert_eq!(
+        drain(&mut director),
+        [
+            json!({"type": "yarnPlayed", "x": 700}),
+            json!({"type": "face", "right": false}),
+            json!({"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}),
+        ]
+    );
+    assert_eq!(director.attitude(), Some(Attitude::Watch));
+    assert_eq!(director.next_deadline(), None);
 }
 
 #[test]

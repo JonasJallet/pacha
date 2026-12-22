@@ -1,6 +1,6 @@
 use super::{T0, calm, drain, laser, life, plays, working};
 use pacha_core::director::{Attitude, Cue, CueKind, CueMood, Director, DirectorSettings, Gesture};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn frozen() -> Director {
     let mut director = laser::new_director(laser::base());
@@ -103,6 +103,26 @@ fn picking_the_cat_up_ends_its_petting() {
             json!({"type": "play", "name": "dangle"}),
         ]
     );
+    assert_eq!(director.next_deadline(), None);
+}
+
+#[test]
+fn a_pet_during_a_laser_game_is_ignored() {
+    let mut director = laser::started(laser::base());
+    director.drain();
+    director.gesture(Gesture::Pet, T0 + 1500.0);
+    assert_eq!(drain(&mut director), Vec::<Value>::new());
+    assert_eq!(director.next_deadline(), Some(T0 + 31_000.0));
+    director.play(false, None, T0 + 2000.0);
+    assert_eq!(
+        drain(&mut director),
+        [
+            json!({"type": "played", "catches": 0, "x": 1000}),
+            json!({"type": "face", "right": false}),
+            json!({"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}),
+        ]
+    );
+    assert_eq!(director.attitude(), Some(Attitude::Watch));
     assert_eq!(director.next_deadline(), None);
 }
 

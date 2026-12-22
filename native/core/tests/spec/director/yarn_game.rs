@@ -10,7 +10,7 @@ const SCALE: f64 = 0.5;
 const REACH: f64 = 100.0 * SCALE;
 const RADIUS: f64 = yarn::RADIUS * SCALE;
 
-pub(super) fn points() -> YarnPoints {
+fn points() -> YarnPoints {
     YarnPoints {
         near: [-60.0, 40.0],
         far: [-66.0, 44.0],
