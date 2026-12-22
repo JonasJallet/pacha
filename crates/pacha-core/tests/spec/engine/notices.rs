@@ -11,7 +11,7 @@ use pacha_core::settings::Phrases;
 use pacha_core::time::Millis;
 use serde_json::json;
 
-const D: &str = "dddddddd-0000-4000-8000-000000000004";
+pub(super) const D: &str = "dddddddd-0000-4000-8000-000000000004";
 
 #[test]
 fn the_hookup_update_choices_take_the_buttons_of_the_language() {

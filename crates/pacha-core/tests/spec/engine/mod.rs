@@ -1,5 +1,8 @@
+mod answers;
 mod bubbles;
 mod cards;
+mod clock;
+mod contents;
 mod decisions;
 mod folders;
 mod fuzz;
@@ -9,7 +12,9 @@ mod journal;
 mod names;
 mod notices;
 mod own_notices;
+mod panel;
 mod pointer;
+mod queue;
 mod quota;
 mod registry;
 mod request_paths;

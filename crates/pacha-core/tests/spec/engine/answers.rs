@@ -1,0 +1,421 @@
+use super::bubbles::waiting;
+use super::cards::request_end;
+use super::decisions::{answer, ask, decide, reply, request_ids, shown_request};
+use super::{
+    A, B, T0, advance, bash, bubbles, close, command, discreet, hidden, hook, idle_since, kinds,
+    new_engine, permission, plan, question, quiet, replies, shown_at, status, stop, utc,
+};
+use pacha_core::engine::{
+    Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange, Mood,
+    ReplyBody, Verdict,
+};
+use pacha_core::reader::{
+    HookEvent, Line, Question, RegistryEntry, Request, RequestKind, Status, Tone,
+};
+use pacha_core::time::Millis;
+use serde_json::{Value, json};
+
+const LATER: Millis = Millis(T0.0 + 1000);
+
+fn choices(labels: &[&str]) -> Question {
+    Question {
+        question: "Which?".to_owned(),
+        labels: labels.iter().map(|label| (*label).to_owned()).collect(),
+        multi_select: false,
+    }
+}
+
+fn asked(questions: Vec<Question>) -> Request {
+    Request {
+        questions,
+        ..question()
+    }
+}
+
+pub(super) fn confirmed(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
+    RegistryEntry {
+        waiting_for: Some("permission".to_owned()),
+        ..waiting(session_id, pid, at)
+    }
+}
+
+fn reminded_after(delay: u32) -> Value {
+    json!({"remind": {"permission": [delay], "question": [], "failed": []}})
+}
+
+fn shown_command() -> Engine {
+    shown_request(A, "r1", command(), "Bash", new_engine(json!({}))).0
+}
+
+fn decided(line: &str, mood: Mood) -> Effect {
+    Effect::Bubble(Bubble {
+        id: 2,
+        kind: BubbleKind::Decided,
+        session_id: Some(A.to_owned()),
+        stage: 0,
+        lines: vec![line.to_owned()],
+        mood,
+        sticky: false,
+        actions: false,
+        hide_at: Some(LATER + Millis(1200)),
+        choices: None,
+        decision: None,
+    })
+}
+
+fn after_answering(request: Request, label: &str) -> (Vec<Effect>, bool) {
+    let (mut engine, _) = shown_request(A, "r1", request, "AskUserQuestion", new_engine(json!({})));
+    engine.action(&answer("r1", label), LATER);
+    (engine.drain_effects(), engine.bubble_shown())
+}
+
+fn answer_closes_under(setting: BubbleClose) -> Vec<Option<Millis>> {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&close(setting), T0);
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
+    engine.action(&decide("r1", Verdict::Allow), LATER);
+    let shown = bubbles(&engine.drain_effects());
+    shown.iter().map(|bubble| bubble.hide_at).collect()
+}
+
+fn shown_while_discreet(request: Request, tool: &str) -> Engine {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&discreet(true), T0);
+    shown_request(A, "r1", request, tool, engine).0
+}
+
+fn context_shown_behind_a_closed_card(request_wait: u32) -> Engine {
+    let mut engine = new_engine(json!({
+        "remind": {"permission": [500_000], "question": [], "failed": []},
+        "requestWaitMs": request_wait,
+    }));
+    let context = |pct| Status {
+        context_pct: Some(pct),
+        ..status(A)
+    };
+    engine.set_environment(&close(BubbleClose::Never), T0);
+    engine.hook_event(&hook(A, "UserPromptSubmit"), T0 - Millis(4000));
+    engine.status_info(Some(&context(40.0)), &utc, T0 - Millis(3000));
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
+    engine.action(&Action::BubbleClosed, LATER);
+    engine.status_info(Some(&context(72.0)), &utc, LATER);
+    let shown = bubbles(&advance(&mut engine, T0 + Millis(5000)));
+    assert_eq!(kinds(&shown), [BubbleKind::Context]);
+    engine
+}
+
+#[test]
+fn a_request_asked_twice_under_one_id_is_not_handed_back() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0 + Millis(100));
+    let effects = advance(&mut engine, T0 + Millis(800));
+    assert_eq!(replies(&effects), []);
+    assert_eq!(bubbles(&effects)[0].hide_at, Some(T0 + Millis(590_100)));
+}
+
+#[test]
+fn a_request_without_its_details_shows_a_card_of_the_other_kind() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(
+        &HookEvent {
+            request_id: Some("r1".to_owned()),
+            ..hook(A, "PermissionRequest")
+        },
+        T0,
+    );
+    let shown = bubbles(&advance(&mut engine, shown_at()));
+    assert_eq!(shown[0].lines, ["Je peux utiliser  ?"]);
+    assert_eq!(
+        shown[0].decision,
+        Some(DecisionCard {
+            request_id: "r1".to_owned(),
+            kind: RequestKind::Other,
+            tool: String::new(),
+            name: "test".to_owned(),
+            lines: Vec::new(),
+            choices: None,
+            masked: false,
+            truncated: false,
+        })
+    );
+}
+
+#[test]
+fn a_new_request_hides_any_bubble_of_its_session_at_once() {
+    let mut engine = new_engine(json!({"forgottenMs": 60_000}));
+    engine.registry_record(&idle_since(A, 101, T0), T0);
+    advance(&mut engine, T0 + Millis(61_000));
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0 + Millis(62_000));
+    assert_eq!(hidden(&engine.drain_effects()), [1]);
+}
+
+#[test]
+fn a_request_does_not_pass_a_permission_asked_just_before_it() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&permission(A), T0);
+    engine.hook_event(&ask(B, "r2", command(), "Bash"), T0);
+    let shown = bubbles(&advance(&mut engine, shown_at()));
+    assert_eq!(shown[0].session_id.as_deref(), Some(A));
+}
+
+#[test]
+fn a_request_end_with_no_request_held_leaves_the_bubble_of_the_session() {
+    let mut engine = new_engine(json!({}));
+    engine.registry_record(&waiting(A, 101, T0), T0);
+    advance(&mut engine, shown_at());
+    engine.hook_event(&request_end(Some("r1")), LATER);
+    assert_eq!(engine.drain_effects(), []);
+    assert!(engine.bubble_shown());
+}
+
+#[test]
+fn allowing_replies_first_then_says_so_with_a_happy_face() {
+    let mut engine = shown_command();
+    engine.action(&decide("r1", Verdict::Allow), LATER);
+    assert_eq!(
+        engine.drain_effects(),
+        [
+            reply("r1", ReplyBody::Allow),
+            decided("Validé · Claude continue", Mood::Happy)
+        ]
+    );
+}
+
+#[test]
+fn denying_replies_first_then_says_so_with_a_calm_face() {
+    let mut engine = shown_command();
+    engine.action(&decide("r1", Verdict::Deny), LATER);
+    assert_eq!(
+        engine.drain_effects(),
+        [
+            reply("r1", ReplyBody::Deny),
+            decided("Refusé · Claude attend tes instructions", Mood::Calm)
+        ]
+    );
+}
+
+#[test]
+fn the_label_sent_is_the_one_clicked_and_not_the_first() {
+    let body = ReplyBody::Answer {
+        label: "Non".to_owned(),
+    };
+    assert_eq!(
+        after_answering(question(), "Non").0,
+        [
+            reply("r1", body),
+            decided("« Non » envoyé à Claude", Mood::Happy)
+        ]
+    );
+}
+
+#[test]
+fn a_label_of_a_later_question_is_refused() {
+    let request = asked(vec![
+        choices(&["Oui", "Non"]),
+        choices(&["Plus tard", "Jamais"]),
+    ]);
+    assert_eq!(after_answering(request, "Plus tard"), (vec![], true));
+}
+
+#[test]
+fn a_label_in_another_case_is_refused() {
+    assert_eq!(after_answering(question(), "oui"), (vec![], true));
+}
+
+#[test]
+fn the_beginning_of_a_label_is_refused() {
+    assert_eq!(after_answering(question(), "Ou"), (vec![], true));
+}
+
+#[test]
+fn a_label_is_refused_on_a_plan_even_when_the_plan_lists_it() {
+    let request = Request {
+        questions: question().questions,
+        ..plan()
+    };
+    assert_eq!(after_answering(request, "Oui"), (vec![], true));
+}
+
+#[test]
+fn a_question_request_with_no_question_shows_no_card() {
+    let engine = new_engine(json!({}));
+    let (_, shown) = shown_request(A, "r1", asked(Vec::new()), "AskUserQuestion", engine);
+    assert_eq!(shown[0].decision, None);
+    assert_eq!(shown[0].hide_at, Some(T0 + Millis(11_300)));
+}
+
+#[test]
+fn a_question_with_three_labels_offers_the_three() {
+    let request = asked(vec![choices(&["a", "b", "c"])]);
+    let engine = new_engine(json!({}));
+    let (_, shown) = shown_request(A, "r1", request, "AskUserQuestion", engine);
+    let card = shown[0].decision.clone().unwrap();
+    assert_eq!(card.choices.unwrap(), ["a", "b", "c"]);
+}
+
+#[test]
+fn a_question_card_keeps_its_kind_and_tool_and_leaves_the_lines_out() {
+    let request = Request {
+        lines: vec![Line {
+            text: "why".to_owned(),
+            tone: Tone::Plain,
+        }],
+        truncated: true,
+        ..question()
+    };
+    let engine = new_engine(json!({}));
+    let (_, shown) = shown_request(A, "r1", request, "AskUserQuestion", engine);
+    assert_eq!(
+        shown[0].decision,
+        Some(DecisionCard {
+            request_id: "r1".to_owned(),
+            kind: RequestKind::Question,
+            tool: "AskUserQuestion".to_owned(),
+            name: "test".to_owned(),
+            lines: Vec::new(),
+            choices: Some(vec!["Oui".to_owned(), "Non".to_owned()]),
+            masked: false,
+            truncated: false,
+        })
+    );
+}
+
+#[test]
+fn the_answer_closes_by_itself_although_bubbles_never_close() {
+    let closes = answer_closes_under(BubbleClose::Never);
+    assert_eq!(closes, [Some(LATER + Millis(1200))]);
+}
+
+#[test]
+fn the_answer_keeps_its_own_time_under_a_set_duration() {
+    let closes = answer_closes_under(BubbleClose::After(Millis(10_000)));
+    assert_eq!(closes, [Some(LATER + Millis(1200))]);
+}
+
+#[test]
+fn the_reminder_of_an_answered_request_cuts_no_later_bubble() {
+    let engine = new_engine(reminded_after(5000));
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
+    engine.action(&decide("r1", Verdict::Allow), LATER);
+    engine.hook_event(&stop(B, "Done."), LATER);
+    let effects = advance(&mut engine, T0 + Millis(6000));
+    assert_eq!(hidden(&effects), [2]);
+    assert_eq!(bubbles(&effects)[1].kind, BubbleKind::Done);
+    assert!(engine.bubble_shown());
+}
+
+#[test]
+fn a_request_turning_uncertain_behind_another_card_is_handed_back_at_once() {
+    let mut engine = new_engine(json!({"staleMs": 30_000}));
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
+    engine.hook_event(&ask(B, "r2", command(), "Bash"), T0);
+    engine.registry_record(&confirmed(A, 101, T0 + Millis(10)), T0 + Millis(10));
+    let before = advance(&mut engine, T0 + Millis(29_999));
+    assert_eq!(replies(&before), []);
+    engine.tick(T0 + Millis(30_000));
+    assert_eq!(engine.drain_effects(), [reply("r2", ReplyBody::Gone)]);
+}
+
+#[test]
+fn a_card_shown_again_goes_behind_a_request_asked_at_that_very_instant() {
+    let engine = new_engine(reminded_after(500_000));
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
+    engine.hook_event(&ask(B, "r2", command(), "Bash"), LATER);
+    engine.set_environment(&discreet(true), LATER);
+    let shown = bubbles(&advance(&mut engine, T0 + Millis(2200)));
+    assert_eq!(request_ids(&shown), [Some("r2")]);
+}
+
+#[test]
+fn a_card_shown_again_waits_only_for_the_gap() {
+    let mut engine = shown_command();
+    engine.set_environment(&discreet(true), LATER);
+    assert_eq!(hidden(&engine.drain_effects()), [1]);
+    assert_eq!(engine.next_deadline(), Some(LATER + Millis(1200)));
+}
+
+#[test]
+fn a_request_handed_back_by_quiet_mode_does_not_come_back_with_discreet_mode() {
+    let mut engine = shown_command();
+    let both = EnvironmentChange {
+        quiet: Some(true),
+        discreet: Some(true),
+        ..EnvironmentChange::default()
+    };
+    engine.set_environment(&both, LATER);
+    let gone = reply("r1", ReplyBody::Gone);
+    assert_eq!(engine.drain_effects(), [gone, Effect::HideBubble { id: 1 }]);
+    engine.set_environment(&quiet(false), LATER + Millis(1000));
+    assert_eq!(advance(&mut engine, T0 + Millis(30_000)), []);
+}
+
+#[test]
+fn another_setting_leaves_the_card_in_place() {
+    let mut engine = shown_command();
+    engine.set_environment(&close(BubbleClose::After(Millis(5000))), LATER);
+    assert_eq!(engine.drain_effects(), []);
+    assert!(engine.bubble_shown());
+}
+
+#[test]
+fn turning_discreet_off_leaves_a_bubble_that_carries_no_card() {
+    let mut engine = shown_while_discreet(plan(), "ExitPlanMode");
+    engine.set_environment(&discreet(false), LATER);
+    assert_eq!(engine.drain_effects(), []);
+    assert!(engine.bubble_shown());
+}
+
+#[test]
+fn asking_for_discreet_mode_again_leaves_the_card_in_place() {
+    let mut engine = shown_while_discreet(command(), "Bash");
+    engine.set_environment(&discreet(true), LATER);
+    assert_eq!(engine.drain_effects(), []);
+    assert!(engine.bubble_shown());
+}
+
+#[test]
+fn a_request_that_ends_hides_any_bubble_of_its_session() {
+    let mut engine = context_shown_behind_a_closed_card(590_000);
+    engine.hook_event(&request_end(Some("r1")), T0 + Millis(6000));
+    assert_eq!(engine.drain_effects(), [Effect::HideBubble { id: 2 }]);
+}
+
+#[test]
+fn a_request_that_expires_hides_any_bubble_of_its_session() {
+    let mut engine = context_shown_behind_a_closed_card(30_000);
+    engine.tick(T0 + Millis(30_000));
+    assert_eq!(hidden(&engine.drain_effects()), [2]);
+}
+
+#[test]
+fn a_card_closed_by_hand_comes_back_at_its_reminder_more_insistent() {
+    let mut engine = new_engine(reminded_after(5000));
+    engine.registry_record(&confirmed(A, 101, T0), T0);
+    engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
+    advance(&mut engine, shown_at());
+    engine.action(&Action::BubbleClosed, LATER);
+    let effects = advance(&mut engine, T0 + Millis(5700));
+    let shown = bubbles(&effects);
+    assert_eq!(replies(&effects), []);
+    assert_eq!(request_ids(&shown), [Some("r1")]);
+    assert_eq!(shown[0].stage, 1);
+    assert_eq!(shown[0].mood, Mood::Insisting);
+    assert!(!shown[0].sticky);
+    assert!(shown[0].actions);
+    assert_eq!(shown[0].hide_at, Some(T0 + Millis(590_000)));
+}
+
+#[test]
+fn a_bubble_that_closes_leaves_its_gap_before_a_permission() {
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&close(BubbleClose::After(Millis(5000))), T0);
+    engine.hook_event(&stop(A, "Done."), T0);
+    advance(&mut engine, T0 + Millis(5000));
+    engine.hook_event(&bash(B, "npm test"), T0 + Millis(5000));
+    let effects = advance(&mut engine, T0 + Millis(6899));
+    assert_eq!(hidden(&effects), [1]);
+    assert_eq!(bubbles(&effects), []);
+    let shown = bubbles(&advance(&mut engine, T0 + Millis(6900)));
+    assert_eq!(shown[0].session_id.as_deref(), Some(B));
+}
