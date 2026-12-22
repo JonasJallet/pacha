@@ -136,28 +136,21 @@ impl<H: Host> Brain<H> {
             return;
         }
         match input {
-            Input::Timer => self.ring(now),
-            Input::Changed(change) => {
-                self.conductor.changed(&mut self.stage, change, now);
-                self.conductor.drain(&mut self.stage, now);
+            Input::Timer => {
+                self.ring(now);
+                return;
             }
-            Input::Action(action) => {
-                let closed = match action {
-                    Action::BubbleClosed { id } => id,
-                    _ => None,
-                };
-                self.conductor.action(&mut self.stage, action, now);
-                if let Some(id) = closed {
-                    self.stage.bubble_gone(id, now);
-                }
-                self.conductor.drain(&mut self.stage, now);
-            }
-            Input::Gesture(_)
-            | Input::Pointer(_)
-            | Input::Play(_)
-            | Input::Yarn(_)
-            | Input::Carry(_) => {}
+            Input::Changed(change) => self.conductor.changed(&mut self.stage, change, now),
+            Input::Action(action) => self.act(action, now),
+            Input::Gesture(gesture) => self.gesture(gesture, now),
+            Input::Pointer(point) => self.stage.pointer(point, now),
+            Input::Play(Some(field)) => self.stage.play(&field, now),
+            Input::Play(None) => self.stage.stop_play(now),
+            Input::Yarn(Some(field)) => self.stage.yarn(&field, now),
+            Input::Yarn(None) => self.stage.stop_yarn(now),
+            Input::Carry(on) => self.stage.carry(on, now),
         }
+        self.conductor.drain(&mut self.stage, now);
     }
 
     pub fn poll_output(&mut self) -> Option<Output> {
@@ -194,6 +187,24 @@ impl<H: Host> Brain<H> {
 
     pub fn host_mut(&mut self) -> &mut H {
         self.conductor.host_mut()
+    }
+
+    fn act(&mut self, action: Action, now: Millis) {
+        let closed = match action {
+            Action::BubbleClosed { id } => id,
+            _ => None,
+        };
+        self.conductor.action(&mut self.stage, action, now);
+        if let Some(id) = closed {
+            self.stage.bubble_gone(id, now);
+        }
+    }
+
+    fn gesture(&mut self, gesture: Gesture, now: Millis) {
+        self.stage.gesture(gesture, now);
+        if gesture == Gesture::Pet {
+            self.conductor.action(&mut self.stage, Action::Pet, now);
+        }
     }
 
     fn ring(&mut self, now: Millis) {

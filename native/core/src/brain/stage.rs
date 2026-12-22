@@ -1,6 +1,6 @@
-use super::{Board, Creation, Output};
+use super::{Board, Creation, Output, Point};
 use crate::conductor::{Serial, ViewPrefs};
-use crate::director::{CatCommand, Cue, Director, DirectorSettings, Gesture, Scene};
+use crate::director::{CatCommand, Cue, Director, DirectorSettings, Field, Gesture, Scene};
 use crate::engine::Bubble;
 use crate::time::Millis;
 use serde_json::{Map, Value};
@@ -10,6 +10,15 @@ const SEED_SPAN: i64 = 1 << 32;
 
 pub(crate) fn due_time(next: f64, at: f64) -> Option<f64> {
     next.is_finite().then(|| at.max(next))
+}
+
+fn read_like_json(point: Option<Point>) -> (Option<f64>, f64) {
+    let Some(Point { x, y }) = point else {
+        return (None, 0.0);
+    };
+    let x = x.is_finite().then_some(x);
+    let y = if y.is_finite() { y } else { 0.0 };
+    (x, y)
 }
 
 #[expect(
@@ -76,7 +85,36 @@ impl Stage {
     }
 
     pub(crate) fn pet(&mut self, now: Millis) {
-        self.direct(now, |director, at| director.gesture(Gesture::Pet, at));
+        self.gesture(Gesture::Pet, now);
+    }
+
+    pub(crate) fn gesture(&mut self, gesture: Gesture, now: Millis) {
+        self.direct(now, |director, at| director.gesture(gesture, at));
+    }
+
+    pub(crate) fn pointer(&mut self, point: Option<Point>, now: Millis) {
+        let (x, y) = read_like_json(point);
+        self.direct(now, |director, at| director.pointer(x, Some(y), at));
+    }
+
+    pub(crate) fn play(&mut self, field: &Field, now: Millis) {
+        self.direct(now, |director, at| director.play(true, Some(field), at));
+    }
+
+    pub(crate) fn stop_play(&mut self, now: Millis) {
+        self.direct(now, |director, at| director.play(false, None, at));
+    }
+
+    pub(crate) fn yarn(&mut self, field: &Field, now: Millis) {
+        self.direct(now, |director, at| director.yarn(true, Some(field), at));
+    }
+
+    pub(crate) fn stop_yarn(&mut self, now: Millis) {
+        self.direct(now, |director, at| director.yarn(false, None, at));
+    }
+
+    pub(crate) fn carry(&mut self, on: bool, now: Millis) {
+        self.direct(now, |director, at| director.carry(on, at));
     }
 
     pub(crate) fn apply_settings(&mut self, settings: Map<String, Value>, now: Millis) {
