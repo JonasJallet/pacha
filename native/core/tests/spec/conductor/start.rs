@@ -2,7 +2,7 @@ use super::{
     A, B, PATHS, advance, boot, boot_first, created, deliver, health, hook, kinds, last_board,
     outputs, process, record, running, session_of, world_without_registry,
 };
-use pacha_core::brain::{Brain, Output};
+use pacha_core::brain::{Brain, Output, WindowSettings};
 use pacha_core::conductor::Home;
 use pacha_core::engine::{BadgeTone, Pose, SessionState};
 use pacha_core::memory::{Memory, T0};
@@ -39,7 +39,18 @@ fn on_the_first_start_it_creates_its_folders_and_the_view_and_says_hello() {
     }
     let mut seen = outputs(&mut brain);
     let view = created(&seen).expect("view built");
-    assert_eq!(view.settings["size"], json!(128));
+    assert_eq!(
+        view.settings,
+        WindowSettings {
+            height: 130.0,
+            margin_right: 48.0,
+            margin_bottom: 0.0
+        }
+    );
+    assert_eq!(
+        brain.settings().expect("settings merged")["size"],
+        json!(128)
+    );
     assert!(!view.safe);
     assert_eq!(view.home, None);
     assert_eq!(
@@ -117,7 +128,10 @@ fn the_user_settings_and_preferences_are_read_at_start() {
     });
     let seen = outputs(&mut brain);
     let view = created(&seen).expect("view built");
-    assert_eq!(view.settings["size"], json!(144));
+    assert_eq!(
+        brain.settings().expect("settings merged")["size"],
+        json!(144)
+    );
     assert_eq!(
         view.home,
         Some(Home {

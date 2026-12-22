@@ -215,6 +215,7 @@ fn observation(
     board: Option<&Value>,
     deadline: Option<Millis>,
     probe: &Value,
+    settings: &Value,
 ) -> Value {
     let files: Map<String, Value> = world
         .files()
@@ -224,6 +225,7 @@ fn observation(
     json!({
         "files": files,
         "views": calls.views,
+        "settings": settings,
         "board": board,
         "cat": calls.cat,
         "stopped": calls.stopped,
@@ -243,12 +245,13 @@ fn observation(
 )]
 fn observe_js(brain: &mut JsBrain) -> Value {
     let calls = brain.take_calls();
+    let settings = brain.take_settings().unwrap_or(Value::Null);
     let deadline = brain.next_alarm().map(|at| Millis::from_f64(at.ceil()));
     let now = brain.world().time();
     let probe = brain.send("probe", json!([]), now).unwrap();
     let board = brain.board();
     let world = brain.world();
-    observation(&world, &calls, board.as_ref(), deadline, &probe)
+    observation(&world, &calls, board.as_ref(), deadline, &probe, &settings)
 }
 
 #[expect(
@@ -260,13 +263,29 @@ fn observe_rust(side: &mut RustSide) -> Value {
     let mut outputs = std::mem::take(&mut side.moved);
     outputs.extend(std::iter::from_fn(|| brain.poll_output()));
     let calls = calls_of(outputs);
+    let produced = calls
+        .views
+        .iter()
+        .any(|call| call[0] == "create" || call[0] == "applySettings");
+    let settings = if produced {
+        json!(brain.settings())
+    } else {
+        Value::Null
+    };
     let update = calls.views.iter().rev().find(|call| call[0] == "update");
     if let Some(update) = update {
         side.board = Some(update[1].clone());
     }
     let probe = serde_json::to_value(brain.probe()).unwrap();
     let deadline = brain.next_deadline();
-    observation(brain.host(), &calls, side.board.as_ref(), deadline, &probe)
+    observation(
+        brain.host(),
+        &calls,
+        side.board.as_ref(),
+        deadline,
+        &probe,
+        &settings,
+    )
 }
 
 #[expect(
@@ -548,7 +567,7 @@ fn the_javascript_brain_starts_on_the_memory_world() {
         .collect();
     assert_eq!(created.len(), 1);
     assert_eq!(created[0][1]["safe"], json!(false));
-    assert_eq!(created[0][1]["settings"]["size"], json!(128));
+    assert_eq!(created[0][1]["settings"]["height"], json!(130));
     assert_eq!(
         brain.world().text("/state/pacha/starting"),
         Some("1800000000000")
@@ -615,6 +634,7 @@ fn both_brains_agree_on_a_quiet_start() {
     let mut rust = RustSide::start(default_world(T0), T0);
     let started = agree_at(&mut javascript, &mut rust, "at the start");
     assert_eq!(started["views"][0][0], json!("create"));
+    assert!(started["settings"].is_object());
     assert!(started["board"].is_object());
     let later = T0 + Millis(10_000);
     advance_js(&mut javascript, later).unwrap();
@@ -631,6 +651,7 @@ fn both_brains_agree_on_a_quiet_start() {
     let stopped = agree_at(&mut javascript, &mut rust, "after the stop");
     assert_eq!(stopped["stopped"], json!(1));
     assert_eq!(stopped["probe"], json!({"alive": false}));
+    assert_eq!(stopped["settings"], Value::Null);
     assert_eq!(stopped["board"], ten["board"]);
 }
 

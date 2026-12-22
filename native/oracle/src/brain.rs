@@ -1,6 +1,5 @@
 use crate::desk::{Calls, JsDesk};
-use pacha_core::brain::Output;
-use pacha_core::engine::Effect;
+use pacha_core::brain::{Call, Output};
 use pacha_core::host::{Host, Level, Paths};
 use pacha_core::memory::Memory;
 use pacha_core::time::Millis;
@@ -61,27 +60,15 @@ pub(crate) fn install_clock(ctx: &Ctx<'_>) -> Result<(), String> {
 pub fn calls_of(outputs: Vec<Output>) -> Calls {
     let mut calls = Calls::default();
     for output in outputs {
-        let call = match output {
-            Output::Create(creation) => json!(["create", creation]),
-            Output::View(board) => json!(["update", board]),
-            Output::ShowBubble(bubble) => json!(["showBubble", Effect::Bubble(bubble)]),
-            Output::HideBubble(id) => json!(["hideBubble", id]),
-            Output::StartPlay => json!(["startPlay"]),
-            Output::StartYarn => json!(["startYarn"]),
-            Output::ResetHome => json!(["resetHome"]),
-            Output::Settings(settings) => json!(["applySettings", settings]),
-            Output::Prefs(prefs) => json!(["applyPrefs", prefs]),
-            Output::Destroy => json!(["destroy"]),
-            Output::Cat(command) => {
-                calls.cat.push(json!(command));
-                continue;
-            }
-            Output::Stopped => {
-                calls.stopped = calls.stopped.saturating_add(1);
-                continue;
-            }
-        };
-        calls.views.push(call);
+        match output.into_call() {
+            Call::View {
+                method,
+                data: Some(data),
+            } => calls.views.push(json!([method, data])),
+            Call::View { method, data: None } => calls.views.push(json!([method])),
+            Call::Cat(command) => calls.cat.push(command),
+            Call::Stopped => calls.stopped = calls.stopped.saturating_add(1),
+        }
     }
     calls
 }
@@ -203,6 +190,10 @@ impl JsBrain {
 
     pub fn take_calls(&mut self) -> Calls {
         self.desk.borrow_mut().take_calls()
+    }
+
+    pub fn take_settings(&mut self) -> Option<Value> {
+        self.desk.borrow_mut().take_settings()
     }
 
     pub fn world(&self) -> Ref<'_, Memory> {

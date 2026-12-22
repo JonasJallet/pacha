@@ -42,13 +42,6 @@ fn after_stop(outputs: &[Output]) -> &[Output] {
     outputs.get(end..).unwrap_or_default()
 }
 
-fn last_settings_mut(outputs: &mut [Output]) -> Option<&mut Map<String, Value>> {
-    outputs.iter_mut().rev().find_map(|output| match output {
-        Output::Settings(settings) => Some(settings),
-        _ => None,
-    })
-}
-
 #[test]
 fn commands_dropped_by_the_command_line_are_run() {
     let mut brain = boot(|_| {});
@@ -251,12 +244,9 @@ fn the_view_shares_no_object_with_the_engine() {
     deliver(&mut brain);
     advance(&mut brain, 1000);
     let mut seen = outputs(&mut brain);
+    let before = brain.settings().cloned();
     for output in &mut seen {
         match output {
-            Output::Create(creation) => {
-                creation.settings.insert("size".to_owned(), json!(1));
-                creation.settings["remind"]["permission"] = json!([]);
-            }
             Output::ShowBubble(bubble) => {
                 bubble.lines.clear();
                 bubble.hide_at = Some(Millis(0));
@@ -270,6 +260,7 @@ fn the_view_shares_no_object_with_the_engine() {
             _ => {}
         }
     }
+    assert_eq!(brain.settings().cloned(), before);
     brain.host_mut().drop_file(
         &PATHS.config,
         "settings.json",
@@ -277,11 +268,16 @@ fn the_view_shares_no_object_with_the_engine() {
     );
     deliver(&mut brain);
     advance(&mut brain, 500);
-    let mut reloaded = outputs(&mut brain);
-    let settings = last_settings_mut(&mut reloaded).expect("settings sent");
+    let reloaded = outputs(&mut brain);
+    assert!(
+        reloaded
+            .iter()
+            .any(|output| matches!(output, Output::Settings(_))),
+        "settings sent"
+    );
+    let settings = brain.settings().expect("settings merged");
     assert_eq!(settings["size"], json!(128));
     assert_eq!(settings["remind"]["permission"], json!([120_000, 600_000]));
-    settings["remind"]["permission"] = json!([]);
     let state = &last_board(&reloaded).expect("a view").view;
     assert_eq!(state.sessions.len(), 1);
     assert_eq!(state.badge.as_ref().map(|badge| badge.count), Some(1));

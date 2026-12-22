@@ -194,12 +194,12 @@ impl<H: Host> Conductor<H> {
             self.on_error(stage, UNREADABLE, now);
             return;
         };
-        self.settings = settings;
         let (phrases, format) = language.map(|words| self.adopt(*words)).unzip();
         if let Some(engine) = self.engine.as_mut() {
             engine.configure(Some(typed), phrases, format);
         }
-        stage.apply_settings(self.settings.clone(), now);
+        stage.apply_settings(&settings, now);
+        self.settings = Some(settings);
         self.pump(stage, now);
     }
 

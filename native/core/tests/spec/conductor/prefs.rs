@@ -2,15 +2,15 @@ use super::{
     A, PATHS, SETTINGS, act, advance, boot, count, created, deliver, hook, kinds, last_board,
     outputs, running,
 };
-use pacha_core::brain::{Action, Brain, Output};
+use pacha_core::brain::{Action, Brain, Output, WindowSettings};
 use pacha_core::conductor::{Home, ViewPrefs};
 use pacha_core::host::{ChangeKind, Level};
 use pacha_core::js;
 use pacha_core::memory::{Memory, Operation};
 use pacha_core::time::Millis;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
-fn settings_sent(outputs: &[Output]) -> Vec<&Map<String, Value>> {
+fn settings_sent(outputs: &[Output]) -> Vec<&WindowSettings> {
     outputs
         .iter()
         .filter_map(|output| match output {
@@ -69,7 +69,10 @@ fn settings_are_reloaded_live() {
     let seen = outputs(&mut brain);
     let sent = settings_sent(&seen);
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0]["settleMs"], json!(150));
+    assert_eq!(
+        brain.settings().expect("settings merged")["settleMs"],
+        json!(150)
+    );
     brain.stop(brain.host().time());
 }
 
@@ -474,7 +477,8 @@ fn a_settings_reload_that_reads_badly_follows_the_javascript() {
     let personal = r#"{"size":144,"settleMs":150}"#;
     let mut brain = boot(|world| world.put(&PATHS.user_settings, personal));
     let seen = outputs(&mut brain);
-    let settings = &created(&seen).expect("view built").settings;
+    assert!(created(&seen).is_some(), "view built");
+    let settings = brain.settings().expect("settings merged");
     assert_eq!(
         [&settings["size"], &settings["settleMs"]],
         [&json!(144), &json!(150)]
@@ -485,14 +489,14 @@ fn a_settings_reload_that_reads_badly_follows_the_javascript() {
     deliver(&mut brain);
     advance(&mut brain, 500);
     let seen = outputs(&mut brain);
-    let sent = settings_sent(&seen);
-    assert_eq!(sent.len(), 1);
+    assert_eq!(settings_sent(&seen).len(), 1);
+    let settings = brain.settings().expect("settings merged");
     assert_eq!(
-        [&sent[0]["size"], &sent[0]["settleMs"]],
+        [&settings["size"], &settings["settleMs"]],
         [&json!(128), &json!(700)]
     );
     assert_eq!(
-        js::stringify(&Value::Object(sent[0].clone())),
+        js::stringify(&Value::Object(settings.clone())),
         js::stringify(&js::parse(SETTINGS).expect("shipped settings")),
         "the shipped settings"
     );

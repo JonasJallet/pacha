@@ -13,7 +13,7 @@ pub use deadlines::{Deadlines, Serial, Spin, Timer};
 pub use health::Health;
 pub use prefs::{Home, ViewPrefs};
 
-use crate::brain::{Board, Creation, Probe, Stage};
+use crate::brain::{Board, Creation, Probe, Stage, WindowSettings};
 use crate::engine::{Command, Effect, Engine, EnvironmentChange, ReplyBody};
 use crate::host::{Host, HostError, Kind, Level, Paths, WatchId};
 use crate::js;
@@ -68,7 +68,7 @@ pub(crate) struct Conductor<H: Host> {
     deadlines: Deadlines,
     spin: Spin,
     defaults: Map<String, Value>,
-    settings: Map<String, Value>,
+    settings: Option<Map<String, Value>>,
     words: Option<Words>,
     watches: Vec<(WatchId, Origin)>,
     errors: u64,
@@ -126,7 +126,7 @@ impl<H: Host> Conductor<H> {
             deadlines: Deadlines::default(),
             spin: Spin::default(),
             defaults: Map::new(),
-            settings: Map::new(),
+            settings: None,
             words: None,
             watches: Vec::new(),
             errors: 0,
@@ -155,6 +155,10 @@ impl<H: Host> Conductor<H> {
 
     pub(crate) fn host_mut(&mut self) -> &mut H {
         &mut self.host
+    }
+
+    pub(crate) fn settings(&self) -> Option<&Map<String, Value>> {
+        self.settings.as_ref()
     }
 
     pub(crate) fn armed(&self) -> Option<(Millis, u64)> {
@@ -232,7 +236,6 @@ impl<H: Host> Conductor<H> {
         defaults.clone_into(&mut self.defaults);
         let settings = merge_settings(defaults, &start.user_settings);
         let typed = Settings::read(&settings).ok_or_else(unreadable)?;
-        self.settings = settings;
         self.health.registry_found = start.registry == Some(Kind::Folder);
         self.health.overflow = start.overflow.is_some();
         if start.overflow.is_some() {
@@ -253,12 +256,13 @@ impl<H: Host> Conductor<H> {
         }
         let pruned = self.begin_engine(typed, words, &start, now);
         let creation = Creation {
-            settings: self.settings.clone(),
+            settings: WindowSettings::read(&settings),
             safe: self.safe,
             home: valid_home(self.prefs.get("home")),
             prefs: self.view_prefs(),
         };
-        stage.create(creation, now);
+        stage.create(creation, &settings, now);
+        self.settings = Some(settings);
         self.viewing = true;
         self.watch_all(pruned);
         Ok(())

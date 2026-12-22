@@ -1,4 +1,4 @@
-use super::{Board, Creation, Output, Point};
+use super::{Board, Creation, Output, Point, WindowSettings};
 use crate::conductor::{Serial, ViewPrefs};
 use crate::director::{CatCommand, Cue, Director, DirectorSettings, Field, Gesture, Scene};
 use crate::engine::Bubble;
@@ -55,8 +55,13 @@ impl Stage {
         self.outputs.pop_front()
     }
 
-    pub(crate) fn create(&mut self, creation: Creation, now: Millis) {
-        let settings = DirectorSettings::read(&creation.settings);
+    pub(crate) fn create(
+        &mut self,
+        creation: Creation,
+        settings: &Map<String, Value>,
+        now: Millis,
+    ) {
+        let settings = DirectorSettings::read(settings);
         let safe = creation.safe;
         self.outputs.push_back(Output::Create(creation));
         let seed = u32::try_from(now.0.rem_euclid(SEED_SPAN)).unwrap_or_default();
@@ -117,9 +122,10 @@ impl Stage {
         self.direct(now, |director, at| director.carry(on, at));
     }
 
-    pub(crate) fn apply_settings(&mut self, settings: Map<String, Value>, now: Millis) {
-        let read = DirectorSettings::read(&settings);
-        self.outputs.push_back(Output::Settings(settings));
+    pub(crate) fn apply_settings(&mut self, settings: &Map<String, Value>, now: Millis) {
+        let read = DirectorSettings::read(settings);
+        self.outputs
+            .push_back(Output::Settings(WindowSettings::read(settings)));
         self.direct(now, |director, at| director.configure(&read, at));
     }
 

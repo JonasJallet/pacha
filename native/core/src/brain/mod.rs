@@ -1,8 +1,10 @@
 mod action;
 mod stage;
+mod window;
 
 pub use action::Action;
 pub(crate) use stage::Stage;
+pub use window::{Call, WindowSettings};
 
 use crate::conductor::{Conductor, Health, Home, ViewPrefs};
 use crate::director::{CatCommand, Field, Gesture};
@@ -33,7 +35,7 @@ pub enum Input {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Creation {
-    pub settings: Map<String, Value>,
+    pub settings: WindowSettings,
     pub safe: bool,
     pub home: Option<Home>,
     pub prefs: ViewPrefs,
@@ -62,7 +64,7 @@ pub enum Output {
     StartPlay,
     StartYarn,
     ResetHome,
-    Settings(Map<String, Value>),
+    Settings(WindowSettings),
     Prefs(ViewPrefs),
     Destroy,
     Stopped,
@@ -179,6 +181,10 @@ impl<H: Host> Brain<H> {
             return Probe::Gone;
         }
         self.conductor.probe(self.stage.alarm().is_some())
+    }
+
+    pub fn settings(&self) -> Option<&Map<String, Value>> {
+        self.conductor.settings()
     }
 
     pub fn host(&self) -> &H {

@@ -1,4 +1,5 @@
 use crate::brain::utc_offset;
+use pacha_core::brain::WindowSettings;
 use pacha_core::host::{Entry, Host, HostError, Kind, Level, Paths, WatchId, Wiring};
 use pacha_core::js;
 use pacha_core::memory::Memory;
@@ -148,6 +149,7 @@ pub struct JsDesk {
     calls: Calls,
     logged: usize,
     board: Option<Value>,
+    settings: Option<Value>,
 }
 
 impl JsDesk {
@@ -158,6 +160,7 @@ impl JsDesk {
             calls: Calls::default(),
             logged: 0,
             board: None,
+            settings: None,
         }
     }
 
@@ -186,6 +189,20 @@ impl JsDesk {
         let id = *id;
         self.alarms.remove(&id);
         Some(id)
+    }
+
+    pub fn take_settings(&mut self) -> Option<Value> {
+        self.settings.take()
+    }
+
+    fn keep_settings(&mut self, settings: Option<&mut Value>) {
+        let Some(settings) = settings else {
+            return;
+        };
+        self.settings = Some(match settings.as_object().map(WindowSettings::read) {
+            Some(window) => std::mem::replace(settings, json!(window)),
+            None => settings.clone(),
+        });
     }
 
     pub fn take_calls(&mut self) -> Calls {
@@ -254,10 +271,19 @@ impl JsDesk {
                 .map(|hookup| json!({"ok": hookup.ok, "message": hookup.message}))
                 .map_err(failed),
             "view" => {
-                if args.first().and_then(Value::as_str) == Some("update") {
-                    self.board = args.get(1).cloned();
+                let mut args = args.to_vec();
+                if let Some((Value::String(method), rest)) = args.split_first_mut() {
+                    let data = rest.first_mut();
+                    match method.as_str() {
+                        "update" => self.board = data.cloned(),
+                        "create" => {
+                            self.keep_settings(data.and_then(|data| data.get_mut("settings")));
+                        }
+                        "applySettings" => self.keep_settings(data),
+                        _ => {}
+                    }
                 }
-                self.calls.views.push(Value::Array(args.to_vec()));
+                self.calls.views.push(Value::Array(args));
                 Ok(Value::Null)
             }
             "cat" => {

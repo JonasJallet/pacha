@@ -1,5 +1,6 @@
 mod inputs;
 mod scenes;
+mod window;
 
 use crate::conductor::{LANGUAGE_FILES, SETTINGS, advance, deliver, outputs};
 use pacha_core::brain::{Brain, Input, Output, Point};
