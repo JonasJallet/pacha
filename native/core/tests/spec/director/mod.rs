@@ -9,6 +9,7 @@ mod timing;
 mod wall_guards;
 mod wall_paths;
 mod yarn_game;
+mod yarn_guards;
 mod yarn_paths;
 mod yarn_rules;
 

@@ -1,6 +1,7 @@
+use super::attitude_paths::{play, pose, stop};
 use super::yarn_game::{base, flat, path, permission, started, stepped};
 use super::yarn_rules::{laser_sites, left, left_steps};
-use super::{T0, advance, calm, drain, of, poses, working};
+use super::{T0, advance, calm, drain, of, plays, poses, timing, working};
 use pacha_core::director::{
     Attitude, Director, DirectorSettings, Field, Gesture, Scene, YarnPoints,
 };
@@ -9,50 +10,54 @@ use serde_json::{Value, json};
 
 type End = fn(&mut Director, f64);
 
-fn sleepy() -> DirectorSettings {
+pub(super) fn sleepy() -> DirectorSettings {
     DirectorSettings {
         yarn_awake_ms: 2500.0,
         ..base()
     }
 }
 
-fn after(settings: DirectorSettings, field: &Field, seed: u32, until: f64) -> Director {
+pub(super) fn after(settings: DirectorSettings, field: &Field, seed: u32, until: f64) -> Director {
     let mut director = started(settings, field, seed);
     advance(&mut director, T0 + until);
     director
 }
 
-fn wake(director: &mut Director) -> (f64, Vec<Value>) {
+pub(super) fn wake(director: &mut Director) -> (f64, Vec<Value>) {
     let at = director.next_deadline().unwrap_or(f64::NAN);
     director.tick(at);
     (at - T0, drain(director))
 }
 
-fn stopped(director: &mut Director, at: f64) -> Vec<Value> {
+pub(super) fn at_wakeup(
+    settings: DirectorSettings,
+    field: &Field,
+    seed: u32,
+    at: f64,
+) -> Vec<Value> {
+    let mut director = after(settings, field, seed, at - 0.5);
+    let (woken, commands) = wake(&mut director);
+    assert_eq!(woken, at, "seed {seed}");
+    commands
+}
+
+pub(super) fn stopped(director: &mut Director, at: f64) -> Vec<Value> {
     director.yarn(false, None, T0 + at);
     drain(director)
 }
 
-fn told(x: i32) -> [Value; 2] {
+pub(super) fn told(x: i32) -> [Value; 2] {
     [
         json!({"type": "yarnPlayed", "x": x}),
         json!({"type": "face", "right": false}),
     ]
 }
 
-fn seated() -> Value {
-    json!({"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"})
+pub(super) fn seated() -> Value {
+    pose("sit", 0.25, "back")
 }
 
-fn stop(name: &str) -> Value {
-    json!({"type": "stop", "name": name})
-}
-
-fn play(name: &str) -> Value {
-    json!({"type": "play", "name": name})
-}
-
-fn start_of_ball(commands: &[Value], points: usize) -> Vec<[f64; 3]> {
+pub(super) fn start_of_ball(commands: &[Value], points: usize) -> Vec<[f64; 3]> {
     let mut rolled = of(commands, "ball")
         .first()
         .map_or_default(|ball| path(ball));
@@ -129,17 +134,6 @@ fn it_waits_for_the_ball_to_stop_then_walks_to_its_nap() {
             ]
         )
     );
-    assert_eq!(
-        wake(&mut director),
-        (
-            6_148.151_367_187_5,
-            vec![
-                stop("walk"),
-                json!({"type": "pose", "name": "loaf", "seconds": 0.45, "ease": "inout"}),
-                play("plop"),
-            ]
-        )
-    );
 }
 
 #[test]
@@ -154,16 +148,13 @@ fn stopped_in_mid_air_it_first_comes_down_where_it_is() {
             |director, at| director.bubble(&permission(), at),
             vec![
                 json!({"type": "sound", "name": "meow"}),
-                json!({"type": "pose", "name": "wave", "seconds": 0.25, "ease": "back"}),
+                pose("wave", 0.25, "back"),
                 play("waving"),
             ],
         ),
         (
             |director, at| director.carry(true, at),
-            vec![
-                json!({"type": "pose", "name": "held", "seconds": 0.15, "ease": "out"}),
-                play("dangle"),
-            ],
+            vec![pose("held", 0.15, "out"), play("dangle")],
         ),
         (
             |director, at| {
@@ -175,7 +166,7 @@ fn stopped_in_mid_air_it_first_comes_down_where_it_is() {
                     at,
                 );
             },
-            vec![json!({"type": "pose", "name": "sad", "seconds": 0.25, "ease": "back"})],
+            vec![pose("sad", 0.25, "back")],
         ),
     ];
     for (end, then) in stops {
@@ -285,7 +276,7 @@ fn the_juggled_ball_hops_then_falls_faster_and_faster_and_a_swat_follows() {
             6_203.333_251_953_125,
             vec![
                 stop("swatUp"),
-                json!({"type": "pose", "name": "stand", "seconds": 0.3, "ease": "back"}),
+                pose("stand", 0.3, "back"),
                 json!({"type": "ball", "path": [[0, 339, 40], [50, 339, 38.9], [100, 339, 35.6], [150, 339, 30], [200, 339, 22.2], [250, 339, 12.2], [300, 339, 0]]}),
             ]
         )
@@ -334,13 +325,7 @@ fn the_nibbled_ball_sways_between_its_paws_then_a_swat_follows() {
     assert_eq!(wake(&mut director), (1637.0, vec![play("nibble")]));
     assert_eq!(
         wake(&mut director),
-        (
-            6737.0,
-            vec![
-                stop("nibble"),
-                json!({"type": "pose", "name": "stand", "seconds": 0.3, "ease": "back"}),
-            ]
-        )
+        (6737.0, vec![stop("nibble"), pose("stand", 0.3, "back"),])
     );
     assert_eq!(wake(&mut director), (7037.0, vec![play("swat")]));
 }
@@ -392,7 +377,7 @@ fn a_pounce_left_of_zero_rounds_its_halves_up() {
         (
             2_159.090_820_312_5,
             vec![
-                json!({"type": "pose", "name": "stand", "seconds": 0.1, "ease": "out"}),
+                pose("stand", 0.1, "out"),
                 play("pounce"),
                 json!({"type": "leap", "x": -724, "y": 0, "seconds": 0.32, "peak": 30}),
             ]
@@ -516,19 +501,29 @@ fn right_beside_an_edge_or_a_step_it_still_plays_on_the_spot() {
 }
 
 #[test]
-fn with_an_unreadable_contact_point_it_swats_instead_of_juggling() {
-    let field = Field {
-        yarn_points: flat().yarn_points.map(|points| YarnPoints {
-            near: [-60.0, f64::NAN],
-            ..points
-        }),
-        ..flat()
-    };
-    let mut director = after(base(), &field, 49, 2300.0);
-    assert_eq!(
-        wake(&mut director),
-        (2_303.333_251_953_125, vec![stop("run"), play("swat")])
-    );
+fn with_an_unreadable_contact_point_it_swats_instead_of_playing_on_the_spot() {
+    let [near, far, belly] = [[-60.0, 40.0], [-66.0, 44.0], [-70.0, 0.0]];
+    let unreadable = f64::NAN;
+    for (seed, at, near, far, belly) in [
+        (49, 2_303.333_251_953_125, [-60.0, unreadable], far, belly),
+        (7, 1850.0, [unreadable, 40.0], far, belly),
+        (7, 1850.0, [-60.0, unreadable], far, belly),
+        (7, 1850.0, near, [unreadable, 44.0], belly),
+        (7, 1850.0, near, [-66.0, unreadable], belly),
+        (49, 2_303.333_251_953_125, near, far, [unreadable, 0.0]),
+        (49, 2_303.333_251_953_125, near, far, [-70.0, unreadable]),
+    ] {
+        let points = YarnPoints { near, far, belly };
+        let field = Field {
+            yarn_points: Some(points),
+            ..flat()
+        };
+        assert_eq!(
+            at_wakeup(base(), &field, seed, at),
+            [stop("run"), play("swat")],
+            "{points:?}"
+        );
+    }
 }
 
 #[test]
@@ -566,8 +561,7 @@ fn a_second_stop_does_not_even_put_it_to_sleep() {
 
 #[test]
 fn a_yarn_game_ends_the_petting() {
-    let mut director = Director::new(base(), 3, false);
-    director.view(&working(), T0);
+    let mut director = timing::frozen();
     director.gesture(Gesture::Pet, T0 + 500.0);
     director.yarn(true, Some(&flat()), T0 + 1000.0);
     director.drain();
@@ -578,68 +572,70 @@ fn a_yarn_game_ends_the_petting() {
 }
 
 #[test]
-fn three_swats_in_ten_lift_the_ball() {
-    let mut lifted = after(base(), &flat(), 56, 2320.0);
-    let (at, commands) = wake(&mut lifted);
-    assert_eq!(at, 2_326.666_748_046_875);
-    assert_eq!(
-        start_of_ball(&commands, 5),
-        [
-            [0.0, 384.0, 0.0],
-            [40.0, 355.4, 12.4],
-            [80.0, 328.3, 20.8],
-            [120.0, 302.6, 25.2],
-            [160.0, 278.4, 25.6],
-        ]
-    );
-    let mut flat_roll = after(base(), &flat(), 325, 2740.0);
-    let (at, commands) = wake(&mut flat_roll);
-    assert_eq!(at, 2_746.666_748_046_875);
-    assert_eq!(
-        start_of_ball(&commands, 5),
-        [
-            [0.0, 258.3, 0.0],
-            [40.0, 230.9, 0.0],
-            [80.0, 204.9, 0.0],
-            [120.0, 180.4, 0.0],
-            [160.0, 157.3, 0.0],
-        ]
-    );
+fn half_the_time_it_is_served_on_its_left() {
+    for (seed, x) in [(84_100, 650.0), (32_430, 750.0)] {
+        let mut director = started(base(), &flat(), seed);
+        assert_eq!(start_of_ball(&drain(&mut director), 1), [[0.0, x, 0.0]]);
+    }
 }
 
 #[test]
-fn one_bout_in_three_is_a_pounce() {
-    let mut pounce = after(base(), &flat(), 255, 2580.0);
-    assert_eq!(
-        wake(&mut pounce),
+fn three_swats_in_ten_lift_the_ball() {
+    for (seed, at, ball) in [
         (
-            2_586.666_748_046_875,
-            vec![
-                stop("run"),
-                json!({"type": "pose", "name": "crouch", "seconds": 0.16, "ease": "out"}),
-            ]
-        )
-    );
-    let mut swat = after(base(), &flat(), 98, 2660.0);
-    assert_eq!(
-        wake(&mut swat),
-        (2_663.636_474_609_375, vec![stop("walk"), play("swat")])
-    );
+            141_154,
+            2_858.181_884_765_625,
+            [[0.0, 493.7, 0.0], [40.0, 466.4, 9.7]],
+        ),
+        (281_181, 2110.0, [[0.0, 449.1, 0.0], [40.0, 419.8, 0.0]]),
+    ] {
+        let commands = at_wakeup(base(), &flat(), seed, at);
+        assert_eq!(start_of_ball(&commands, 2), ball, "seed {seed}");
+    }
+}
+
+#[test]
+fn one_bout_in_three_is_a_pounce_then_come_the_swats_the_juggle_and_the_nibble() {
+    for (seed, at, pose) in [
+        (38_470, 2_176.666_748_046_875, Some("crouch")),
+        (234_059, 2_533.333_251_953_125, None),
+        (147_764, 2_563.333_251_953_125, None),
+        (248_559, 2300.0, Some("sitPlay")),
+        (230_544, 2_573.333_251_953_125, Some("sitPlay")),
+        (242_739, 1_946.666_748_046_875, Some("belly")),
+    ] {
+        let commands = at_wakeup(base(), &flat(), seed, at);
+        assert_eq!(poses(&commands).first().copied(), pose, "seed {seed}");
+        assert_eq!(
+            plays(&commands).contains(&"swat"),
+            pose.is_none(),
+            "seed {seed}"
+        );
+    }
 }
 
 #[test]
 fn one_pounce_in_three_goes_higher() {
-    for (seed, before, at, x, peak) in [
-        (285, 3340.0, 3_343.333_251_953_125, 297, 54),
-        (219, 3000.0, 3010.0, 397, 30),
+    for (seed, at, x, peak) in [
+        (136_878, 3060.0, 382, 54),
+        (381_351, 3_509.090_820_312_5, 885, 30),
     ] {
-        let mut director = after(base(), &flat(), seed, before);
-        let (woken, commands) = wake(&mut director);
-        assert_eq!(woken, at, "seed {seed}");
         assert_eq!(
-            commands.last(),
+            at_wakeup(base(), &flat(), seed, at).last(),
             Some(&json!({"type": "leap", "x": x, "y": 0, "seconds": 0.32, "peak": peak})),
             "seed {seed}"
         );
+    }
+}
+
+#[test]
+fn less_than_once_in_four_it_sits_to_watch_the_ball_after_a_bout() {
+    for (seed, at, pose) in [
+        (60_610, 3620.0, Some("sit")),
+        (956_934_202, 4_023.333_251_953_125, None),
+        (365_194, 3_546.666_748_046_875, Some("crouch")),
+    ] {
+        let commands = at_wakeup(base(), &flat(), seed, at);
+        assert_eq!(poses(&commands).first().copied(), pose, "seed {seed}");
     }
 }

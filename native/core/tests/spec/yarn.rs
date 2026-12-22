@@ -4,7 +4,7 @@ use pacha_core::yarn::{self, Floor, Ground, Point, Push, Roll, roll};
 const SCALE: f64 = 0.5;
 const RADIUS: f64 = yarn::RADIUS * SCALE;
 
-fn flat() -> Ground {
+pub(super) fn flat() -> Ground {
     Ground {
         floors: vec![Floor {
             left: 0.0,
@@ -18,7 +18,7 @@ fn flat() -> Ground {
     }
 }
 
-fn stepped() -> Ground {
+pub(super) fn stepped() -> Ground {
     Ground {
         floors: vec![
             Floor {

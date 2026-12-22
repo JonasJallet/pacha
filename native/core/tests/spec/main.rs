@@ -8,3 +8,4 @@ mod reader;
 mod settings;
 mod text;
 mod yarn;
+mod yarn_rolls;
