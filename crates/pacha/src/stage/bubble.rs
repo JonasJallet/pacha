@@ -131,7 +131,16 @@ pub(super) fn allow_enabled(masked: bool, revealed: bool, armed: bool) -> bool {
 }
 
 pub(super) fn wide(letter: char) -> bool {
-    matches!(letter as u32, 0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6)
+    matches!(
+        letter as u32,
+        0x1100..=0x115F
+            | 0x2E80..=0xA4CF
+            | 0xAC00..=0xD7A3
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF00..=0xFF60
+            | 0xFFE0..=0xFFE6
+    )
 }
 
 pub(super) fn answer_fits(labels: &[String]) -> bool {

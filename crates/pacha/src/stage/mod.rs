@@ -452,40 +452,47 @@ impl Stage {
         self.paint_dot(ui);
     }
 
+    fn count_and_report_the_wakes(&mut self) {
+        self.wakes += 1;
+        let now = self.time();
+        if now - self.wakes_since >= 5.0 {
+            note(&format!(
+                "wakes at {now:.1} s: {} in {:.0} s \
+                 (asked by animation {}, near deadline {}, voice {}, \
+                 menu: {}, bubble: {}, voice {:?})",
+                self.wakes,
+                now - self.wakes_since,
+                self.asked[0],
+                self.asked[1],
+                self.asked[2],
+                self.menu,
+                self.bubble.is_some(),
+                self.voice.status()
+            ));
+            let average = |total: Duration, count: u32| {
+                total.as_secs_f64() * 1000.0 / f64::from(count.max(1))
+            };
+            note(&format!(
+                "drawing at {now:.1} s: {} silhouettes painted, {:.2} ms each, \
+                 {} passes through ui (cat assembled), {:.2} ms each",
+                self.drawn.0,
+                average(self.drawn.1, self.drawn.0),
+                self.framed.0,
+                average(self.framed.1, self.framed.0)
+            ));
+            note(&format!("work areas read {} times", self.area_reads));
+            self.drawn = (0, Duration::ZERO);
+            self.framed = (0, Duration::ZERO);
+            self.area_reads = 0;
+            self.wakes = 0;
+            self.asked = [0; 3];
+            self.wakes_since = now;
+        }
+    }
+
     fn step(&mut self, ctx: &egui::Context) {
         if self.trace {
-            self.wakes += 1;
-            let now = self.time();
-            if now - self.wakes_since >= 5.0 {
-                note(&format!(
-                    "wakes at {now:.1} s: {} in {:.0} s (asked by animation {}, near deadline {}, voice {}, menu: {}, bubble: {}, voice {:?})",
-                    self.wakes,
-                    now - self.wakes_since,
-                    self.asked[0],
-                    self.asked[1],
-                    self.asked[2],
-                    self.menu,
-                    self.bubble.is_some(),
-                    self.voice.status()
-                ));
-                let average = |total: Duration, count: u32| {
-                    total.as_secs_f64() * 1000.0 / f64::from(count.max(1))
-                };
-                note(&format!(
-                    "drawing at {now:.1} s: {} silhouettes painted, {:.2} ms each, {} passes through ui (cat assembled), {:.2} ms each",
-                    self.drawn.0,
-                    average(self.drawn.1, self.drawn.0),
-                    self.framed.0,
-                    average(self.framed.1, self.framed.0)
-                ));
-                note(&format!("work areas read {} times", self.area_reads));
-                self.drawn = (0, Duration::ZERO);
-                self.framed = (0, Duration::ZERO);
-                self.area_reads = 0;
-                self.wakes = 0;
-                self.asked = [0; 3];
-                self.wakes_since = now;
-            }
+            self.count_and_report_the_wakes();
         }
         self.cat.pump();
         for (method, data) in self.cat.take_views() {
