@@ -33,7 +33,7 @@ mod veil;
 mod voice;
 mod yarn;
 
-use pacha_lib::desk::{Paths, XDG};
+use pacha_desk::desk::{Paths, XDG};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

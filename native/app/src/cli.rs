@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use pacha_lib::desk::{Paths, write_text};
-use pacha_lib::setup::{self, EVENTS, Setup, is_ours};
-use pacha_lib::startup::{Startup, hidden};
+use pacha_desk::desk::{Paths, write_text};
+use pacha_desk::setup::{self, EVENTS, Setup, is_ours};
+use pacha_desk::startup::{Startup, hidden};
 use serde_json::Value;
 
 pub(crate) const USAGE: &str = "\

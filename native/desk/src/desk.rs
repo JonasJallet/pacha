@@ -11,12 +11,18 @@ use notify::{
 };
 use serde_json::{Value, json};
 
-use crate::brain::Host;
+use crate::bridge::Host;
 use crate::request;
 use crate::setup::{self, Wiring};
 use crate::startup::Startup;
 
 const EMBEDDED: &str = "embedded:";
+const LANGUAGES: [(&str, &str); 3] = [
+    ("fr", include_str!("../../../data/languages/fr.json")),
+    ("en", include_str!("../../../data/languages/en.json")),
+    ("ja", include_str!("../../../data/languages/ja.json")),
+];
+
 const DATA: &[(&str, &str)] = &[("settings.json", include_str!("../../../data/settings.json"))];
 const SETTLE_MS: f64 = 40.0;
 const POLL: Duration = Duration::from_secs(2);
@@ -515,7 +521,7 @@ fn read_bounded(path: &str, max: u64) -> Result<Option<String>, String> {
             .strip_prefix("languages/")
             .and_then(|file| file.strip_suffix(".json"))
         {
-            return Ok(crate::builtin::LANGUAGES
+            return Ok(LANGUAGES
                 .iter()
                 .find(|(known, _)| *known == code)
                 .map(|(_, content)| content.to_string()));

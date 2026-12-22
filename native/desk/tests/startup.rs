@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use pacha_lib::startup::Startup;
+use pacha_desk::startup::Startup;
 
 fn scratch(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("pacha-startup-{name}-{}", std::process::id()));

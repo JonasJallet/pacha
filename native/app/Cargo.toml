@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 pacha-lib = { path = "../lib" }
+pacha-desk = { path = "../desk" }
 eframe = { version = "0.37", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
 winit = { version = "0.30", default-features = false }
 serde_json = "1"

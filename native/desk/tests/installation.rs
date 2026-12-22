@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use pacha_lib::setup::{
+use pacha_desk::setup::{
     EVENTS, Setup, Wiring, hookup, install, is_ours, packaged, place_program, remove_program,
     uninstall, wiring, write_back,
 };

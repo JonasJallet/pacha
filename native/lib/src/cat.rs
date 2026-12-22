@@ -4,7 +4,7 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 
 use crate::brain::Brain;
-use crate::desk::{Desk, Paths};
+use pacha_desk::desk::{Desk, Paths};
 
 pub struct Cat {
     brain: Brain,

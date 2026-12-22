@@ -2,18 +2,18 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use pacha_desk::desk::{LOCK, Paths};
+use pacha_desk::startup::Startup;
 use pacha_lib::anim::Player;
 use pacha_lib::builtin;
 use pacha_lib::cat::Cat;
 use pacha_lib::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
-use pacha_lib::desk::{LOCK, Paths};
 use pacha_lib::flags;
 use pacha_lib::paint::{
     BADGE_AT, ICON_IDS, Painter, Sprites, View, assemble, gaze, locate, render_groups, yarn_layers,
 };
 use pacha_lib::skin::{Ease, Model};
 use pacha_lib::sound;
-use pacha_lib::startup::Startup;
 use pacha_lib::texts::{Texts, languages};
 use pacha_lib::tiny_skia::{Color, Pixmap};
 

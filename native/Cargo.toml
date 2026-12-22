@@ -1,5 +1,5 @@
 [workspace]
-members = ["lib", "app", "core", "oracle"]
+members = ["lib", "desk", "app", "core", "oracle"]
 resolver = "3"
 
 [workspace.package]

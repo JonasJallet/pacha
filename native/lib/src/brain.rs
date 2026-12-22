@@ -10,9 +10,7 @@ use rquickjs::{
 };
 use serde_json::Value;
 
-pub trait Host {
-    fn call(&mut self, operation: &str, args: &[Value]) -> Result<Value, String>;
-}
+pub use pacha_desk::bridge::Host;
 
 const EMBEDDED: &[(&str, &str)] = &[
     ("host.js", include_str!("../js/host.js")),

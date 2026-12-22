@@ -7,7 +7,6 @@
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
-    clippy::cast_possible_wrap,
     reason = "pixel geometry in f32"
 )]
 
@@ -15,14 +14,10 @@ pub mod anim;
 pub mod brain;
 pub mod cat;
 pub mod coat;
-pub mod desk;
 pub mod flags;
 pub mod paint;
-pub mod request;
-pub mod setup;
 pub mod skin;
 pub mod sound;
-pub mod startup;
 pub mod texts;
 
 pub use resvg::tiny_skia;

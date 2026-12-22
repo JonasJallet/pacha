@@ -1,8 +1,8 @@
 use std::io::{Read, Write};
 use std::path::Path;
 
-use pacha_lib::desk::{Paths, write_text};
-use pacha_lib::request;
+use pacha_desk::desk::{Paths, write_text};
+use pacha_desk::request;
 use serde_json::{Value, json};
 
 const MAX_CHARS: usize = 250_000;

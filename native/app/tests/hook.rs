@@ -6,7 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use pacha_lib::desk::Paths;
+use pacha_desk::desk::Paths;
 use serde_json::{Value, json};
 
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
@@ -142,7 +142,7 @@ fn the_hook_prints_the_decision_written_for_its_request() {
         .expect("a tagged request")
         .to_string();
     assert_eq!(events[0]["tool_input"]["command"], "git push");
-    pacha_lib::request::write_reply(&home.runtime(), &id, &json!({"decision": "allow"})).unwrap();
+    pacha_desk::request::write_reply(&home.runtime(), &id, &json!({"decision": "allow"})).unwrap();
     let printed: Value = serde_json::from_str(output(child).trim()).expect("a JSON decision");
     assert_eq!(
         printed,

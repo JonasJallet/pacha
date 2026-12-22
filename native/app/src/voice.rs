@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use pacha_desk::startup::hidden;
 use pacha_lib::sound::{self, Reader};
-use pacha_lib::startup::hidden;
 
 const CHECK: Duration = Duration::from_millis(100);
 const LIMIT: Duration = Duration::from_secs(5);

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use pacha_lib::request::{
+use pacha_desk::request::{
     REQUESTS, decision_output, new_id, tag_payload, valid_id, wait_reply, write_reply,
 };
 use serde_json::{Value, json};
