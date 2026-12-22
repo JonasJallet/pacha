@@ -496,3 +496,9 @@ pub(super) fn untimed(notes: Vec<String>) -> Vec<String> {
         .filter(|line| !line.starts_with("veil: "))
         .collect()
 }
+
+pub(super) fn after_its_time(line: &str) -> String {
+    line.split_once(" s: ")
+        .map_or(line, |(_, event)| event)
+        .into()
+}

@@ -4,7 +4,7 @@ use eframe::egui;
 use eframe::egui::PointerButton::{Middle, Primary, Secondary};
 use pacha_core::brain::Output;
 
-use super::live::{Live, starting};
+use super::live::{Live, after_its_time, starting};
 use super::samples::{message, played, waiting_board};
 use super::{press, wheel_at};
 use crate::stage::input::grip_after;
@@ -385,6 +385,41 @@ fn a_click_ends_the_yarn_game_and_opens_nothing() {
     for button in [Primary, Secondary, Middle] {
         a_click_ends_the_yarn_game(button, false);
         a_click_ends_the_yarn_game(button, true);
+    }
+}
+
+#[test]
+fn a_press_ends_the_laser_game_once_its_veil_is_gone() {
+    for button in [Primary, Secondary, Middle] {
         a_press_ends_the_laser_game(button);
     }
+}
+
+#[test]
+fn the_cat_window_forgets_a_pointer_that_goes_to_the_panel() {
+    let mut live = Live::new();
+    live.show(Output::View(waiting_board()));
+    live.frame(0.5, Vec::new(), Vec::new());
+    let cat = live.on_cat();
+    live.click_cat(Primary, cat, 1.0);
+    live.unveil();
+    assert!(live.stage.over && live.stage.menu, "the board of a click");
+    let events = live.told(&["cat window at "]);
+    let events = Vec::from_iter(events.iter().map(|line| after_its_time(line)));
+    let at = format!("at ({:.0}, {:.0})", cat.x, cat.y);
+    let click = ["pressed", "released"].map(|gesture| format!("Primary {gesture} {at}"));
+    assert_eq!(events, click, "the trace of a click on the cat");
+
+    let pill = live.control("Tout vu");
+    let onto = vec![egui::Event::PointerMoved(pill)];
+    live.frame(3.0, vec![egui::Event::PointerGone], onto);
+    let notes = live.notes();
+    let told = starting(notes, &["cat window at ", "cursor: "]);
+    let told = Vec::from_iter(told.iter().map(|line| after_its_time(line)));
+    assert_eq!(told, ["pointer gone", "cursor: arrow"], "gone to the board");
+    assert!(!live.stage.over, "gone to the board");
+    assert_eq!(live.stage.panel_deadline, None, "the board is being read");
+    let seen = r#"gesture: {"type":"seenAll"}"#;
+    assert_eq!(live.click("Tout vu"), [seen], "« Tout vu » after the cat");
+    assert!(live.stage.menu, "the board is still there");
 }

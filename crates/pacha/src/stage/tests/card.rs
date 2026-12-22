@@ -4,7 +4,7 @@ use eframe::egui;
 use pacha_core::brain::Output;
 use pacha_core::engine;
 
-use super::live::Live;
+use super::live::{Live, after_its_time};
 use super::panel::{after_a_click, does, open, shown};
 use super::samples::{bubble, card, later_choice, masked_card, message, question};
 use super::wheel_at;
@@ -37,40 +37,63 @@ fn an_answer_and_a_closed_bubble_are_named_in_the_trace() {
     live.told(&[""]);
     live.touch("Fermer", true);
     live.touch("Fermer", false);
-    let told = live.told(&["panel: pointer", "gesture: "]);
+    let told = live.told(&["panel: pointer", "panel at ", "gesture: "]);
     let lines = [
         format!("panel: pointer Some({spot:?}), press true, release false, size [300.0 60.0]"),
+        "Primary pressed at (280, 26)".into(),
         format!("panel: pointer Some({spot:?}), press false, release true, size [300.0 60.0]"),
+        "Primary released at (280, 26)".into(),
         format!("gesture: {CLOSED}"),
     ];
+    let told = Vec::from_iter(told.iter().map(|line| after_its_time(line)));
     assert_eq!(told, lines, "the trace of the cross of a bubble");
+}
 
+fn seen_after_the_board(shown: engine::Bubble) -> Live {
     let mut live = Live::new();
-    live.show(Output::ShowBubble(card(1)));
+    live.show(Output::ShowBubble(shown));
     open(&mut live, "board");
     live.later(1.0);
     open(&mut live, "bubble");
-    for label in ["Valider", "Refuser", "Vu"] {
+    live
+}
+
+#[test]
+fn an_answer_waits_half_a_second_after_its_card_is_seen() {
+    let answer = |label: &str| format!(r#"{{"type":"answer","requestId":"r1","label":"{label}"}}"#);
+    let (red, blue) = (answer("Rouge"), answer("Bleu"));
+    let colors = || question(&["Rouge", "Bleu"]);
+    for (shown, label, line) in [
+        (card(1), "Valider", ALLOW),
+        (card(1), "Refuser", DENY),
+        (card(1), "Vu", SEEN),
+        (colors(), "Rouge", &red),
+        (colors(), "Bleu", &blue),
+        (colors(), "Vu", SEEN),
+    ] {
+        let mut live = seen_after_the_board(shown);
         let told = after_a_click(&mut live, label);
         assert_eq!(told, does(&[], "bubble"), "« {label} » too early");
+        live.touch(label, true);
+        live.later(0.5);
+        live.touch(label, false);
+        let told = live.told(&["gesture: "]);
+        assert_eq!(
+            told, [""; 0],
+            "« {label} » pressed too early, released in time"
+        );
+        let told = after_a_click(&mut live, label);
+        assert_eq!(told, does(&[line], "bubble"), "« {label} » in time");
     }
-    live.later(0.1);
+
+    let mut live = seen_after_the_board(card(1));
+    live.later(0.4);
     live.later(0.01);
     let wait = live.next;
     assert!(
         wait > Duration::ZERO && wait < Duration::from_millis(200),
         "« Valider » not armed yet, drawn again in {wait:?}"
     );
-    live.touch("Valider", true);
-    live.later(0.5);
-    live.touch("Valider", false);
-    let told = live.told(&["gesture: "]);
-    assert_eq!(
-        told, [""; 0],
-        "« Valider » pressed too early, released in time"
-    );
-    let told = after_a_click(&mut live, "Valider");
-    assert_eq!(told, does(&[ALLOW], "bubble"), "« Valider » in time");
 }
 
 #[test]
@@ -93,6 +116,12 @@ fn each_answer_of_a_card_does_one_thing() {
         let name = format!("« {label} » of {:?}", shown.decision);
         let mut live = armed(shown);
         assert_eq!(after_a_click(&mut live, label), does(&lines, end), "{name}");
+        let updates = vec!["update"; 1 + lines.len()];
+        assert_eq!(
+            live.views(),
+            updates,
+            "{name}, the pointer then the gestures"
+        );
         if let Some(bubble) = &live.stage.bubble {
             assert!(!bubble.open && !bubble.revealed, "{name}");
         }
@@ -104,19 +133,21 @@ fn each_answer_of_a_card_does_one_thing() {
     live.press_panel(edge, false);
     let told = (live.told(&["gesture: "]), shown(&live), false);
     assert_eq!(told, does(&[SEEN], "bubble"), "no cross over « Vu »");
+}
 
+#[test]
+fn a_masked_card_waits_again_once_it_is_shown() {
     let mut live = armed(masked_card());
     let told = after_a_click(&mut live, "Afficher");
     assert_eq!(told, does(&[], "bubble"), "« Afficher »");
     let bubble = live.stage.bubble.as_ref().unwrap();
     assert!(bubble.revealed && !bubble.open, "« Afficher »");
     live.unveil();
-    let told = after_a_click(&mut live, "Valider");
-    assert_eq!(
-        told,
-        does(&[], "bubble"),
-        "« Valider » just after « Afficher »"
-    );
+    for label in ["Valider", "Refuser", "Vu"] {
+        let told = after_a_click(&mut live, label);
+        let name = format!("« {label} » just after « Afficher »");
+        assert_eq!(told, does(&[], "bubble"), "{name}");
+    }
     live.later(0.5);
     let told = after_a_click(&mut live, "Valider");
     assert_eq!(
@@ -127,7 +158,10 @@ fn each_answer_of_a_card_does_one_thing() {
     let told = after_a_click(&mut live, "Masquer");
     assert_eq!(told, does(&[], "bubble"), "« Masquer »");
     assert!(!live.stage.bubble.as_ref().unwrap().revealed, "« Masquer »");
+}
 
+#[test]
+fn a_long_card_opens_and_closes() {
     let mut live = armed(card(5));
     for (label, open) in [("Tout voir", true), ("Réduire", false)] {
         let told = after_a_click(&mut live, label);
@@ -159,4 +193,12 @@ fn a_long_card_scrolls() {
     let last = told.last().map(String::as_str);
     let scrolled = "card 18 66 265 61 scrolled 30 of 30";
     assert_eq!(last, Some(scrolled), "the wheel on a long card");
+
+    let next = engine::Bubble { id: 8, ..card(5) };
+    live.show(Output::ShowBubble(next));
+    live.unveil();
+    let told = live.told(&["card "]);
+    let last = told.last().map(String::as_str);
+    let top = "card 18 66 265 61 scrolled 0 of 30";
+    assert_eq!(last, Some(top), "the next card starts at its top");
 }
