@@ -3,11 +3,12 @@ use super::hookup::unhooked;
 use super::names::{names_text, with_a};
 use super::window::drop_event;
 use super::{
-    A, B, PATHS, act, advance, boot, deliver, health, hook, kinds, outputs, running, session_of,
-    world_without_registry,
+    A, B, PATHS, act, advance, boot, boot_first, deliver, health, hook, kinds, logged, outputs,
+    running, session_of, world_without_registry,
 };
 use pacha_core::brain::{Action, Brain, Input, Output};
 use pacha_core::director::{Animation, CatCommand, Gesture};
+use pacha_core::host::Level;
 use pacha_core::memory::{Memory, T0};
 use serde_json::json;
 
@@ -203,4 +204,24 @@ fn under_the_pointer_the_awake_cat_tilts_its_head() {
         })]
     );
     brain.stop(brain.host().time());
+}
+
+#[test]
+fn with_incomplete_shipped_settings_it_does_not_start() {
+    let mut brain = boot_first(|world| {
+        unhooked(world);
+        world.put(&format!("{}/settings.json", PATHS.data), "{}");
+    });
+    advance(&mut brain, 20_000);
+    assert_eq!(
+        running(&brain),
+        (false, 0, Some("unreadable cat data files".to_owned()))
+    );
+    assert!(logged(
+        &brain,
+        Level::Error,
+        "[pacha] cannot start: unreadable cat data files"
+    ));
+    assert_eq!(outputs(&mut brain), [Output::Stopped]);
+    assert_eq!(brain.next_deadline(), None);
 }
