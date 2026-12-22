@@ -512,7 +512,7 @@ fn during_the_game_every_command_names_a_pose_or_an_animation_of_the_cat() {
     }
 }
 
-fn field2() -> Field {
+pub(super) fn field2() -> Field {
     Field {
         x: 1000.0,
         min: 100.0,
@@ -526,7 +526,7 @@ fn field2() -> Field {
     }
 }
 
-fn started_high(field: &Field, settings: DirectorSettings) -> Director {
+pub(super) fn started_high(field: &Field, settings: DirectorSettings) -> Director {
     let mut director = new_director(settings);
     director.view(&working(), T0);
     director.drain();

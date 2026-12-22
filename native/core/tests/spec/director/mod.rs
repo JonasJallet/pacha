@@ -6,6 +6,7 @@ mod life;
 mod numbers;
 mod shapes;
 mod timing;
+mod wall_paths;
 mod yarn_game;
 mod yarn_rules;
 
