@@ -9,7 +9,7 @@
 It tells you which session is waiting for your permission, which one has finished, and where your quota and context stand.<br>
 You can pet it, play laser with it, let it play with a ball of yarn, and pick it up to drop it somewhere else, even on another screen.
 
-`Linux` · `Rust + QuickJS` · `.deb package` · `English, French, Japanese` · `v0.9.2`
+`Linux` · `Rust` · `.deb package` · `English, French, Japanese` · `v0.9.2`
 
 </div>
 
