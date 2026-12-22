@@ -4,7 +4,7 @@ use pacha_core::director::{Attitude, Director, DirectorSettings, Field, Gesture}
 use pacha_core::yarn::Floor;
 use serde_json::{Value, json};
 
-fn laser_sites() -> Director {
+pub(super) fn laser_sites() -> Director {
     let mut director = new_director(base(), 3);
     director.view(&working(), T0);
     director.drain();
@@ -33,7 +33,7 @@ fn laser_sites() -> Director {
     director
 }
 
-fn left() -> Field {
+pub(super) fn left() -> Field {
     Field {
         x: -1001.5,
         min: -1500.0,
@@ -50,7 +50,7 @@ fn left() -> Field {
     }
 }
 
-fn left_steps() -> Field {
+pub(super) fn left_steps() -> Field {
     Field {
         x: -700.5,
         floors: vec![

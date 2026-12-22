@@ -57,7 +57,7 @@ pub(super) fn stepped() -> Field {
     }
 }
 
-fn permission() -> Cue {
+pub(super) fn permission() -> Cue {
     Cue {
         id: 1,
         kind: CueKind::Permission,
@@ -132,7 +132,7 @@ pub(super) fn started(settings: DirectorSettings, field: &Field, seed: u32) -> D
     director
 }
 
-fn path(command: &Value) -> Vec<[f64; 3]> {
+pub(super) fn path(command: &Value) -> Vec<[f64; 3]> {
     command
         .get("path")
         .and_then(Value::as_array)
