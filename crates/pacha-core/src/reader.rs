@@ -12,6 +12,7 @@ const BACKSLASH: u16 = 0x5c;
 const MAX_FIELD: usize = 400;
 const MAX_MESSAGE: usize = 4000;
 const MAX_COMMAND: usize = 40;
+pub const FIELDS_ALWAYS_KEPT: [&str; 5] = ["command", "file_path", "notebook_path", "path", "url"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

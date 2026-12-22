@@ -1,4 +1,5 @@
 use super::reader::line;
+use super::reader_card_fields::with_fields;
 use super::reader_cards::card;
 use pacha_core::js;
 use pacha_core::reader::{Request, RequestKind, Tone};
@@ -197,10 +198,10 @@ fn a_card_shows_a_thousand_fields_and_says_when_there_are_more() {
         (1000, 0, 1000, "short999: 1", false),
         (1001, 0, 1000, "short999: 1", true),
         (999, 1, 1001, "  b", false),
-        (1000, 1, 1000, "short999: 1", true),
+        (1000, 1, 1001, "  b", true),
         (0, 1000, 2000, "  b", false),
         (0, 1001, 2000, "  b", true),
-        (1, 1000, 1999, "  b", true),
+        (1, 1000, 2000, "  b", true),
     ] {
         let request = card(OTHER, &fields(short, long));
         let name = format!("{short} short, {long} long");
@@ -208,6 +209,71 @@ fn a_card_shows_a_thousand_fields_and_says_when_there_are_more() {
         assert_eq!(request.lines[lines - 1].text, last, "{name}");
         assert_eq!(request.truncated, cut, "{name}");
     }
+}
+
+#[test]
+fn the_first_field_of_a_tool_stays_before_a_thousand_short_ones() {
+    let input = with_fields(json!({"script": "cd /\nrm -rf ~"}), 1000);
+    let request = card(OTHER, &input);
+    let shown = texts(&request);
+    assert_eq!(shown[998..], ["k998: 1", "script: cd /", "  rm -rf ~"]);
+    assert!(request.truncated);
+}
+
+#[test]
+fn a_field_that_says_what_is_touched_stays_wherever_it_was_sent() {
+    let names = ["command", "file_path", "notebook_path", "path", "url"];
+    for tool in ["Bash", "Edit", "MultiEdit", "Write", OTHER] {
+        for name in names {
+            let mut input = with_fields(json!({}), 3000);
+            input[name] = json!("here");
+            let request = card(tool, &input);
+            let shown = texts(&request);
+            let wanted = format!("{name}: here");
+            let count = shown
+                .iter()
+                .filter(|text| **text == wanted || **text == "here")
+                .count();
+            assert_eq!(count, 1, "{tool} {name}");
+            assert!(request.truncated, "{tool} {name}");
+        }
+    }
+    let mut input = with_fields(json!({}), 3000);
+    for name in names {
+        input[name] = json!("a\nb");
+    }
+    let request = card(OTHER, &input);
+    let shown = texts(&request);
+    assert_eq!(shown[994..997], ["k994: 1", "command: a", "  b"]);
+    assert_eq!(shown[1003..], ["url: a", "  b"]);
+    assert!(request.truncated);
+}
+
+#[test]
+fn a_path_inside_an_edit_does_not_take_the_room_of_the_edits() {
+    let edits = vec![json!({"path": "/b", "old_string": "o", "new_string": "n"}); 1500];
+    let request = card("MultiEdit", &json!({"file_path": "/a", "edits": edits}));
+    let shown = texts(&request);
+    assert_eq!(shown[1000..1003], ["edits.999.path: /b", "- o", "+ n"]);
+    assert!(request.truncated);
+}
+
+#[test]
+fn a_sandbox_flag_at_false_is_a_field_except_for_bash() {
+    let flag = "dangerouslyDisableSandbox: false";
+    for (tool, tone) in [
+        ("Edit", Tone::Muted),
+        ("MultiEdit", Tone::Muted),
+        ("Write", Tone::Muted),
+        (OTHER, Tone::Plain),
+    ] {
+        let alone = card(tool, &json!({"dangerouslyDisableSandbox": false}));
+        assert_eq!(alone.lines, [line(flag, tone)], "{tool}");
+        let among = json!({"a": 1, "dangerouslyDisableSandbox": false, "b": 2});
+        assert_eq!(texts(&card(tool, &among)), ["a: 1", flag, "b: 2"], "{tool}");
+    }
+    let bash = json!({"dangerouslyDisableSandbox": false});
+    assert_eq!(card("Bash", &bash).lines, []);
 }
 
 fn numbered_edits(count: usize) -> Vec<Value> {

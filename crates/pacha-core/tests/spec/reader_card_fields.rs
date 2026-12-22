@@ -203,7 +203,7 @@ fn every_field_keeps_a_line_however_long_the_others_are() {
     }
 }
 
-fn with_fields(mut input: Value, count: usize) -> Value {
+pub(super) fn with_fields(mut input: Value, count: usize) -> Value {
     if let Value::Object(fields) = &mut input {
         fields.extend((0..count).map(|index| (format!("k{index}"), json!(1))));
     }
