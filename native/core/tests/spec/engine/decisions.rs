@@ -1,6 +1,6 @@
 use super::{
-    A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, new_engine, question,
-    record, replies, settings, shown_at, stamp,
+    A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, kinds, new_engine,
+    question, record, replies, settings, shown_at, stamp,
 };
 use pacha_core::engine::{
     Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange,
@@ -422,6 +422,37 @@ fn a_decision_for_another_request_brings_the_shown_card_back() {
     assert_eq!(replies(&after), [reply("r2", ReplyBody::Allow)]);
     let shown = bubbles(&after);
     assert_eq!(request_ids(&shown), [None, Some("r1")]);
+}
+
+#[test]
+fn a_decision_for_another_request_does_not_bring_a_plain_bubble_back() {
+    let defaults = settings(json!({}));
+    let plan = Request {
+        kind: RequestKind::Plan,
+        lines: Vec::new(),
+        questions: Vec::new(),
+        truncated: false,
+    };
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&ask(A, "r1", plan, "ExitPlanMode"), T0);
+    engine.hook_event(&ask(B, "r2", command(), "Bash"), T0 + Millis(100));
+    let before = advance(&mut engine, shown_at() + Millis(1000));
+    let first = bubbles(&before);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].session_id.as_deref(), Some(A));
+    assert_eq!(first[0].decision, None);
+    assert_eq!(hidden(&before), Vec::<u64>::new());
+    assert_eq!(replies(&before), Vec::<Effect>::new());
+    engine.action(&decide("r2", Verdict::Allow), shown_at() + Millis(2000));
+    let after = advance(
+        &mut engine,
+        shown_at() + Millis(2000) + defaults.decision_result_ms + defaults.gap_ms + Millis(1000),
+    );
+    assert_eq!(kinds(&bubbles(&after)), [BubbleKind::Decided]);
+    assert_eq!(
+        replies(&after),
+        [reply("r2", ReplyBody::Allow), reply("r1", ReplyBody::Gone)]
+    );
 }
 
 #[test]
