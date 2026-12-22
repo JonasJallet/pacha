@@ -1,3 +1,4 @@
+use eframe::egui;
 use pacha_core::brain::Output;
 use pacha_core::conductor::ViewPrefs;
 
@@ -69,6 +70,25 @@ fn each_control_of_the_settings_does_one_thing() {
         );
         assert!(line.is_empty() || live.saved(line), "{name}, not saved");
     }
+
+    let silent = Output::Prefs(chosen());
+    live.show(silent);
+    open(&mut live, "page");
+    live.touch("Volume", true);
+    let further = live.control("Volume") + egui::vec2(16.0, 0.0);
+    live.press_panel(further, false);
+    let told = live.told(&["gesture: "]);
+    let wanted = r#"gesture: {"type":"volume","value":80}"#;
+    assert_eq!(told, [wanted], "« Volume » released further");
+    assert_eq!(live.stage.voice.volume(), 80, "« Volume » released further");
+    let draft = live.stage.volume_draft;
+    assert_eq!(draft, None, "« Volume » released further");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    assert_eq!(
+        live.stage.voice.heard(),
+        [""; 0],
+        "« Volume » without sounds"
+    );
 
     live.show(Output::Prefs(on()));
     open(&mut live, "page");

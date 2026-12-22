@@ -525,6 +525,21 @@ fn a_renamed_session_offers_its_nickname_to_edit() {
 }
 
 #[test]
+fn an_emptied_field_takes_the_nickname_away() {
+    let mut state = two();
+    for (nickname, wanted) in [(None, Vec::new()), (Some("shop"), renamed(""))] {
+        state["sessions"][0]["nickname"] = json!(nickname);
+        let mut renaming = None;
+        open_field("fr", &state, &mut renaming);
+        renaming.as_mut().unwrap().draft.clear();
+        let frames = vec![key(egui::Key::Enter), Vec::new()];
+        let frames = drive("fr", &state, &mut renaming, frames);
+        assert_eq!(renames(&frames), wanted, "emptied, nickname {nickname:?}");
+        assert!(renaming.is_none(), "closed, nickname {nickname:?}");
+    }
+}
+
+#[test]
 fn the_board_stays_open_while_renaming() {
     let typing = Some(Renaming {
         held: true,

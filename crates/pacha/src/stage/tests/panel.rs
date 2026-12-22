@@ -129,6 +129,12 @@ fn every_view_keeps_its_place_and_its_height() {
             130.0,
             "Vu 236,15 46x22 | Rouge 18,68 129x34 | Bleu 154,68 129x34",
         ),
+        (
+            "bubble",
+            Some(question(&["Rouge", "Bleu", "Vert", "Jaune"])),
+            88.0,
+            "Vu 236,15 46x22",
+        ),
         ("bubble", Some(message(7)), 60.0, "Fermer 269,15 22x22"),
         (
             "bubble",
@@ -219,16 +225,18 @@ fn the_pill_of_a_row_says_it_is_seen() {
     live.show(Output::View(waiting_board()));
     open(&mut live, "board");
     let row = live.control("row shop");
-    let mut told = Vec::new();
+    let mut heard = 0;
     for step in -16..16 {
         let spot = row + egui::vec2(8.0 * step as f32, 12.0);
         live.press_panel(spot, true);
         live.press_panel(spot, false);
-        told.extend(live.told(&["gesture: "]));
+        let told = live.told(&["gesture: "]);
+        if !told.is_empty() {
+            assert_eq!(told, [format!("gesture: {SEEN}")], "« Vu » of a row");
+            heard += 1;
+        }
     }
-    assert!(!told.is_empty(), "no « Vu » on the row of a session");
-    told.dedup();
-    assert_eq!(told, [format!("gesture: {SEEN}")], "« Vu » of a row");
+    assert!(heard > 0, "no « Vu » on the row of a session");
     assert_eq!(shown(&live), "board", "« Vu » of a row");
 }
 
@@ -362,6 +370,20 @@ fn each_button_of_the_board_does_one_thing() {
     open(&mut live, "board");
     let told = after_a_click(&mut live, "Quitter");
     assert_eq!(told, (Vec::new(), "board", true), "« Quitter »");
+}
+
+#[test]
+fn a_bubble_under_the_board_is_not_read() {
+    let mut live = armed(message(7));
+    open(&mut live, "board");
+    let over = vec![egui::Event::PointerMoved(egui::pos2(150.0, 100.0))];
+    live.frame(3.0, Vec::new(), over);
+    assert_eq!(
+        live.stage.panel_deadline, None,
+        "the pointer is on the board"
+    );
+    assert!(!live.stage.bubble_hover, "the bubble is under the board");
+    assert_eq!(live.views(), [""; 0], "the bubble is under the board");
 }
 
 #[test]
