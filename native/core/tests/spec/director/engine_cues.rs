@@ -1,12 +1,11 @@
-use super::shapes::bubble;
-use super::{NOTHING, T0, drain, laser, named, working};
+use super::shapes::{bubble, view};
+use super::timing::frozen;
+use super::{NOTHING, T0, drain, laser, named};
 use pacha_core::director::{Attitude, Cue, Director, Scene};
-use pacha_core::engine::{self, Badge, BadgeTone, BubbleKind, Mood, QuotaView, View};
+use pacha_core::engine::{BubbleKind, Mood};
 
 fn shown(kind: BubbleKind, mood: Mood) -> Director {
-    let mut director = laser::new_director(laser::base());
-    director.view(&working(), T0);
-    director.drain();
+    let mut director = frozen();
     director.bubble(&Cue::from(&bubble(1, kind, mood)), T0 + 1000.0);
     director
 }
@@ -69,23 +68,7 @@ fn each_mood_of_a_request_has_its_attitude_and_its_meow() {
 
 #[test]
 fn a_sick_view_of_the_engine_makes_it_sick() {
-    let view = View {
-        sessions: Vec::new(),
-        badge: Some(Badge {
-            count: 1,
-            tone: BadgeTone::Info,
-        }),
-        pose: engine::Pose::Peek,
-        mood: Mood::Waiting,
-        quota: QuotaView {
-            five_hour: None,
-            seven_day: None,
-        },
-        quiet: false,
-        discreet: false,
-        sick: true,
-    };
     let mut director = laser::new_director(laser::base());
-    director.view(&Scene::from(&view), T0);
+    director.view(&Scene::from(&view(Mood::Waiting, true)), T0);
     assert_eq!(director.attitude(), Some(Attitude::Sick));
 }

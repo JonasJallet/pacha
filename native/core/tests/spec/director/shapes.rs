@@ -79,6 +79,25 @@ pub(super) fn bubble(id: u64, kind: BubbleKind, mood: Mood) -> Bubble {
     }
 }
 
+pub(super) fn view(mood: Mood, sick: bool) -> View {
+    View {
+        sessions: vec![line(SessionState::Busy), line(SessionState::Done)],
+        badge: Some(Badge {
+            count: 1,
+            tone: BadgeTone::Info,
+        }),
+        pose: engine::Pose::Peek,
+        mood,
+        quota: QuotaView {
+            five_hour: None,
+            seven_day: None,
+        },
+        quiet: false,
+        discreet: false,
+        sick,
+    }
+}
+
 fn keys(table: &Value) -> BTreeSet<String> {
     table
         .as_object()
@@ -603,24 +622,8 @@ fn yarn_points_need_three_pairs_of_finite_numbers() {
 
 #[test]
 fn a_scene_reads_the_view_of_the_engine() {
-    let view = View {
-        sessions: vec![line(SessionState::Busy), line(SessionState::Done)],
-        badge: Some(Badge {
-            count: 1,
-            tone: BadgeTone::Info,
-        }),
-        pose: engine::Pose::Peek,
-        mood: Mood::Happy,
-        quota: QuotaView {
-            five_hour: None,
-            seven_day: None,
-        },
-        quiet: false,
-        discreet: false,
-        sick: false,
-    };
     assert_eq!(
-        Scene::from(&view),
+        Scene::from(&view(Mood::Happy, false)),
         Scene {
             sessions: vec![SessionState::Busy, SessionState::Done],
             badge: true,

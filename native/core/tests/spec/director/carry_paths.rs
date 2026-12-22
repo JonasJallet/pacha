@@ -1,4 +1,5 @@
 use super::attitude_paths::{Seen, hush, play, pose, seen, sound, stop, woken};
+use super::timing::frozen;
 use super::{T0, calm, drain, laser, life, working};
 use pacha_core::director::{Attitude, CueKind, CueMood, Director, Gesture, Scene};
 use serde_json::json;
@@ -52,8 +53,7 @@ fn asleep() -> Seen {
 
 #[test]
 fn a_second_carry_decides_nothing_even_once_the_wait_is_over() {
-    let mut director = laser::new_director(laser::base());
-    director.view(&working(), T0);
+    let mut director = frozen();
     director.view(&calm(), T0 + 1000.0);
     director.drain();
     director.carry(true, T0 + 2000.0);

@@ -1,3 +1,4 @@
+use super::timing::frozen;
 use super::yarn_game::{self, flat, timed};
 use super::{T0, calm, drain, failed, finished, laser, life, scene, waiting, working};
 use pacha_core::director::{
@@ -80,43 +81,8 @@ fn in_safe_mode_it_still_sits_down_to_tell_the_good_news() {
 }
 
 #[test]
-fn shouting_it_shakes_every_2600_ms_and_has_nothing_to_stop() {
-    let mut director = life::new_director(life::base(), 7);
-    director.view(&waiting(), T0);
-    director.drain();
-    director.bubble(&life::cue(1, CueKind::Other, CueMood::Shouting), T0 + 100.0);
-    assert_eq!(
-        seen(&mut director),
-        (
-            vec![pose("scream", 0.25, "back"), play("shake")],
-            Some(2700.0),
-            Some(Attitude::Scream)
-        )
-    );
-    assert_eq!(
-        woken(&mut director, 2700.0),
-        (vec![play("shake")], Some(5300.0), Some(Attitude::Scream))
-    );
-    assert_eq!(
-        woken(&mut director, 5300.0),
-        (vec![play("shake")], Some(7900.0), Some(Attitude::Scream))
-    );
-    director.bubble_gone(1, T0 + 6000.0);
-    assert_eq!(
-        seen(&mut director),
-        (
-            vec![pose("alert", 0.25, "back")],
-            Some(10_122.0),
-            Some(Attitude::Waiting)
-        )
-    );
-}
-
-#[test]
 fn hovered_again_it_tilts_its_head_only_five_seconds_later() {
-    let mut director = laser::new_director(laser::base());
-    director.view(&working(), T0);
-    director.drain();
+    let mut director = frozen();
     let mut hovered = |after: f64| {
         director.gesture(Gesture::Hover, T0 + after);
         seen(&mut director)
@@ -174,8 +140,7 @@ fn the_four_meows_share_the_same_five_seconds() {
 
 #[test]
 fn good_news_while_petted_is_only_a_mrrp_until_the_hand_leaves() {
-    let mut director = laser::new_director(laser::base());
-    director.view(&working(), T0);
+    let mut director = frozen();
     director.gesture(Gesture::Pet, T0 + 1000.0);
     director.drain();
     director.bubble(&life::cue(1, CueKind::Done, CueMood::Happy), T0 + 1200.0);
@@ -289,9 +254,7 @@ fn sick_with_a_session_waiting_it_looks_sick() {
 
 #[test]
 fn from_one_state_to_the_next_it_takes_a_quarter_of_a_second() {
-    let mut director = laser::new_director(laser::base());
-    director.view(&working(), T0);
-    director.drain();
+    let mut director = frozen();
     for (after, scene, name, attitude) in [
         (1000.0, failed(), "sad", Attitude::Error),
         (2000.0, working(), "sit", Attitude::Watch),
@@ -358,6 +321,14 @@ fn every_bubble_is_played_in_its_own_time() {
                 (8653.0, play("blink")),
             ],
             vec![stop("talk"), alert()],
+        ),
+        (
+            CueMood::Shouting,
+            vec![pose("scream", 0.25, "back"), play("shake")],
+            [3600.0, 6200.0, 8800.0]
+                .map(|at| (at, play("shake")))
+                .to_vec(),
+            vec![alert()],
         ),
         (
             CueMood::Error,
@@ -439,21 +410,45 @@ fn hovered_while_it_shows_a_bubble_it_does_not_react() {
 }
 
 #[test]
+fn sad_or_sick_it_does_not_react_to_a_hover() {
+    for (scene, attitude) in [(failed(), Attitude::Error), (sick(), Attitude::Sick)] {
+        let mut director = laser::new_director(laser::base());
+        director.view(&scene, T0);
+        director.drain();
+        director.gesture(Gesture::Hover, T0 + 1000.0);
+        assert_eq!(seen(&mut director), (vec![], None, Some(attitude)));
+    }
+}
+
+#[test]
 fn woken_late_it_plays_all_it_missed_in_order() {
-    let mut director = laser::new_director(laser::base());
-    director.view(&working(), T0);
-    director.bubble(&life::cue(1, CueKind::Other, CueMood::Other), T0 + 1000.0);
-    director.drain();
-    assert_eq!(
-        woken(&mut director, 3000.0),
-        (vec![play("talk"), play("nod")], None, Some(Attitude::Speak))
-    );
+    for (mood, after, missed, deadline) in [
+        (
+            CueMood::Other,
+            3000.0,
+            vec![play("talk"), play("nod")],
+            None,
+        ),
+        (
+            CueMood::Party,
+            4000.0,
+            vec![play("hop"), play("hop"), pose("sit", 0.25, "back")],
+            Some(4150.0),
+        ),
+    ] {
+        let mut director = frozen();
+        director.bubble(&life::cue(1, CueKind::Other, mood), T0 + 1000.0);
+        director.drain();
+        assert_eq!(
+            woken(&mut director, after),
+            (missed, deadline, Some(Attitude::Speak))
+        );
+    }
 }
 
 #[test]
 fn closing_a_bubble_when_none_is_shown_decides_nothing() {
-    let mut director = laser::new_director(laser::base());
-    director.view(&working(), T0);
+    let mut director = frozen();
     director.view(&calm(), T0 + 1000.0);
     director.drain();
     director.bubble_gone(1, T0 + 22_000.0);

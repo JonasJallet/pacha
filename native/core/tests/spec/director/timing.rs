@@ -2,7 +2,7 @@ use super::{T0, calm, drain, laser, life, plays, working};
 use pacha_core::director::{Attitude, Cue, CueKind, CueMood, Director, DirectorSettings, Gesture};
 use serde_json::{Value, json};
 
-fn frozen() -> Director {
+pub(super) fn frozen() -> Director {
     let mut director = laser::new_director(laser::base());
     director.view(&working(), T0);
     director.drain();
