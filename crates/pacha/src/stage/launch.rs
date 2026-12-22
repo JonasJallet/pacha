@@ -1,0 +1,92 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use eframe::egui;
+use pacha_desk::paths::{LOCK, Paths};
+use pacha_puppet::builtin;
+use pacha_puppet::skin::Model;
+use pacha_puppet::sound;
+use serde_json::Value;
+
+use super::window::{Look, overlay};
+use super::{Stage, note};
+use crate::voice::Voice;
+
+pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
+    if paths.config.join("stop").exists() {
+        note("the cat is stopped: \"pacha start\" to restart it");
+        return Ok(());
+    }
+    std::fs::create_dir_all(&paths.state)
+        .map_err(|error| format!("{}: {error}", paths.state.display()))?;
+    let instance =
+        std::fs::File::create(paths.state.join(LOCK)).map_err(|error| error.to_string())?;
+    let mut held = instance.try_lock().is_ok();
+    for _ in 0..10 {
+        if held {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+        held = instance.try_lock().is_ok();
+    }
+    if !held {
+        return Err("the cat is already running (only one at a time)".into());
+    }
+
+    let model = Arc::new(Model::parse(builtin::RIG, builtin::MOVES)?);
+    let look = Look::from(&Value::Null);
+    let reader = sound::pick(
+        std::env::var_os("PACHA_SOUND_PLAYER").map(std::path::PathBuf::from),
+        sound::on_path,
+    );
+    let voice = Voice::new(paths.state.join("sounds"), reader);
+    let options = eframe::NativeOptions {
+        viewport: overlay("Pacha").with_inner_size(look.window(&model)),
+        renderer: eframe::Renderer::Glow,
+        event_loop_builder: Some(Box::new(|builder| {
+            #[cfg(all(unix, not(target_os = "macos")))]
+            if std::env::var_os("DISPLAY").is_some() && std::env::var_os("PACHA_WAYLAND").is_none()
+            {
+                use winit::platform::x11::EventLoopBuilderExtX11;
+                builder.with_x11();
+            }
+            #[cfg(target_os = "macos")]
+            {
+                use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+                builder.with_activation_policy(ActivationPolicy::Accessory);
+                builder.with_default_menu(false);
+                builder.with_activate_ignoring_other_apps(false);
+            }
+            let _ = builder;
+        })),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "pacha",
+        options,
+        Box::new(move |creation| {
+            creation.egui_ctx.set_visuals(egui::Visuals::light());
+            let japanese = crate::fonts::install(&creation.egui_ctx);
+            if std::env::var_os("PACHA_TRACE").is_some() {
+                note(&format!(
+                    "Japanese font: {}",
+                    japanese.map_or("none".into(), |path| path.display().to_string())
+                ));
+            }
+            let mut stage =
+                Stage::new(&creation.egui_ctx, &paths, version, instance, model, voice)?;
+            stage.trace = std::env::var_os("PACHA_TRACE").is_some();
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                stage.shaper = crate::shape::Shaper::new();
+                let waker = creation.egui_ctx.clone();
+                stage.monitors = (std::env::var_os("DISPLAY").is_some()
+                    && std::env::var_os("PACHA_WAYLAND").is_none())
+                .then(|| crate::monitors::Monitors::new(move || waker.request_repaint()))
+                .flatten();
+            }
+            Ok(Box::new(stage))
+        }),
+    )
+    .map_err(|error| error.to_string())
+}
