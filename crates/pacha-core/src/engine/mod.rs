@@ -156,7 +156,7 @@ impl Engine {
                     self.mark_seen(&id, at);
                 }
             }
-            Action::BubbleClosed => self.bubble_closed(at),
+            Action::BubbleClosed { id } => self.bubble_closed(*id, at),
             Action::Pet => self.pet(at),
             Action::BubbleHover { on } => self.hover(*on, at),
             Action::Decide { request_id, value } => self.decide(request_id, *value, at),

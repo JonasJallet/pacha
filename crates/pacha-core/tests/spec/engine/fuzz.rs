@@ -431,6 +431,7 @@ impl Play {
     }
 
     fn act(&mut self, session: Sample) {
+        let shown = self.shown.unwrap_or(0);
         let action = self
             .random
             .pick(&[
@@ -438,11 +439,11 @@ impl Play {
                     session_id: session.id.to_owned(),
                 },
                 Action::SeenAll,
-                Action::BubbleClosed,
+                Action::BubbleClosed { id: shown },
                 Action::Pet,
             ])
             .clone();
-        if action == Action::BubbleClosed {
+        if matches!(action, Action::BubbleClosed { .. }) {
             self.shown = None;
         }
         self.engine.action(&action, self.at);

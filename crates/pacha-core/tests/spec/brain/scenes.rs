@@ -1,5 +1,5 @@
 use super::{RUN_CAT, START, Scene, fresh, game_field, pointer};
-use crate::conductor::A as SESSION;
+use crate::conductor::{A as SESSION, B as OTHER};
 use pacha_core::brain::{Action, Input};
 use pacha_core::director::{Field, Gesture};
 use pacha_core::host::{Level, Wiring};
@@ -208,6 +208,38 @@ fn a_bubble_closed_by_the_user_lowers_the_paw() {
         "it no longer calls: {:?}",
         scene.names("play")
     );
+}
+
+#[test]
+fn a_late_click_on_a_closed_bubble_leaves_the_next_one() {
+    let mut scene = Scene::booted();
+    scene.advance(500);
+    for (name, session, request) in [("1.json", SESSION, "r1-1"), ("2.json", OTHER, "r2-1")] {
+        let event = json!({"session_id": session, "cwd": "/home/demo/Dev/shop", "hook_event_name": "PermissionRequest",
+                           "tool_name": "Bash", "tool_input": {"command": "npm run build"}, "pacha_request": request});
+        scene.drop_event(name, &event.to_string());
+    }
+    scene.advance(1500);
+    let first = scene.bubbles().last().expect("a bubble")["id"].as_u64();
+    scene.send(Input::Action(Action::BubbleClosed { id: first }));
+    scene.advance(3000);
+    let second = scene.bubbles().last().expect("a bubble")["id"].as_u64();
+    assert_ne!(first, second, "{:?}", scene.bubbles());
+    scene.views.clear();
+    scene.cat.clear();
+
+    scene.send(Input::Action(Action::BubbleClosed { id: first }));
+    assert!(
+        !scene.methods().contains(&"hideBubble"),
+        "{:?}",
+        scene.views
+    );
+    assert!(
+        scene.names("pose").is_empty(),
+        "the paw stays raised: {:?}",
+        scene.names("pose")
+    );
+    assert!(!scene.world().has("/run/cat/requests/r2-1.json"));
 }
 
 #[test]

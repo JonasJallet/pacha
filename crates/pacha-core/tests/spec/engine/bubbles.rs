@@ -283,10 +283,26 @@ fn closing_the_bubble_by_hand_makes_room_for_the_next_one() {
     engine.hook_event(&permission(A), T0);
     engine.hook_event(&permission(B), T0);
     advance(&mut engine, T0 + defaults.settle_ms);
-    engine.action(&Action::BubbleClosed, T0 + Millis(1000));
+    engine.action(&Action::BubbleClosed { id: 1 }, T0 + Millis(1000));
     let next = bubbles(&advance(&mut engine, T0 + Millis(1000) + defaults.gap_ms));
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].session_id.as_deref(), Some(B));
+}
+
+#[test]
+fn a_late_click_keeps_the_bubble_shown_since() {
+    let defaults = settings(json!({}));
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&permission(A), T0);
+    engine.hook_event(&permission(B), T0);
+    let first = bubbles(&advance(&mut engine, T0 + defaults.settle_ms))[0].id;
+    engine.action(&Action::BubbleClosed { id: first }, T0 + Millis(1000));
+    let later = T0 + Millis(1000) + defaults.gap_ms;
+    let second = bubbles(&advance(&mut engine, later))[0].id;
+    engine.action(&Action::BubbleClosed { id: first }, later);
+    engine.drain_effects();
+    engine.registry_record(&busy(B, 222, later + Millis(3000)), later + Millis(3000));
+    assert_eq!(hidden(&engine.drain_effects()), [second]);
 }
 
 #[test]

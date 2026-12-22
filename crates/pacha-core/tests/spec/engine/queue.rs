@@ -209,7 +209,7 @@ fn a_bubble_closed_by_hand_still_leaves_its_gap() {
     engine.hook_event(&rate_limit(A), T0);
     advance(&mut engine, shown_at());
     engine.hook_event(&stop(B, "Done."), LATER);
-    engine.action(&Action::BubbleClosed, T0 + Millis(3000));
+    engine.action(&Action::BubbleClosed { id: 1 }, T0 + Millis(3000));
     let early = bubbles(&advance(&mut engine, T0 + Millis(4199)));
     assert_eq!(early, []);
     let next = bubbles(&advance(&mut engine, T0 + Millis(4200)));
@@ -219,7 +219,7 @@ fn a_bubble_closed_by_hand_still_leaves_its_gap() {
 #[test]
 fn closing_nothing_starts_no_gap() {
     let mut engine = new_engine(json!({}));
-    engine.action(&Action::BubbleClosed, T0);
+    engine.action(&Action::BubbleClosed { id: 0 }, T0);
     engine.hook_event(&stop(A, "Done."), T0);
     let shown = bubbles(&advance(&mut engine, shown_at()));
     assert_eq!(kinds(&shown), [BubbleKind::Done]);

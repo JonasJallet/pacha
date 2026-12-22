@@ -233,7 +233,7 @@ fn the_mood_rises_with_the_number_of_reminders() {
     );
     engine.tick(T0 + Millis(700));
     assert_eq!(engine.view(T0 + Millis(700)).mood, Mood::Waiting);
-    engine.action(&Action::BubbleClosed, T0 + Millis(800));
+    engine.action(&Action::BubbleClosed { id: 1 }, T0 + Millis(800));
     engine.tick(T0 + Millis(2100));
     assert_eq!(engine.view(T0 + Millis(2100)).mood, Mood::Insisting);
 }

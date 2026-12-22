@@ -78,7 +78,7 @@ fn a_session_that_ends_or_is_seen_takes_its_own_bubble_whatever_it_says() {
     let behind_a_question: Step = |engine| {
         engine.hook_event(&stop(A, "Shall we go on?"), T0);
         advance(engine, shown_at());
-        engine.action(&Action::BubbleClosed, T0 + Millis(1000));
+        engine.action(&Action::BubbleClosed { id: 1 }, T0 + Millis(1000));
         cross_a_context_step(engine, A, T0 + Millis(1000));
     };
     let rows: [(&str, Step, Millis, Step, Vec<Effect>); 2] = [

@@ -150,8 +150,9 @@ impl Engine {
         self.shown.is_some()
     }
 
-    pub(super) fn bubble_closed(&mut self, at: Millis) {
-        if self.shown.take().is_some() {
+    pub(super) fn bubble_closed(&mut self, id: u64, at: Millis) {
+        if self.shown.as_ref().is_some_and(|shown| shown.id == id) {
+            self.shown = None;
             self.hidden_at = Some(at);
         }
     }

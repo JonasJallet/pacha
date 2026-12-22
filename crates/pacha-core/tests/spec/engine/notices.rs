@@ -106,7 +106,7 @@ fn closing_a_bubble_by_hand_asks_for_no_hide() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&permission(A), T0);
     advance(&mut engine, T0 + settle);
-    engine.action(&Action::BubbleClosed, T0 + Millis(1000));
+    engine.action(&Action::BubbleClosed { id: 1 }, T0 + Millis(1000));
     assert_eq!(engine.drain_effects(), Vec::<Effect>::new());
     assert!(!engine.bubble_shown());
 }

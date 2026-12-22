@@ -12,7 +12,7 @@ pub enum Action {
     SeenAll,
     Decide { request_id: String, value: Verdict },
     Answer { request_id: String, label: String },
-    BubbleClosed,
+    BubbleClosed { id: u64 },
     Pet,
     BubbleHover { on: bool },
 }

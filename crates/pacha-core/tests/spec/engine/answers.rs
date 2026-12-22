@@ -91,7 +91,7 @@ fn context_shown_behind_a_closed_card(request_wait: u32) -> Engine {
     engine.hook_event(&hook(A, "UserPromptSubmit"), T0 - Millis(4000));
     feed_context(&mut engine, A, 40.0, T0 - Millis(3000));
     let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
-    engine.action(&Action::BubbleClosed, LATER);
+    engine.action(&Action::BubbleClosed { id: 1 }, LATER);
     feed_context(&mut engine, A, 72.0, LATER);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(5000)));
     assert_eq!(kinds(&shown), [BubbleKind::Context]);
@@ -440,7 +440,7 @@ fn a_card_closed_by_hand_comes_back_at_its_reminder_more_insistent() {
     engine.registry_record(&confirmed(A, 101, T0), T0);
     engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
     advance(&mut engine, shown_at());
-    engine.action(&Action::BubbleClosed, LATER);
+    engine.action(&Action::BubbleClosed { id: 1 }, LATER);
     let effects = advance(&mut engine, T0 + Millis(5700));
     let shown = bubbles(&effects);
     assert_eq!(replies(&effects), []);
@@ -456,7 +456,7 @@ fn a_card_closed_by_hand_comes_back_at_its_reminder_more_insistent() {
 fn a_card_closed_by_hand_with_no_reminder_to_say_is_handed_back() {
     let engine = new_engine(reminding(&[120_000], &[], &[]));
     let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
-    engine.action(&Action::BubbleClosed, LATER);
+    engine.action(&Action::BubbleClosed { id: 1 }, LATER);
     assert_eq!(engine.drain_effects(), []);
     let due = T0 + Millis(120_700);
     assert_eq!(advance(&mut engine, due - Millis(1)), []);
@@ -471,7 +471,7 @@ fn a_card_reminded_comes_back_at_its_first_stage() {
     engine.hook_event(&ask(A, "r1", command(), "Bash"), T0);
     engine.registry_record(&confirmed(A, 101, T0), T0);
     advance(&mut engine, shown_at());
-    engine.action(&Action::BubbleClosed, LATER);
+    engine.action(&Action::BubbleClosed { id: 1 }, LATER);
     let reminded = bubbles(&advance(&mut engine, T0 + Millis(5000)));
     assert_eq!(request_ids(&reminded), [Some("r1")]);
     assert_eq!(reminded[0].stage, 1);

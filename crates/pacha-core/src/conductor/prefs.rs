@@ -178,7 +178,14 @@ impl<H: Host> Conductor<H> {
                 self.engine_act(&engine::Action::Seen { session_id }, now);
             }
             Action::SeenAll => self.engine_act(&engine::Action::SeenAll, now),
-            Action::BubbleClosed { .. } => self.engine_act(&engine::Action::BubbleClosed, now),
+            Action::BubbleClosed { id: Some(id) } => {
+                self.engine_act(&engine::Action::BubbleClosed { id }, now);
+            }
+            Action::BubbleClosed { id: None } => {
+                if let Some(engine) = self.engine.as_mut() {
+                    engine.tick(now);
+                }
+            }
             Action::BubbleHover { on } => {
                 self.engine_act(&engine::Action::BubbleHover { on }, now);
             }

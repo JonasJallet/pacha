@@ -169,6 +169,20 @@ fn a_decision_with_an_unknown_value_only_moves_the_engine_on() {
 }
 
 #[test]
+fn a_close_without_a_name_only_moves_the_engine_on() {
+    let at = START + Millis(602_500);
+    let mut closed = waiting_for_a_decision(at - Millis(1));
+    let mut ticked = waiting_for_a_decision(at - Millis(1));
+    closed.brain.host_mut().set_time(at);
+    ticked.brain.host_mut().set_time(at);
+    closed.send(Input::Action(Action::BubbleClosed { id: None }));
+    ticked.send(Input::Timer);
+    assert_eq!(closed.methods(), ["hideBubble", "update"]);
+    assert_eq!(closed.views, ticked.views);
+    assert_eq!(closed.cat, ticked.cat);
+}
+
+#[test]
 fn two_starts_two_to_the_32_milliseconds_apart_move_the_cat_alike() {
     let snooze = json!({"type": "play", "name": "snooze"});
     let expected: Vec<(i64, Value)> = [7592, 17_836, 25_667, 35_696, 44_850, 54_443]

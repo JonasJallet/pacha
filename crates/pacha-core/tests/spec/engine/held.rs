@@ -1,7 +1,7 @@
 use super::decisions::{ask, decide, reply};
 use super::{
     A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, new_engine, plan, quiet,
-    replies, settings, shown_at, stop,
+    reminding, replies, settings, shown_at, stop,
 };
 use pacha_core::engine::{Action, BubbleClose, Effect, Engine, ReplyBody, Verdict};
 use pacha_core::time::Millis;
@@ -136,7 +136,7 @@ fn every_held_request_ends_with_a_reply_whatever_the_action() {
         ),
         (
             "BubbleClosed",
-            |engine, at| engine.action(&Action::BubbleClosed, at),
+            |engine, at| engine.action(&Action::BubbleClosed { id: 1 }, at),
             [ReplyBody::Gone, ReplyBody::Allow],
         ),
         (
@@ -200,6 +200,28 @@ fn a_plain_bubble_making_room_hands_its_request_back_in_the_same_call() {
     let effects = engine.drain_effects();
     assert_eq!(hidden(&effects), [first[0].id]);
     assert_eq!(replies(&effects), [reply("r1", ReplyBody::Gone)]);
+}
+
+#[test]
+fn a_late_click_does_not_release_the_card_shown_since() {
+    let mut engine = new_engine(reminding(&[], &[], &[]));
+    engine.hook_event(&stop(A, "Done."), T0);
+    let first = bubbles(&advance(&mut engine, shown_at()))[0].id;
+    engine.action(
+        &Action::BubbleClosed { id: first },
+        shown_at() + Millis(1000),
+    );
+    engine.hook_event(&ask(B, "r2", command(), "Bash"), shown_at() + Millis(1000));
+    let shown = bubbles(&advance(&mut engine, shown_at() + Millis(5000)));
+    let second = shown[0].id;
+    let at = shown_at() + Millis(6000);
+    engine.action(&Action::BubbleClosed { id: first }, at);
+    assert_eq!(replies(&engine.drain_effects()), Vec::<Effect>::new());
+    engine.action(&Action::BubbleClosed { id: second }, at);
+    assert_eq!(
+        replies(&engine.drain_effects()),
+        [reply("r2", ReplyBody::Gone)]
+    );
 }
 
 #[test]
