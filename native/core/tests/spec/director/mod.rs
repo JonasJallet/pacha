@@ -2,7 +2,9 @@ mod laser;
 mod life;
 mod numbers;
 mod shapes;
+mod timing;
 mod yarn_game;
+mod yarn_rules;
 
 use pacha_core::director::{CatCommand, Director, Scene};
 use pacha_core::engine::{Mood, SessionState};

@@ -1,3 +1,4 @@
+use super::yarn_game::stepped;
 use super::{NOTHING, T0, drain, named, working};
 use pacha_core::director::{
     Attitude, Cue, CueKind, CueMood, Director, DirectorSettings, Field, Life, YarnPoints,
@@ -235,4 +236,65 @@ fn a_yarn_stopped_under_an_endless_landing_forgets_its_pending_moves() {
     assert_eq!(drain(&mut director), Vec::<serde_json::Value>::new());
     assert_eq!(director.attitude(), Some(Attitude::Landed));
     assert!(!director.yarning());
+}
+
+#[test]
+fn a_point_on_the_edge_between_two_floors_belongs_to_the_right_one() {
+    let mut director = laser_director();
+    director.view(&working(), T0);
+    director.drain();
+    director.play(
+        true,
+        Some(&Field {
+            x: 1000.0,
+            ..stepped()
+        }),
+        T0 + 1000.0,
+    );
+    director.drain();
+    director.pointer(Some(1500.0), Some(48.0), T0 + 2000.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "face", "right": true}, {"type": "play", "name": "run"}, {"type": "move", "x": 1450, "y": 48, "seconds": 1.5}])
+    );
+}
+
+#[test]
+fn a_leftward_run_over_two_steps_takes_the_nearest_first() {
+    let three = Field {
+        top: Some(700.0),
+        left: Some(0.0),
+        right: Some(1600.0),
+        floors: vec![
+            Floor {
+                left: 0.0,
+                right: 600.0,
+                ground: 0.0,
+                top: 700.0,
+            },
+            Floor {
+                left: 600.0,
+                right: 1000.0,
+                ground: 100.0,
+                top: 800.0,
+            },
+            Floor {
+                left: 1000.0,
+                right: 1600.0,
+                ground: 200.0,
+                top: 900.0,
+            },
+        ],
+        ..ground_field(1400.0, 50.0, 1500.0)
+    };
+    let mut director = laser_director();
+    director.view(&working(), T0);
+    director.drain();
+    director.play(true, Some(&three), T0 + 1000.0);
+    director.drain();
+    director.pointer(Some(100.0), Some(0.0), T0 + 2000.0);
+    assert_eq!(
+        serde_json::to_value(director.drain()).unwrap(),
+        json!([{"type": "face", "right": false}, {"type": "play", "name": "run"}, {"type": "move", "x": 1000, "y": 200, "seconds": 1.333}])
+    );
 }

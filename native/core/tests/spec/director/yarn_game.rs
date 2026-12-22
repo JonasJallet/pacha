@@ -10,7 +10,7 @@ const SCALE: f64 = 0.5;
 const REACH: f64 = 100.0 * SCALE;
 const RADIUS: f64 = yarn::RADIUS * SCALE;
 
-fn points() -> YarnPoints {
+pub(super) fn points() -> YarnPoints {
     YarnPoints {
         near: [-60.0, 40.0],
         far: [-66.0, 44.0],
@@ -18,7 +18,7 @@ fn points() -> YarnPoints {
     }
 }
 
-fn flat() -> Field {
+pub(super) fn flat() -> Field {
     Field {
         x: 700.0,
         min: 100.0,
@@ -37,7 +37,7 @@ fn flat() -> Field {
     }
 }
 
-fn stepped() -> Field {
+pub(super) fn stepped() -> Field {
     Field {
         floors: vec![
             Floor {
@@ -74,7 +74,7 @@ fn field_ground_at(field: &Field, x: f64) -> f64 {
         .map_or(0.0, |floor| floor.ground)
 }
 
-fn base() -> DirectorSettings {
+pub(super) fn base() -> DirectorSettings {
     DirectorSettings {
         life: Life::Frozen,
         doze_ms: 20_000.0,
@@ -82,11 +82,11 @@ fn base() -> DirectorSettings {
     }
 }
 
-fn new_director(settings: DirectorSettings, seed: u32) -> Director {
+pub(super) fn new_director(settings: DirectorSettings, seed: u32) -> Director {
     Director::new(settings, seed, false)
 }
 
-fn timed(director: &mut Director, from: f64, until: f64) -> Vec<(f64, Value)> {
+pub(super) fn timed(director: &mut Director, from: f64, until: f64) -> Vec<(f64, Value)> {
     let mut out: Vec<(f64, Value)> = drain(director)
         .into_iter()
         .map(|command| (from, command))
@@ -106,7 +106,7 @@ fn timed(director: &mut Director, from: f64, until: f64) -> Vec<(f64, Value)> {
     out
 }
 
-fn plain(list: Vec<(f64, Value)>) -> Vec<Value> {
+pub(super) fn plain(list: Vec<(f64, Value)>) -> Vec<Value> {
     list.into_iter().map(|(_, command)| command).collect()
 }
 
@@ -124,7 +124,7 @@ fn name(command: &Value) -> &str {
         .unwrap_or_default()
 }
 
-fn started(settings: DirectorSettings, field: &Field, seed: u32) -> Director {
+pub(super) fn started(settings: DirectorSettings, field: &Field, seed: u32) -> Director {
     let mut director = new_director(settings, seed);
     director.view(&working(), T0);
     director.drain();

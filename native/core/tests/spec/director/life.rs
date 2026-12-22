@@ -26,7 +26,7 @@ const MOODS: [CueMood; 11] = [
     CueMood::Other,
 ];
 
-fn base() -> DirectorSettings {
+pub(super) fn base() -> DirectorSettings {
     DirectorSettings {
         life: Life::Lively,
         doze_ms: DOZE,
@@ -34,7 +34,7 @@ fn base() -> DirectorSettings {
     }
 }
 
-fn new_director(settings: DirectorSettings, seed: u32) -> Director {
+pub(super) fn new_director(settings: DirectorSettings, seed: u32) -> Director {
     Director::new(settings, seed, false)
 }
 

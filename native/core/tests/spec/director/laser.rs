@@ -9,7 +9,7 @@ use pacha_core::js;
 use pacha_core::yarn::Floor;
 use serde_json::{Value, json};
 
-fn base() -> DirectorSettings {
+pub(super) fn base() -> DirectorSettings {
     DirectorSettings {
         life: Life::Frozen,
         doze_ms: 20_000.0,
@@ -19,7 +19,7 @@ fn base() -> DirectorSettings {
     }
 }
 
-fn new_director(settings: DirectorSettings) -> Director {
+pub(super) fn new_director(settings: DirectorSettings) -> Director {
     Director::new(settings, 3, false)
 }
 
@@ -44,7 +44,7 @@ fn rights(commands: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-fn started(settings: DirectorSettings) -> Director {
+pub(super) fn started(settings: DirectorSettings) -> Director {
     let mut director = new_director(settings);
     director.view(&working(), T0);
     director.drain();
