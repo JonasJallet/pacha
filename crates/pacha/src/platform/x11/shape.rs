@@ -9,18 +9,17 @@ const MARGIN: i32 = 4;
 
 pub(crate) struct Shaper {
     connection: RustConnection,
-    #[expect(clippy::type_complexity, reason = "the size and the outline last sent")]
-    last: Option<((u32, u32), Vec<(i16, i16, u16, u16)>)>,
+    last: Option<Sent>,
     cleared: Vec<u32>,
 }
 
-#[expect(clippy::type_complexity, reason = "the size and the outline last sent")]
-fn stale(
-    last: Option<&((u32, u32), Vec<(i16, i16, u16, u16)>)>,
+struct Sent {
     size: (u32, u32),
-    outline: &[(i16, i16, u16, u16)],
-) -> bool {
-    last.is_none_or(|(known, sent)| *known != size || sent != outline)
+    outline: Vec<(i16, i16, u16, u16)>,
+}
+
+fn stale(last: Option<&Sent>, size: (u32, u32), outline: &[(i16, i16, u16, u16)]) -> bool {
+    last.is_none_or(|sent| sent.size != size || sent.outline != outline)
 }
 
 impl Shaper {
@@ -64,7 +63,7 @@ impl Shaper {
         )
         .is_ok_and(|_| self.connection.flush().is_ok());
         if sent {
-            self.last = Some((size, outline));
+            self.last = Some(Sent { size, outline });
         }
     }
 }
@@ -223,7 +222,10 @@ impl Shaper {
         )
         .is_ok_and(|_| self.connection.flush().is_ok());
         if sent {
-            self.last = Some((size, rects.to_vec()));
+            self.last = Some(Sent {
+                size,
+                outline: rects.to_vec(),
+            });
         }
     }
 }
@@ -264,12 +266,15 @@ fn silhouette(pixmap: &Pixmap) -> Vec<Rectangle> {
 
 #[cfg(test)]
 mod tests {
-    use super::stale;
+    use super::{Sent, stale};
 
     #[test]
     fn the_shape_is_sent_again_when_the_window_changes_size() {
         let cat = vec![(10, 20, 100, 6)];
-        let last = ((167, 173), cat.clone());
+        let last = Sent {
+            size: (167, 173),
+            outline: cat.clone(),
+        };
         assert!(stale(None, (167, 173), &cat), "never sent");
         assert!(
             !stale(Some(&last), (167, 173), &cat),
@@ -280,7 +285,10 @@ mod tests {
             "another shape"
         );
         let strip = vec![(0, 0, 1920, 1168)];
-        let sent_small = ((167, 173), strip.clone());
+        let sent_small = Sent {
+            size: (167, 173),
+            outline: strip.clone(),
+        };
         assert!(stale(Some(&sent_small), (1920, 1168), &strip));
     }
 }
