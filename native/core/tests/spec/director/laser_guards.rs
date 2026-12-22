@@ -1,3 +1,4 @@
+use super::attitude_paths::{play, pose, stop};
 use super::laser::{base, field, field2, new_director, steps};
 use super::laser_paths::{crouch, dot, end, game, hunting, next, stairs, story};
 use super::shapes::floor;
@@ -42,7 +43,7 @@ fn a_game_ends_the_petting_for_good() {
         json!([
             {"type": "played", "catches": 0, "x": 1000},
             {"type": "face", "right": false},
-            {"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}
+            pose("sit", 0.25, "back")
         ])
     );
     assert_eq!(
@@ -94,14 +95,14 @@ fn a_floor_with_an_infinite_side_discards_them_all_but_one_without_height_is_kep
         });
         dot(&mut cat, Some(1300.0), 0.0, 2000.0)[2].clone()
     };
-    let low = floor(0.0, 800.0, 120.0, 700.0);
-    let high = floor(800.0, 1600.0, 0.0, 700.0);
+    let high = floor(0.0, 800.0, 120.0, 700.0);
+    let low = floor(800.0, 1600.0, 0.0, 700.0);
     let infinite = f64::INFINITY;
     for (left, right) in [
-        (floor(-infinite, 800.0, 120.0, 700.0), high),
-        (low, floor(800.0, infinite, 0.0, 700.0)),
-        (low, floor(800.0, 1600.0, -infinite, 700.0)),
-        (floor(0.0, 800.0, 120.0, infinite), high),
+        (floor(-infinite, 800.0, 120.0, 700.0), low),
+        (high, floor(800.0, infinite, 0.0, 700.0)),
+        (high, floor(800.0, 1600.0, -infinite, 700.0)),
+        (floor(0.0, 800.0, 120.0, infinite), low),
     ] {
         assert_eq!(
             run(left, right),
@@ -110,7 +111,7 @@ fn a_floor_with_an_infinite_side_discards_them_all_but_one_without_height_is_kep
         );
     }
     assert_eq!(
-        run(floor(0.0, 800.0, 120.0, 120.0), high),
+        run(floor(0.0, 800.0, 120.0, 120.0), low),
         json!({"type": "move", "x": 800, "y": 120, "seconds": 1.667})
     );
 }
@@ -183,7 +184,7 @@ fn it_leaps_for_a_dot_up_to_two_sitting_cats_above_its_floor() {
     assert_eq!(
         dot(&mut game(&steps()), Some(320.0), 460.5, 2000.0),
         json!([
-            {"type": "pose", "name": "curious", "seconds": 0.2, "ease": "out"},
+            pose("curious", 0.2, "out"),
             {"type": "face", "right": true}
         ])
     );
@@ -199,7 +200,7 @@ fn two_pixels_from_the_edge_it_still_walks_to_it_before_it_crouches() {
         dot(&mut cat, Some(0.0), 0.0, 2000.0),
         json!([
             {"type": "face", "right": false},
-            {"type": "play", "name": "walk"},
+            play("walk"),
             {"type": "move", "x": 100, "y": 0, "seconds": 0.018}
         ])
     );
@@ -212,7 +213,7 @@ fn it_walks_up_to_160_pixels_at_half_scale_and_runs_beyond() {
             dot(&mut game(&field()), Some(x), 0.0, 2000.0),
             json!([
                 {"type": "face", "right": false},
-                {"type": "play", "name": gait},
+                play(gait),
                 {"type": "move", "x": to, "y": 0, "seconds": seconds}
             ])
         );
@@ -236,8 +237,8 @@ fn a_run_to_the_wall_becomes_a_walk_when_the_dot_comes_down_close() {
     assert_eq!(
         dot(&mut cat, Some(1100.0), 0.0, 2020.0),
         json!([
-            {"type": "stop", "name": "run"},
-            {"type": "play", "name": "walk"},
+            stop("run"),
+            play("walk"),
             {"type": "move", "x": 1050, "y": 0, "seconds": 0.4}
         ])
     );
@@ -261,10 +262,7 @@ fn a_run_to_the_very_edge_of_a_floor_ends_before_the_step() {
         dot(&mut cat, Some(to), y, 2000.0);
         assert_eq!(
             story(&mut cat, 2000.0, 3100.0),
-            json!([
-                [3000.0, {"type": "stop", "name": "run"}],
-                [3000.0, {"type": "pose", "name": "crouch", "seconds": 0.16, "ease": "out"}]
-            ])
+            json!([[3000.0, stop("run")], [3000.0, pose("crouch", 0.16, "out")]])
         );
     }
 }
@@ -279,16 +277,78 @@ fn a_rightward_run_over_two_steps_takes_the_nearest_first() {
 }
 
 #[test]
+fn a_step_behind_it_is_not_crossed() {
+    for (x, to, right, target) in [(300.0, 100.0, false, 150), (1300.0, 1500.0, true, 1450)] {
+        let mut cat = game(&Field {
+            x,
+            ..stairs([100.0, 0.0, 100.0])
+        });
+        assert_eq!(
+            dot(&mut cat, Some(to), 100.0, 2000.0),
+            json!([
+                {"type": "face", "right": right},
+                play("walk"),
+                {"type": "move", "x": target, "y": 100, "seconds": 1.364}
+            ])
+        );
+        assert_eq!(next(&cat), Some(3_363.636_474_609_375));
+    }
+}
+
+#[test]
+fn a_run_after_a_pounce_stays_on_the_ground() {
+    let mut cat = game(&field());
+    leaps(&mut cat, 960.0, 0.0, 4000.0);
+    assert_eq!(
+        dot(&mut cat, Some(600.0), 0.0, 4000.0),
+        json!([play("run"), {"type": "move", "x": 650, "y": 0, "seconds": 1.033}])
+    );
+    assert_eq!(next(&cat), Some(5_033.333_251_953_125));
+    assert_eq!(
+        dot(&mut cat, None, 0.0, 4500.0),
+        json!([stop("run"), {"type": "move", "x": 810, "y": 0, "seconds": 0}])
+    );
+}
+
+#[test]
+fn a_dot_moved_or_lost_while_it_leaps_a_step_waits_for_the_landing() {
+    let run = json!([
+        [2450.0, play("turn")],
+        [2450.0, {"type": "face", "right": true}],
+        [2450.0, play("run")],
+        [2450.0, {"type": "move", "x": 800, "y": 120, "seconds": 0.05}]
+    ]);
+    for (x, landed, deadline) in [(Some(1300.0), run, 2500.0), (None, json!([]), 32_000.0)] {
+        let mut cat = game(&Field {
+            x: 800.0,
+            ..steps()
+        });
+        dot(&mut cat, Some(300.0), 120.0, 2000.0);
+        assert_eq!(dot(&mut cat, x, 0.0, 2200.0), json!([]), "{x:?}");
+        assert_eq!(next(&cat), Some(2450.0), "{x:?}");
+        assert_eq!(story(&mut cat, 2200.0, 2450.0), landed, "{x:?}");
+        assert_eq!(next(&cat), Some(deadline), "{x:?}");
+    }
+}
+
+#[test]
+fn a_dot_lost_while_it_stands_still_changes_nothing() {
+    let mut cat = game(&field());
+    assert_eq!(dot(&mut cat, None, 0.0, 2000.0), json!([]));
+    assert_eq!(next(&cat), Some(31_000.0));
+}
+
+#[test]
 fn a_crouch_is_given_up_when_the_dot_flees_past_the_limit_on_the_right_too() {
     let mut cat = hunting(&field(), 0.0, 3050.0);
     assert_eq!(dot(&mut cat, Some(875.0), 0.0, 3100.0), json!([]));
     assert_eq!(
         dot(&mut cat, Some(875.5), 0.0, 3100.0),
         json!([
-            {"type": "pose", "name": "stand", "seconds": 0.14, "ease": "out"},
-            {"type": "play", "name": "turn"},
+            pose("stand", 0.14, "out"),
+            play("turn"),
             {"type": "face", "right": true},
-            {"type": "play", "name": "walk"},
+            play("walk"),
             {"type": "move", "x": 826, "y": 0, "seconds": 0.691}
         ])
     );
@@ -304,10 +364,7 @@ fn a_run_that_ends_at_the_edge_pounces_on_a_dot_at_the_very_limit() {
     );
     assert_eq!(
         story(&mut cat, 2009.0, 5000.0),
-        json!([
-            [5000.0, {"type": "stop", "name": "run"}],
-            [5000.0, {"type": "pose", "name": "crouch", "seconds": 0.16, "ease": "out"}]
-        ])
+        json!([[5000.0, stop("run")], [5000.0, pose("crouch", 0.16, "out")]])
     );
 }
 
@@ -403,10 +460,10 @@ fn after_a_clock_set_back_it_does_not_pounce_on_a_dot_too_far_to_the_left() {
     assert_eq!(
         story(&mut cat, 2700.0, 3700.0),
         json!([
-            [3_633.333_251_953_125, {"type": "pose", "name": "stand", "seconds": 0.14, "ease": "out"}],
-            [3_633.333_251_953_125, {"type": "play", "name": "turn"}],
+            [3_633.333_251_953_125, pose("stand", 0.14, "out")],
+            [3_633.333_251_953_125, play("turn")],
             [3_633.333_251_953_125, {"type": "face", "right": false}],
-            [3_633.333_251_953_125, {"type": "play", "name": "walk"}],
+            [3_633.333_251_953_125, play("walk")],
             [3_633.333_251_953_125, {"type": "move", "x": 270, "y": 0, "seconds": 0.727}]
         ])
     );
@@ -415,19 +472,20 @@ fn after_a_clock_set_back_it_does_not_pounce_on_a_dot_too_far_to_the_left() {
 #[test]
 fn a_big_leap_catches_a_dot_at_the_very_limits_of_its_reach() {
     for (x, y, catches) in [
-        (825.0, 200.0, 1),
-        (826.0, 200.0, 0),
-        (575.0, 200.0, 1),
-        (574.0, 200.0, 0),
-        (700.0, 260.0, 1),
-        (700.0, 261.0, 0),
-        (700.0, 140.0, 1),
-        (700.0, 139.0, 0),
+        (Some(825.0), 200.0, 1),
+        (Some(826.0), 200.0, 0),
+        (Some(575.0), 200.0, 1),
+        (Some(574.0), 200.0, 0),
+        (Some(700.0), 260.0, 1),
+        (Some(700.0), 261.0, 0),
+        (Some(700.0), 140.0, 1),
+        (Some(700.0), 139.0, 0),
+        (None, 0.0, 0),
     ] {
         let mut cat = hunting(&field2(), 200.0, 3700.0);
-        dot(&mut cat, Some(x), y, 3700.0);
+        dot(&mut cat, x, y, 3700.0);
         story(&mut cat, 3700.0, 4400.0);
-        assert_eq!(cat.catches(), catches, "dot at {x} {y}");
+        assert_eq!(cat.catches(), catches, "dot at {x:?} {y}");
     }
 }
 
@@ -541,7 +599,7 @@ fn after_a_clock_set_back_a_halted_cat_leaves_from_where_it_stopped() {
     assert_eq!(
         dot(&mut cat, Some(600.0), 0.0, 2200.0),
         json!([
-            {"type": "play", "name": "run"},
+            play("run"),
             {"type": "move", "x": 650, "y": 0, "seconds": 0.867}
         ])
     );

@@ -1,4 +1,4 @@
-use super::attitude_paths::{later, pose};
+use super::attitude_paths::{later, play, pose, stop};
 use super::laser::{base, field, field2, started_high, steps};
 use super::numbers::ground_field;
 use super::shapes::floor;
@@ -57,8 +57,8 @@ fn a_crouch_is_given_up_only_when_the_dot_flees_past_the_limit() {
     assert_eq!(
         dot(&mut fled, Some(624.5), 0.0, 3100.0),
         json!([
-            {"type": "pose", "name": "stand", "seconds": 0.14, "ease": "out"},
-            {"type": "play", "name": "walk"},
+            pose("stand", 0.14, "out"),
+            play("walk"),
             {"type": "move", "x": 675, "y": 0, "seconds": 0.682}
         ])
     );
@@ -83,7 +83,7 @@ fn a_dot_within_reach_is_crouched_for_without_a_step() {
         toward(57.5),
         json!([
             {"type": "face", "right": true},
-            {"type": "play", "name": "walk"},
+            play("walk"),
             {"type": "move", "x": 8, "y": 0, "seconds": 0.073}
         ])
     );
@@ -96,9 +96,9 @@ fn a_dot_within_reach_during_a_run_stops_it_right_there() {
     assert_eq!(
         dot(&mut cat, Some(900.0), 0.0, 2200.0),
         json!([
-            {"type": "stop", "name": "run"},
+            stop("run"),
             {"type": "move", "x": 940, "y": 0, "seconds": 0},
-            {"type": "pose", "name": "crouch", "seconds": 0.16, "ease": "out"}
+            pose("crouch", 0.16, "out")
         ])
     );
     assert_eq!(next(&cat), Some(2380.0));
@@ -113,7 +113,7 @@ fn a_dot_that_flees_past_the_edge_ends_the_crouch_for_good() {
     assert_eq!(dot(&mut cat, Some(140.0), 0.0, 2000.0), crouch());
     assert_eq!(
         dot(&mut cat, Some(-100.0), 0.0, 2100.0),
-        json!([{"type": "pose", "name": "stand", "seconds": 0.14, "ease": "out"}])
+        json!([pose("stand", 0.14, "out")])
     );
     assert_eq!(next(&cat), Some(32_100.0));
     assert_eq!(dot(&mut cat, Some(50.0), 0.0, 3500.0), crouch());
@@ -139,10 +139,10 @@ fn after_a_clock_set_back_it_does_not_pounce_on_a_dot_too_far() {
     assert_eq!(
         story(&mut cat, 2700.0, 3700.0),
         json!([
-            [3_633.333_251_953_125, {"type": "pose", "name": "stand", "seconds": 0.14, "ease": "out"}],
-            [3_633.333_251_953_125, {"type": "play", "name": "turn"}],
+            [3_633.333_251_953_125, pose("stand", 0.14, "out")],
+            [3_633.333_251_953_125, play("turn")],
             [3_633.333_251_953_125, {"type": "face", "right": true}],
-            [3_633.333_251_953_125, {"type": "play", "name": "walk"}],
+            [3_633.333_251_953_125, play("walk")],
             [3_633.333_251_953_125, {"type": "move", "x": 830, "y": 0, "seconds": 0.727}]
         ])
     );
@@ -156,10 +156,10 @@ fn a_dot_on_its_other_side_during_the_crouch_turns_it_at_the_pounce() {
     assert_eq!(
         story(&mut cat, 3200.0, 4000.0),
         json!([
-            [3_633.333_251_953_125, {"type": "play", "name": "turn"}],
+            [3_633.333_251_953_125, play("turn")],
             [3_633.333_251_953_125, {"type": "face", "right": true}],
-            [3_633.333_251_953_125, {"type": "pose", "name": "stand", "seconds": 0.1, "ease": "out"}],
-            [3_633.333_251_953_125, {"type": "play", "name": "pounce"}],
+            [3_633.333_251_953_125, pose("stand", 0.1, "out")],
+            [3_633.333_251_953_125, play("pounce")],
             [3_633.333_251_953_125, {"type": "leap", "x": 860, "y": 0, "seconds": 0.32, "peak": 30}]
         ])
     );
@@ -179,9 +179,9 @@ fn a_dot_right_under_it_does_not_turn_it() {
     assert_eq!(
         story(&mut cat, 3000.0, 3800.0),
         json!([
-            [3_089.090_820_312_5, {"type": "play", "name": "wiggle"}],
-            [3_709.090_820_312_5, {"type": "pose", "name": "stand", "seconds": 0.1, "ease": "out"}],
-            [3_709.090_820_312_5, {"type": "play", "name": "pounce"}],
+            [3_089.090_820_312_5, play("wiggle")],
+            [3_709.090_820_312_5, pose("stand", 0.1, "out")],
+            [3_709.090_820_312_5, play("pounce")],
             [3_709.090_820_312_5, {"type": "leap", "x": 1100, "y": 0, "seconds": 0.32, "peak": 30}]
         ])
     );
@@ -214,7 +214,7 @@ fn at_the_edge_it_ignores_a_dot_out_of_reach_and_pounces_on_one_within_it() {
     assert_eq!(next(&cat), Some(5000.0));
     assert_eq!(
         dot(&mut cat, Some(-450.0), 0.0, 5000.0),
-        json!([{"type": "stop", "name": "run"}, {"type": "move", "x": 100, "y": 0, "seconds": 0}])
+        json!([stop("run"), {"type": "move", "x": 100, "y": 0, "seconds": 0}])
     );
     assert_eq!(next(&cat), Some(35_000.0));
     assert_eq!(dot(&mut cat, Some(-400.0), 0.0, 5100.0), json!([]));
@@ -223,9 +223,9 @@ fn at_the_edge_it_ignores_a_dot_out_of_reach_and_pounces_on_one_within_it() {
     assert_eq!(
         story(&mut cat, 5500.0, 7000.0),
         json!([
-            [5680.0, {"type": "play", "name": "wiggle"}],
-            [6300.0, {"type": "pose", "name": "stand", "seconds": 0.1, "ease": "out"}],
-            [6300.0, {"type": "play", "name": "pounce"}],
+            [5680.0, play("wiggle")],
+            [6300.0, pose("stand", 0.1, "out")],
+            [6300.0, play("pounce")],
             [6300.0, {"type": "leap", "x": 100, "y": 0, "seconds": 0.32, "peak": 30}]
         ])
     );
@@ -239,13 +239,13 @@ fn a_run_to_the_right_edge_only_stops_there() {
         dot(&mut cat, Some(99_999.0), 0.0, 2000.0),
         json!([
             {"type": "face", "right": true},
-            {"type": "play", "name": "run"},
+            play("run"),
             {"type": "move", "x": 1200, "y": 0, "seconds": 0.667}
         ])
     );
     assert_eq!(
         story(&mut cat, 2000.0, 3000.0),
-        json!([[2_666.666_748_046_875, {"type": "stop", "name": "run"}]])
+        json!([[2_666.666_748_046_875, stop("run")]])
     );
     assert_eq!(dot(&mut cat, Some(1400.0), 0.0, 4000.0), json!([]));
     assert_eq!(next(&cat), Some(34_000.0));
@@ -258,7 +258,7 @@ fn a_run_to_the_wall_stops_when_the_dot_drops_to_the_ground_out_of_reach() {
     assert_eq!(next(&cat), Some(2_666.666_748_046_875));
     assert_eq!(
         dot(&mut cat, Some(1326.0), 0.0, 2667.0),
-        json!([{"type": "stop", "name": "run"}, {"type": "move", "x": 1200, "y": 0, "seconds": 0}])
+        json!([stop("run"), {"type": "move", "x": 1200, "y": 0, "seconds": 0}])
     );
     assert_eq!(next(&cat), Some(32_667.0));
 }
@@ -278,30 +278,41 @@ fn a_move_of_less_than_two_pixels_is_not_made() {
         from(102.0),
         json!([
             {"type": "face", "right": false},
-            {"type": "play", "name": "walk"},
+            play("walk"),
             {"type": "move", "x": 100, "y": 0, "seconds": 0.018}
         ])
     );
 }
 
 #[test]
-fn a_pounce_past_the_edge_lands_on_the_floor_of_the_edge() {
-    let mut cat = game(&Field {
-        x: 780.0,
-        max: 780.0,
-        ..steps()
-    });
-    assert_eq!(dot(&mut cat, Some(830.0), 0.0, 2000.0), crouch());
-    assert_eq!(
-        story(&mut cat, 2000.0, 3000.0),
-        json!([
-            [2180.0, {"type": "play", "name": "wiggle"}],
-            [2800.0, {"type": "face", "right": true}],
-            [2800.0, {"type": "pose", "name": "stand", "seconds": 0.1, "ease": "out"}],
-            [2800.0, {"type": "play", "name": "pounce"}],
-            [2800.0, {"type": "leap", "x": 780, "y": 120, "seconds": 0.32, "peak": 30}]
-        ])
-    );
+fn a_pounce_past_the_edge_lands_on_the_floor_of_the_edge_as_high_as_the_dot_asks() {
+    let low_ceiling = vec![
+        floor(0.0, 800.0, 120.0, 140.0),
+        floor(800.0, 1600.0, 0.0, 700.0),
+    ];
+    for (floors, y, seconds, peak, landed) in [
+        (steps().floors, 0.0, 0.32, 30, 3120.0),
+        (low_ceiling, 160.0, 0.371, 40, 3_170.588_134_765_625),
+    ] {
+        let mut cat = game(&Field {
+            x: 780.0,
+            max: 780.0,
+            floors,
+            ..steps()
+        });
+        assert_eq!(dot(&mut cat, Some(830.0), y, 2000.0), crouch());
+        assert_eq!(
+            story(&mut cat, 2000.0, 3000.0),
+            json!([
+                [2180.0, play("wiggle")],
+                [2800.0, {"type": "face", "right": true}],
+                [2800.0, pose("stand", 0.1, "out")],
+                [2800.0, play("pounce")],
+                [2800.0, {"type": "leap", "x": 780, "y": 120, "seconds": seconds, "peak": peak}]
+            ])
+        );
+        assert_eq!(next(&cat), Some(landed));
+    }
 }
 
 #[test]
@@ -321,7 +332,7 @@ fn a_game_that_ends_in_mid_pounce_brings_the_cat_down() {
             [3_833.333_251_953_125, {"type": "leap", "x": 719, "y": 0, "seconds": 0.3, "peak": 0}],
             [3_833.333_251_953_125, {"type": "played", "catches": 0, "x": 719}],
             [3_833.333_251_953_125, {"type": "face", "right": false}],
-            [3_833.333_251_953_125, {"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}]
+            [3_833.333_251_953_125, pose("sit", 0.25, "back")]
         ])
     );
     let mut stopped = hunting(&field2(), 200.0, 3800.0);
@@ -331,7 +342,7 @@ fn a_game_that_ends_in_mid_pounce_brings_the_cat_down() {
             {"type": "leap", "x": 727, "y": 0, "seconds": 0.3, "peak": 0},
             {"type": "played", "catches": 0, "x": 727},
             {"type": "face", "right": false},
-            {"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}
+            pose("sit", 0.25, "back")
         ])
     );
     let mut barely_up = hunting(&field(), 0.0, 3633.5);
@@ -340,7 +351,7 @@ fn a_game_that_ends_in_mid_pounce_brings_the_cat_down() {
         json!([
             {"type": "played", "catches": 0, "x": 750},
             {"type": "face", "right": false},
-            {"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}
+            pose("sit", 0.25, "back")
         ])
     );
 }
@@ -353,8 +364,8 @@ fn a_dot_lost_during_the_crouch_is_not_pounced_on() {
     assert_eq!(
         story(&mut cat, 3000.0, 31_999.0),
         json!([
-            [3_013.333_251_953_125, {"type": "play", "name": "wiggle"}],
-            [3_633.333_251_953_125, {"type": "pose", "name": "stand", "seconds": 0.14, "ease": "out"}]
+            [3_013.333_251_953_125, play("wiggle")],
+            [3_633.333_251_953_125, pose("stand", 0.14, "out")]
         ])
     );
     assert_eq!(next(&cat), Some(32_000.0));
@@ -363,7 +374,7 @@ fn a_dot_lost_during_the_crouch_is_not_pounced_on() {
         json!([
             [32_000.0, {"type": "played", "catches": 0, "x": 750}],
             [32_000.0, {"type": "face", "right": false}],
-            [32_000.0, {"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}]
+            [32_000.0, pose("sit", 0.25, "back")]
         ])
     );
 }
@@ -384,8 +395,8 @@ fn a_dot_that_cannot_be_read_during_the_crouch_is_a_lost_dot() {
     assert_eq!(
         dot(&mut cat, Some(300.0), f64::INFINITY, 3100.0),
         json!([
-            {"type": "pose", "name": "stand", "seconds": 0.14, "ease": "out"},
-            {"type": "play", "name": "run"},
+            pose("stand", 0.14, "out"),
+            play("run"),
             {"type": "move", "x": 350, "y": 0, "seconds": 1.333}
         ])
     );
@@ -397,7 +408,7 @@ fn a_run_halted_left_of_zero_rounds_its_half_up() {
     dot(&mut cat, Some(-700.5), 0.0, 2000.0);
     assert_eq!(
         dot(&mut cat, None, 0.0, 2000.0),
-        json!([{"type": "stop", "name": "run"}, {"type": "move", "x": -1001, "y": 0, "seconds": 0}])
+        json!([stop("run"), {"type": "move", "x": -1001, "y": 0, "seconds": 0}])
     );
 }
 
@@ -408,10 +419,10 @@ fn a_pounce_left_of_zero_rounds_its_half_up() {
     assert_eq!(
         story(&mut cat, 2000.0, 4000.0),
         json!([
-            [2180.0, {"type": "play", "name": "wiggle"}],
+            [2180.0, play("wiggle")],
             [2800.0, {"type": "face", "right": false}],
-            [2800.0, {"type": "pose", "name": "stand", "seconds": 0.1, "ease": "out"}],
-            [2800.0, {"type": "play", "name": "pounce"}],
+            [2800.0, pose("stand", 0.1, "out")],
+            [2800.0, play("pounce")],
             [2800.0, {"type": "leap", "x": -1050, "y": 0, "seconds": 0.32, "peak": 30}]
         ])
     );
@@ -420,7 +431,7 @@ fn a_pounce_left_of_zero_rounds_its_half_up() {
         json!([
             {"type": "played", "catches": 1, "x": -1050},
             {"type": "face", "right": false},
-            {"type": "pose", "name": "sit", "seconds": 0.25, "ease": "back"}
+            pose("sit", 0.25, "back")
         ])
     );
 }
@@ -431,8 +442,8 @@ fn a_big_leap_toward_a_high_dot_draws_no_hop_height() {
     assert_eq!(
         story(&mut cat, 3600.0, 5000.0),
         json!([
-            [3_633.333_251_953_125, {"type": "pose", "name": "stand", "seconds": 0.1, "ease": "out"}],
-            [3_633.333_251_953_125, {"type": "play", "name": "pounce"}],
+            [3_633.333_251_953_125, pose("stand", 0.1, "out")],
+            [3_633.333_251_953_125, play("pounce")],
             [3_633.333_251_953_125, {"type": "leap", "x": 700, "y": 0, "seconds": 0.573, "peak": 200}]
         ])
     );
@@ -467,9 +478,9 @@ fn a_dot_that_left_during_a_big_leap_is_chased_after_the_landing() {
     assert_eq!(
         story(&mut cat, 3800.0, 4300.0),
         json!([
-            [4_206.274_414_062_5, {"type": "play", "name": "turn"}],
+            [4_206.274_414_062_5, play("turn")],
             [4_206.274_414_062_5, {"type": "face", "right": true}],
-            [4_206.274_414_062_5, {"type": "play", "name": "walk"}],
+            [4_206.274_414_062_5, play("walk")],
             [4_206.274_414_062_5, {"type": "move", "x": 850, "y": 0, "seconds": 1.364}]
         ])
     );
@@ -477,41 +488,19 @@ fn a_dot_that_left_during_a_big_leap_is_chased_after_the_landing() {
 }
 
 #[test]
-fn a_big_leap_catches_only_a_dot_still_near_its_top() {
-    for (x, y, catches) in [
-        (Some(700.0), 200.0, 1),
-        (Some(900.0), 200.0, 0),
-        (Some(700.0), 0.0, 0),
-        (None, 0.0, 0),
-    ] {
-        let mut cat = hunting(&field2(), 200.0, 3800.0);
-        assert_eq!(dot(&mut cat, x, y, 3800.0), json!([]));
-        story(&mut cat, 3800.0, 4300.0);
-        assert_eq!(cat.catches(), catches, "{x:?}, {y}");
-    }
-}
-
-#[test]
 fn a_dot_up_to_the_height_of_a_paw_is_pounced_on_with_a_hop() {
-    let leap = |y: f64| {
+    for (y, seconds, peak) in [(60.0, 0.32, 30), (60.5, 0.397, 61)] {
         let mut cat = hunting(&field2(), y, 3600.0);
-        story(&mut cat, 3600.0, 3700.0)
-            .as_array()
-            .and_then(|commands| commands.last())
-            .cloned()
-    };
-    assert_eq!(
-        leap(60.0),
-        Some(
-            json!([3_633.333_251_953_125, {"type": "leap", "x": 700, "y": 0, "seconds": 0.32, "peak": 30}])
-        )
-    );
-    assert_eq!(
-        leap(60.5),
-        Some(
-            json!([3_633.333_251_953_125, {"type": "leap", "x": 700, "y": 0, "seconds": 0.397, "peak": 61}])
-        )
-    );
+        assert_eq!(
+            story(&mut cat, 3600.0, 3700.0)[2],
+            json!([
+                3_633.333_251_953_125,
+                {"type": "leap", "x": 700, "y": 0, "seconds": seconds, "peak": peak}
+            ])
+        );
+        assert_eq!(story(&mut cat, 3700.0, 4040.0), json!([]));
+        assert_eq!(next(&cat), Some(4_053.333_251_953_125), "dot at {y}");
+    }
 }
 
 #[test]
@@ -530,7 +519,7 @@ fn a_step_less_than_a_pixel_away_is_leapt_at_once() {
         from(801.0, 300.0, 120.0),
         json!([
             {"type": "face", "right": false},
-            {"type": "play", "name": "run"},
+            play("run"),
             {"type": "move", "x": 800, "y": 0, "seconds": 0.003}
         ])
     );
@@ -551,19 +540,39 @@ fn a_step_right_under_it_is_leapt_both_ways() {
     assert_eq!(next(&above), Some(3_666.666_748_046_875));
     assert_eq!(
         dot(&mut above, Some(1310.0), 0.0, 3667.0),
-        json!([{"type": "stop", "name": "run"}, {"type": "leap", "x": 815, "y": 0, "seconds": 0.35, "peak": 10}])
+        json!([stop("run"), {"type": "leap", "x": 815, "y": 0, "seconds": 0.35, "peak": 10}])
     );
     assert_eq!(next(&above), Some(4017.0));
+    let mut onto_a_raised_floor = game(&Field {
+        x: 1000.0,
+        ..stairs([0.0, 100.0, 200.0])
+    });
+    assert_eq!(
+        dot(&mut onto_a_raised_floor, Some(800.0), 100.0, 2000.0),
+        json!([{"type": "face", "right": false}, {"type": "leap", "x": 985, "y": 100, "seconds": 0.35, "peak": 10}])
+    );
+    assert_eq!(next(&onto_a_raised_floor), Some(2350.0));
 }
 
 #[test]
-fn a_run_does_not_slow_to_a_walk_when_the_dot_comes_closer() {
+fn a_run_does_not_slow_to_a_walk_when_the_dot_comes_closer_or_passes_behind() {
     let mut cat = game(&field());
     dot(&mut cat, Some(400.0), 0.0, 2000.0);
     assert_eq!(
         dot(&mut cat, Some(800.0), 0.0, 2400.0),
         json!([{"type": "move", "x": 850, "y": 0, "seconds": 0.1}])
     );
+    let mut turned = game(&field());
+    dot(&mut turned, Some(700.0), 0.0, 2000.0);
+    assert_eq!(
+        dot(&mut turned, Some(1100.0), 0.0, 2200.0),
+        json!([
+            play("turn"),
+            {"type": "face", "right": true},
+            {"type": "move", "x": 1050, "y": 0, "seconds": 0.367}
+        ])
+    );
+    assert_eq!(next(&turned), Some(2_566.666_748_046_875));
 }
 
 #[test]
@@ -573,9 +582,9 @@ fn it_does_not_cross_a_step_beyond_the_dot() {
     assert_eq!(
         story(&mut cat, 2000.0, 3500.0),
         json!([
-            [3000.0, {"type": "stop", "name": "run"}],
+            [3000.0, stop("run")],
             [3000.0, {"type": "leap", "x": 615, "y": 100, "seconds": 0.45, "peak": 15}],
-            [3450.0, {"type": "play", "name": "walk"}],
+            [3450.0, play("walk")],
             [3450.0, {"type": "move", "x": 750, "y": 100, "seconds": 1.227}]
         ])
     );
@@ -588,14 +597,14 @@ fn a_step_of_four_pixels_is_run_over() {
         dot(&mut cat, Some(1400.0), 100.0, 2000.0),
         json!([
             {"type": "face", "right": true},
-            {"type": "play", "name": "run"},
+            play("run"),
             {"type": "move", "x": 1000, "y": 0, "seconds": 2.333}
         ])
     );
     assert_eq!(
         story(&mut cat, 2000.0, 4400.0),
         json!([
-            [4_333.333_251_953_125, {"type": "stop", "name": "run"}],
+            [4_333.333_251_953_125, stop("run")],
             [4_333.333_251_953_125, {"type": "leap", "x": 1015, "y": 100, "seconds": 0.45, "peak": 15}]
         ])
     );
