@@ -25,6 +25,10 @@ fn over(steps: &[[f64; 3]]) -> Ground {
     }
 }
 
+fn down(ground: f64) -> Ground {
+    over(&[[0.0, 1000.0, ground], [1000.0, 2000.0, 0.0]])
+}
+
 fn rolled(from: [f64; 2], push: [f64; 3], ground: &Ground) -> Vec<[f64; 3]> {
     let [x, y] = from;
     let [distance, direction, lift] = push;
@@ -105,7 +109,6 @@ fn it_rolls_over_a_step_of_half_a_pixel_and_bounces_off_a_higher_one() {
         rolled([984.9, 0.0], RIGHT, &step(0.8)),
         [[0.0, 984.9, 0.0], [35.0, 984.4, 0.0]]
     );
-    let down = |ground: f64| over(&[[0.0, 1000.0, ground], [1000.0, 2000.0, 0.0]]);
     assert_eq!(
         rolled([1015.1, 0.0], LEFT, &down(0.5)),
         [[0.0, 1015.1, 0.0], [40.0, 1013.4, 0.0], [67.0, 1013.1, 0.0]]
@@ -118,10 +121,9 @@ fn it_rolls_over_a_step_of_half_a_pixel_and_bounces_off_a_higher_one() {
 
 #[test]
 fn touching_a_step_or_a_side_is_not_yet_a_bounce() {
-    let down = over(&[[0.0, 1000.0, 48.0], [1000.0, 2000.0, 0.0]]);
     for (x, push, ground, first, last) in [
         (984.767_2, RIGHT, stepped(), 984.8, 984.4),
-        (1_015.232_8, LEFT, down, 1015.2, 1015.6),
+        (1_015.232_8, LEFT, down(48.0), 1015.2, 1015.6),
         (1_984.767_2, RIGHT, flat(), 1984.8, 1984.4),
         (15.232_8, LEFT, flat(), 15.2, 15.6),
     ] {
@@ -135,7 +137,6 @@ fn touching_a_step_or_a_side_is_not_yet_a_bounce() {
 
 #[test]
 fn a_ball_whose_middle_is_right_above_the_step_goes_on_over_it() {
-    let down = over(&[[0.0, 1000.0, 48.0], [1000.0, 2000.0, 0.0]]);
     assert_eq!(
         rolled([999.767_2, 47.0], RIGHT, &stepped()),
         [
@@ -145,7 +146,7 @@ fn a_ball_whose_middle_is_right_above_the_step_goes_on_over_it() {
         ]
     );
     assert_eq!(
-        rolled([1_000.232_8, 47.0], LEFT, &down),
+        rolled([1_000.232_8, 47.0], LEFT, &down(48.0)),
         [
             [0.0, 1000.2, 47.0],
             [40.0, 998.6, 48.0],
@@ -195,6 +196,22 @@ fn a_ball_that_lands_slowly_does_not_bounce() {
             [0.0, 1030.0, 49.3],
             [40.0, 1030.0, 48.1],
             [52.0, 1030.0, 48.0]
+        ]
+    );
+}
+
+#[test]
+fn a_ball_that_has_landed_starts_its_next_fall_from_rest() {
+    let path = rolled([900.0, 48.0], [150.0, 1.0, 100.0], &down(48.0));
+    assert_eq!(path.len(), 16);
+    assert_eq!(
+        path[7..12],
+        [
+            [280.0, 1010.2, 46.7],
+            [320.0, 1020.2, 41.5],
+            [360.0, 1028.7, 32.3],
+            [400.0, 1035.8, 19.1],
+            [440.0, 1041.5, 1.9]
         ]
     );
 }

@@ -1,12 +1,15 @@
 use super::attitude_paths::{play, pose, stop};
 use super::shapes::floor;
-use super::yarn_game::{base, flat, started};
-use super::yarn_paths::{after, at_wakeup, seated, sleepy, start_of_ball, stopped, told, wake};
+use super::yarn_game::{base, flat, started, stepped};
+use super::yarn_paths::{
+    after, at_wakeup, ball_of, before_the_ball, face, landed, leapt, moved, seated, sleepy,
+    start_of_ball, stopped, told, wake,
+};
 use super::yarn_rules::left_steps;
-use super::{T0, calm, drain, of, plays, poses};
+use super::{T0, calm, drain, of};
 use crate::yarn_rolls::floors;
 use pacha_core::director::{Attitude, DirectorSettings, Field, YarnPoints};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 fn soon() -> DirectorSettings {
     DirectorSettings {
@@ -40,31 +43,44 @@ fn pinned() -> Field {
 }
 
 fn served(field: &Field, seed: u32) -> Vec<[f64; 3]> {
-    start_of_ball(&drain(&mut started(base(), field, seed)), usize::MAX)
-}
-
-fn moved(x: i32, y: i32, seconds: f64) -> Value {
-    json!({"type": "move", "x": x, "y": y, "seconds": seconds})
-}
-
-fn leapt(x: i32, y: i32, seconds: f64, peak: i32) -> Value {
-    json!({"type": "leap", "x": x, "y": y, "seconds": seconds, "peak": peak})
-}
-
-fn landed(x: i32, y: i32) -> [Value; 4] {
-    let [played, face] = told(x);
-    [leapt(x, y, 0.3, 0), played, face, seated()]
+    ball_of(&drain(&mut started(base(), field, seed)))
 }
 
 #[test]
 fn with_just_enough_room_on_a_side_the_ball_is_still_served_there() {
     for (x, seed, ball) in [
-        (165.0, 7, 115.0),
-        (164.0, 7, 214.0),
-        (1835.0, 1, 1885.0),
-        (1836.0, 1, 1786.0),
+        (165.0, 7, [[0.0, 115.0, 0.0], [40.0, 93.9, 0.0]]),
+        (164.0, 7, [[0.0, 214.0, 0.0], [40.0, 235.1, 0.0]]),
+        (100.0, 7, [[0.0, 150.0, 0.0], [40.0, 171.1, 0.0]]),
+        (1835.0, 1, [[0.0, 1885.0, 0.0], [40.0, 1905.1, 0.0]]),
+        (1836.0, 1, [[0.0, 1786.0, 0.0], [40.0, 1765.9, 0.0]]),
+        (1880.0, 1, [[0.0, 1830.0, 0.0], [40.0, 1809.9, 0.0]]),
     ] {
-        assert_eq!(served(&at(x), seed).first(), Some(&[0.0, ball, 0.0]), "{x}");
+        assert_eq!(served(&at(x), seed)[..2], ball, "from {x}");
+    }
+}
+
+#[test]
+fn near_a_wall_a_swat_or_a_pounce_sends_the_ball_back_into_the_room() {
+    for (x, seed, hit_at, ball) in [
+        (
+            170.0,
+            79,
+            1_712.727_294_921_875,
+            [[0.0, 89.8, 0.0], [40.0, 122.2, 0.0]],
+        ),
+        (
+            1830.0,
+            37,
+            2_692.727_294_921_875,
+            [[0.0, 1910.0, 0.0], [40.0, 1886.8, 0.0]],
+        ),
+    ] {
+        assert_eq!(
+            start_of_ball(&at_wakeup(base(), &at(x), seed, hit_at), 2),
+            ball,
+            "from {x}"
+        );
     }
 }
 
@@ -117,31 +133,26 @@ fn a_ball_wider_than_its_place_is_pushed_on_the_side_it_was_served() {
 }
 
 #[test]
-fn an_endless_bound_or_scale_starts_no_game_but_a_single_point_does() {
+fn an_unusable_field_starts_no_game_but_a_single_point_does() {
+    let bounds = |min: f64, max: f64| Field { min, max, ..flat() };
+    let scaled = |scale: f64| Field { scale, ..flat() };
     for field in [
-        Field {
-            min: f64::NEG_INFINITY,
-            ..flat()
-        },
-        Field {
-            max: f64::INFINITY,
-            ..flat()
-        },
-        Field {
-            scale: f64::INFINITY,
-            ..flat()
-        },
+        bounds(f64::NEG_INFINITY, 1880.0),
+        bounds(100.0, f64::INFINITY),
+        bounds(1880.0, 100.0),
+        scaled(f64::INFINITY),
+        scaled(0.0),
     ] {
         let mut director = started(base(), &field, 1);
         assert_eq!(drain(&mut director), Vec::<Value>::new(), "{field:?}");
+        assert!(!director.yarning());
         assert_eq!(director.next_deadline(), None);
+        assert_eq!(director.attitude(), Some(Attitude::Watch));
     }
-    let point = Field {
-        min: 700.0,
-        max: 700.0,
-        ..flat()
-    };
-    assert_eq!(served(&point, 1).first(), Some(&[0.0, 750.0, 0.0]));
+    assert_eq!(
+        served(&bounds(700.0, 700.0), 1).first(),
+        Some(&[0.0, 750.0, 0.0])
+    );
 }
 
 #[test]
@@ -194,14 +205,13 @@ fn a_floor_right_under_the_ceiling_is_still_a_floor() {
 
 #[test]
 fn a_ball_right_under_the_cat_is_on_its_right() {
-    let right = json!({"type": "face", "right": true});
     assert_eq!(
         at_wakeup(base(), &pinned(), 1, 1300.0),
-        [right.clone(), play("swat")]
+        [face(true), play("swat")]
     );
     assert_eq!(
         at_wakeup(soon(), &pinned(), 1, 1300.0).first(),
-        Some(&right)
+        Some(&face(true))
     );
 }
 
@@ -245,26 +255,46 @@ fn up_to_three_hundred_and_twenty_units_away_it_walks() {
 
 #[test]
 fn it_never_runs_leaps_or_naps_past_its_bounds() {
-    for (settings, x, seed, at_time, last) in [
-        (base(), 165.0, 7, 1300.0, moved(100, 0, 0.591)),
-        (base(), 1835.0, 1, 1300.0, moved(1880, 0, 0.409)),
-        (
-            base(),
-            165.0,
-            32,
-            2_427.272_705_078_125,
-            leapt(100, 0, 0.32, 30),
-        ),
-        (base(), 1835.0, 326, 2332.0, leapt(1880, 0, 0.32, 30)),
-        (soon(), 165.0, 343, 1411.0, moved(100, 0, 0.591)),
-        (soon(), 1835.0, 1, 1411.0, moved(1880, 0, 0.409)),
+    let walk =
+        |right: bool, x: i32, seconds: f64| [face(right), play("walk"), moved(x, 0, seconds)];
+    let leap = |x: i32| {
+        [
+            pose("stand", 0.1, "out"),
+            play("pounce"),
+            leapt(x, 0, 0.32, 30),
+        ]
+    };
+    for (settings, x, seed, at_time, commands) in [
+        (base(), 165.0, 7, 1300.0, walk(false, 100, 0.591)),
+        (base(), 1835.0, 1, 1300.0, walk(true, 1880, 0.409)),
+        (base(), 165.0, 32, 2_427.272_705_078_125, leap(100)),
+        (base(), 1835.0, 326, 2332.0, leap(1880)),
+        (soon(), 165.0, 343, 1411.0, walk(false, 100, 0.591)),
+        (soon(), 1835.0, 1, 1411.0, walk(true, 1880, 0.409)),
     ] {
         assert_eq!(
-            at_wakeup(settings, &at(x), seed, at_time).last(),
-            Some(&last),
+            at_wakeup(settings, &at(x), seed, at_time),
+            commands,
             "{x}, seed {seed}"
         );
     }
+}
+
+#[test]
+fn it_walks_to_a_nap_far_on_its_right_and_turns_left_to_lie_down() {
+    assert_eq!(
+        at_wakeup(soon(), &flat(), 529, 1620.0),
+        [face(true), play("walk"), moved(863, 0, 1.482)]
+    );
+    let point = Field {
+        min: 700.0,
+        max: 700.0,
+        ..flat()
+    };
+    assert_eq!(
+        at_wakeup(soon(), &point, 7, 1606.0),
+        [face(false), pose("loaf", 0.45, "inout"), play("plop")]
+    );
 }
 
 #[test]
@@ -274,8 +304,8 @@ fn it_plays_on_the_spot_only_where_the_ball_fits_under_both_hands() {
         left: Some(0.5),
         ..at(200.0)
     };
-    let tight_right = Field {
-        max: 1913.0,
+    let tight_right = |max: f64| Field {
+        max,
         right: Some(1999.5),
         ..at(1800.0)
     };
@@ -289,28 +319,120 @@ fn it_plays_on_the_spot_only_where_the_ball_fits_under_both_hands() {
         ..at(200.0)
     };
     let hole = over(1200.0, &[[0.0, 900.0, 0.0], [1100.0, 2000.0, 48.0]]);
-    for (field, seed, at, pose) in [
-        (tight(87.0), 7, 2_327.272_705_078_125, Some("belly")),
-        (tight(83.0), 128, 2_363.636_474_609_375, Some("sitPlay")),
+    let [juggle, nibble] = ["sitPlay", "belly"].map(|name| pose(name, 0.3, "out"));
+    for (field, seed, at, gait, then) in [
         (
-            Field {
-                max: 1917.0,
-                ..tight_right.clone()
-            },
+            tight(87.0),
+            7,
+            2_327.272_705_078_125,
+            "walk",
+            nibble.clone(),
+        ),
+        (
+            tight(83.0),
+            128,
+            2_363.636_474_609_375,
+            "walk",
+            juggle.clone(),
+        ),
+        (
+            tight_right(1917.0),
             185,
             2_363.636_474_609_375,
-            Some("sitPlay"),
+            "walk",
+            juggle,
         ),
-        (tight_right, 89, 2_327.272_705_078_125, Some("belly")),
-        (wide, 265, 2_254.545_410_156_25, None),
-        (hole, 197, 2_026.666_748_046_875, None),
+        (
+            tight_right(1913.0),
+            89,
+            2_327.272_705_078_125,
+            "walk",
+            nibble,
+        ),
+        (
+            tight_right(1914.0),
+            89,
+            2_336.363_525_390_625,
+            "walk",
+            play("swat"),
+        ),
+        (wide, 265, 2_254.545_410_156_25, "walk", play("swat")),
+        (hole, 197, 2_026.666_748_046_875, "run", play("swat")),
+        (step(1300.0, 48.0), 139, 2030.0, "run", play("swat")),
     ] {
         let commands = at_wakeup(base(), &field, seed, at);
-        assert_eq!(poses(&commands).first().copied(), pose, "seed {seed}");
         assert_eq!(
-            plays(&commands).contains(&"swat"),
-            pose.is_none(),
+            before_the_ball(&commands),
+            [&stop(gait), &then],
             "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn right_beside_an_edge_or_a_step_it_still_plays_on_the_spot() {
+    let narrow = Field {
+        max: 400.0,
+        top: None,
+        right: Some(500.0),
+        floors: Vec::new(),
+        ..at(250.0)
+    };
+    let [juggle, nibble] = ["sitPlay", "belly"].map(|name| pose(name, 0.3, "out"));
+    for (field, seed, at, first, then, ball) in [
+        (
+            narrow,
+            61,
+            2_654.545_410_156_25,
+            stop("walk"),
+            nibble.clone(),
+            469.0,
+        ),
+        (
+            left_steps(),
+            128,
+            1_331.818_115_234_375,
+            stop("walk"),
+            juggle,
+            -764.0,
+        ),
+        (
+            stepped(),
+            6,
+            7_518.216_552_734_375,
+            pose("stand", 0.2, "out"),
+            nibble,
+            983.0,
+        ),
+    ] {
+        let commands = at_wakeup(base(), &field, seed, at);
+        assert_eq!(before_the_ball(&commands), [&first, &then], "seed {seed}");
+        assert_eq!(start_of_ball(&commands, 7)[6][1], ball, "seed {seed}");
+    }
+}
+
+#[test]
+fn with_an_unreadable_contact_point_it_swats_instead_of_playing_on_the_spot() {
+    let [near, far, belly] = [[-60.0, 40.0], [-66.0, 44.0], [-70.0, 0.0]];
+    let unreadable = f64::NAN;
+    for (seed, at, near, far, belly) in [
+        (49, 2_303.333_251_953_125, [-60.0, unreadable], far, belly),
+        (7, 1850.0, [unreadable, 40.0], far, belly),
+        (7, 1850.0, [-60.0, unreadable], far, belly),
+        (7, 1850.0, near, [unreadable, 44.0], belly),
+        (7, 1850.0, near, [-66.0, unreadable], belly),
+        (49, 2_303.333_251_953_125, near, far, [unreadable, 0.0]),
+        (49, 2_303.333_251_953_125, near, far, [-70.0, unreadable]),
+    ] {
+        let points = YarnPoints { near, far, belly };
+        let field = Field {
+            yarn_points: Some(points),
+            ..flat()
+        };
+        assert_eq!(
+            at_wakeup(base(), &field, seed, at),
+            [stop("run"), play("swat")],
+            "{points:?}"
         );
     }
 }
@@ -321,7 +443,7 @@ fn on_a_raised_floor_the_ball_is_juggled_above_it_and_falls_back_on_it() {
     let mut balls = Vec::new();
     for _ in 0..3 {
         let (_, commands) = wake(&mut director);
-        balls.push(start_of_ball(&commands, usize::MAX));
+        balls.push(ball_of(&commands));
     }
     assert_eq!(
         balls
@@ -346,29 +468,10 @@ fn the_nibbled_ball_stays_on_the_floor_until_the_nibble_is_over() {
             [1500.0, 2000.0, -60.75],
         ],
     );
-    for (field, seed, at, points, first, last) in [
-        (
-            under,
-            7,
-            1850.0,
-            109,
-            [0.0, 684.5, -40.2],
-            [5400.0, 663.7, -40.2],
-        ),
-        (
-            flat(),
-            242_739,
-            1_946.666_748_046_875,
-            87,
-            [0.0, 944.2, 0.0],
-            [4300.0, 964.5, 0.0],
-        ),
-    ] {
-        let ball = start_of_ball(&at_wakeup(base(), &field, seed, at), usize::MAX);
-        assert_eq!(ball.len(), points, "seed {seed}");
-        assert_eq!(ball.first(), Some(&first));
-        assert_eq!(ball.last(), Some(&last));
-    }
+    let ball = ball_of(&at_wakeup(base(), &under, 7, 1850.0));
+    assert_eq!(ball.len(), 109);
+    assert_eq!(ball.first(), Some(&[0.0, 684.5, -40.2]));
+    assert_eq!(ball.last(), Some(&[5400.0, 663.7, -40.2]));
 }
 
 #[test]
@@ -505,6 +608,14 @@ fn heights_between_two_pixels_are_rounded_with_halves_going_up() {
     assert_eq!(
         stopped(&mut director, 1_636.333_251_953_125),
         landed(1000, -8)
+    );
+    let bigger = Field {
+        scale: 0.51,
+        ..step(1040.0, 48.0)
+    };
+    assert_eq!(
+        at_wakeup(base(), &bigger, 7, 1_430.718_994_140_625),
+        [stop("run"), leapt(985, 0, 0.35, 10)]
     );
 }
 

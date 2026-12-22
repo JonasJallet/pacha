@@ -1,11 +1,11 @@
 use super::attitude_paths::{play, pose, stop};
+use super::shapes::floor;
 use super::yarn_game::{base, flat, path, permission, started, stepped};
 use super::yarn_rules::{laser_sites, left, left_steps};
-use super::{T0, advance, calm, drain, of, plays, poses, timing, working};
+use super::{T0, advance, calm, drain, of, poses, timing, working};
 use pacha_core::director::{
     Attitude, Director, DirectorSettings, Field, Gesture, Scene, YarnPoints,
 };
-use pacha_core::yarn::Floor;
 use serde_json::{Value, json};
 
 type End = fn(&mut Director, f64);
@@ -47,22 +47,47 @@ pub(super) fn stopped(director: &mut Director, at: f64) -> Vec<Value> {
 }
 
 pub(super) fn told(x: i32) -> [Value; 2] {
-    [
-        json!({"type": "yarnPlayed", "x": x}),
-        json!({"type": "face", "right": false}),
-    ]
+    [json!({"type": "yarnPlayed", "x": x}), face(false)]
 }
 
 pub(super) fn seated() -> Value {
     pose("sit", 0.25, "back")
 }
 
-pub(super) fn start_of_ball(commands: &[Value], points: usize) -> Vec<[f64; 3]> {
-    let mut rolled = of(commands, "ball")
+pub(super) fn face(right: bool) -> Value {
+    json!({"type": "face", "right": right})
+}
+
+pub(super) fn moved(x: i32, y: i32, seconds: f64) -> Value {
+    json!({"type": "move", "x": x, "y": y, "seconds": seconds})
+}
+
+pub(super) fn leapt(x: i32, y: i32, seconds: f64, peak: i32) -> Value {
+    json!({"type": "leap", "x": x, "y": y, "seconds": seconds, "peak": peak})
+}
+
+pub(super) fn landed(x: i32, y: i32) -> [Value; 4] {
+    let [played, face] = told(x);
+    [leapt(x, y, 0.3, 0), played, face, seated()]
+}
+
+pub(super) fn ball_of(commands: &[Value]) -> Vec<[f64; 3]> {
+    of(commands, "ball")
         .first()
-        .map_or_default(|ball| path(ball));
+        .map_or_default(|ball| path(ball))
+}
+
+pub(super) fn start_of_ball(commands: &[Value], points: usize) -> Vec<[f64; 3]> {
+    let mut rolled = ball_of(commands);
     rolled.truncate(points);
     rolled
+}
+
+pub(super) fn before_the_ball(commands: &[Value]) -> Vec<&Value> {
+    commands
+        .iter()
+        .take_while(|command| command.get("type").and_then(Value::as_str) != Some("ball"))
+        .collect()
 }
 
 #[test]
@@ -91,13 +116,7 @@ fn a_late_wakeup_goes_on_with_the_yarn_from_that_moment() {
     let mut director = laser_sites();
     advance(&mut director, T0 + 12_100.0);
     director.tick(T0 + 30_000.0);
-    assert_eq!(
-        drain(&mut director),
-        [
-            play("run"),
-            json!({"type": "move", "x": 702, "y": 0, "seconds": 1.16}),
-        ]
-    );
+    assert_eq!(drain(&mut director), [play("run"), moved(702, 0, 1.16)]);
     assert_eq!(director.next_deadline(), Some(T0 + 31_160.0));
     let [played, face] = told(504);
     assert_eq!(
@@ -111,13 +130,10 @@ fn a_late_wakeup_goes_on_with_the_yarn_from_that_moment() {
 fn at_a_ball_still_rolling_it_turns_to_it_and_waits_for_its_stop() {
     let mut director = started(base(), &left_steps(), 7);
     director.drain();
-    assert_eq!(
-        wake(&mut director),
-        (1300.0, vec![json!({"type": "face", "right": false})])
-    );
+    assert_eq!(wake(&mut director), (1300.0, vec![face(false)]));
     let (at, commands) = wake(&mut director);
     assert_eq!(at, 1337.0);
-    assert_eq!(poses(&commands), ["belly"]);
+    assert_eq!(before_the_ball(&commands), [&pose("belly", 0.3, "out")]);
 }
 
 #[test]
@@ -128,10 +144,7 @@ fn it_waits_for_the_ball_to_stop_then_walks_to_its_nap() {
         wake(&mut director),
         (
             4_066.333_251_953_125,
-            vec![
-                play("walk"),
-                json!({"type": "move", "x": 179, "y": 0, "seconds": 2.082}),
-            ]
+            vec![play("walk"), moved(179, 0, 2.082)]
         )
     );
 }
@@ -172,8 +185,7 @@ fn stopped_in_mid_air_it_first_comes_down_where_it_is() {
     for (end, then) in stops {
         let mut director = after(base(), &flat(), 29, 2900.0);
         end(&mut director, at);
-        let mut expected =
-            vec![json!({"type": "leap", "x": 496, "y": 0, "seconds": 0.3, "peak": 0})];
+        let mut expected = vec![leapt(496, 0, 0.3, 0)];
         expected.extend(told(496));
         expected.extend(then);
         assert_eq!(drain(&mut director), expected);
@@ -196,7 +208,7 @@ fn stopped_in_mid_leap_over_a_step_it_comes_down_on_the_floor_under_it() {
             down,
             1400.0,
             1_433.333_251_953_125,
-            json!({"type": "leap", "x": 985, "y": 0, "seconds": 0.35, "peak": 10}),
+            leapt(985, 0, 0.35, 10),
             1600.0,
             993,
             0,
@@ -205,7 +217,7 @@ fn stopped_in_mid_leap_over_a_step_it_comes_down_on_the_floor_under_it() {
             up,
             1310.0,
             1_333.333_251_953_125,
-            json!({"type": "leap", "x": -815, "y": 40, "seconds": 0.45, "peak": 15}),
+            leapt(-815, 40, 0.45, 15),
             1500.0,
             -806,
             40,
@@ -213,42 +225,24 @@ fn stopped_in_mid_leap_over_a_step_it_comes_down_on_the_floor_under_it() {
     ] {
         let mut director = after(base(), &field, 7, before);
         assert_eq!(wake(&mut director), (at, vec![stop("run"), leap]));
-        let [played, face] = told(x);
-        assert_eq!(
-            stopped(&mut director, end),
-            [
-                json!({"type": "leap", "x": x, "y": y, "seconds": 0.3, "peak": 0}),
-                played,
-                face,
-                seated(),
-            ]
-        );
+        assert_eq!(stopped(&mut director, end), landed(x, y));
     }
 }
 
 #[test]
 fn a_leap_over_a_step_left_of_zero_rounds_its_halves_up() {
-    let floor = |left, right, ground| Floor {
-        left,
-        right,
-        ground,
-        top: ground + 600.0,
-    };
     let field = Field {
         x: -790.0,
-        floors: vec![floor(-1600.0, -800.5, 40.0), floor(-800.5, 0.0, 0.0)],
+        floors: vec![
+            floor(-1600.0, -800.5, 40.0, 640.0),
+            floor(-800.5, 0.0, 0.0, 600.0),
+        ],
         ..left()
     };
     let mut director = after(base(), &field, 7, 1310.0);
     assert_eq!(
         wake(&mut director),
-        (
-            1335.0,
-            vec![
-                stop("run"),
-                json!({"type": "leap", "x": -815, "y": 40, "seconds": 0.45, "peak": 15}),
-            ]
-        )
+        (1335.0, vec![stop("run"), leapt(-815, 40, 0.45, 15)])
     );
 }
 
@@ -325,7 +319,7 @@ fn the_nibbled_ball_sways_between_its_paws_then_a_swat_follows() {
     assert_eq!(wake(&mut director), (1637.0, vec![play("nibble")]));
     assert_eq!(
         wake(&mut director),
-        (6737.0, vec![stop("nibble"), pose("stand", 0.3, "back"),])
+        (6737.0, vec![stop("nibble"), pose("stand", 0.3, "back")])
     );
     assert_eq!(wake(&mut director), (7037.0, vec![play("swat")]));
 }
@@ -343,28 +337,13 @@ fn stopped_while_nibbling_it_closes_its_mouth_but_not_once_the_nibble_is_over() 
 }
 
 #[test]
-fn served_against_a_wall_the_ball_rolls_toward_open_space() {
-    for (x, seed, rolled) in [
-        (100.0, 7, [[0.0, 150.0, 0.0], [40.0, 171.1, 0.0]]),
-        (1880.0, 1, [[0.0, 1830.0, 0.0], [40.0, 1809.9, 0.0]]),
-    ] {
-        let mut director = started(base(), &Field { x, ..flat() }, seed);
-        assert_eq!(start_of_ball(&drain(&mut director), 2), rolled, "from {x}");
-    }
-}
-
-#[test]
 fn a_nap_target_left_of_zero_rounds_its_halves_up() {
     let mut director = after(sleepy(), &left(), 50, 3600.0);
     assert_eq!(
         wake(&mut director),
         (
             3_648.333_496_093_75,
-            vec![
-                stop("run"),
-                play("walk"),
-                json!({"type": "move", "x": -439, "y": 0, "seconds": 0.091}),
-            ]
+            vec![stop("run"), play("walk"), moved(-439, 0, 0.091)]
         )
     );
 }
@@ -379,7 +358,7 @@ fn a_pounce_left_of_zero_rounds_its_halves_up() {
             vec![
                 pose("stand", 0.1, "out"),
                 play("pounce"),
-                json!({"type": "leap", "x": -724, "y": 0, "seconds": 0.32, "peak": 30}),
+                leapt(-724, 0, 0.32, 30),
             ]
         )
     );
@@ -390,7 +369,7 @@ fn a_ball_held_left_of_zero_rounds_its_halves_up() {
     let mut director = after(base(), &left_steps(), 75, 1332.0);
     let (at, commands) = wake(&mut director);
     assert_eq!(at, 1333.0);
-    assert_eq!(poses(&commands), ["belly"]);
+    assert_eq!(before_the_ball(&commands), [&pose("belly", 0.3, "out")]);
     assert_eq!(
         start_of_ball(&commands, 7),
         [
@@ -407,18 +386,15 @@ fn a_ball_held_left_of_zero_rounds_its_halves_up() {
 
 #[test]
 fn a_cat_twice_as_big_plays_at_its_own_scale() {
-    let floor = |left, right, ground| Floor {
-        left,
-        right,
-        ground,
-        top: ground + 900.0,
-    };
     let field = Field {
         x: 900.0,
         max: 1800.0,
         scale: 1.0,
         top: Some(900.0),
-        floors: vec![floor(0.0, 900.0, 0.0), floor(900.0, 2000.0, 120.0)],
+        floors: vec![
+            floor(0.0, 900.0, 0.0, 900.0),
+            floor(900.0, 2000.0, 120.0, 1020.0),
+        ],
         yarn_points: Some(YarnPoints {
             near: [-120.0, 80.0],
             far: [-132.0, 88.0],
@@ -437,27 +413,18 @@ fn a_cat_twice_as_big_plays_at_its_own_scale() {
     );
     assert_eq!(
         wake(&mut director),
-        (
-            1300.0,
-            vec![
-                json!({"type": "face", "right": false}),
-                json!({"type": "leap", "x": 870, "y": 0, "seconds": 0.35, "peak": 20}),
-            ]
-        )
+        (1300.0, vec![face(false), leapt(870, 0, 0.35, 20)])
     );
     assert_eq!(
         wake(&mut director),
-        (
-            1650.0,
-            vec![
-                play("walk"),
-                json!({"type": "move", "x": 735, "y": 0, "seconds": 0.614}),
-            ]
-        )
+        (1650.0, vec![play("walk"), moved(735, 0, 0.614)])
     );
     let (at, commands) = wake(&mut director);
     assert_eq!(at, 2_263.636_474_609_375);
-    assert_eq!(poses(&commands), ["belly"]);
+    assert_eq!(
+        before_the_ball(&commands),
+        [&stop("walk"), &pose("belly", 0.3, "out")]
+    );
     assert_eq!(
         start_of_ball(&commands, 11)[6..],
         [
@@ -468,82 +435,6 @@ fn a_cat_twice_as_big_plays_at_its_own_scale() {
             [500.0, 598.0, 0.0],
         ]
     );
-}
-
-#[test]
-fn right_beside_an_edge_or_a_step_it_still_plays_on_the_spot() {
-    let narrow = Field {
-        x: 250.0,
-        max: 400.0,
-        top: None,
-        right: Some(500.0),
-        floors: Vec::new(),
-        ..flat()
-    };
-    for (field, seed, before, at, pose, ball) in [
-        (narrow, 61, 2600.0, 2_654.545_410_156_25, "belly", 469.0),
-        (
-            left_steps(),
-            128,
-            1331.0,
-            1_331.818_115_234_375,
-            "sitPlay",
-            -764.0,
-        ),
-        (stepped(), 6, 7500.0, 7_518.216_552_734_375, "belly", 983.0),
-    ] {
-        let mut director = after(base(), &field, seed, before);
-        let (woken, commands) = wake(&mut director);
-        assert_eq!(woken, at, "seed {seed}");
-        assert_eq!(poses(&commands).last(), Some(&pose), "seed {seed}");
-        assert_eq!(start_of_ball(&commands, 7)[6][1], ball, "seed {seed}");
-    }
-}
-
-#[test]
-fn with_an_unreadable_contact_point_it_swats_instead_of_playing_on_the_spot() {
-    let [near, far, belly] = [[-60.0, 40.0], [-66.0, 44.0], [-70.0, 0.0]];
-    let unreadable = f64::NAN;
-    for (seed, at, near, far, belly) in [
-        (49, 2_303.333_251_953_125, [-60.0, unreadable], far, belly),
-        (7, 1850.0, [unreadable, 40.0], far, belly),
-        (7, 1850.0, [-60.0, unreadable], far, belly),
-        (7, 1850.0, near, [unreadable, 44.0], belly),
-        (7, 1850.0, near, [-66.0, unreadable], belly),
-        (49, 2_303.333_251_953_125, near, far, [unreadable, 0.0]),
-        (49, 2_303.333_251_953_125, near, far, [-70.0, unreadable]),
-    ] {
-        let points = YarnPoints { near, far, belly };
-        let field = Field {
-            yarn_points: Some(points),
-            ..flat()
-        };
-        assert_eq!(
-            at_wakeup(base(), &field, seed, at),
-            [stop("run"), play("swat")],
-            "{points:?}"
-        );
-    }
-}
-
-#[test]
-fn an_unusable_field_does_not_start_a_yarn_game() {
-    let no_scale = Field {
-        scale: 0.0,
-        ..flat()
-    };
-    let inverted = Field {
-        min: 1880.0,
-        max: 100.0,
-        ..flat()
-    };
-    for field in [no_scale, inverted] {
-        let mut director = started(base(), &field, 3);
-        assert_eq!(drain(&mut director), Vec::<Value>::new());
-        assert!(!director.yarning());
-        assert_eq!(director.next_deadline(), None);
-        assert_eq!(director.attitude(), Some(Attitude::Watch));
-    }
 }
 
 #[test]
@@ -596,21 +487,34 @@ fn three_swats_in_ten_lift_the_ball() {
 
 #[test]
 fn one_bout_in_three_is_a_pounce_then_come_the_swats_the_juggle_and_the_nibble() {
-    for (seed, at, pose) in [
-        (38_470, 2_176.666_748_046_875, Some("crouch")),
-        (234_059, 2_533.333_251_953_125, None),
-        (147_764, 2_563.333_251_953_125, None),
-        (248_559, 2300.0, Some("sitPlay")),
-        (230_544, 2_573.333_251_953_125, Some("sitPlay")),
-        (242_739, 1_946.666_748_046_875, Some("belly")),
+    let crouch = pose("crouch", 0.16, "out");
+    let juggle = pose("sitPlay", 0.3, "out");
+    let nibble = pose("belly", 0.3, "out");
+    for (seed, at, bout, ball) in [
+        (38_470, 2_176.666_748_046_875, crouch, None),
+        (234_059, 2_533.333_251_953_125, play("swat"), None),
+        (147_764, 2_563.333_251_953_125, play("swat"), None),
+        (248_559, 2300.0, juggle.clone(), Some([300.0, 1060.0, 40.0])),
+        (
+            230_544,
+            2_573.333_251_953_125,
+            juggle,
+            Some([300.0, 1142.0, 40.0]),
+        ),
+        (
+            242_739,
+            1_946.666_748_046_875,
+            nibble,
+            Some([4300.0, 964.5, 0.0]),
+        ),
     ] {
         let commands = at_wakeup(base(), &flat(), seed, at);
-        assert_eq!(poses(&commands).first().copied(), pose, "seed {seed}");
         assert_eq!(
-            plays(&commands).contains(&"swat"),
-            pose.is_none(),
+            before_the_ball(&commands),
+            [&stop("run"), &bout],
             "seed {seed}"
         );
+        assert_eq!(ball_of(&commands).last().copied(), ball, "seed {seed}");
     }
 }
 
@@ -622,7 +526,7 @@ fn one_pounce_in_three_goes_higher() {
     ] {
         assert_eq!(
             at_wakeup(base(), &flat(), seed, at).last(),
-            Some(&json!({"type": "leap", "x": x, "y": 0, "seconds": 0.32, "peak": peak})),
+            Some(&leapt(x, 0, 0.32, peak)),
             "seed {seed}"
         );
     }
@@ -630,12 +534,15 @@ fn one_pounce_in_three_goes_higher() {
 
 #[test]
 fn less_than_once_in_four_it_sits_to_watch_the_ball_after_a_bout() {
-    for (seed, at, pose) in [
-        (60_610, 3620.0, Some("sit")),
-        (956_934_202, 4_023.333_251_953_125, None),
-        (365_194, 3_546.666_748_046_875, Some("crouch")),
+    for (seed, at, then) in [
+        (60_610, 3620.0, seated()),
+        (956_934_202, 4_023.333_251_953_125, play("swat")),
+        (365_194, 3_546.666_748_046_875, pose("crouch", 0.16, "out")),
     ] {
-        let commands = at_wakeup(base(), &flat(), seed, at);
-        assert_eq!(poses(&commands).first().copied(), pose, "seed {seed}");
+        assert_eq!(
+            at_wakeup(base(), &flat(), seed, at),
+            [stop("run"), then],
+            "seed {seed}"
+        );
     }
 }
