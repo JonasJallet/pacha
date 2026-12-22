@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use super::common::{Scratch, alone, layout, quiet_desk};
-use pacha_core::brain::{Action, Input, Probe};
+use pacha_core::brain::{Action, Input, Output, Probe};
 use pacha_core::host::{Change, ChangeKind, WatchId};
 use pacha_core::time::Millis;
 use pacha_desk::cat::{Cat, Driven, ROUNDS, pump, wait};
@@ -22,6 +22,28 @@ const QUIET: &str = r#"{"settleMs": 60, "gapMs": 60, "life": "frozen"}"#;
 const SHOP: &str = "aaaaaaaa-0000-4000-8000-000000000002";
 
 type Views = Vec<(&'static str, Value)>;
+
+fn call(output: &Output) -> (&'static str, Value) {
+    let method = match output {
+        Output::Create(_) => "create",
+        Output::View(_) => "update",
+        Output::ShowBubble(_) => "showBubble",
+        Output::HideBubble(_) => "hideBubble",
+        Output::StartPlay => "startPlay",
+        Output::StartYarn => "startYarn",
+        Output::ResetHome => "resetHome",
+        Output::Settings(_) => "applySettings",
+        Output::Prefs(_) => "applyPrefs",
+        Output::Destroy => "destroy",
+        Output::Cat(_) | Output::Stopped => panic!("not a view: {output:?}"),
+    };
+    let data = serde_json::to_value(output).unwrap();
+    (method, data.get("value").cloned().unwrap_or_default())
+}
+
+fn taken(cat: &mut Cat) -> Views {
+    cat.take_views().iter().map(call).collect()
+}
 
 struct Script {
     deadlines: VecDeque<Option<Millis>>,
@@ -102,8 +124,12 @@ fn live(
     let (mut views, mut commands) = (Vec::new(), Vec::new());
     while started.elapsed() < limit {
         cat.pump();
-        views.extend(cat.take_views());
-        commands.extend(cat.take_commands());
+        views.extend(taken(cat));
+        commands.extend(
+            cat.take_commands()
+                .iter()
+                .map(|command| serde_json::to_value(command).unwrap()),
+        );
         if done(&views, &commands) {
             return (views, commands);
         }
@@ -296,7 +322,7 @@ fn the_stop_file_keeps_the_cat_from_starting() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(cat.stopped(), "the cat stops by itself");
-    assert!(!has(&cat.take_views(), "create"), "no view is created");
+    assert!(!has(&taken(&mut cat), "create"), "no view is created");
 }
 
 #[test]
@@ -315,7 +341,7 @@ fn the_cat_says_when_output_awaits_the_window() {
 
     cat.action(Action::Play);
     assert!(cat.has_output(), "the game request awaits the window");
-    assert!(has(&cat.take_views(), "startPlay"));
+    assert!(has(&taken(&mut cat), "startPlay"));
     cat.stop();
 }
 

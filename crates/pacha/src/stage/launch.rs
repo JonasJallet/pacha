@@ -2,11 +2,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui;
+use pacha_core::brain::WindowSettings;
 use pacha_desk::paths::{LOCK, Paths};
 use pacha_desk::sound;
 use pacha_puppet::builtin;
 use pacha_puppet::skin::Model;
-use serde_json::Value;
+use serde_json::Map;
 
 use super::window::{Look, overlay};
 use super::{Stage, note};
@@ -19,7 +20,7 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
     }
     let instance = take_the_lock(&paths)?;
     let model = Arc::new(Model::parse(builtin::RIG, builtin::MOVES)?);
-    let look = Look::from(&Value::Null);
+    let look = Look::from(&WindowSettings::read(&Map::new()));
     let reader = sound::pick(
         std::env::var_os("PACHA_SOUND_PLAYER").map(std::path::PathBuf::from),
         sound::on_path,

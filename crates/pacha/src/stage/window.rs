@@ -1,6 +1,6 @@
 use eframe::egui;
+use pacha_core::brain::WindowSettings;
 use pacha_puppet::skin::Model;
-use serde_json::Value;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use super::cat::badge_square;
@@ -21,17 +21,11 @@ pub(super) struct Look {
 }
 
 impl Look {
-    pub(super) fn from(settings: &Value) -> Look {
-        let number = |key: &str, default: f32| {
-            settings
-                .get(key)
-                .and_then(Value::as_f64)
-                .map_or(default, |value| value as f32)
-        };
+    pub(super) fn from(settings: &WindowSettings) -> Look {
         Look {
-            height: number("height", 130.0).clamp(80.0, 600.0),
-            margin_right: number("marginRight", 48.0).max(0.0),
-            margin_bottom: number("marginBottom", 0.0).max(0.0),
+            height: settings.height as f32,
+            margin_right: settings.margin_right as f32,
+            margin_bottom: settings.margin_bottom as f32,
         }
     }
 

@@ -1,6 +1,6 @@
+use pacha_core::conductor;
 use pacha_core::director::Field;
 use pacha_core::yarn::Floor as FieldFloor;
-use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Area {
@@ -168,33 +168,14 @@ pub(crate) struct Home {
     pub fraction: f32,
 }
 
-impl Home {
-    pub(crate) fn from(value: &Value) -> Option<Home> {
-        let fraction = |number: &Value| {
-            number
-                .as_f64()
-                .filter(|value| value.is_finite())
-                .map(|value| (value as f32).clamp(0.0, 1.0))
-        };
-        match value {
-            Value::Number(_) => Some(Home {
-                screen: None,
-                fraction: fraction(value)?,
-            }),
-            Value::Object(map) => {
-                let screen = match map.get("screen") {
-                    None | Some(Value::Null) => None,
-                    Some(Value::String(name)) if !name.is_empty() && name.chars().count() <= 64 => {
-                        Some(name.clone())
-                    }
-                    _ => return None,
-                };
-                Some(Home {
-                    screen,
-                    fraction: fraction(map.get("fraction")?)?,
-                })
-            }
-            _ => None,
+impl From<&conductor::Home> for Home {
+    fn from(home: &conductor::Home) -> Home {
+        Home {
+            screen: home
+                .screen
+                .clone()
+                .filter(|name| (1..=64).contains(&name.chars().count())),
+            fraction: (home.fraction as f32).clamp(0.0, 1.0),
         }
     }
 }
@@ -226,7 +207,7 @@ mod tests {
         Area, FieldFloor, Floor, Home, Terrain, floor_at, floors, game_field_of, home_after,
         home_area, lowest_bottom, terrain,
     };
-    use serde_json::json;
+    use pacha_core::conductor;
 
     fn area(name: &str, left: f32, top: f32, width: f32, height: f32, primary: bool) -> Area {
         Area {
@@ -343,37 +324,40 @@ mod tests {
     }
 
     #[test]
-    fn the_old_number_means_the_primary_screen() {
+    fn a_home_without_a_screen_is_on_the_primary_one() {
+        let home = |screen: Option<&str>, fraction| {
+            Home::from(&conductor::Home {
+                screen: screen.map(String::from),
+                fraction,
+            })
+        };
+        let kept = |screen: &str| home(Some(screen), 0.5).screen;
         assert_eq!(
-            Home::from(&json!(0.25)),
-            Some(Home {
+            home(None, 0.25),
+            Home {
                 screen: None,
                 fraction: 0.25
-            })
+            }
         );
         assert_eq!(
-            Home::from(&json!({"screen": "eDP-1", "fraction": 0.5})),
-            Some(Home {
+            home(Some("eDP-1"), 0.5),
+            Home {
                 screen: Some("eDP-1".into()),
                 fraction: 0.5
-            })
+            }
         );
+        assert_eq!(kept(""), None);
+        for name in ["a".to_string(), "é".repeat(64)] {
+            assert_eq!(kept(&name), Some(name.clone()));
+        }
+        assert_eq!(kept(&"a".repeat(65)), None);
         assert_eq!(
-            Home::from(&json!({"screen": null, "fraction": 0.5})),
-            Some(Home {
-                screen: None,
-                fraction: 0.5
-            })
-        );
-        assert_eq!(Home::from(&json!(null)), None);
-        assert_eq!(Home::from(&json!({"screen": 3, "fraction": 0.5})), None);
-        assert_eq!(
-            Home::from(&json!(2.0)).map(|home| home.fraction),
-            Some(1.0),
+            [-1.0, 2.0].map(|fraction| home(None, fraction).fraction),
+            [0.0, 1.0],
             "clamped between 0 and 1"
         );
         let areas = desk();
-        let (area, fraction) = home_area(&areas, Home::from(&json!(0.25)).as_ref()).unwrap();
+        let (area, fraction) = home_area(&areas, Some(&home(None, 0.25))).unwrap();
         assert_eq!((area.name.as_str(), fraction), ("DP-1", Some(0.25)));
     }
 

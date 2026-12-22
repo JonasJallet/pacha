@@ -4,12 +4,13 @@ use pacha_core::director::{Animation, CatCommand, Ease, Side, Sound};
 use pacha_puppet::anim::Player;
 use pacha_puppet::skin;
 
-use super::live::{Live, traced, untimed};
+use super::live::{Live, untimed};
 use super::samples::{
     ball, board, bubble, climb, creation, leap, played, prefs, run, settings, sit,
 };
 use crate::floor::Home;
 use crate::stage::motion::Motion;
+use crate::stage::view_trace;
 use crate::stage::window::Look;
 use crate::yarn::BallView;
 
@@ -18,7 +19,12 @@ const ROLL: [[f64; 3]; 3] = [[0.0, 10.0, 0.0], [100.0, 20.0, 30.0], [200.0, 30.0
 
 #[test]
 fn every_output_leaves_the_same_trace_line() {
-    assert_eq!(traced(Output::View(board())), None);
+    assert_eq!(view_trace(&Output::View(board())), None);
+    assert_eq!(
+        view_trace(&Output::Cat(CatCommand::Wall { side: None })),
+        None
+    );
+    assert_eq!(view_trace(&Output::Stopped), None);
     for (output, line) in [
         (Output::StartPlay, "view: startPlay null"),
         (Output::StartYarn, "view: startYarn null"),
@@ -42,7 +48,7 @@ fn every_output_leaves_the_same_trace_line() {
             r#"view: showBubble {"type":"bubble","id":7,"kind":"done","sessionId":"s1","stage":0,"lines":["shop"],"mood":"happy","sticky":false,"actions":true,"hideAt":null,"choices":null,"dec"#,
         ),
     ] {
-        assert_eq!(traced(output).as_deref(), Some(line));
+        assert_eq!(view_trace(&output).as_deref(), Some(line));
     }
 
     let mut live = Live::new();

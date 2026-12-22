@@ -15,7 +15,9 @@ use pacha_puppet::tiny_skia::Pixmap;
 
 use crate::floor::{Area, Home};
 use eframe::egui;
-use serde_json::Value;
+use pacha_core::brain::{Output, WindowSettings};
+use pacha_core::engine::Effect;
+use serde_json::{Map, Value};
 
 use crate::veil::Veil;
 use crate::voice::Voice;
@@ -150,13 +152,27 @@ struct Stage {
     ball_view: Option<BallView>,
 }
 
-fn view_trace(method: &str, data: &Value) -> Option<String> {
-    if method == "update" {
-        return None;
-    }
+fn view_trace(output: &Output) -> Option<String> {
+    let method = match output {
+        Output::Create(_) => "create",
+        Output::ShowBubble(_) => "showBubble",
+        Output::HideBubble(_) => "hideBubble",
+        Output::StartPlay => "startPlay",
+        Output::StartYarn => "startYarn",
+        Output::ResetHome => "resetHome",
+        Output::Settings(_) => "applySettings",
+        Output::Prefs(_) => "applyPrefs",
+        Output::Destroy => "destroy",
+        Output::View(_) | Output::Cat(_) | Output::Stopped => return None,
+    };
+    let data = serde_json::to_value(output).unwrap_or_default();
     Some(format!(
         "view: {method} {}",
-        data.to_string().chars().take(160).collect::<String>()
+        data["value"]
+            .to_string()
+            .chars()
+            .take(160)
+            .collect::<String>()
     ))
 }
 
@@ -203,7 +219,7 @@ impl Stage {
             area_reads: 0,
             work_cache: None,
             asked: [0; 3],
-            look: Look::from(&Value::Null),
+            look: Look::from(&WindowSettings::read(&Map::new())),
             pixmap: None,
             sprites: None,
             layer_textures: Vec::new(),
@@ -266,60 +282,36 @@ impl Stage {
         self.epoch.elapsed().as_secs_f64()
     }
 
-    fn apply_view(&mut self, method: &str, data: &Value, ctx: &egui::Context) {
-        if let Some(line) = self.trace.then(|| view_trace(method, data)).flatten() {
+    fn apply_view(&mut self, output: Output, ctx: &egui::Context) {
+        if let Some(line) = self.trace.then(|| view_trace(&output)).flatten() {
             note(&line);
         }
-        match method {
-            "create" | "applySettings" => {
-                let settings = if method == "create" {
-                    &data["settings"]
-                } else {
-                    data
-                };
-                if method == "create" {
-                    self.safe = data["safe"].as_bool().unwrap_or(false);
-                    self.home = Home::from(&data["home"]);
-                    self.apply_prefs(&data["prefs"]);
-                }
-                let look = Look::from(settings);
-                if look != self.look {
-                    self.look = look;
-                    self.placed_for = None;
-                    self.dirty = true;
-                    let running = self.game.as_ref().is_some_and(|game| !game.over);
-                    if running || self.offered.is_some() {
-                        self.cat.play(None);
-                    }
-                    if self.yarn.is_some() || self.yarn_offered.is_some() {
-                        self.cat.yarn(None);
-                    }
-                    if !running {
-                        self.resize(ctx, look.window(&self.model));
-                    }
-                }
+        match output {
+            Output::Create(creation) => {
+                self.safe = creation.safe;
+                self.home = creation.home.as_ref().map(Home::from);
+                self.apply_prefs(&creation.prefs);
+                self.apply_look(Look::from(&creation.settings), ctx);
             }
-            "update" => {
-                self.state = data.clone();
+            Output::Settings(settings) => self.apply_look(Look::from(&settings), ctx),
+            Output::View(board) => {
+                self.state = serde_json::to_value(board).unwrap_or_default();
                 self.dirty = true;
             }
-            "showBubble" => {
-                self.bubble = Some(read_bubble(data));
+            Output::ShowBubble(bubble) => {
+                let effect = serde_json::to_value(Effect::Bubble(bubble)).unwrap_or_default();
+                self.bubble = Some(read_bubble(&effect));
                 self.bubble_hover = false;
                 if !bubble_waits(self.renaming.as_ref()) {
                     self.menu = false;
                 }
             }
-            "hideBubble" => {
-                if self
-                    .bubble
-                    .as_ref()
-                    .is_some_and(|bubble| Some(bubble.id) == data.as_u64())
-                {
+            Output::HideBubble(id) => {
+                if self.bubble.as_ref().is_some_and(|bubble| bubble.id == id) {
                     self.bubble = None;
                 }
             }
-            "startPlay" => {
+            Output::StartPlay => {
                 self.play_wanted = !self.safe;
                 self.menu = false;
                 if self.trace {
@@ -333,7 +325,7 @@ impl Stage {
                     ));
                 }
             }
-            "startYarn" => {
+            Output::StartYarn => {
                 self.yarn_wanted = !self.safe;
                 self.menu = false;
                 if self.trace {
@@ -347,13 +339,32 @@ impl Stage {
                     ));
                 }
             }
-            "resetHome" => {
+            Output::ResetHome => {
                 self.home = None;
                 self.placed_for = None;
             }
-            "applyPrefs" => self.apply_prefs(data),
-            "destroy" => self.quit = true,
-            _ => {}
+            Output::Prefs(prefs) => self.apply_prefs(&prefs),
+            Output::Destroy => self.quit = true,
+            Output::Cat(_) | Output::Stopped => {}
+        }
+    }
+
+    fn apply_look(&mut self, look: Look, ctx: &egui::Context) {
+        if look == self.look {
+            return;
+        }
+        self.look = look;
+        self.placed_for = None;
+        self.dirty = true;
+        let running = self.game.as_ref().is_some_and(|game| !game.over);
+        if running || self.offered.is_some() {
+            self.cat.play(None);
+        }
+        if self.yarn.is_some() || self.yarn_offered.is_some() {
+            self.cat.yarn(None);
+        }
+        if !running {
+            self.resize(ctx, look.window(&self.model));
         }
     }
 }
@@ -495,11 +506,16 @@ impl Stage {
             self.count_and_report_the_wakes();
         }
         self.cat.pump();
-        for (method, data) in self.cat.take_views() {
-            self.apply_view(method, &data, ctx);
+        for output in self.cat.take_views() {
+            self.apply_view(output, ctx);
         }
         let at = self.time();
-        let commands = self.cat.take_commands();
+        let commands: Vec<Value> = self
+            .cat
+            .take_commands()
+            .iter()
+            .map(|command| serde_json::to_value(command).unwrap_or_default())
+            .collect();
         let refused = offer_refused(self.offered.is_some(), &commands, "playing");
         let yarn_refused = offer_refused(self.yarn_offered.is_some(), &commands, "yarnPlaying");
         for command in commands {

@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use crate::texts::Texts;
 use eframe::egui;
-use pacha_core::brain::{Call, Output, Probe};
+use pacha_core::brain::{Output, Probe};
+use pacha_core::conductor;
 use pacha_core::director::CatCommand;
 use pacha_desk::paths::{LOCK, Paths};
 use pacha_desk::setup::{Wiring, wiring};
@@ -21,7 +22,7 @@ use crate::floor::{Area, Home, home_after, terrain};
 use crate::stage::board::Renaming;
 use crate::stage::games::{Game, Yarn};
 use crate::stage::motion::{MIDDLE, Motion};
-use crate::stage::{NOTES, Stage, view_trace};
+use crate::stage::{NOTES, Stage};
 use crate::voice::Voice;
 
 const PANEL: &str = "pacha-panel";
@@ -319,8 +320,17 @@ impl Live {
         self.told(&["gesture: "])
     }
 
+    fn commands(&mut self) -> Vec<Value> {
+        self.stage
+            .cat
+            .take_commands()
+            .iter()
+            .map(|command| serde_json::to_value(command).unwrap())
+            .collect()
+    }
+
     pub(super) fn answers(&mut self) -> Vec<String> {
-        let commands = self.stage.cat.take_commands();
+        let commands = self.commands();
         let text = |command: &Value, key: &str| command[key].as_str().map(String::from);
         commands
             .iter()
@@ -332,7 +342,7 @@ impl Live {
     }
 
     pub(super) fn targets(&mut self) -> Vec<f64> {
-        let commands = self.stage.cat.take_commands();
+        let commands = self.commands();
         let moves = commands.iter().filter(|command| command["type"] == "move");
         moves
             .map(|command| command["x"].as_f64().unwrap())
@@ -341,7 +351,7 @@ impl Live {
 
     pub(super) fn views(&mut self) -> Vec<&'static str> {
         let views = self.stage.cat.take_views();
-        views.into_iter().map(|(method, _)| method).collect()
+        views.iter().map(method).collect()
     }
 
     pub(super) fn step(&mut self) {
@@ -424,8 +434,7 @@ impl Live {
     }
 
     pub(super) fn show(&mut self, output: Output) {
-        let (method, data) = call(output);
-        self.stage.apply_view(method, &data, &self.ctx);
+        self.stage.apply_view(output, &self.ctx);
     }
 
     #[expect(
@@ -462,7 +471,11 @@ impl Live {
     }
 
     pub(super) fn saved_home(&self) -> Option<Home> {
-        Home::from(&self.saved_prefs()?["home"])
+        let saved = &self.saved_prefs()?["home"];
+        Some(Home::from(&conductor::Home {
+            screen: saved["screen"].as_str().map(String::from),
+            fraction: saved["fraction"].as_f64()?,
+        }))
     }
 
     pub(super) fn saved(&self, gesture: &str) -> bool {
@@ -473,16 +486,20 @@ impl Live {
     }
 }
 
-fn call(output: Output) -> (&'static str, Value) {
-    match output.into_call() {
-        Call::View { method, data } => (method, data.unwrap_or(Value::Null)),
-        other => panic!("not a view: {other:?}"),
+fn method(output: &Output) -> &'static str {
+    match output {
+        Output::Create(_) => "create",
+        Output::View(_) => "update",
+        Output::ShowBubble(_) => "showBubble",
+        Output::HideBubble(_) => "hideBubble",
+        Output::StartPlay => "startPlay",
+        Output::StartYarn => "startYarn",
+        Output::ResetHome => "resetHome",
+        Output::Settings(_) => "applySettings",
+        Output::Prefs(_) => "applyPrefs",
+        Output::Destroy => "destroy",
+        Output::Cat(_) | Output::Stopped => panic!("not a view: {output:?}"),
     }
-}
-
-pub(super) fn traced(output: Output) -> Option<String> {
-    let (method, data) = call(output);
-    view_trace(method, &data)
 }
 
 pub(super) fn starting(notes: Vec<String>, starts: &[&str]) -> Vec<String> {

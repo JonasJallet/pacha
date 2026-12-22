@@ -4,7 +4,7 @@ mod window;
 
 pub use action::Action;
 pub(crate) use stage::Stage;
-pub use window::{Call, WindowSettings};
+pub use window::WindowSettings;
 
 use crate::conductor::{Conductor, Health, Home, ViewPrefs};
 use crate::director::{CatCommand, Field, Gesture};

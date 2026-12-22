@@ -1,26 +1,26 @@
-use serde_json::{Value, json};
+use pacha_core::brain::Output;
 
+use super::samples::{board, bubble};
 use crate::floor::Area;
 use crate::stage::view_trace;
 use crate::stage::window::{Found, Insets, Look, corner, work_screen};
 
 #[test]
 fn the_view_trace_is_one_line_cut_at_160_characters() {
-    assert_eq!(view_trace("update", &json!({"sessions": []})), None);
+    assert_eq!(view_trace(&Output::View(board())), None);
     assert_eq!(
-        view_trace("startPlay", &Value::Null).as_deref(),
+        view_trace(&Output::StartPlay).as_deref(),
         Some("view: startPlay null")
     );
     assert_eq!(
-        view_trace("hideBubble", &json!(7)).as_deref(),
+        view_trace(&Output::HideBubble(7)).as_deref(),
         Some("view: hideBubble 7")
     );
-    let line = view_trace(
-        "showBubble",
-        &json!({"type": "bubble", "id": 3, "lines": ["é".repeat(200)]}),
-    )
-    .unwrap();
-    assert!(line.starts_with(r#"view: showBubble {"type":"bubble","id":3,"lines":["éé"#));
+    let mut long = bubble(3);
+    long.lines = vec!["é".repeat(200)];
+    let line = view_trace(&Output::ShowBubble(long)).unwrap();
+    assert!(line.starts_with(r#"view: showBubble {"type":"bubble","id":3,"kind":"done""#));
+    assert!(line.contains(r#""lines":["éé"#), "{line}");
     assert_eq!(line.chars().count(), "view: showBubble ".len() + 160);
 }
 
@@ -182,23 +182,4 @@ fn gnome_work_areas_are_taken_screen_by_screen() {
         }
     );
     assert_eq!(reserved((0, 0), (1280, 720), 1.0, &[]), Insets::default());
-}
-
-#[test]
-fn the_core_window_settings_agree_with_the_window_look() {
-    for raw in [
-        json!({}),
-        json!({"height": 1000, "marginRight": -5, "marginBottom": -1}),
-        json!({"height": 10, "marginRight": -0.5}),
-        json!({"height": "200", "marginRight": true, "marginBottom": null}),
-    ] {
-        let map = raw.as_object().expect("an object");
-        let core = pacha_core::brain::WindowSettings::read(map);
-        let sent = serde_json::to_value(core).expect("settings serialize");
-        assert_eq!(
-            crate::stage::window::Look::from(&sent),
-            crate::stage::window::Look::from(&raw),
-            "{raw}"
-        );
-    }
 }

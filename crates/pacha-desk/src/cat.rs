@@ -1,10 +1,9 @@
 use std::time::Duration;
 
-use pacha_core::brain::{Action, Brain, Call, Input, Point, Probe};
-use pacha_core::director::{Field, Gesture};
+use pacha_core::brain::{Action, Brain, Input, Output, Point, Probe};
+use pacha_core::director::{CatCommand, Field, Gesture};
 use pacha_core::host::{Change, Host};
 use pacha_core::time::Millis;
-use serde_json::Value;
 
 use crate::clock;
 use crate::desk::Desk;
@@ -47,8 +46,8 @@ pub fn wait(deadline: Option<Millis>, now: Millis, settle: Option<Duration>) -> 
 
 pub struct Cat {
     brain: Brain<Desk>,
-    views: Vec<(&'static str, Value)>,
-    commands: Vec<Value>,
+    views: Vec<Output>,
+    commands: Vec<CatCommand>,
     stopped: bool,
 }
 
@@ -83,11 +82,11 @@ impl Cat {
         )
     }
 
-    pub fn take_views(&mut self) -> Vec<(&'static str, Value)> {
+    pub fn take_views(&mut self) -> Vec<Output> {
         std::mem::take(&mut self.views)
     }
 
-    pub fn take_commands(&mut self) -> Vec<Value> {
+    pub fn take_commands(&mut self) -> Vec<CatCommand> {
         std::mem::take(&mut self.commands)
     }
 
@@ -143,12 +142,10 @@ impl Cat {
 
     fn collect(&mut self) {
         while let Some(output) = self.brain.poll_output() {
-            match output.into_call() {
-                Call::View { method, data } => {
-                    self.views.push((method, data.unwrap_or(Value::Null)));
-                }
-                Call::Cat(command) => self.commands.push(command),
-                Call::Stopped => self.stopped = true,
+            match output {
+                Output::Cat(command) => self.commands.push(command),
+                Output::Stopped => self.stopped = true,
+                view => self.views.push(view),
             }
         }
     }

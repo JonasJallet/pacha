@@ -1,11 +1,12 @@
 use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
+use pacha_core::conductor::ViewPrefs;
 use pacha_core::languages;
 use pacha_puppet::builtin;
 use pacha_puppet::coat::Coats;
-use serde_json::json;
 
+use super::prefs::prefs;
 use super::press;
 use crate::stage::panel::{PANEL_WIDTH, startup_note};
 use crate::stage::prefs::Prefs;
@@ -15,7 +16,21 @@ use crate::stage::settings::{
 };
 use crate::stage::widgets::{icon_scale, panel_icons};
 
-fn page(prefs: &serde_json::Value) -> PageView {
+fn hooked() -> ViewPrefs {
+    ViewPrefs {
+        hooked: Some(true),
+        ..prefs()
+    }
+}
+
+fn outdated() -> ViewPrefs {
+    ViewPrefs {
+        outdated: true,
+        ..hooked()
+    }
+}
+
+fn page(prefs: &ViewPrefs) -> PageView {
     let coats = Coats::parse(builtin::COATS).unwrap();
     PageView {
         coats: Vec::new(),
@@ -75,7 +90,7 @@ fn page_clicked(view: &PageView, label: &str) -> (Vec<bool>, Vec<Action>) {
 #[test]
 fn the_startup_switch_asks_for_the_other_state() {
     for on in [false, true] {
-        let mut view = page(&json!({"hooked": true}));
+        let mut view = page(&hooked());
         view.startup_on = on;
         let asked = page_clicked(&view, "Lancer à l'ouverture de session");
         assert_eq!(asked, (vec![!on], Vec::new()), "the switch, on: {on}");
@@ -85,23 +100,24 @@ fn the_startup_switch_asks_for_the_other_state() {
 #[test]
 fn claude_code_is_wired_by_the_only_button_of_its_state() {
     let texts = Texts::new("fr");
-    let [hookup, update, hooked] =
+    let [hookup, update, hooked_label] =
         ["hookup", "update", "hooked"].map(|key| texts.get(&format!("settings.{key}")));
-    for (prefs, label, wires) in [
-        (json!({"hooked": false}), Some(&hookup), true),
-        (
-            json!({"hooked": true, "outdated": true}),
-            Some(&update),
-            true,
-        ),
-        (json!({"hooked": true}), Some(&hooked), false),
-        (json!({"hooked": null}), None, false),
-        (json!({"hooked": null, "outdated": true}), None, false),
+    for (hooked, outdated, label, wires) in [
+        (Some(false), false, Some(&hookup), true),
+        (Some(true), true, Some(&update), true),
+        (Some(true), false, Some(&hooked_label), false),
+        (None, false, None, false),
+        (None, true, None, false),
     ] {
+        let prefs = ViewPrefs {
+            hooked,
+            outdated,
+            ..prefs()
+        };
         let view = page(&prefs);
         let mut drawn = page_controls(&view);
-        drawn.retain(|label| [&hookup, &update, &hooked].contains(&label));
-        assert_eq!(drawn, Vec::from_iter(label.cloned()), "{prefs}");
+        drawn.retain(|label| [&hookup, &update, &hooked_label].contains(&label));
+        assert_eq!(drawn, Vec::from_iter(label.cloned()), "{prefs:?}");
         if let Some(label) = label {
             let wanted = if wires {
                 vec![Action::Hookup]
@@ -141,7 +157,7 @@ fn the_panel_icons_are_rendered_at_twice_their_drawn_size() {
 
 #[test]
 fn the_version_sits_at_the_bottom_right() {
-    let rects = page_rects(&page(&json!({"hooked": true})));
+    let rects = page_rects(&page(&hooked()));
     let version = rects
         .iter()
         .find(|(label, _)| label == "version 0.7.0")
@@ -164,7 +180,7 @@ fn the_version_sits_at_the_bottom_right() {
 
 #[test]
 fn the_back_button_mirrors_the_cross() {
-    let rects = page_rects(&page(&json!({"hooked": true})));
+    let rects = page_rects(&page(&hooked()));
     let find = |label: &str| {
         rects
             .iter()
@@ -185,7 +201,7 @@ fn the_back_button_mirrors_the_cross() {
 
 #[test]
 fn the_settings_register_every_control() {
-    let labels = page_controls(&page(&json!({"hooked": true})));
+    let labels = page_controls(&page(&hooked()));
     for label in [
         "Lancer à l'ouverture de session",
         "Mode discret",
@@ -209,7 +225,7 @@ fn the_settings_register_every_control() {
 
 #[test]
 fn an_outdated_wiring_shows_the_update_button() {
-    let labels = page_controls(&page(&json!({"hooked": true, "outdated": true})));
+    let labels = page_controls(&page(&outdated()));
     assert!(
         labels.iter().any(|known| known == "Mettre à jour"),
         "{labels:?}"

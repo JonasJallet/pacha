@@ -1,9 +1,9 @@
 use crate::texts::Texts;
+use pacha_core::conductor::ViewPrefs;
 use pacha_core::languages;
 use pacha_puppet::builtin;
 use pacha_puppet::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
 use pacha_puppet::paint::Painter;
-use serde_json::Value;
 
 use super::settings::CLOSE_CHOICES;
 use super::{Stage, note};
@@ -42,53 +42,48 @@ impl Default for Prefs {
 }
 
 impl Prefs {
-    pub(super) fn from(value: &Value, coats: &Coats) -> Prefs {
+    pub(super) fn from(prefs: &ViewPrefs, coats: &Coats) -> Prefs {
         let defaults = Prefs::default();
-        let coat = value["coat"]
-            .as_str()
+        let coat = prefs
+            .coat
+            .as_deref()
             .filter(|coat| coats.label(coat).is_some());
-        let pattern = value["pattern"]
-            .as_str()
+        let pattern = prefs
+            .pattern
+            .as_deref()
             .filter(|pattern| builtin::pattern(pattern).is_some());
+        let shown = |code: &str, default: String| {
+            languages::file(code).map_or(default, |_| code.to_string())
+        };
         Prefs {
             coat: coat.map_or(defaults.coat, String::from),
             pattern: pattern.map_or(defaults.pattern, String::from),
-            sound: value["sound"].as_bool().unwrap_or(defaults.sound),
-            volume: value["volume"]
-                .as_u64()
-                .filter(|volume| *volume <= 100)
+            sound: prefs.sound,
+            volume: Some(prefs.volume)
+                .filter(|volume| volume.fract() == 0.0 && (0.0..=100.0).contains(volume))
                 .map_or(defaults.volume, |volume| volume as u8),
-            close_ms: match value.get("closeMs") {
-                Some(Value::Null) => None,
-                Some(ms) => ms
-                    .as_u64()
-                    .and_then(|ms| u32::try_from(ms).ok())
-                    .filter(|ms| CLOSE_CHOICES.contains(&Some(*ms)))
-                    .or(defaults.close_ms),
-                None => defaults.close_ms,
-            },
-            hooked: value["hooked"].as_bool(),
-            outdated: value["outdated"].as_bool().unwrap_or(false),
-            discreet: value["discreet"].as_bool().unwrap_or(false),
-            language: value["language"]
-                .as_str()
+            close_ms: prefs.close_ms.and_then(|wanted| {
+                CLOSE_CHOICES
+                    .into_iter()
+                    .flatten()
+                    .find(|choice| f64::from(*choice).total_cmp(&wanted).is_eq())
+                    .or(defaults.close_ms)
+            }),
+            hooked: prefs.hooked,
+            outdated: prefs.outdated,
+            discreet: prefs.discreet,
+            language: Some(&prefs.language)
                 .filter(|code| languages::is_choice(code))
-                .map_or(defaults.language, String::from),
-            language_shown: value["languageShown"]
-                .as_str()
-                .filter(|code| languages::file(code).is_some())
-                .map_or(defaults.language_shown, String::from),
-            language_system: value["languageSystem"]
-                .as_str()
-                .filter(|code| languages::file(code).is_some())
-                .map_or(defaults.language_system, String::from),
+                .map_or(defaults.language, String::clone),
+            language_shown: shown(&prefs.language_shown, defaults.language_shown),
+            language_system: shown(&prefs.language_system, defaults.language_system),
         }
     }
 }
 
 impl Stage {
-    pub(super) fn apply_prefs(&mut self, value: &Value) {
-        let prefs = Prefs::from(value, &self.coats);
+    pub(super) fn apply_prefs(&mut self, prefs: &ViewPrefs) {
+        let prefs = Prefs::from(prefs, &self.coats);
         if prefs.coat != self.prefs.coat || prefs.pattern != self.prefs.pattern {
             let dressed = builtin::pattern(&prefs.pattern)
                 .ok_or_else(|| format!("unknown pattern: {}", prefs.pattern))
