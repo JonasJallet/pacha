@@ -1,8 +1,10 @@
 use std::io::Read;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use pacha_core::host::Entry;
 use pacha_core::time::Millis;
+
+use crate::clock;
 
 pub(crate) const EMBEDDED: &str = "embedded:";
 const LANGUAGES: [(&str, &str); 3] = [
@@ -118,13 +120,7 @@ pub(crate) fn list(path: &str) -> Result<Vec<Entry>, String> {
         let Ok(metadata) = entry.metadata() else {
             continue;
         };
-        let mtime = metadata
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map_or(Millis(0), |elapsed| {
-                Millis(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
-            });
+        let mtime = metadata.modified().map_or(Millis(0), clock::epoch_millis);
         listed.push(Entry {
             name: entry.file_name().to_string_lossy().into_owned(),
             mtime,

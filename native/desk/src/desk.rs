@@ -6,7 +6,6 @@ use pacha_core::engine::ReplyBody;
 use pacha_core::host::{Change, Entry, Hookup, Host, HostError, Kind, Level, WatchId, Wiring};
 use pacha_core::reader::ProcStat;
 use pacha_core::time::Millis;
-use serde_json::json;
 
 use crate::files::{self, EMBEDDED, failure, retrying, system_locale};
 use crate::startup::Startup;
@@ -170,7 +169,8 @@ impl Host for Desk {
         request_id: &str,
         body: &ReplyBody,
     ) -> Result<(), HostError> {
-        request::write_reply(Path::new(runtime), request_id, &json!(body)).map_err(HostError)
+        let body = serde_json::to_value(body).map_err(|error| HostError(error.to_string()))?;
+        request::write_reply(Path::new(runtime), request_id, &body).map_err(HostError)
     }
 
     fn utc_offset(&self, at: Millis) -> i32 {
