@@ -1,8 +1,10 @@
+use super::config::Words;
 use super::events::Event;
 use super::registry::Records;
 use crate::engine::ReplyBody;
 use crate::host::Entry;
 use crate::reader::ProcStat;
+use serde_json::Value;
 use std::collections::VecDeque;
 
 pub(crate) const QUEUED_FIRST: u32 = 1;
@@ -76,13 +78,9 @@ const _: () = assert!(
 );
 pub(crate) const RELOAD_KIND_ERROR: u32 = 2;
 pub(crate) const RELOAD_STOP: u32 = 1;
-#[expect(dead_code, reason = "used by _reloadConfig, Task 9")]
 pub(crate) const RELOAD_READS: u32 = 1;
-#[expect(dead_code, reason = "used by _reloadConfig, Task 9")]
 pub(crate) const RELOAD_APPLY: u32 = 6;
-#[expect(dead_code, reason = "used by _reloadConfig, Task 9")]
 pub(crate) const RELOAD_SETTINGS_ERROR: u32 = 5;
-#[expect(dead_code, reason = "used by _reloadConfig, Task 9")]
 pub(crate) const RELOAD_LANGUAGE_ERROR: u32 = 7;
 #[expect(dead_code, reason = "used by _switchLanguage, Task 12")]
 pub(crate) const SWITCH_LANGUAGE_APPLY: u32 = 4;
@@ -158,6 +156,11 @@ pub(crate) enum Step {
         again: Option<String>,
     },
     ConsumeFailed(String),
+    ReloadRead,
+    ReloadApply {
+        user_settings: Value,
+        language: Option<Box<Words>>,
+    },
 }
 
 #[derive(Debug)]

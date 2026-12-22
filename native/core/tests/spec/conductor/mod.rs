@@ -2,9 +2,10 @@ mod deadlines;
 mod events;
 mod life;
 mod order;
+mod prefs;
 mod start;
 
-use pacha_core::brain::{Board, Brain, Input, Output, Probe};
+use pacha_core::brain::{Board, Brain, Creation, Input, Output, Probe};
 use pacha_core::conductor::Health;
 use pacha_core::engine::SessionLine;
 use pacha_core::host::Paths;
@@ -27,7 +28,7 @@ pub(crate) static PATHS: LazyLock<Paths> = LazyLock::new(|| {
 pub(crate) const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 pub(crate) const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 
-const SETTINGS: &str = include_str!("../../../../../data/settings.json");
+pub(crate) const SETTINGS: &str = include_str!("../../../../../data/settings.json");
 const LANGUAGES: [(&str, &str); 3] = [
     ("fr", include_str!("../../../../../data/languages/fr.json")),
     ("en", include_str!("../../../../../data/languages/en.json")),
@@ -95,6 +96,13 @@ pub(crate) fn kinds(outputs: &[Output]) -> Vec<&'static str> {
             _ => None,
         })
         .collect()
+}
+
+pub(crate) fn created(outputs: &[Output]) -> Option<&Creation> {
+    outputs.iter().find_map(|output| match output {
+        Output::Create(creation) => Some(creation),
+        _ => None,
+    })
 }
 
 pub(crate) fn last_board(outputs: &[Output]) -> Option<&Board> {

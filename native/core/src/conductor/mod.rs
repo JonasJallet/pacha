@@ -13,7 +13,7 @@ pub use health::Health;
 pub use prefs::{Home, ViewPrefs};
 
 use crate::brain::{Board, Creation, Probe, Stage};
-use crate::engine::{BubbleClose, Command, Effect, Engine, EnvironmentChange, ReplyBody};
+use crate::engine::{Command, Effect, Engine, EnvironmentChange, ReplyBody};
 use crate::host::{Host, HostError, Kind, Level, Paths, WatchId};
 use crate::js;
 use crate::settings::{Phrases, Settings, merge_settings};
@@ -26,7 +26,7 @@ use later::{
     Step, UNAWAITED_ERROR,
 };
 use names::{NAMES_TOUCH_MS, Nickname, is_session_id, kept_names, names_pruned};
-use prefs::{VIEW_LANGUAGE, valid_home, valid_language};
+use prefs::{VIEW_LANGUAGE, bubble_close, valid_home, valid_language};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -66,6 +66,7 @@ pub(crate) struct Conductor<H: Host> {
     engine: Option<Engine>,
     deadlines: Deadlines,
     spin: Spin,
+    defaults: Map<String, Value>,
     settings: Map<String, Value>,
     words: Option<Words>,
     watches: Vec<(WatchId, Origin)>,
@@ -122,6 +123,7 @@ impl<H: Host> Conductor<H> {
             engine: None,
             deadlines: Deadlines::default(),
             spin: Spin::default(),
+            defaults: Map::new(),
             settings: Map::new(),
             words: None,
             watches: Vec::new(),
@@ -224,6 +226,7 @@ impl<H: Host> Conductor<H> {
         let (Some(defaults), Some(words)) = (start.defaults.as_object(), language) else {
             return Err(unreadable());
         };
+        defaults.clone_into(&mut self.defaults);
         let settings = merge_settings(defaults, &start.user_settings);
         let typed = Settings::read(&settings).ok_or_else(unreadable)?;
         self.settings = settings;
@@ -280,17 +283,11 @@ impl<H: Host> Conductor<H> {
         engine.begin_replay();
         self.replaying = true;
         self.manual_quiet = self.prefs.get("quiet") == Some(&Value::Bool(true));
-        let close = self
-            .view_prefs()
-            .close_ms
-            .map_or(BubbleClose::Never, |close| {
-                BubbleClose::After(Millis::from_f64(close))
-            });
         let change = EnvironmentChange {
             quiet: Some(self.manual_quiet),
             discreet: Some(self.prefs.get("discreet") == Some(&Value::Bool(true))),
             sick: None,
-            close: Some(close),
+            close: Some(bubble_close(self.view_prefs().close_ms)),
         };
         engine.set_environment(&change, now);
         self.engine = Some(engine);
@@ -599,6 +596,11 @@ impl<H: Host> Conductor<H> {
                 self.reread(stage, &event, &text, again.as_deref(), now);
             }
             Step::ConsumeFailed(message) => self.consume_failed(message),
+            Step::ReloadRead => self.reload_read(),
+            Step::ReloadApply {
+                user_settings,
+                language,
+            } => self.reload_apply(stage, &user_settings, language, now),
         }
     }
 }

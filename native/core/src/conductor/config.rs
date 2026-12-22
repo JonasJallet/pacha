@@ -1,9 +1,12 @@
-use super::later::{RELOAD_KIND_ERROR, RELOAD_STOP, Step};
-use super::{Conductor, Timer};
+use super::later::{
+    RELOAD_APPLY, RELOAD_KIND_ERROR, RELOAD_LANGUAGE_ERROR, RELOAD_READS, RELOAD_SETTINGS_ERROR,
+    RELOAD_STOP, Step,
+};
+use super::{Conductor, Timer, UNREADABLE};
 use crate::brain::Stage;
 use crate::host::{Host, HostError, Kind, Level, Paths};
 use crate::js;
-use crate::settings::merge_phrases;
+use crate::settings::{Phrases, Settings, merge_phrases, merge_settings};
 use crate::text::Format;
 use crate::time::Millis;
 use serde_json::{Map, Value};
@@ -36,7 +39,7 @@ pub fn system_language(locale: Option<&str>) -> &'static str {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Words {
+pub(crate) struct Words {
     pub(super) phrases: Map<String, Value>,
     pub(super) format: Format,
 }
@@ -153,9 +156,59 @@ impl<H: Host> Conductor<H> {
     pub(super) fn reload_config(&mut self) {
         match self.host.kind(&self.paths.stop) {
             Ok(Some(_)) => self.later.push(RELOAD_STOP, Step::StopRequested),
-            Ok(None) => {}
+            Ok(None) => self.later.push(RELOAD_READS, Step::ReloadRead),
             Err(error) => self.later.push(RELOAD_KIND_ERROR, Step::Failed(error.0)),
         }
+    }
+
+    pub(super) fn reload_read(&mut self) {
+        let user_settings = read_json(&mut self.host, &self.paths.user_settings, SMALL_MAX);
+        let code = self.language();
+        let language = load_language(&mut self.host, &self.paths, &code);
+        let (hops, step) = match (user_settings, language) {
+            (Err(error), _) => (RELOAD_SETTINGS_ERROR, Step::Failed(error.0)),
+            (Ok(_), Err(error)) => (RELOAD_LANGUAGE_ERROR, Step::Failed(error.0)),
+            (Ok(user_settings), Ok(language)) => (
+                RELOAD_APPLY,
+                Step::ReloadApply {
+                    user_settings,
+                    language: language.map(Box::new),
+                },
+            ),
+        };
+        self.later.push(hops - RELOAD_READS, step);
+    }
+
+    pub(super) fn reload_apply(
+        &mut self,
+        stage: &mut Stage,
+        user_settings: &Value,
+        language: Option<Box<Words>>,
+        now: Millis,
+    ) {
+        if !self.alive || self.engine.is_none() {
+            return;
+        }
+        let settings = merge_settings(&self.defaults, user_settings);
+        let Some(typed) = Settings::read(&settings) else {
+            self.on_error(stage, UNREADABLE, now);
+            return;
+        };
+        self.settings = settings;
+        let (phrases, format) = match language {
+            Some(words) => {
+                let phrases = Phrases::read(&words.phrases);
+                let format = words.format.clone();
+                self.words = Some(*words);
+                (Some(phrases), Some(format))
+            }
+            None => (None, None),
+        };
+        if let Some(engine) = self.engine.as_mut() {
+            engine.configure(Some(typed), phrases, format);
+        }
+        stage.apply_settings(self.settings.clone(), now);
+        self.pump(stage, now);
     }
 
     pub(super) fn stop_requested(&mut self, stage: &mut Stage, now: Millis) {

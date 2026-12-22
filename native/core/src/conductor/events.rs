@@ -4,12 +4,13 @@ use super::later::{
     Step,
 };
 use super::{Conductor, JSON, Origin, Timer};
-use crate::brain::Stage;
+use crate::brain::{self, Stage};
 use crate::engine::{Action, Command};
 use crate::host::{Change, ChangeKind, Entry, Host};
 use crate::js;
 use crate::reader::{Hook, PachaCommand, parse_hook};
 use crate::time::Millis;
+use serde_json::Value;
 use std::collections::VecDeque;
 
 const EVENT_MAX: usize = 1_048_576;
@@ -233,6 +234,17 @@ impl<H: Host> Conductor<H> {
                 if let Some(engine) = self.engine.as_mut() {
                     engine.action(&Action::SeenAll, now);
                 }
+            }
+            "pet" => {
+                stage.pet(now);
+                self.action(stage, brain::Action::Pet, now);
+            }
+            "play" => stage.start_play(),
+            "yarn" => self.start_yarn(stage),
+            "home" => self.reset_home(stage, now),
+            "quiet" | "discreet" => {
+                let on = command.argument.as_deref() != Some("off");
+                self.set_preference(&command.command, Value::Bool(on), now);
             }
             _ => {}
         }

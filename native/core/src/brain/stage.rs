@@ -1,8 +1,9 @@
 use super::{Board, Creation, Output};
-use crate::conductor::Serial;
-use crate::director::{CatCommand, Cue, Director, DirectorSettings, Scene};
+use crate::conductor::{Serial, ViewPrefs};
+use crate::director::{CatCommand, Cue, Director, DirectorSettings, Gesture, Scene};
 use crate::engine::Bubble;
 use crate::time::Millis;
+use serde_json::{Map, Value};
 use std::collections::VecDeque;
 
 const SEED_SPAN: i64 = 1 << 32;
@@ -67,7 +68,37 @@ impl Stage {
 
     pub(crate) fn hide_bubble(&mut self, id: u64, now: Millis) {
         self.outputs.push_back(Output::HideBubble(id));
+        self.bubble_gone(id, now);
+    }
+
+    pub(crate) fn bubble_gone(&mut self, id: u64, now: Millis) {
         self.direct(now, |director, at| director.bubble_gone(id, at));
+    }
+
+    pub(crate) fn pet(&mut self, now: Millis) {
+        self.direct(now, |director, at| director.gesture(Gesture::Pet, at));
+    }
+
+    pub(crate) fn apply_settings(&mut self, settings: Map<String, Value>, now: Millis) {
+        let read = DirectorSettings::read(&settings);
+        self.outputs.push_back(Output::Settings(settings));
+        self.direct(now, |director, at| director.configure(&read, at));
+    }
+
+    pub(crate) fn apply_prefs(&mut self, prefs: ViewPrefs) {
+        self.outputs.push_back(Output::Prefs(prefs));
+    }
+
+    pub(crate) fn start_play(&mut self) {
+        self.outputs.push_back(Output::StartPlay);
+    }
+
+    pub(crate) fn start_yarn(&mut self) {
+        self.outputs.push_back(Output::StartYarn);
+    }
+
+    pub(crate) fn reset_home(&mut self) {
+        self.outputs.push_back(Output::ResetHome);
     }
 
     pub(crate) fn destroy(&mut self) {

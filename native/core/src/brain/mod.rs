@@ -141,8 +141,18 @@ impl<H: Host> Brain<H> {
                 self.conductor.changed(&mut self.stage, change, now);
                 self.conductor.drain(&mut self.stage, now);
             }
-            Input::Action(_)
-            | Input::Gesture(_)
+            Input::Action(action) => {
+                let closed = match action {
+                    Action::BubbleClosed { id } => id,
+                    _ => None,
+                };
+                self.conductor.action(&mut self.stage, action, now);
+                if let Some(id) = closed {
+                    self.stage.bubble_gone(id, now);
+                }
+                self.conductor.drain(&mut self.stage, now);
+            }
+            Input::Gesture(_)
             | Input::Pointer(_)
             | Input::Play(_)
             | Input::Yarn(_)
