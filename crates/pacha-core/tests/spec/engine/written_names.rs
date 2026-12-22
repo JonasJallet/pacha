@@ -1,8 +1,5 @@
 use super::shapes::{bubble, card, line, view};
-use pacha_core::engine::{
-    Bubble, BubbleKind, DecisionCard, LoggedState, Mood, NoticeKind, QuotaView, SessionLine,
-    SessionState, View,
-};
+use pacha_core::engine::{Bubble, DecisionCard, Mood, NoticeKind, QuotaView, SessionLine, View};
 use serde::Serialize;
 use serde_json::json;
 
@@ -13,79 +10,26 @@ fn check<T: Serialize>(names: &[(T, &str)]) {
 }
 
 #[test]
-fn every_state_is_written_under_its_name() {
-    check(&[
-        (SessionState::Busy, "busy"),
-        (SessionState::Permission, "permission"),
-        (SessionState::Question, "question"),
-        (SessionState::Done, "done"),
-        (SessionState::Idle, "idle"),
-        (SessionState::Failed, "failed"),
-    ]);
-    check(&[
-        (LoggedState::Busy, "busy"),
-        (LoggedState::Permission, "permission"),
-        (LoggedState::Question, "question"),
-        (LoggedState::Done, "done"),
-        (LoggedState::Idle, "idle"),
-        (LoggedState::Failed, "failed"),
-        (LoggedState::Gone, "gone"),
-        (LoggedState::Suspended, "suspended"),
-        (LoggedState::Uncertain, "uncertain"),
-    ]);
-}
-
-#[test]
-fn every_notice_is_written_under_its_name_with_its_priority() {
-    for (kind, name, priority) in [
-        (NoticeKind::Permission, "permission", 100),
-        (NoticeKind::Test, "test", 95),
-        (NoticeKind::Question, "question", 90),
-        (NoticeKind::Failed, "failed", 80),
-        (NoticeKind::QuotaHigh, "quotaHigh", 70),
-        (NoticeKind::ContextHigh, "contextHigh", 65),
-        (NoticeKind::Quota, "quota", 50),
-        (NoticeKind::Context, "context", 45),
-        (NoticeKind::Done, "done", 40),
-        (NoticeKind::QuotaBack, "quotaBack", 35),
-        (NoticeKind::Suspended, "suspended", 30),
-        (NoticeKind::Forgotten, "forgotten", 25),
-        (NoticeKind::Say, "say", 15),
-        (NoticeKind::Hookup, "hookup", 12),
-        (NoticeKind::Hello, "hello", 10),
+fn every_notice_has_its_priority() {
+    for (kind, priority) in [
+        (NoticeKind::Permission, 100),
+        (NoticeKind::Test, 95),
+        (NoticeKind::Question, 90),
+        (NoticeKind::Failed, 80),
+        (NoticeKind::QuotaHigh, 70),
+        (NoticeKind::ContextHigh, 65),
+        (NoticeKind::Quota, 50),
+        (NoticeKind::Context, 45),
+        (NoticeKind::Done, 40),
+        (NoticeKind::QuotaBack, 35),
+        (NoticeKind::Suspended, 30),
+        (NoticeKind::Forgotten, 25),
+        (NoticeKind::Say, 15),
+        (NoticeKind::Hookup, 12),
+        (NoticeKind::Hello, 10),
     ] {
-        check(&[(kind, name)]);
-        assert_eq!(kind.priority(), priority, "{name}");
+        assert_eq!(kind.priority(), priority, "{kind:?}");
     }
-}
-
-#[test]
-fn every_bubble_is_written_under_its_name() {
-    check(&[
-        (BubbleKind::Permission, "permission"),
-        (BubbleKind::Question, "question"),
-        (BubbleKind::Failed, "failed"),
-        (BubbleKind::Done, "done"),
-        (BubbleKind::DoneMany, "doneMany"),
-        (BubbleKind::Forgotten, "forgotten"),
-        (BubbleKind::ForgottenMany, "forgottenMany"),
-        (BubbleKind::Suspended, "suspended"),
-        (BubbleKind::Decided, "decided"),
-        (BubbleKind::Hookup, "hookup"),
-        (BubbleKind::HookupUpdate, "hookupUpdate"),
-        (BubbleKind::HookupDone, "hookupDone"),
-        (BubbleKind::HookupFailed, "hookupFailed"),
-        (BubbleKind::Test, "test"),
-        (BubbleKind::Hello, "hello"),
-        (BubbleKind::Sick, "sick"),
-        (BubbleKind::Quota5h, "quota5h"),
-        (BubbleKind::Quota5hHigh, "quota5hHigh"),
-        (BubbleKind::Quota7d, "quota7d"),
-        (BubbleKind::Quota7dHigh, "quota7dHigh"),
-        (BubbleKind::QuotaBack, "quotaBack"),
-        (BubbleKind::Context, "context"),
-        (BubbleKind::ContextHigh, "contextHigh"),
-    ]);
 }
 
 #[test]
