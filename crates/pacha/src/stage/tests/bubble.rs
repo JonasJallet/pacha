@@ -1,32 +1,52 @@
 use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
-use pacha_core::reader::{Hook, parse_hook};
+use pacha_core::engine::{Choice, ChoiceAction, DecisionCard};
+use pacha_core::reader::{Hook, Line, RequestKind, Tone, parse_hook};
 use serde_json::json;
 
-use super::samples::board_of;
+use super::samples::{board_of, bubble, message};
 use super::{Written, press, shapes_of, texts_in, waiting, written};
 use crate::stage::board::{TableView, table};
 use crate::stage::bubble::{
-    Bubble, CARD_CLOSED, CARD_OPEN, CardLine, Tone, accepts, allow_enabled, answer_fits, armed,
-    card_scrolls, card_view, choices, close_action, decision, header_widths, more_below,
-    read_bubble, speech,
+    Bubble, CARD_CLOSED, CARD_OPEN, accepts, allow_enabled, answer_fits, armed, card_scrolls,
+    card_view, choices, close_action, decision, header_widths, more_below, read_bubble, speech,
 };
 use crate::stage::panel::CardScroll;
 use crate::stage::widgets::{
     INK, MUTED, PAPER, QUIT, TAIL, WIRED, panel_icons, tail_base, tail_points,
 };
 
+fn command(lines: Vec<Line>) -> DecisionCard {
+    DecisionCard {
+        request_id: "r1".into(),
+        kind: RequestKind::Command,
+        tool: "Bash".into(),
+        name: "shop".into(),
+        lines,
+        choices: None,
+        masked: false,
+        truncated: false,
+    }
+}
+
+fn line(text: &str, tone: Tone) -> Line {
+    Line {
+        text: text.into(),
+        tone,
+    }
+}
+
 fn decision_bubble(lines: usize, open: bool) -> Bubble {
-    let card: Vec<serde_json::Value> = (0..lines).map(|index| json!({"text": format!("line {index} of a rather long command that wraps"), "tone": "plain"})).collect();
-    let data = json!({"decision": {"requestId": "r1", "kind": "command", "tool": "Bash", "name": "shop", "lines": card, "choices": null, "masked": false}});
+    let text = |index| format!("line {index} of a rather long command that wraps");
+    let card = (0..lines).map(|index| line(&text(index), Tone::Plain));
     Bubble {
         id: 1,
         session: Some("aaaaaaaa-0000-4000-8000-000000000001".into()),
         lines: vec!["Je peux lancer ça ?".into()],
         actions: true,
         choices: Vec::new(),
-        decision: decision(&data),
+        decision: Some(decision(command(card.collect()))),
         armed_since: Some(-1.0),
         pressed_at: None,
         open,
@@ -163,38 +183,42 @@ fn long_or_numerous_answers_fall_back_to_seen() {
 
 #[test]
 fn a_decision_is_read_from_the_bubble() {
-    let data = json!({"decision": {"requestId": "r1", "kind": "edit", "tool": "Edit", "name": "shop", "choices": null, "masked": true,
-            "lines": [{"text": "a.rs", "tone": "muted"}, {"text": "x", "tone": "removed"}, {"text": "y", "tone": "added"}, {"text": "z", "tone": "odd"}, {"tone": "plain"}]}});
-    let read = decision(&data).expect("a decision");
+    let lines = [
+        line("a.rs", Tone::Muted),
+        line("x", Tone::Removed),
+        line("y", Tone::Added),
+        line("z", Tone::Plain),
+    ];
+    let read = decision(DecisionCard {
+        kind: RequestKind::Edit,
+        tool: "Edit".into(),
+        masked: true,
+        ..command(lines.to_vec())
+    });
     assert_eq!(
         (
             read.request_id.as_str(),
-            read.kind.as_str(),
+            read.kind,
             read.tool.as_str(),
             read.name.as_str(),
             read.masked
         ),
-        ("r1", "edit", "Edit", "shop", true)
+        ("r1", RequestKind::Edit, "Edit", "shop", true)
     );
-    assert_eq!(
-        read.lines.iter().map(|line| line.tone).collect::<Vec<_>>(),
-        [Tone::Muted, Tone::Removed, Tone::Added, Tone::Plain]
-    );
-    assert_eq!(
-        read.lines[0],
-        CardLine {
-            text: "a.rs".into(),
-            tone: Tone::Muted
-        }
-    );
+    assert_eq!(read.lines, lines);
     assert_eq!(read.choices, [] as [String; 0]);
     assert!(!read.truncated);
-    let cut = decision(&json!({"decision": {"requestId": "r3", "kind": "command", "lines": [], "truncated": true}})).unwrap();
+    let cut = decision(DecisionCard {
+        truncated: true,
+        ..command(Vec::new())
+    });
     assert!(cut.truncated, "a cut card is known to the bubble");
-    let question = decision(&json!({"decision": {"requestId": "r2", "kind": "question", "lines": [], "choices": ["Oui", "Non", 3]}})).unwrap();
+    let question = decision(DecisionCard {
+        kind: RequestKind::Question,
+        choices: Some(vec!["Oui".into(), "Non".into()]),
+        ..command(Vec::new())
+    });
     assert_eq!(question.choices, ["Oui", "Non"]);
-    assert!(decision(&json!({"decision": null})).is_none());
-    assert!(decision(&json!({"decision": {"kind": "edit"}})).is_none());
 }
 
 #[test]
@@ -268,14 +292,14 @@ fn a_japanese_line_wraps_in_the_bubble() {
 
 #[test]
 fn the_answers_of_a_bubble_are_read() {
-    let data = json!({"choices": [
-        {"label": "Hook up", "action": {"type": "hookup"}},
-        {"label": "Later", "action": {"type": "hookupLater"}},
-        {"label": 3, "action": {"type": "x"}},
-        {"label": "Unknown", "action": {"type": "seenAll"}},
-        {"label": "No action"},
-    ]});
-    let read = choices(&data);
+    let offered = |label: &str, action| Choice {
+        label: label.into(),
+        action,
+    };
+    let read = choices(Some(vec![
+        offered("Hook up", ChoiceAction::Hookup),
+        offered("Later", ChoiceAction::HookupLater),
+    ]));
     assert_eq!(
         read,
         [
@@ -283,23 +307,20 @@ fn the_answers_of_a_bubble_are_read() {
             ("Later".to_string(), Action::HookupLater)
         ]
     );
-    assert_eq!(
-        choices(&json!({"choices": null})),
-        [] as [(String, Action); 0]
-    );
+    assert_eq!(choices(None), [] as [(String, Action); 0]);
 }
 
 #[test]
 fn a_closed_bubble_is_named_by_its_brain_id() {
-    let alone = read_bubble(&json!({"id": 9_007_199_254_740_993_u64, "lines": []}));
+    let alone = read_bubble(message(9_007_199_254_740_993));
     assert_eq!(alone.id, 9_007_199_254_740_993);
     assert_eq!(
         close_action(&alone),
         Action::BubbleClosed {
-            id: Some(9_007_199_254_740_993)
+            id: 9_007_199_254_740_993
         }
     );
-    let seen = read_bubble(&json!({"id": 9_007_199_254_740_993_u64, "sessionId": "s1"}));
+    let seen = read_bubble(bubble(9_007_199_254_740_993));
     assert_eq!(
         close_action(&seen),
         Action::Seen {
@@ -375,7 +396,7 @@ fn an_answer_that_wires_claude_code_closes_its_bubble() {
     ];
     for (label, action) in bubble.choices.clone() {
         let told = clicked(bubble.clone(), &label, 0.2, 0.25);
-        let closed = Action::BubbleClosed { id: Some(1) };
+        let closed = Action::BubbleClosed { id: 1 };
         assert_eq!(told, [action, closed], "« {label} »");
     }
 }
@@ -449,14 +470,11 @@ fn each_line_of_a_card_has_the_colour_of_its_tone() {
         (Tone::Added, WIRED),
     ];
     let mut bubble = decision_bubble(0, true);
-    let line = |tone: Tone| CardLine {
-        text: format!("{tone:?} line"),
-        tone,
-    };
-    bubble.decision.as_mut().unwrap().lines = tones.map(|(tone, _)| line(tone)).into();
+    let of_tone = |tone: Tone| line(&format!("{tone:?} line"), tone);
+    bubble.decision.as_mut().unwrap().lines = tones.map(|(tone, _)| of_tone(tone)).into();
     let mut told = read(&bubble);
     told.retain(|line| line.text.ends_with(" line"));
-    let wanted = tones.map(|(tone, color)| written(&line(tone).text, 13.0, color));
+    let wanted = tones.map(|(tone, color)| written(&of_tone(tone).text, 13.0, color));
     assert_eq!(told, wanted);
 }
 
@@ -464,12 +482,16 @@ fn each_line_of_a_card_has_the_colour_of_its_tone() {
 fn a_card_names_its_session_and_its_tool() {
     let mut bubble = decision_bubble(0, false);
     let asks = format!("· {}", Texts::new("fr").get("bubble.question"));
-    for (kind, tool) in [("command", "· Bash"), ("question", &asks)] {
-        bubble.decision.as_mut().unwrap().kind = kind.into();
+    let kinds = [
+        (RequestKind::Command, "· Bash"),
+        (RequestKind::Question, &asks),
+    ];
+    for (kind, tool) in kinds {
+        bubble.decision.as_mut().unwrap().kind = kind;
         let mut told = read(&bubble);
         told.retain(|line| line.text == "shop" || line.text.starts_with('·'));
         let wanted = [written("shop", 13.0, INK), written(tool, 13.0, MUTED)];
-        assert_eq!(told, wanted, "{kind}");
+        assert_eq!(told, wanted, "{kind:?}");
     }
 }
 
@@ -479,7 +501,7 @@ fn an_answer_that_waits_is_pale() {
     let mut card = decision_bubble(0, false);
     let mut asks = card.clone();
     let question = asks.decision.as_mut().unwrap();
-    question.kind = "question".into();
+    question.kind = RequestKind::Question;
     question.choices = vec!["Rouge".into(), "Bleu".into()];
     let mut colours = |masked: bool, since: Option<f64>| {
         card.decision.as_mut().unwrap().masked = masked;
@@ -647,10 +669,12 @@ fn a_card_reads_in_order_after_a_letter_written_from_right_to_left() {
             panic!("an event");
         };
         let request = event.request.expect("a request");
-        let data =
-            json!({"decision": {"requestId": "r1", "kind": "command", "lines": request.lines}});
         let mut bubble = decision_bubble(0, false);
-        bubble.decision = decision(&data);
+        bubble.decision = Some(decision(DecisionCard {
+            tool: String::new(),
+            name: String::new(),
+            ..command(request.lines)
+        }));
         let (_, shapes, _) =
             shapes_of(|ui, icons| speech(ui, &bubble, 150.0, &texts, icons).controls);
         let card = shapes

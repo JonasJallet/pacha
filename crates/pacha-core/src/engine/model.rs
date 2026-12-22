@@ -37,6 +37,11 @@ pub enum Verdict {
     Deny,
 }
 
+named!(Verdict {
+    Allow => "allow",
+    Deny => "deny",
+});
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Test,

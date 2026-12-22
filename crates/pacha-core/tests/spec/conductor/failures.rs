@@ -3,6 +3,7 @@ use super::{
     last_board, outputs, record, running, views,
 };
 use pacha_core::brain::{Action, Brain, Output};
+use pacha_core::engine::Verdict;
 use pacha_core::host::{ChangeKind, Level};
 use pacha_core::ids::SessionId;
 use pacha_core::memory::{Memory, Operation, T0};
@@ -294,7 +295,7 @@ fn effect_failures() -> [(String, Trigger); 5] {
                 advance(brain, 1000);
                 let decision = Action::Decide {
                     request_id: "req-1".into(),
-                    value: "allow".to_owned(),
+                    value: Verdict::Allow,
                 };
                 act(brain, decision);
             },

@@ -194,7 +194,7 @@ fn a_bubble_closed_by_the_user_lowers_the_paw() {
         scene.names("pose")
     );
 
-    let id = shown.last().unwrap()["id"].as_u64();
+    let id = shown.last().unwrap()["id"].as_u64().unwrap();
     scene.cat.clear();
     scene.send(Input::Action(Action::BubbleClosed { id }));
     assert_eq!(
@@ -220,10 +220,14 @@ fn a_late_click_on_a_closed_bubble_leaves_the_next_one() {
         scene.drop_event(name, &event.to_string());
     }
     scene.advance(1500);
-    let first = scene.bubbles().last().expect("a bubble")["id"].as_u64();
+    let first = scene.bubbles().last().expect("a bubble")["id"]
+        .as_u64()
+        .unwrap();
     scene.send(Input::Action(Action::BubbleClosed { id: first }));
     scene.advance(3000);
-    let second = scene.bubbles().last().expect("a bubble")["id"].as_u64();
+    let second = scene.bubbles().last().expect("a bubble")["id"]
+        .as_u64()
+        .unwrap();
     assert_ne!(first, second, "{:?}", scene.bubbles());
     scene.views.clear();
     scene.cat.clear();

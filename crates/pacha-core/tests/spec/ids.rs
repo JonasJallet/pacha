@@ -1,4 +1,5 @@
 use pacha_core::brain::Action;
+use pacha_core::engine::Verdict;
 use pacha_core::ids::{Nickname, RequestId, SessionId};
 use serde_json::{json, to_value};
 
@@ -14,7 +15,7 @@ fn identifiers_are_written_as_plain_text() {
     assert_eq!(to_value(&nickname).unwrap(), json!("Boutique\u{85}"));
     let decide = Action::Decide {
         request_id: "r1".into(),
-        value: "allow".to_owned(),
+        value: Verdict::Allow,
     };
     assert_eq!(
         to_value(decide).unwrap(),

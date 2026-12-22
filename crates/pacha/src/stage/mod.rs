@@ -16,7 +16,6 @@ use pacha_puppet::tiny_skia::Pixmap;
 use crate::floor::{Area, Home};
 use eframe::egui;
 use pacha_core::brain::{Board, Output, WindowSettings};
-use pacha_core::engine::Effect;
 use serde_json::{Map, Value};
 
 use crate::veil::Veil;
@@ -299,8 +298,7 @@ impl Stage {
                 self.dirty = true;
             }
             Output::ShowBubble(bubble) => {
-                let effect = serde_json::to_value(Effect::Bubble(bubble)).unwrap_or_default();
-                self.bubble = Some(read_bubble(&effect));
+                self.bubble = Some(read_bubble(bubble));
                 self.bubble_hover = false;
                 if !bubble_waits(self.renaming.as_ref()) {
                     self.menu = false;

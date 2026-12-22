@@ -133,55 +133,17 @@ fn a_pointer_coordinate_that_is_not_finite_reads_like_json() {
 }
 
 #[test]
-fn a_decision_with_an_unknown_value_only_moves_the_engine_on() {
-    let at = START + Millis(602_500);
-    let mut decided = waiting_for_a_decision(at - Millis(1));
-    let mut ticked = waiting_for_a_decision(at - Millis(1));
-    assert_eq!(decided.brain.next_deadline(), Some(at));
-    decided.brain.host_mut().set_time(at);
-    ticked.brain.host_mut().set_time(at);
-    decided.send(Input::Action(Action::Decide {
-        request_id: "r1-1".into(),
-        value: "maybe".to_owned(),
-    }));
-    ticked.send(Input::Timer);
-    assert_eq!(decided.views, ticked.views);
-    assert_eq!(decided.cat, ticked.cat);
-    assert_eq!(decided.methods(), ["hideBubble", "update"]);
-    assert_eq!(decided.views[0].1, 1);
-    assert_eq!(
-        decided.cat,
-        [
-            json!({"type": "stop", "name": "talk"}),
-            json!({"type": "stop", "name": "waving"}),
-            json!({"type": "pose", "name": "alert", "seconds": 0.25, "ease": "back"}),
-        ]
-    );
-    assert_eq!(decided.brain.next_deadline(), Some(at + Millis(2000)));
-    assert_eq!(ticked.brain.next_deadline(), Some(at + Millis(2000)));
-    for scene in [&decided, &ticked] {
-        assert_eq!(
-            scene.world().text("/run/cat/requests/r1-1.json"),
-            Some(r#"{"decision":"gone"}"#)
-        );
-    }
-    assert_eq!(decided.probe()["errors"], 0);
-}
-
-#[test]
 fn a_close_that_names_no_shown_bubble_only_moves_the_engine_on() {
     let at = START + Millis(602_500);
-    for id in [None, Some(99)] {
-        let mut closed = waiting_for_a_decision(at - Millis(1));
-        let mut ticked = waiting_for_a_decision(at - Millis(1));
-        closed.brain.host_mut().set_time(at);
-        ticked.brain.host_mut().set_time(at);
-        closed.send(Input::Action(Action::BubbleClosed { id }));
-        ticked.send(Input::Timer);
-        assert_eq!(closed.methods(), ["hideBubble", "update"], "{id:?}");
-        assert_eq!(closed.views, ticked.views, "{id:?}");
-        assert_eq!(closed.cat, ticked.cat, "{id:?}");
-    }
+    let mut closed = waiting_for_a_decision(at - Millis(1));
+    let mut ticked = waiting_for_a_decision(at - Millis(1));
+    closed.brain.host_mut().set_time(at);
+    ticked.brain.host_mut().set_time(at);
+    closed.send(Input::Action(Action::BubbleClosed { id: 99 }));
+    ticked.send(Input::Timer);
+    assert_eq!(closed.methods(), ["hideBubble", "update"]);
+    assert_eq!(closed.views, ticked.views);
+    assert_eq!(closed.cat, ticked.cat);
 }
 
 #[test]

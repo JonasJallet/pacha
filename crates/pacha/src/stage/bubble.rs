@@ -3,7 +3,9 @@ use std::sync::Arc;
 use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
-use serde_json::Value;
+use pacha_core::engine::{self, Choice, ChoiceAction, DecisionCard, Verdict};
+use pacha_core::ids::{RequestId, SessionId};
+use pacha_core::reader::{Line, RequestKind, Tone};
 
 use super::panel::{CardScroll, Outcome};
 use super::widgets::{
@@ -13,7 +15,7 @@ use super::widgets::{
 #[derive(Debug, Clone)]
 pub(super) struct Bubble {
     pub(super) id: u64,
-    pub(super) session: Option<String>,
+    pub(super) session: Option<SessionId>,
     pub(super) lines: Vec<String>,
     pub(super) actions: bool,
     pub(super) choices: Vec<(String, Action)>,
@@ -26,28 +28,14 @@ pub(super) struct Bubble {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Decision {
-    pub(super) request_id: String,
-    pub(super) kind: String,
+    pub(super) request_id: RequestId,
+    pub(super) kind: RequestKind,
     pub(super) tool: String,
     pub(super) name: String,
-    pub(super) lines: Vec<CardLine>,
+    pub(super) lines: Vec<Line>,
     pub(super) choices: Vec<String>,
     pub(super) masked: bool,
     pub(super) truncated: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct CardLine {
-    pub(super) text: String,
-    pub(super) tone: Tone,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Tone {
-    Plain,
-    Muted,
-    Removed,
-    Added,
 }
 
 pub(super) const CARD_CLOSED: usize = 3;
@@ -56,46 +44,17 @@ pub(super) const ARM_SECONDS: f64 = 0.5;
 pub(super) const CARD_FILL: egui::Color32 = egui::Color32::from_rgb(0xf4, 0xed, 0xe7);
 pub(super) const CARD_EDGE: egui::Color32 = egui::Color32::from_rgb(0xe6, 0xda, 0xd1);
 
-pub(super) fn decision(data: &Value) -> Option<Decision> {
-    let value = data.get("decision").filter(|value| value.is_object())?;
-    let text = |key: &str| value[key].as_str().unwrap_or("").to_string();
-    let request_id = value["requestId"]
-        .as_str()
-        .filter(|id| !id.is_empty())?
-        .to_string();
-    let lines = value["lines"].as_array().map_or_default(|lines| {
-        lines
-            .iter()
-            .filter_map(|line| {
-                let tone = match line["tone"].as_str() {
-                    Some("muted") => Tone::Muted,
-                    Some("removed") => Tone::Removed,
-                    Some("added") => Tone::Added,
-                    _ => Tone::Plain,
-                };
-                Some(CardLine {
-                    text: line["text"].as_str()?.to_string(),
-                    tone,
-                })
-            })
-            .collect()
-    });
-    let choices = value["choices"].as_array().map_or_default(|labels| {
-        labels
-            .iter()
-            .filter_map(|label| label.as_str().map(String::from))
-            .collect()
-    });
-    Some(Decision {
-        request_id,
-        kind: text("kind"),
-        tool: text("tool"),
-        name: text("name"),
-        lines,
-        choices,
-        masked: value["masked"].as_bool().unwrap_or(false),
-        truncated: value["truncated"].as_bool().unwrap_or(false),
-    })
+pub(super) fn decision(card: DecisionCard) -> Decision {
+    Decision {
+        request_id: card.request_id,
+        kind: card.kind,
+        tool: card.tool,
+        name: card.name,
+        lines: card.lines,
+        choices: card.choices.unwrap_or_default(),
+        masked: card.masked,
+        truncated: card.truncated,
+    }
 }
 
 pub(super) fn card_view(rows: usize, open: bool) -> (usize, bool) {
@@ -154,34 +113,28 @@ pub(super) fn answer_fits(labels: &[String]) -> bool {
         })
 }
 
-pub(super) fn choices(data: &Value) -> Vec<(String, Action)> {
-    data["choices"].as_array().map_or_default(|list| {
-        list.iter()
-            .filter_map(|choice| {
-                let action = match choice["action"]["type"].as_str()? {
-                    "hookup" => Action::Hookup,
-                    "hookupLater" => Action::HookupLater,
-                    _ => return None,
-                };
-                Some((choice["label"].as_str()?.to_string(), action))
-            })
-            .collect()
-    })
+pub(super) fn choices(offered: Option<Vec<Choice>>) -> Vec<(String, Action)> {
+    offered
+        .into_iter()
+        .flatten()
+        .map(|choice| {
+            let action = match choice.action {
+                ChoiceAction::Hookup => Action::Hookup,
+                ChoiceAction::HookupLater => Action::HookupLater,
+            };
+            (choice.label, action)
+        })
+        .collect()
 }
 
-pub(super) fn read_bubble(data: &Value) -> Bubble {
+pub(super) fn read_bubble(bubble: engine::Bubble) -> Bubble {
     Bubble {
-        id: data["id"].as_u64().unwrap_or(0),
-        session: data["sessionId"].as_str().map(String::from),
-        lines: data["lines"].as_array().map_or_default(|lines| {
-            lines
-                .iter()
-                .filter_map(|line| line.as_str().map(String::from))
-                .collect()
-        }),
-        actions: data["actions"].as_bool().unwrap_or(false),
-        choices: choices(data),
-        decision: decision(data),
+        id: bubble.id,
+        session: bubble.session_id,
+        lines: bubble.lines,
+        actions: bubble.actions,
+        choices: choices(bubble.choices),
+        decision: bubble.decision.map(decision),
         armed_since: None,
         pressed_at: None,
         open: false,
@@ -192,11 +145,9 @@ pub(super) fn read_bubble(data: &Value) -> Bubble {
 pub(super) fn close_action(bubble: &Bubble) -> Action {
     match &bubble.session {
         Some(session) => Action::Seen {
-            session_id: session.as_str().into(),
+            session_id: session.clone(),
         },
-        None => Action::BubbleClosed {
-            id: Some(bubble.id),
-        },
+        None => Action::BubbleClosed { id: bubble.id },
     }
 }
 
@@ -452,14 +403,14 @@ impl Speech<'_> {
 
     fn answers(&self, decision: &Decision) -> Vec<(String, Action, bool, bool)> {
         let answer = |label: &String| Action::Answer {
-            request_id: decision.request_id.as_str().into(),
+            request_id: decision.request_id.clone(),
             label: label.clone(),
         };
-        let decide = |value: &str| Action::Decide {
-            request_id: decision.request_id.as_str().into(),
-            value: value.into(),
+        let decide = |value| Action::Decide {
+            request_id: decision.request_id.clone(),
+            value,
         };
-        if decision.kind == "question" {
+        if decision.kind == RequestKind::Question {
             if answer_fits(&decision.choices) {
                 decision
                     .choices
@@ -474,13 +425,13 @@ impl Speech<'_> {
             vec![
                 (
                     self.texts.get("bubble.deny"),
-                    decide("deny"),
+                    decide(Verdict::Deny),
                     false,
                     self.ready,
                 ),
                 (
                     self.texts.get("bubble.allow"),
-                    decide("allow"),
+                    decide(Verdict::Allow),
                     true,
                     allow_enabled(decision.masked, self.bubble.revealed, self.ready),
                 ),
@@ -524,9 +475,9 @@ impl Speech<'_> {
                 outcome.controls.push((label.clone(), response.rect));
                 if response.clicked() {
                     outcome.actions.push(action.clone());
-                    outcome.actions.push(Action::BubbleClosed {
-                        id: Some(self.bubble.id),
-                    });
+                    outcome
+                        .actions
+                        .push(Action::BubbleClosed { id: self.bubble.id });
                 }
             }
         });
@@ -539,7 +490,7 @@ fn card_title(ui: &mut egui::Ui, decision: &Decision, texts: &Texts) {
     ui.painter().circle_filled(dot.center(), 4.0, URGENT);
     let tool = format!(
         "· {}",
-        if decision.kind == "question" {
+        if decision.kind == RequestKind::Question {
             texts.get("bubble.question")
         } else {
             decision.tool.clone()
@@ -635,9 +586,7 @@ pub(super) fn speech(
             .push((texts.get("common.close"), framed.cross));
     }
     if framed.closed {
-        outcome.actions.push(Action::BubbleClosed {
-            id: Some(bubble.id),
-        });
+        outcome.actions.push(Action::BubbleClosed { id: bubble.id });
     }
     outcome
 }

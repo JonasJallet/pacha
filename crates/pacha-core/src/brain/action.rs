@@ -1,3 +1,4 @@
+use crate::engine::Verdict;
 use crate::ids::{RequestId, SessionId};
 use crate::js::{serialize_number, serialize_optional_number};
 use serde::Serialize;
@@ -14,8 +15,7 @@ pub enum Action {
     },
     SeenAll,
     BubbleClosed {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        id: Option<u64>,
+        id: u64,
     },
     BubbleHover {
         on: bool,
@@ -23,7 +23,7 @@ pub enum Action {
     Pet,
     Decide {
         request_id: RequestId,
-        value: String,
+        value: Verdict,
     },
     Answer {
         request_id: RequestId,

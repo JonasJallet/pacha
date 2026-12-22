@@ -120,7 +120,7 @@ fn a_session_without_a_proper_identifier_cannot_be_renamed() {
 #[test]
 fn a_bubble_closed_by_the_user_no_longer_holds_back_the_yarn() {
     let mut brain = finished_turn();
-    act(&mut brain, Action::BubbleClosed { id: Some(1) });
+    act(&mut brain, Action::BubbleClosed { id: 1 });
     act(&mut brain, Action::Yarn);
     let after = outputs(&mut brain);
     assert!(after.contains(&Output::StartYarn), "{after:?}");

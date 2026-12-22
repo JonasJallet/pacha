@@ -1,5 +1,6 @@
 use super::{A, PATHS, act, advance, boot, deliver, hook, outputs, running, session_of};
 use pacha_core::brain::{Action, Brain, Output};
+use pacha_core::engine::Verdict;
 use pacha_core::host::ChangeKind;
 use pacha_core::memory::Memory;
 use serde_json::json;
@@ -46,7 +47,7 @@ fn the_verdict_chosen_on_a_card_is_the_one_written_back() {
             &mut brain,
             Action::Decide {
                 request_id: "r1-1".into(),
-                value: value.to_owned(),
+                value: Verdict::named(value).unwrap(),
             },
         );
         assert_eq!(

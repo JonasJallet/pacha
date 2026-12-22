@@ -197,7 +197,7 @@ impl<H: Host> Brain<H> {
 
     fn act(&mut self, action: Action, now: Millis) {
         let closed = match action {
-            Action::BubbleClosed { id } => id,
+            Action::BubbleClosed { id } => Some(id),
             _ => None,
         };
         self.conductor.action(&mut self.stage, action, now);

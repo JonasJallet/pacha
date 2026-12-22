@@ -1,6 +1,6 @@
 use super::Conductor;
 use crate::brain::{Action, Stage};
-use crate::engine::{self, BubbleClose, Engine, EnvironmentChange, Verdict};
+use crate::engine::{self, BubbleClose, Engine, EnvironmentChange};
 use crate::host::{Host, Level};
 use crate::js::{self, serialize_number, serialize_optional_number};
 use crate::languages;
@@ -110,14 +110,6 @@ pub(super) fn bubble_close(close_ms: Option<f64>) -> BubbleClose {
     })
 }
 
-fn verdict(value: &str) -> Option<Verdict> {
-    match value {
-        "allow" => Some(Verdict::Allow),
-        "deny" => Some(Verdict::Deny),
-        _ => None,
-    }
-}
-
 impl<H: Host> Conductor<H> {
     fn valid(&self, key: &str) -> Option<&Value> {
         self.prefs.get(key).filter(|value| valid_pref(key, value))
@@ -174,26 +166,16 @@ impl<H: Host> Conductor<H> {
                 self.engine_act(&engine::Action::Seen { session_id }, now);
             }
             Action::SeenAll => self.engine_act(&engine::Action::SeenAll, now),
-            Action::BubbleClosed { id: Some(id) } => {
+            Action::BubbleClosed { id } => {
                 self.engine_act(&engine::Action::BubbleClosed { id }, now);
-            }
-            Action::BubbleClosed { id: None } => {
-                if let Some(engine) = self.engine.as_mut() {
-                    engine.tick(now);
-                }
             }
             Action::BubbleHover { on } => {
                 self.engine_act(&engine::Action::BubbleHover { on }, now);
             }
             Action::Pet => self.engine_act(&engine::Action::Pet, now),
-            Action::Decide { request_id, value } => match verdict(&value) {
-                Some(value) => self.engine_act(&engine::Action::Decide { request_id, value }, now),
-                None => {
-                    if let Some(engine) = self.engine.as_mut() {
-                        engine.tick(now);
-                    }
-                }
-            },
+            Action::Decide { request_id, value } => {
+                self.engine_act(&engine::Action::Decide { request_id, value }, now);
+            }
             Action::Answer { request_id, label } => {
                 self.engine_act(&engine::Action::Answer { request_id, label }, now);
             }

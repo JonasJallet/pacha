@@ -4,7 +4,7 @@ use super::{
 };
 use pacha_core::brain::{Action, Output};
 use pacha_core::conductor::ViewPrefs;
-use pacha_core::engine::{Bubble, ChoiceAction};
+use pacha_core::engine::{Bubble, ChoiceAction, Verdict};
 use pacha_core::host::{ChangeKind, Hookup, HostError, Level, Wiring};
 use pacha_core::memory::Memory;
 use serde_json::json;
@@ -205,7 +205,7 @@ fn a_reply_effect_goes_to_the_platform() {
         &mut brain,
         Action::Decide {
             request_id: "r1-1".into(),
-            value: "allow".to_owned(),
+            value: Verdict::Allow,
         },
     );
     let requests = format!("{}/requests/", PATHS.runtime);
