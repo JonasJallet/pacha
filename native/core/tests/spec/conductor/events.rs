@@ -91,6 +91,38 @@ fn an_unreadable_event_is_read_again_150_ms_later() {
 }
 
 #[test]
+fn a_process_check_error_comes_after_the_event_already_waiting_in_the_chain() {
+    let mut brain = boot(|world| world.fail(Operation::ProcessInfo, "101"));
+    let whole = hook(A, "Stop", json!({"last_assistant_message": "All done."}));
+    brain
+        .host_mut()
+        .drop_file(&PATHS.events, "1.json", &whole[..60]);
+    deliver(&mut brain);
+    brain.host_mut().put(&event_file("1.json"), &whole);
+    advance(&mut brain, 30);
+    brain.host_mut().put(
+        &format!("{}/101.json", PATHS.registry),
+        &record(A, 101, json!({})),
+    );
+    brain
+        .host_mut()
+        .emit(&PATHS.registry, "101.json", ChangeKind::Written);
+    brain
+        .host_mut()
+        .drop_file(&PATHS.events, "2.json", r#"{"pacha":"dump"}"#);
+    deliver(&mut brain);
+    advance(&mut brain, 120);
+    let report = brain.host().json(&PATHS.health).expect("health.json");
+    assert_eq!(
+        report["errors"],
+        json!(0),
+        "the dump comes before the error"
+    );
+    assert_eq!(running(&brain).1, 1);
+    brain.stop(brain.host().time());
+}
+
+#[test]
 fn still_truncated_the_event_is_used_for_what_it_contains() {
     let mut brain = boot(|_| {});
     let whole = hook(

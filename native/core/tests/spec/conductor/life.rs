@@ -2,11 +2,12 @@ use super::{
     A, PATHS, advance, boot, boot_first, count, deliver, hook, kinds, last_board, logged, outputs,
     probe_counts, running, views,
 };
-use pacha_core::brain::{Brain, Output};
+use pacha_core::brain::{Action, Brain, Input, Output};
 use pacha_core::engine::Mood;
-use pacha_core::host::{ChangeKind, Level};
+use pacha_core::host::{ChangeKind, Host, Level};
 use pacha_core::js;
 use pacha_core::memory::{Memory, Operation, T0};
+use pacha_core::time::Millis;
 use serde_json::json;
 
 fn drop_prompts(brain: &mut Brain<Memory>, numbers: std::ops::RangeInclusive<u32>) {
@@ -78,6 +79,24 @@ fn the_start_marker_is_set_then_removed_after_ten_seconds() {
     advance(&mut brain, 1500);
     assert!(!brain.host().has(&PATHS.marker));
     brain.stop(brain.host().time());
+}
+
+#[test]
+fn two_tasks_due_together_both_run_in_one_round() {
+    let mut brain = boot(|_| {});
+    advance(&mut brain, 2000);
+    assert!(brain.host().has(&PATHS.snapshot));
+    advance(&mut brain, 6000);
+    brain.handle(Input::Action(Action::SeenAll), T0 + Millis(8000));
+    advance(&mut brain, 1999);
+    brain.host_mut().remove(&PATHS.snapshot).ok();
+    assert!(brain.host().has(&PATHS.marker));
+    let due = T0 + Millis(10_000);
+    brain.host_mut().set_time(due);
+    brain.handle(Input::Timer, due);
+    assert!(!brain.host().has(&PATHS.marker), "the marker task ran");
+    assert!(brain.host().has(&PATHS.snapshot), "the save task ran");
+    brain.stop(due);
 }
 
 #[test]

@@ -4,7 +4,6 @@ use super::{
 };
 use pacha_core::brain::{Brain, Output, WindowSettings};
 use pacha_core::conductor::Home;
-use pacha_core::director::{CatCommand, Pose as CatPose};
 use pacha_core::engine::{BadgeTone, Pose, SessionState};
 use pacha_core::memory::{Memory, T0};
 use pacha_core::reader::ProcState;
@@ -307,13 +306,8 @@ fn pending_events_are_played_from_oldest_to_newest() {
 }
 
 #[test]
-fn the_backlog_of_a_dead_session_does_not_alert_the_cat() {
+fn the_board_shows_the_backlog_only_once_it_is_all_played() {
     let mut brain = boot(|world| {
-        world.put(
-            &format!("{}/101.json", PATHS.registry),
-            &record(A, 101, json!({"status": "busy"})),
-        );
-        world.set_process(101, Some(process(ProcState::Missing)));
         world.put_at(
             &format!("{}/9.json", PATHS.events),
             &hook(A, "UserPromptSubmit", json!({"prompt": "x"})),
@@ -321,28 +315,27 @@ fn the_backlog_of_a_dead_session_does_not_alert_the_cat() {
         );
         world.put_at(
             &format!("{}/1.json", PATHS.events),
-            &hook(
-                A,
-                "Stop",
-                json!({"last_assistant_message": "Finished. Shall I go ahead?"}),
-            ),
+            &hook(A, "Stop", json!({"last_assistant_message": "Finished."})),
             T0 - Millis(10_000),
         );
     });
     let seen = outputs(&mut brain);
-    let alerts = seen
+    let boards: Vec<Option<SessionState>> = seen
         .iter()
-        .filter(|output| {
-            matches!(
-                output,
-                Output::Cat(CatCommand::Pose {
-                    name: CatPose::Alert,
-                    ..
-                })
-            )
+        .filter_map(|output| match output {
+            Output::View(board) => Some(board),
+            _ => None,
         })
-        .count();
-    assert_eq!(alerts, 0, "the cat never alerts: {seen:?}");
+        .map(|board| {
+            board
+                .view
+                .sessions
+                .iter()
+                .find(|line| line.id == A)
+                .map(|line| line.state)
+        })
+        .collect();
+    assert_eq!(boards, [Some(SessionState::Done)], "{seen:?}");
     brain.stop(T0);
 }
 

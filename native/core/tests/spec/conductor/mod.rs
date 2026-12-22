@@ -10,6 +10,7 @@ mod names;
 mod order;
 mod prefs;
 mod start;
+mod window;
 
 use pacha_core::brain::{Action, Board, Brain, Creation, Input, Output, Probe};
 use pacha_core::conductor::{Health, ViewPrefs};
