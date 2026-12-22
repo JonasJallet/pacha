@@ -360,7 +360,6 @@ impl Stage {
         if let Some(bubble) = self.bubble.as_mut() {
             if menu || fresh {
                 bubble.armed_since = None;
-                bubble.pressed_at = None;
             }
             if let Some(open) = outcome.bubble_open {
                 bubble.open = open;

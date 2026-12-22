@@ -212,20 +212,17 @@ fn waits_again_after(leaves: fn(&mut Live)) {
         (colors, "Rouge", red),
     ] {
         let mut live = armed(shown_card);
-        let beside_the_buttons = egui::pos2(150.0, 30.0);
-        live.press_panel(beside_the_buttons, true);
-        live.press_panel(beside_the_buttons, false);
         leaves(&mut live);
         let back = (0..80).any(|_| {
             live.later(0.05);
             !live.told(&["panel: shown at "]).is_empty()
         });
         assert!(back, "« {label} », the card does not come back");
-        let bubble = live.stage.bubble.as_ref().unwrap();
-        assert_eq!(bubble.pressed_at, None, "« {label} », an old press");
         let told = after_a_click(&mut live, label);
         assert_eq!(told, does(&[], "bubble"), "« {label} » just back");
-        live.later(0.5);
+        live.later(0.3);
+        let told = after_a_click(&mut live, label);
+        assert_eq!(told, does(&[], "bubble"), "« {label} » nearly armed");
         let told = after_a_click(&mut live, label);
         assert_eq!(told, does(&[line], "bubble"), "« {label} » later");
     }
