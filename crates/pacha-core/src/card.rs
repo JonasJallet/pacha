@@ -54,6 +54,29 @@ fn name_text(name: &str) -> String {
     format!("{margin}{}", on_one_line(rest))
 }
 
+fn path_text(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut rest = path.chars().peekable();
+    while let Some(c) = rest.next() {
+        if c == ':' && rest.peek().is_none_or(|next| js::is_space(*next)) {
+            out.push_str(&written_out(c));
+        } else {
+            out.push(c);
+        }
+    }
+    name_text(&out)
+}
+
+fn main_field(tool: Option<&str>) -> Option<&'static str> {
+    match tool? {
+        "WebFetch" => Some("url"),
+        "WebSearch" => Some("query"),
+        "Read" => Some("file_path"),
+        "NotebookEdit" => Some("notebook_path"),
+        _ => None,
+    }
+}
+
 fn value_text(value: &Value) -> String {
     match value {
         Value::String(text) if !text.is_empty() => text.clone(),
@@ -292,7 +315,7 @@ impl Lines {
 
     fn path(&mut self, path: Option<(&str, &str)>, later: usize) {
         if let Some((_, path)) = path {
-            self.add_text(&name_text(path), "", Tone::Muted, 1, later > 0);
+            self.add_text(&path_text(path), "", Tone::Muted, 1, later > 0);
         }
     }
 }
@@ -399,12 +422,17 @@ fn describe_write(card: &mut Lines, data: &Value) {
     card.fields(&long, 0);
 }
 
-fn describe_other(card: &mut Lines, data: &Value, tone: Tone) {
+fn describe_other(card: &mut Lines, data: &Value, main: Option<&str>, tone: Tone) {
     let skip = Vec::from_iter(card.sandbox(data));
-    let given = card.within(named(data, "", &skip, &[]));
+    let is_main = |given: &Given<'_>| main == Some(given.name.as_str());
+    let mut given = named(data, "", &skip, &[]);
+    for own in given.iter_mut().filter(|given| is_main(given)) {
+        own.rank = Some(0);
+    }
+    let given = card.within(given);
     let (mut first, rest): (Vec<_>, Vec<_>) =
         given.into_iter().partition(|given| given.rank.is_some());
-    first.sort_by_key(|given| given.rank);
+    first.sort_by_key(|given| (!is_main(given), given.rank));
     let first: Vec<Field> = first.iter().map(|given| Field::new(given, tone)).collect();
     let (short, long) = by_length(&rest, tone);
     card.fields(&first, short.len() + long.len());
@@ -448,14 +476,14 @@ pub(crate) fn describe_request(
     } else if matches!(tool, Some("Edit" | "MultiEdit")) {
         describe_edit(&mut card, data);
         if card.lines.is_empty() {
-            describe_other(&mut card, data, Tone::Muted);
+            describe_other(&mut card, data, None, Tone::Muted);
         }
         RequestKind::Edit
     } else if tool == Some("Write") {
         describe_write(&mut card, data);
         RequestKind::Write
     } else {
-        describe_other(&mut card, data, Tone::Plain);
+        describe_other(&mut card, data, main_field(tool), Tone::Plain);
         RequestKind::Other
     };
     Request {

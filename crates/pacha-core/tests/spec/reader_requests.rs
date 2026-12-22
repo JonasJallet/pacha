@@ -437,10 +437,11 @@ fn a_right_to_left_letter_cannot_reverse_a_line_of_the_card() {
     for (letter, escape) in [('\u{61c}', "‹U+061C›"), ('\u{5d0}', "‹U+05D0›")] {
         let sent = format!(": '{letter}'; sh x # txt.eton tac");
         let shown = format!(": '{escape}'; sh x # txt.eton tac");
+        let path = format!("‹U+003A› '{escape}'; sh x # txt.eton tac");
         for (tool, input, expected) in [
             ("Bash", json!({"command": sent}), shown.clone()),
-            ("Edit", json!({"file_path": sent}), shown.clone()),
-            ("Write", json!({"file_path": sent}), shown.clone()),
+            ("Edit", json!({"file_path": sent}), path.clone()),
+            ("Write", json!({"file_path": sent}), path),
             ("mcp__x__y", json!({"note": sent}), format!("note: {shown}")),
         ] {
             let request = request_of(&hook(json!({

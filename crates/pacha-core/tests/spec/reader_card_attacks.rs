@@ -401,7 +401,7 @@ fn a_path_shows_the_blanks_it_starts_with() {
         ("  ", "‹U+0020›‹U+0020›"),
         (" \t\n/a", "‹U+0020›‹U+0009›‹U+000A›/a"),
         ("\u{3000}/a b ", "‹U+3000›/a b "),
-        (r"C:\a: b", r"C:\a: b"),
+        (r"C:\a: b", r"C:\a‹U+003A› b"),
     ] {
         for tool in ["Edit", "Write"] {
             let request = card(tool, &json!({"file_path": path, "note": 1}));
@@ -462,5 +462,54 @@ fn a_request_made_of_silent_flags_still_shows_them() {
         ),
     ] {
         assert_eq!(card(tool, &input).lines, [line(shown, tone)], "{tool}");
+    }
+}
+
+#[test]
+fn a_known_tool_shows_its_own_main_field_first() {
+    let lines = "Read the docs\n\n\n";
+    for (tool, main) in [
+        ("WebFetch", "url"),
+        ("WebSearch", "query"),
+        ("Read", "file_path"),
+        ("NotebookEdit", "notebook_path"),
+    ] {
+        let input = json!({"note": 1, "command": lines, "path": "p", main: "m\nn"});
+        let shown = [
+            format!("{main}: m"),
+            "  n".to_owned(),
+            "command: Read the docs".to_owned(),
+        ];
+        assert_eq!(texts(&card(tool, &input))[..3], shown, "{tool}");
+        let mut many = with_fields(json!({}), 3_000);
+        many[main] = json!("m");
+        let request = card(tool, &many);
+        assert_eq!(texts(&request)[0], format!("{main}: m"), "{tool}");
+        assert_eq!(request.lines.len(), 1_000, "{tool}");
+    }
+    let other = card(OTHER, &json!({"url": "u", "query": "q", "command": lines}));
+    assert_eq!(texts(&other)[0], "command: Read the docs");
+}
+
+#[test]
+fn a_path_cannot_read_like_a_field() {
+    for (path, shown) in [
+        (
+            "mode: 0644/../../../home/x/.bashrc",
+            "mode‹U+003A› 0644/../../../home/x/.bashrc",
+        ),
+        ("host:", "host‹U+003A›"),
+        ("a:\tb", "a‹U+003A›  b"),
+        ("a:\nb", "a‹U+003A›‹U+000A›b"),
+        ("a:\u{a0}b", "a‹U+003A›\u{a0}b"),
+        ("a: b:: c", "a‹U+003A› b:‹U+003A› c"),
+        (r"C:\Users", r"C:\Users"),
+        ("a:b", "a:b"),
+        ("/a/b:12 c", "/a/b:12 c"),
+    ] {
+        for tool in ["Edit", "MultiEdit", "Write"] {
+            let request = card(tool, &json!({"file_path": path, "note": 1}));
+            assert_eq!(texts(&request), [shown, "note: 1"], "{tool}");
+        }
     }
 }
