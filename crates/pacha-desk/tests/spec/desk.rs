@@ -1,17 +1,11 @@
-#![expect(
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "a failed step fails the test"
-)]
-
-mod common;
+#![expect(clippy::panic, reason = "a failed step fails the test")]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use common::{Scratch, alone, layout, quiet_desk};
+use super::common::{Scratch, alone, layout, quiet_desk};
 use pacha_core::host::{Change, ChangeKind, Host, Kind};
 use pacha_core::time::Millis;
 use pacha_desk::clock;
@@ -396,6 +390,7 @@ fn watching_a_missing_folder_is_a_reported_error() {
 }
 
 #[cfg(target_os = "linux")]
+#[expect(clippy::unwrap_used, reason = "a failed step fails the test")]
 fn inotify_instances() -> usize {
     std::fs::read_dir("/proc/self/fd")
         .unwrap()

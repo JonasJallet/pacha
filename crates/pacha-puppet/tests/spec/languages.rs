@@ -1,5 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "a failed step fails the test")]
 
+use std::path::{Path, PathBuf};
+
 use pacha_puppet::texts::{Texts, languages};
 
 #[test]
@@ -63,28 +65,40 @@ fn languages_in_their_order_with_their_own_name() {
     );
 }
 
+fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|name| name != "tests") {
+                sources(&path, found);
+            }
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(path);
+        }
+    }
+}
+
 #[test]
 fn every_key_the_window_asks_for_exists() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pacha/src");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pacha/src");
     let french = Texts::new("fr");
+    let mut files = Vec::new();
+    sources(&folder, &mut files);
     let mut asked = Vec::new();
-    for entry in std::fs::read_dir(&folder).expect("window sources") {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|extension| extension != "rs") {
-            continue;
-        }
+    for path in files {
         let source = std::fs::read_to_string(&path).unwrap();
         for pattern in ["texts.get(\"", "texts.fill(\""] {
             for (index, _) in source.match_indices(pattern) {
                 let rest = &source[index + pattern.len()..];
                 let key = &rest[..rest.find('"').unwrap()];
                 asked.push((
-                    path.file_name().unwrap().to_string_lossy().into_owned(),
+                    path.strip_prefix(&folder).unwrap().display().to_string(),
                     key.to_string(),
                 ));
             }
         }
     }
+    assert!(asked.len() >= 40, "only {} keys found", asked.len());
     let missing: Vec<_> = asked.iter().filter(|(_, key)| !french.has(key)).collect();
     assert!(missing.is_empty(), "keys missing from fr.json: {missing:?}");
 }

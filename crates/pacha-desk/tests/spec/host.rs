@@ -1,10 +1,6 @@
-#![expect(clippy::unwrap_used, reason = "a failed step fails the test")]
-
-mod common;
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use common::{Scratch, alone, layout, quiet_desk};
+use super::common::{Scratch, alone, layout, quiet_desk};
 use pacha_core::engine::ReplyBody;
 use pacha_core::host::{Hookup, Host, HostError, Level, WatchId, Wiring};
 use pacha_core::time::Millis;

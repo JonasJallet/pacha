@@ -75,7 +75,7 @@ Then rebuild: the drawing is embedded in the program.
 
 One file per language, `data/languages/<code>.json`, with the same keys: `phrases` (what the brain says, by tone, `polite` and `sober`), `format` (durations, quotes, lists), `ui` (the window's labels), and `language`, its name written in itself. French is the source language: a key missing from another language is said in French.
 
-The tests check that each language has the keys of French, with the same `{variables}` (`crates/pacha-core/tests/spec/conductor/language.rs`), and that French has each key the window asks for (`every_key_the_window_asks_for_exists`, `crates/pacha-puppet/tests/languages.rs`).
+The tests check that each language has the keys of French, with the same `{variables}` (`crates/pacha-core/tests/spec/conductor/language.rs`), and that French has each key the window asks for (`every_key_the_window_asks_for_exists`, `crates/pacha-puppet/tests/spec/languages.rs`).
 
 Adding a language, with a two-letter code (here `de`):
 
@@ -90,7 +90,7 @@ Adding a language, with a two-letter code (here `de`):
    - `LANGUAGE_FILES` in `conductor/mod.rs`, and its size,
    - the line of `brain/mod.rs` that takes `LANGUAGE_FILES` apart (one more `_`),
    - in `conductor/language.rs`: a test `de_same_keys_and_same_variables_as_french`, the codes listed in `same_keys_and_variables_as_french`, the names listed in `each_language_has_a_file_with_its_name_written_in_that_language`, and the `de_DE` case of `the_system_one_if_pacha_speaks_it_otherwise_english`, which expects English.
-5. The names listed in `languages_in_their_order_with_their_own_name`, `crates/pacha-puppet/tests/languages.rs`.
+5. The names listed in `languages_in_their_order_with_their_own_name`, `crates/pacha-puppet/tests/spec/languages.rs`.
 6. To cover it too, add it to the window tests of `stage.rs` that loop over `"fr", "en", "ja"`.
 7. The window draws with egui's own fonts, plus one Japanese system font: a script that neither covers needs work in `crates/pacha/src/fonts.rs`.
 8. Outside the program: the desktop entries of `tools/package-deb.sh` (`Comment[de]`, `GenericName[de]`), and the README, which names the languages and counts the flags.

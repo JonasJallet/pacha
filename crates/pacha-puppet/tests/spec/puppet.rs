@@ -220,7 +220,7 @@ fn a_loop_fades_in_and_out_smoothly() {
 #[test]
 fn the_player_computes_like_the_mockup() {
     let reference: serde_json::Value =
-        serde_json::from_str(include_str!("data/story.json")).expect("reference values");
+        serde_json::from_str(include_str!("../data/story.json")).expect("reference values");
     let model = model();
     let names: Vec<&str> = reference["parts"]
         .as_array()

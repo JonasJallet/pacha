@@ -4,12 +4,10 @@
     reason = "a failed step fails the test"
 )]
 
-mod common;
-
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use common::{Scratch, alone, layout, quiet_desk};
+use super::common::{Scratch, alone, layout, quiet_desk};
 use pacha_core::brain::{Action, Input, Probe};
 use pacha_core::host::{Change, ChangeKind, WatchId};
 use pacha_core::time::Millis;
