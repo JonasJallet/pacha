@@ -6,7 +6,7 @@ pub fn process_info(pid: u64) -> Option<ProcStat> {
     #[cfg(all(unix, not(target_os = "linux")))]
     return process_info_by_ps(pid);
     #[cfg(windows)]
-    return process_info_by_handle(pid);
+    return crate::platform::process_info(pid);
     #[cfg(not(any(unix, windows)))]
     {
         let _ = pid;
@@ -14,7 +14,7 @@ pub fn process_info(pid: u64) -> Option<ProcStat> {
     }
 }
 
-fn gone() -> ProcStat {
+pub(crate) fn gone() -> ProcStat {
     ProcStat {
         state: ProcState::Missing,
         start_time: String::new(),
@@ -53,44 +53,6 @@ pub fn process_info_by_ps(pid: u64) -> Option<ProcStat> {
         start_time: String::new(),
         ppid: parent(fields.next()),
     })
-}
-
-#[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "the process is asked through the Win32 C interface"
-)]
-fn process_info_by_handle(pid: u64) -> Option<ProcStat> {
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, STILL_ACTIVE,
-    };
-    use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    let Ok(pid) = u32::try_from(pid) else {
-        return Some(gone());
-    };
-    // SAFETY: the handle is checked for null before use and closed exactly once,
-    // and code is a live local the call writes into.
-    let code = unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if handle.is_null() {
-            return (GetLastError() == ERROR_INVALID_PARAMETER).then(gone);
-        }
-        let mut code = 0u32;
-        let known = GetExitCodeProcess(handle, &raw mut code) != 0;
-        CloseHandle(handle);
-        known.then_some(code)
-    }?;
-    if u32::try_from(STILL_ACTIVE).is_ok_and(|active| code == active) {
-        Some(ProcStat {
-            state: ProcState::Running,
-            start_time: String::new(),
-            ppid: None,
-        })
-    } else {
-        Some(gone())
-    }
 }
 
 #[cfg(target_os = "linux")]
