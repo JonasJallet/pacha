@@ -34,7 +34,7 @@ use pacha_core::reader::{
 use pacha_core::settings::{Phrases, Settings};
 use pacha_core::text::Format;
 use pacha_core::time::Millis;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 pub(super) const T0: Millis = Millis(1_800_000_000_000);
 pub(super) const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -121,6 +121,13 @@ pub(crate) fn stop(session_id: &str, last_message: &str) -> HookEvent {
     HookEvent {
         last_message: Some(last_message.to_owned()),
         ..hook(session_id, "Stop")
+    }
+}
+
+pub(crate) fn failure(session_id: &str, error: Option<&str>) -> HookEvent {
+    HookEvent {
+        error: error.map(str::to_owned),
+        ..hook(session_id, "StopFailure")
     }
 }
 
@@ -222,6 +229,23 @@ pub(crate) fn status(session_id: &str) -> Status {
         five_hour: None,
         seven_day: None,
         cost: None,
+    }
+}
+
+pub(crate) fn same(path: &str, found: &Value, expected: &Value) {
+    if let (Some(found), Some(expected)) = (found.as_object(), expected.as_object()) {
+        let keys = |fields: &Map<String, Value>| fields.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(keys(found), keys(expected), "{path}");
+        for ((key, found), expected) in found.iter().zip(expected.values()) {
+            same(&format!("{path}/{key}"), found, expected);
+        }
+    } else if let (Some(found), Some(expected)) = (found.as_array(), expected.as_array()) {
+        assert_eq!(found.len(), expected.len(), "{path}");
+        for (index, (found, expected)) in found.iter().zip(expected).enumerate() {
+            same(&format!("{path}/{index}"), found, expected);
+        }
+    } else {
+        assert_eq!(found.to_string(), expected.to_string(), "{path}");
     }
 }
 

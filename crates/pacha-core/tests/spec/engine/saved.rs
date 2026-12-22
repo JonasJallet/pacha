@@ -3,18 +3,15 @@ use super::reset_times::limit;
 use super::snapshot::copy;
 use super::turns::process;
 use super::{
-    A, B, R1, T0, WEEK, advance, bubbles, command, idle_since, kinds, new_engine, reminders,
-    status, utc,
+    A, B, R1, T0, WEEK, advance, bubbles, command, idle_since, kinds, new_engine, question,
+    reminders, same, status, utc,
 };
 use pacha_core::engine::{BubbleKind, Engine, SessionState};
-use pacha_core::js::stringify;
 use pacha_core::reader::{ProcState, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
 
-fn written(engine: &Engine) -> String {
-    stringify(&copy(engine))
-}
+const ASKED: Millis = Millis(T0.0 + 1000);
 
 fn restored(saved: &Value) -> Engine {
     let mut engine = new_engine(json!({}));
@@ -73,8 +70,7 @@ fn bare(quota: &Value, notices: &Value) -> Value {
     })
 }
 
-#[test]
-fn a_held_request_its_notice_and_the_quotas_are_written_word_for_word() {
+fn save() -> Value {
     let named = RegistryEntry {
         name: Some("Rewrite".to_owned()),
         name_source: Some("user".to_owned()),
@@ -88,47 +84,85 @@ fn a_held_request_its_notice_and_the_quotas_are_written_word_for_word() {
         seven_day: Some(limit(76.0, Some(WEEK))),
         ..status(A)
     };
-    let asked = T0 + Millis(1000);
     let mut engine = new_engine(reminders());
     engine.registry_record(&idle_since(A, 111, T0), T0);
     engine.registry_record(&named, T0);
     engine.session_title(A, "The big rewrite", T0);
     engine.status_info(Some(&line), &utc, T0);
-    engine.hook_event(&ask(B, "r1", command(), "Bash"), asked);
+    engine.hook_event(&ask(B, "r1", command(), "Bash"), ASKED);
     let shown = bubbles(&advance(&mut engine, T0 + Millis(2000)));
     assert_eq!(kinds(&shown), [BubbleKind::Permission]);
+    copy(&engine)
+}
+
+#[test]
+fn a_known_session_is_written_whole() {
     let expected = json!({
-        "version": 1,
-        "sessions": [
-            {
-                "id": A, "pid": 111, "procStart": "1000", "cwd": "/home/x/Dev/test",
-                "derivedName": "test-11", "givenName": "Rewrite", "title": "Shop",
-                "aiTitle": "The big rewrite", "tracked": false, "state": "idle", "since": T0,
-                "seen": false, "uncertain": false, "waitConfirmed": false, "detail": "",
-                "background": 0, "suspended": false, "forgottenAnnounced": false,
-                "contextPct": 72.5, "contextStep": 70, "cost": 1.25, "shown": 0,
-                "lastEventAt": null, "request": null
-            },
-            {
-                "id": B, "pid": null, "procStart": null, "cwd": "/home/x/Dev/test",
-                "derivedName": null, "givenName": null, "title": null, "aiTitle": null,
-                "tracked": true, "state": "permission", "since": asked, "seen": false,
-                "uncertain": false, "waitConfirmed": false, "detail": "Bash : git push",
-                "background": 0, "suspended": false, "forgottenAnnounced": false,
-                "contextPct": null, "contextStep": 0, "cost": null, "shown": 1,
-                "lastEventAt": asked,
-                "request": {
-                    "id": "r1", "kind": "command", "tool": "Bash",
-                    "lines": [{"text": "git push", "tone": "plain"}], "questions": [],
-                    "truncated": false, "since": asked
-                }
-            }
-        ],
-        "notices": [{
-            "key": format!("attn:{B}"), "kind": "permission", "dueAt": T0 + Millis(121_700),
-            "createdAt": T0 + Millis(1700), "muted": false, "priority": 100, "sequence": 2,
-            "sessionId": B, "stage": 1, "phrase": null, "vars": {}
+        "id": A, "pid": 111, "procStart": "1000", "cwd": "/home/x/Dev/test",
+        "derivedName": "test-11", "givenName": "Rewrite", "title": "Shop",
+        "aiTitle": "The big rewrite", "tracked": false, "state": "idle", "since": T0,
+        "seen": false, "uncertain": false, "waitConfirmed": false, "detail": "",
+        "background": 0, "suspended": false, "forgottenAnnounced": false, "contextPct": 72.5,
+        "contextStep": 70, "cost": 1.25, "shown": 0, "lastEventAt": null, "request": null
+    });
+    same("sessions/0", &save()["sessions"][0], &expected);
+}
+
+#[test]
+fn a_new_session_and_its_held_request_are_written_whole() {
+    let expected = json!({
+        "id": B, "pid": null, "procStart": null, "cwd": "/home/x/Dev/test",
+        "derivedName": null, "givenName": null, "title": null, "aiTitle": null, "tracked": true,
+        "state": "permission", "since": ASKED, "seen": false, "uncertain": false,
+        "waitConfirmed": false, "detail": "Bash : git push", "background": 0,
+        "suspended": false, "forgottenAnnounced": false, "contextPct": null, "contextStep": 0,
+        "cost": null, "shown": 1, "lastEventAt": ASKED,
+        "request": {
+            "id": "r1", "kind": "command", "tool": "Bash",
+            "lines": [{"text": "git push", "tone": "plain"}], "questions": [],
+            "truncated": false, "since": ASKED
+        }
+    });
+    same("sessions/1", &save()["sessions"][1], &expected);
+}
+
+#[test]
+fn a_held_question_is_written_with_its_labels() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&ask(A, "r1", question(), "AskUserQuestion"), T0);
+    let expected = json!({
+        "id": "r1", "kind": "question", "tool": "AskUserQuestion", "lines": [],
+        "questions": [{
+            "question": "Je crée salut.txt ?", "labels": ["Oui", "Non"], "multiSelect": false
         }],
+        "truncated": false, "since": T0
+    });
+    same(
+        "request",
+        &copy(&engine)["sessions"][0]["request"],
+        &expected,
+    );
+}
+
+#[test]
+fn the_next_reminder_is_written_with_its_stage() {
+    let expected = json!([{
+        "key": format!("attn:{B}"), "kind": "permission", "dueAt": T0 + Millis(121_700),
+        "createdAt": T0 + Millis(1700), "muted": false, "priority": 100, "sequence": 2,
+        "sessionId": B, "stage": 1, "phrase": null, "vars": {}
+    }]);
+    same("notices", &save()["notices"], &expected);
+}
+
+#[test]
+fn the_quotas_and_the_planned_return_are_written() {
+    let mut saved = save();
+    for part in ["sessions", "notices"] {
+        assert_eq!(saved[part].as_array().map(Vec::is_empty), Some(false));
+        saved[part] = json!([]);
+    }
+    let expected = json!({
+        "version": 1, "sessions": [], "notices": [],
         "quota": {
             "fiveHour": {"pct": 92.5, "resetsAt": R1, "at": T0, "step": 90},
             "sevenDay": {"pct": 76, "resetsAt": WEEK, "at": T0, "step": 75}
@@ -136,16 +170,28 @@ fn a_held_request_its_notice_and_the_quotas_are_written_word_for_word() {
         "quotaBackAt": R1, "quotaBackWanted": false, "quotaBackDoneFor": null,
         "lastForgottenAt": null, "attentionPeak": 1
     });
-    assert_eq!(written(&engine), stringify(&expected));
+    same("", &saved, &expected);
 }
 
 #[test]
-fn everything_but_the_journal_title_is_read_back() {
+fn a_save_with_a_held_request_is_read_back_without_it() {
+    let saved = save();
+    let mut engine = new_engine(json!({}));
+    engine.restore(&saved, T0 + Millis(60_000));
+    let mut expected = saved;
+    expected["sessions"][0]["aiTitle"] = Value::Null;
+    expected["sessions"][1]["request"] = Value::Null;
+    expected["notices"][0]["sequence"] = json!(1);
+    same("", &copy(&engine), &expected);
+}
+
+#[test]
+fn a_save_is_read_back_but_for_the_journal_title_and_the_state_of_its_notices() {
     let mut expected = full();
     expected["sessions"][0]["aiTitle"] = Value::Null;
     expected["notices"][0]["muted"] = json!(false);
     expected["notices"][0]["sequence"] = json!(1);
-    assert_eq!(written(&restored(&full())), stringify(&expected));
+    same("", &copy(&restored(&full())), &expected);
 }
 
 #[test]
@@ -165,8 +211,7 @@ fn what_a_save_does_not_say_starts_empty() {
         "createdAt": T0, "muted": false, "priority": 90, "sequence": 1, "sessionId": A,
         "stage": 0, "phrase": null, "vars": {}
     }]);
-    let expected = bare(&quota, &notices);
-    assert_eq!(written(&restored(&saved)), stringify(&expected));
+    same("", &copy(&restored(&saved)), &bare(&quota, &notices));
 }
 
 #[test]
@@ -185,15 +230,15 @@ fn a_saved_value_of_the_wrong_type_counts_as_absent() {
         "lastForgottenAt": "x", "attentionPeak": "3"
     });
     let expected = bare(&json!({"fiveHour": null, "sevenDay": null}), &json!([]));
-    assert_eq!(written(&restored(&saved)), stringify(&expected));
+    same("", &copy(&restored(&saved)), &expected);
 }
 
 #[test]
 fn nothing_is_read_from_a_save_without_a_version_or_without_sessions() {
-    let untouched = written(&new_engine(json!({})));
+    let untouched = copy(&new_engine(json!({})));
     for key in ["version", "sessions"] {
         let engine = restored(&without(&full(), key));
-        assert_eq!(written(&engine), untouched, "{key}");
+        same(key, &copy(&engine), &untouched);
     }
 }
 
@@ -236,7 +281,7 @@ fn a_session_saved_twice_is_read_once_as_it_was_last_written() {
 
 #[test]
 fn a_saved_number_out_of_bounds_is_brought_back_or_left_out() {
-    for (background, kept) in [(-3.0, 0), (1e300, u32::MAX)] {
+    for (background, kept) in [(-3.0, 0), (2.5, 2), (1e300, u32::MAX)] {
         let saved = json!({"version": 1, "sessions": [
             {"id": A, "state": "busy", "background": background, "pid": -5}
         ]});

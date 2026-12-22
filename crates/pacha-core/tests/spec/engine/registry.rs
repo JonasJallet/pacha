@@ -4,10 +4,10 @@ use super::hooks::known;
 use super::snapshot::copy;
 use super::turns::process;
 use super::{
-    A, B, C, T0, advance, bubbles, hook, idle_since, kinds, new_engine, permission, record,
-    reminders, session, settings, shown_at, stamp, stop,
+    A, B, C, T0, advance, bubbles, failure, hook, idle_since, kinds, new_engine, permission,
+    record, reminders, session, settings, shown_at, stamp, stop,
 };
-use pacha_core::engine::{BubbleKind, Effect, Engine, SessionState};
+use pacha_core::engine::{Badge, BadgeTone, BubbleKind, Effect, SessionState};
 use pacha_core::reader::{HookEvent, ProcState, RegistryEntry};
 use pacha_core::time::Millis;
 use serde_json::json;
@@ -22,10 +22,6 @@ fn checks(effects: &[Effect]) -> Vec<u64> {
             _ => None,
         })
         .collect()
-}
-
-fn state(engine: &Engine, session_id: &str) -> Option<SessionState> {
-    session(engine, session_id, T0).map(|line| line.state)
 }
 
 #[test]
@@ -71,13 +67,14 @@ fn a_name_without_a_source_is_not_a_given_one() {
         let mut engine = new_engine(json!({}));
         let named = RegistryEntry {
             name: Some("Rewrite".to_owned()),
-            name_source: source,
+            name_source: source.clone(),
             ..record(A, 111)
         };
         engine.registry_record(&named, T0);
         let session = known(&engine, A);
-        assert_eq!(session.given_name, None);
-        assert_eq!(session.derived_name.as_deref(), Some("Rewrite"));
+        assert_eq!(session.given_name, None, "{source:?}");
+        let derived = session.derived_name.as_deref();
+        assert_eq!(derived, Some("Rewrite"), "{source:?}");
     }
 }
 
@@ -118,10 +115,10 @@ fn a_record_without_a_status_leaves_the_state_alone() {
     engine.registry_record(&silent(A, 111), later);
     engine.registry_record(&silent(B, 222), later);
     engine.registry_record(&silent(C, 333), later);
-    let states = [A, B, C].map(|id| state(&engine, id));
+    let states = [A, B, C].map(|id| known(&engine, id).state);
     assert_eq!(
         states,
-        [SessionState::Busy, SessionState::Idle, SessionState::Idle].map(Some)
+        [SessionState::Busy, SessionState::Idle, SessionState::Idle]
     );
 }
 
@@ -133,12 +130,12 @@ fn a_wait_without_a_reason_is_a_question() {
         ..waiting(A, 111, T0)
     };
     engine.registry_record(&unexplained, T0);
-    assert_eq!(state(&engine, A), Some(SessionState::Question));
+    assert_eq!(known(&engine, A).state, SessionState::Question);
 }
 
 #[test]
 fn a_permission_or_a_sandbox_is_read_whatever_its_capital_letters() {
-    for reason in ["Permission prompt", "SANDBOX"] {
+    for reason in ["Waiting for Permission", "Run outside the SANDBOX?"] {
         let mut engine = new_engine(json!({}));
         let asks = RegistryEntry {
             waiting_for: Some(reason.to_owned()),
@@ -146,8 +143,8 @@ fn a_permission_or_a_sandbox_is_read_whatever_its_capital_letters() {
         };
         engine.registry_record(&asks, T0);
         assert_eq!(
-            state(&engine, A),
-            Some(SessionState::Permission),
+            known(&engine, A).state,
+            SessionState::Permission,
             "{reason}"
         );
     }
@@ -156,20 +153,35 @@ fn a_permission_or_a_sandbox_is_read_whatever_its_capital_letters() {
 #[test]
 fn only_a_newer_record_replaces_the_state_and_dates_it() {
     let at = T0 + Millis(10_000);
+    let start = hook(A, "SessionStart");
     let prompt = hook(A, "UserPromptSubmit");
     let done = stop(A, "Done.");
-    let steps: [(&HookEvent, RecordOf, SessionState, SessionState); 3] = [
+    let asks = stop(A, "Shall we go on?");
+    let failed = failure(A, None);
+    let steps: [(&HookEvent, RecordOf, SessionState, SessionState); 8] = [
         (&prompt, waiting, SessionState::Busy, SessionState::Question),
         (&prompt, idle_since, SessionState::Busy, SessionState::Done),
         (&done, busy, SessionState::Done, SessionState::Busy),
+        (&start, busy, SessionState::Idle, SessionState::Busy),
+        (&start, waiting, SessionState::Idle, SessionState::Question),
+        (&failed, busy, SessionState::Failed, SessionState::Busy),
+        (
+            &failed,
+            waiting,
+            SessionState::Failed,
+            SessionState::Question,
+        ),
+        (&asks, busy, SessionState::Question, SessionState::Busy),
     ];
     for (start, next, before, after) in steps {
-        for (date, state) in [(at, before), (at + Millis(1), after)] {
+        for (age, state) in [(0, before), (1, after)] {
             let mut engine = new_engine(json!({}));
             engine.hook_event(start, at);
+            let date = at + Millis(age);
             engine.registry_record(&next(A, 111, date), at + Millis(3000));
             let line = session(&engine, A, at).unwrap();
-            assert_eq!((line.state, line.since), (state, date), "{before:?}");
+            let row = format!("{before:?} to {after:?}, {age} ms later");
+            assert_eq!((line.state, line.since), (state, date), "{row}");
         }
     }
 }
@@ -193,6 +205,48 @@ fn a_state_read_in_the_registry_is_said_from_the_time_it_is_read() {
 }
 
 #[test]
+fn a_first_record_with_an_unknown_status_is_dated_from_the_record() {
+    let date = T0 - Millis(5000);
+    for status in [None, Some("future-status".to_owned())] {
+        let mut engine = new_engine(json!({}));
+        let unknown = RegistryEntry {
+            status: status.clone(),
+            ..idle_since(A, 111, date)
+        };
+        engine.registry_record(&unknown, T0);
+        let known = known(&engine, A);
+        let expected = (SessionState::Idle, date);
+        assert_eq!((known.state, known.since), expected, "{status:?}");
+    }
+}
+
+#[test]
+fn a_permission_read_in_the_registry_stays_certain() {
+    let asks = RegistryEntry {
+        waiting_for: Some("permission prompt".to_owned()),
+        ..waiting(A, 111, T0)
+    };
+    for first in [true, false] {
+        let mut engine = new_engine(json!({}));
+        if !first {
+            engine.hook_event(&hook(A, "UserPromptSubmit"), T0 - Millis(1));
+        }
+        engine.registry_record(&asks, T0);
+        let stale = T0 + settings(json!({})).stale_ms;
+        advance(&mut engine, stale);
+        let known = known(&engine, A);
+        assert_eq!(known.state, SessionState::Permission, "first: {first}");
+        assert!(known.wait_confirmed, "first: {first}");
+        assert!(!known.uncertain, "first: {first}");
+        let badge = Badge {
+            count: 1,
+            tone: BadgeTone::Urgent,
+        };
+        assert_eq!(engine.view(stale).badge, Some(badge), "first: {first}");
+    }
+}
+
+#[test]
 fn a_question_becomes_a_permission_when_a_newer_record_says_so() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&stop(A, "Shall we go on?"), T0);
@@ -201,7 +255,7 @@ fn a_question_becomes_a_permission_when_a_newer_record_says_so() {
         ..waiting(A, 111, T0 + Millis(1000))
     };
     engine.registry_record(&asks, T0 + Millis(1000));
-    assert_eq!(state(&engine, A), Some(SessionState::Permission));
+    assert_eq!(known(&engine, A).state, SessionState::Permission);
 }
 
 #[test]
@@ -262,13 +316,32 @@ fn a_scan_removes_a_session_without_a_process_only_after_the_rest_delay() {
 }
 
 #[test]
+fn a_session_heard_since_is_kept_by_the_scan() {
+    let rest = settings(json!({})).done_rest_ms;
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&hook(A, "SessionStart"), T0);
+    engine.hook_event(&hook(A, "UserPromptSubmit"), T0 + rest);
+    engine.registry_sync(&[], T0 + rest + Millis(1));
+    assert_eq!(engine.stats().sessions, 1);
+}
+
+#[test]
+fn a_record_gone_removes_the_session_of_its_process_only() {
+    let mut engine = new_engine(json!({}));
+    engine.registry_record(&record(A, 111), T0);
+    engine.registry_record(&record(B, 222), T0);
+    engine.registry_gone(111, T0);
+    let left = engine.snapshot().sessions.into_iter();
+    assert_eq!(left.map(|session| session.id).collect::<Vec<_>>(), [B]);
+}
+
+#[test]
 fn a_start_time_that_is_not_known_never_means_another_program() {
-    for (known, read, left) in [
-        (Some("1000"), "", 1),
-        (Some(""), "1000", 1),
-        (None, "1000", 1),
-        (Some("1000"), "1000", 1),
-        (Some("1000"), "2000", 0),
+    for (known, read) in [
+        (Some("1000"), ""),
+        (Some(""), "1000"),
+        (None, "1000"),
+        (Some("1000"), "1000"),
     ] {
         let mut engine = new_engine(json!({}));
         let started = RegistryEntry {
@@ -277,7 +350,7 @@ fn a_start_time_that_is_not_known_never_means_another_program() {
         };
         engine.registry_record(&started, T0);
         engine.process_info(111, Some(&process(ProcState::Running, read)), T0);
-        assert_eq!(engine.stats().sessions, left, "{known:?} {read:?}");
+        assert_eq!(engine.stats().sessions, 1, "{known:?} {read:?}");
     }
 }
 

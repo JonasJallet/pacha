@@ -1,6 +1,6 @@
 use super::{
-    A, B, C, R1, T0, WEEK, advance, bubbles, hook, idle_since, kinds, new_engine, record, settings,
-    stamp, status, utc,
+    A, B, C, R1, T0, WEEK, advance, bubbles, failure, hook, idle_since, kinds, new_engine, record,
+    settings, stamp, status, utc,
 };
 use pacha_core::engine::{BubbleKind, EnvironmentChange};
 use pacha_core::reader::{HookEvent, Limit, ProcStat, ProcState, Status};
@@ -21,10 +21,7 @@ fn five_hour(pct: f64, resets_at: Millis) -> Option<Limit> {
 }
 
 pub(super) fn rate_limit(session_id: &str) -> HookEvent {
-    HookEvent {
-        error: Some("rate_limit".to_owned()),
-        ..hook(session_id, "StopFailure")
-    }
+    failure(session_id, Some("rate_limit"))
 }
 
 #[test]

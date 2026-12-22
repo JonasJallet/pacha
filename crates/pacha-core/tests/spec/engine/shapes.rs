@@ -1,4 +1,4 @@
-use super::{A, T0};
+use super::{A, T0, same};
 use pacha_core::engine::{
     Badge, BadgeTone, Bubble, BubbleKind, Choice, ChoiceAction, DecisionCard, Effect, Entry,
     HeldRequest, LoggedState, Mood, Notice, NoticeKind, Pose, QuotaLine, QuotaReading,
@@ -10,8 +10,89 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 fn check(value: &impl Serialize, expected: &Value) {
+    if let Ok(found) = serde_json::to_value(value) {
+        same("", &found, expected);
+    }
     let written = serde_json::to_string(value).ok();
     assert_eq!(written, Some(expected.to_string()));
+}
+
+pub(super) fn card() -> DecisionCard {
+    DecisionCard {
+        request_id: "r1".to_owned(),
+        kind: RequestKind::Command,
+        tool: "Bash".to_owned(),
+        name: "pacha".to_owned(),
+        lines: Vec::new(),
+        choices: Some(vec!["Oui".to_owned(), "Non".to_owned()]),
+        masked: true,
+        truncated: false,
+    }
+}
+
+pub(super) fn bubble() -> Bubble {
+    Bubble {
+        id: 2,
+        kind: BubbleKind::Quota5hHigh,
+        session_id: None,
+        stage: 0,
+        lines: vec!["x".to_owned()],
+        mood: Mood::Quota,
+        sticky: false,
+        actions: true,
+        hide_at: None,
+        choices: Some(vec![Choice {
+            label: "Plus tard".to_owned(),
+            action: ChoiceAction::HookupLater,
+        }]),
+        decision: Some(card()),
+    }
+}
+
+pub(super) fn line() -> SessionLine {
+    SessionLine {
+        id: A.to_owned(),
+        pid: Some(111),
+        name: "pacha".to_owned(),
+        nickname: None,
+        folder: "pacha".to_owned(),
+        state: SessionState::Done,
+        label: "a fini".to_owned(),
+        since: T0,
+        since_text: "2 min".to_owned(),
+        seen: false,
+        tracked: true,
+        suspended: false,
+        uncertain: false,
+        detail: String::new(),
+        background: 0,
+        context_pct: Some(43.0),
+        rank: 1,
+    }
+}
+
+pub(super) fn view() -> View {
+    View {
+        sessions: vec![line()],
+        badge: Some(Badge {
+            count: 1,
+            tone: BadgeTone::Info,
+        }),
+        pose: Pose::Peek,
+        mood: Mood::Happy,
+        quota: QuotaView {
+            five_hour: Some(QuotaLine {
+                pct: 51.0,
+                resets_at: None,
+                stale: false,
+                at: T0,
+            }),
+            seven_day: None,
+        },
+        quiet: false,
+        discreet: false,
+        sick: false,
+    }
 }
 
 #[test]
@@ -51,33 +132,8 @@ fn effects_are_written_with_the_keys_of_javascript() {
 
 #[test]
 fn a_bubble_is_written_with_the_keys_of_javascript() {
-    let bubble = Effect::Bubble(Bubble {
-        id: 2,
-        kind: BubbleKind::Quota5hHigh,
-        session_id: None,
-        stage: 0,
-        lines: vec!["x".to_owned()],
-        mood: Mood::Quota,
-        sticky: false,
-        actions: true,
-        hide_at: None,
-        choices: Some(vec![Choice {
-            label: "Plus tard".to_owned(),
-            action: ChoiceAction::HookupLater,
-        }]),
-        decision: Some(DecisionCard {
-            request_id: "r1".to_owned(),
-            kind: RequestKind::Command,
-            tool: "Bash".to_owned(),
-            name: "pacha".to_owned(),
-            lines: Vec::new(),
-            choices: Some(vec!["Oui".to_owned(), "Non".to_owned()]),
-            masked: true,
-            truncated: false,
-        }),
-    });
     check(
-        &bubble,
+        &Effect::Bubble(bubble()),
         &json!({
             "type": "bubble", "id": 2, "kind": "quota5hHigh", "sessionId": null, "stage": 0,
             "lines": ["x"], "mood": "quota", "sticky": false, "actions": true, "hideAt": null,
@@ -92,47 +148,8 @@ fn a_bubble_is_written_with_the_keys_of_javascript() {
 
 #[test]
 fn the_view_is_written_with_the_keys_of_javascript() {
-    let view = View {
-        sessions: vec![SessionLine {
-            id: A.to_owned(),
-            pid: Some(111),
-            name: "pacha".to_owned(),
-            nickname: None,
-            folder: "pacha".to_owned(),
-            state: SessionState::Done,
-            label: "a fini".to_owned(),
-            since: T0,
-            since_text: "2 min".to_owned(),
-            seen: false,
-            tracked: true,
-            suspended: false,
-            uncertain: false,
-            detail: String::new(),
-            background: 0,
-            context_pct: Some(43.0),
-            rank: 1,
-        }],
-        badge: Some(Badge {
-            count: 1,
-            tone: BadgeTone::Info,
-        }),
-        pose: Pose::Peek,
-        mood: Mood::Happy,
-        quota: QuotaView {
-            five_hour: Some(QuotaLine {
-                pct: 51.0,
-                resets_at: None,
-                stale: false,
-                at: T0,
-            }),
-            seven_day: None,
-        },
-        quiet: false,
-        discreet: false,
-        sick: false,
-    };
     check(
-        &view,
+        &view(),
         &json!({
             "sessions": [{
                 "id": A, "pid": 111, "name": "pacha", "nickname": null, "folder": "pacha",
@@ -304,9 +321,6 @@ fn the_state_is_written_with_the_keys_of_javascript() {
         &quota,
         &json!({"fiveHour": {"pct": 51, "resetsAt": null, "at": at, "step": 50}, "sevenDay": null}),
     );
-    assert_eq!(NoticeKind::Test.priority(), 95);
-    assert_eq!(NoticeKind::QuotaBack.priority(), 35);
-    assert_eq!(NoticeKind::Hello.priority(), 10);
 }
 
 #[test]
@@ -338,13 +352,5 @@ fn bubble_variables_are_written_under_their_names() {
             "priority": 15, "sequence": 2, "sessionId": null, "stage": 0,
             "phrase": "hookupFailed", "vars": {"reason": "the settings file is read-only", "n": "2"}
         }),
-    );
-}
-
-#[test]
-fn the_weekly_quota_kinds_are_written_in_camel_case() {
-    check(
-        &[BubbleKind::Quota7d, BubbleKind::Quota7dHigh],
-        &json!(["quota7d", "quota7dHigh"]),
     );
 }

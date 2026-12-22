@@ -1,3 +1,4 @@
+use super::hooks::known;
 use super::{A, B, T0, discreet, hook, new_engine, record, session};
 use pacha_core::engine::Engine;
 use pacha_core::reader::{HookEvent, RegistryEntry};
@@ -69,4 +70,47 @@ fn the_title_of_the_session_comes_before_the_one_read_in_its_journal() {
     engine.hook_event(&titled, T0);
     engine.session_title(A, "Journal title", T0);
     assert_eq!(name(&engine, A), "Rewrite");
+}
+
+#[test]
+fn two_sessions_of_one_folder_keep_their_numbers_in_discreet_mode() {
+    let mut engine = new_engine(json!({}));
+    engine.registry_record(&record(A, 11), T0);
+    engine.registry_record(&record(B, 22), T0);
+    engine.set_environment(&discreet(true), T0);
+    assert_eq!([name(&engine, A), name(&engine, B)], ["test 11", "test 22"]);
+}
+
+#[test]
+fn the_last_name_and_folder_said_replace_the_ones_before() {
+    let mut engine = new_engine(json!({}));
+    for (title, folder) in [("Rewrite", "one"), ("Shop", "shop")] {
+        let titled = HookEvent {
+            cwd: Some(format!("/home/x/Dev/{folder}")),
+            title: Some(title.to_owned()),
+            ..hook(A, "SessionStart")
+        };
+        engine.hook_event(&titled, T0);
+        engine.session_title(A, &format!("{title} it"), T0);
+    }
+    let said = known(&engine, A);
+    assert_eq!(said.title.as_deref(), Some("Shop"));
+    assert_eq!(said.ai_title.as_deref(), Some("Shop it"));
+    assert_eq!(said.cwd.as_deref(), Some("/home/x/Dev/shop"));
+    for (folder, number) in [("one", 11), ("two", 12)] {
+        let cwd = format!("/home/x/Dev/{folder}");
+        let named = derived(B, 222, Some(&cwd), &format!("{folder}-{number}"));
+        engine.registry_record(&named, T0);
+    }
+    for given in ["First", "Second"] {
+        let named = RegistryEntry {
+            name_source: Some("user".to_owned()),
+            ..derived(B, 222, None, given)
+        };
+        engine.registry_record(&named, T0);
+    }
+    let read = known(&engine, B);
+    assert_eq!(read.cwd.as_deref(), Some("/home/x/Dev/two"));
+    assert_eq!(read.derived_name.as_deref(), Some("two-12"));
+    assert_eq!(read.given_name.as_deref(), Some("Second"));
 }

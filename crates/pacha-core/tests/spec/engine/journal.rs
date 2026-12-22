@@ -12,7 +12,7 @@ const NEXT: Millis = Millis(T0.0 + 1);
 type Case = (&'static str, LoggedState, Millis, fn(&mut Engine));
 
 fn check(cases: &[Case]) {
-    for &(why, state, at, run) in cases {
+    for (row, &(why, state, at, run)) in cases.iter().enumerate() {
         let mut engine = new_engine(json!({}));
         run(&mut engine);
         let last = engine
@@ -25,7 +25,7 @@ fn check(cases: &[Case]) {
             state,
             why,
         };
-        assert_eq!(last, Some(&expected));
+        assert_eq!(last, Some(&expected), "row {row}");
     }
 }
 
@@ -131,6 +131,10 @@ fn the_journal_says_why_a_session_is_gone() {
         ("pid reused", LoggedState::Gone, NEXT, |engine| {
             engine.registry_record(&record(A, 111), T0);
             engine.process_info(111, Some(&process(ProcState::Running, "2000")), NEXT);
+        }),
+        ("pid reused", LoggedState::Gone, NEXT, |engine| {
+            engine.registry_record(&record(A, 111), T0);
+            engine.process_info(111, Some(&process(ProcState::Stopped, "2000")), NEXT);
         }),
     ]);
 }

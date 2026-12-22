@@ -1,20 +1,39 @@
+use super::held::seen;
 use super::snapshot::copy;
 use super::turns::process;
 use super::usage::feed_context;
-use super::{A, B, C, T0, advance, bubbles, idle_since, kinds, new_engine, stop};
-use pacha_core::engine::BubbleKind;
+use super::{
+    A, B, C, T0, advance, bubbles, failure, hook, idle_since, kinds, new_engine, permission,
+    settings, shown_at, stop,
+};
+use pacha_core::engine::{Action, BubbleKind, Effect, Engine};
 use pacha_core::reader::ProcState;
 use pacha_core::time::Millis;
 use serde_json::json;
+
+type Step = fn(&mut Engine);
+
+fn context_shown(engine: &mut Engine) {
+    engine.hook_event(&hook(A, "SessionStart"), T0);
+    cross_a_context_step(engine, A, T0);
+}
+
+fn cross_a_context_step(engine: &mut Engine, session_id: &str, at: Millis) {
+    for pct in [60.0, 75.0] {
+        feed_context(engine, session_id, pct, at);
+    }
+}
+
+fn last_shown(engine: &mut Engine, until: Millis) -> Option<BubbleKind> {
+    kinds(&bubbles(&advance(engine, until))).pop()
+}
 
 #[test]
 fn each_session_has_its_own_notices_and_only_the_waits_are_written() {
     let mut engine = new_engine(json!({}));
     for (session_id, pid) in [(A, 111), (B, 222)] {
         engine.registry_record(&idle_since(session_id, pid, T0), T0);
-        for pct in [60.0, 75.0] {
-            feed_context(&mut engine, session_id, pct, T0);
-        }
+        cross_a_context_step(&mut engine, session_id, T0);
         engine.process_info(pid, Some(&process(ProcState::Stopped, "1000")), T0);
     }
     engine.hook_event(&stop(C, "Shall we go on?"), T0);
@@ -34,4 +53,83 @@ fn a_finished_session_is_not_forgotten_as_long_as_it_rests() {
     assert_eq!(kinds(&shown), [BubbleKind::Done]);
     let shown = bubbles(&advance(&mut engine, T0 + rest + Millis(60_000)));
     assert_eq!(kinds(&shown), [BubbleKind::Forgotten]);
+}
+
+#[test]
+fn a_session_that_waits_is_never_forgotten() {
+    for (event, kind) in [
+        (permission(A), BubbleKind::Permission),
+        (stop(A, "Shall we go on?"), BubbleKind::Question),
+        (failure(A, None), BubbleKind::Failed),
+    ] {
+        let mut engine = new_engine(json!({}));
+        engine.hook_event(&event, T0);
+        let late = T0 + settings(json!({})).forgotten_ms + Millis(60_000);
+        assert_eq!(kinds(&bubbles(&advance(&mut engine, late))), [kind]);
+        assert_eq!(engine.next_deadline(), None, "{kind:?}");
+    }
+}
+
+#[test]
+fn a_session_that_ends_or_is_seen_takes_its_own_bubble_whatever_it_says() {
+    let hide = |id| Effect::HideBubble { id };
+    let forget = Effect::Forget {
+        session_id: A.to_owned(),
+    };
+    let ends: Step = |engine| engine.hook_event(&hook(A, "SessionEnd"), T0 + Millis(1000));
+    let marked: Step = |engine| engine.action(&seen(A), T0 + Millis(5000));
+    let behind_a_question: Step = |engine| {
+        engine.hook_event(&stop(A, "Shall we go on?"), T0);
+        advance(engine, shown_at());
+        engine.action(&Action::BubbleClosed, T0 + Millis(1000));
+        cross_a_context_step(engine, A, T0 + Millis(1000));
+    };
+    let rows: [(&str, Step, Millis, Step, Vec<Effect>); 2] = [
+        (
+            "SessionEnd",
+            context_shown,
+            shown_at(),
+            ends,
+            vec![hide(1), forget],
+        ),
+        (
+            "Seen",
+            behind_a_question,
+            T0 + Millis(5000),
+            marked,
+            vec![hide(2)],
+        ),
+    ];
+    for (what, start, until, input, left) in rows {
+        let mut engine = new_engine(json!({}));
+        start(&mut engine);
+        let shown = last_shown(&mut engine, until);
+        assert_eq!(shown, Some(BubbleKind::Context), "{what}");
+        input(&mut engine);
+        assert_eq!(engine.drain_effects(), left, "{what}");
+        assert!(!engine.bubble_shown(), "{what}");
+    }
+}
+
+#[test]
+fn a_new_state_leaves_the_other_bubbles_of_its_session() {
+    let suspended: Step = |engine| {
+        engine.registry_record(&idle_since(A, 111, T0), T0);
+        engine.process_info(111, Some(&process(ProcState::Stopped, "1000")), T0);
+    };
+    let starts: [(Step, BubbleKind); 2] = [
+        (context_shown, BubbleKind::Context),
+        (suspended, BubbleKind::Suspended),
+    ];
+    let read = vec![Effect::ReadStatus {
+        session_id: A.to_owned(),
+    }];
+    for (start, kind) in starts {
+        let mut engine = new_engine(json!({}));
+        start(&mut engine);
+        assert_eq!(last_shown(&mut engine, shown_at()), Some(kind));
+        engine.hook_event(&hook(A, "UserPromptSubmit"), T0 + Millis(1000));
+        assert_eq!(engine.drain_effects(), read, "{kind:?}");
+        assert!(engine.bubble_shown(), "{kind:?}");
+    }
 }

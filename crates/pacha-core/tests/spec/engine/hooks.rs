@@ -7,8 +7,9 @@ use super::snapshot::copy;
 use super::turns::process;
 use super::usage::feed_context;
 use super::{
-    A, B, C, R1, T0, advance, bash, bubbles, close, command, french, hook, idle_since, kinds,
-    new_engine, permission, plan, record, replies, session, settings, shown_at, status, stop, utc,
+    A, B, C, R1, T0, advance, bash, bubbles, close, command, failure, french, hook, idle_since,
+    kinds, new_engine, permission, plan, record, replies, session, settings, shown_at, status,
+    stop, utc,
 };
 use crate::settings::phrases;
 use pacha_core::engine::{
@@ -17,7 +18,7 @@ use pacha_core::engine::{
 use pacha_core::reader::{HookEvent, ProcState, RegistryEntry, Status};
 use pacha_core::settings::Phrases;
 use pacha_core::time::Millis;
-use serde_json::json;
+use serde_json::{Value, json};
 
 type Input = (&'static str, fn(&mut Engine, Millis));
 
@@ -35,13 +36,6 @@ pub(super) fn notification(kind: &str) -> HookEvent {
         notification_type: Some(kind.to_owned()),
         message: Some("Claude needs\n  you".to_owned()),
         ..hook(A, "Notification")
-    }
-}
-
-fn failure(error: Option<&str>) -> HookEvent {
-    HookEvent {
-        error: error.map(str::to_owned),
-        ..hook(A, "StopFailure")
     }
 }
 
@@ -257,7 +251,8 @@ fn a_request_is_a_new_one_after_five_seconds_or_for_another_command() {
         engine.hook_event(&asks(second), T0 + Millis(after));
         let known = known(&engine, A);
         let expected = (T0 + Millis(since), detail);
-        assert_eq!((known.since, known.detail.as_str()), expected, "{second}");
+        let found = (known.since, known.detail.as_str());
+        assert_eq!(found, expected, "{first:?} then {second:?}, {after}");
     }
 }
 
@@ -272,7 +267,8 @@ fn a_new_request_is_confirmed_only_if_the_one_before_was() {
         }
         engine.hook_event(&bash(A, "git push"), later);
         let known = known(&engine, A);
-        assert_eq!((known.since, known.wait_confirmed), (later, confirmed));
+        assert_eq!(known.wait_confirmed, confirmed);
+        assert_eq!(known.since, later, "confirmed: {confirmed}");
     }
 }
 
@@ -332,12 +328,29 @@ fn every_notification_that_asks_makes_a_question_of_its_message() {
 }
 
 #[test]
+fn a_notification_that_asks_nothing_leaves_the_session_at_work() {
+    for kind in [
+        "elicitation_complete",
+        "elicitation_response",
+        "auth_success",
+        "permission_prompt_closed",
+    ] {
+        let mut engine = new_engine(json!({}));
+        engine.hook_event(&hook(A, "UserPromptSubmit"), T0);
+        engine.hook_event(&notification(kind), T0 + Millis(1000));
+        let known = known(&engine, A);
+        let expected = (SessionState::Busy, T0);
+        assert_eq!((known.state, known.since), expected, "{kind}");
+    }
+}
+
+#[test]
 fn an_idle_notification_ends_nothing_but_a_session_at_work() {
     for (start, state) in [
         (hook(A, "SessionStart"), SessionState::Idle),
         (permission(A), SessionState::Permission),
         (stop(A, "Shall we go on?"), SessionState::Question),
-        (failure(None), SessionState::Failed),
+        (failure(A, None), SessionState::Failed),
     ] {
         let mut engine = new_engine(json!({}));
         engine.hook_event(&start, T0);
@@ -359,28 +372,83 @@ fn a_truncated_end_of_turn_does_not_count_its_agents() {
 }
 
 #[test]
-fn a_failure_without_an_error_takes_the_reason_named_null_or_says_error() {
-    let (_, format) = french();
-    for (reasons, detail) in [
-        (
-            json!({"null": "no reason given", "unknown": "unknown"}),
-            "no reason given",
-        ),
-        (json!({}), "error"),
+fn an_end_of_turn_with_agents_running_has_the_status_line_read() {
+    let mut engine = new_engine(json!({}));
+    let running = HookEvent {
+        background_agents: 1,
+        ..stop(A, "Done.")
+    };
+    engine.hook_event(&running, T0);
+    assert_eq!(known(&engine, A).state, SessionState::Busy);
+    let read = Effect::ReadStatus {
+        session_id: A.to_owned(),
+    };
+    assert_eq!(engine.drain_effects(), [read]);
+}
+
+#[test]
+fn a_wait_or_a_failure_keeps_the_background_tasks() {
+    let asks = HookEvent {
+        background_tasks: 2,
+        ..stop(A, "Shall we go on?")
+    };
+    let mut engine = new_engine(json!({}));
+    for (event, after, state) in [
+        (asks, 0, SessionState::Question),
+        (permission(A), 10_000, SessionState::Permission),
+        (failure(A, None), 20_000, SessionState::Failed),
     ] {
-        let mut table = phrases();
-        table["reasons"] = reasons;
-        let mut engine = Engine::new(settings(json!({})), Phrases::read(&table), format.clone());
-        engine.hook_event(&failure(None), T0);
-        assert_eq!(known(&engine, A).detail, detail);
+        engine.hook_event(&event, T0 + Millis(after));
+        let known = known(&engine, A);
+        assert_eq!((known.state, known.background), (state, 2));
     }
+}
+
+#[test]
+fn a_turn_ended_after_a_permission_still_counts_its_tasks() {
+    let mut engine = new_engine(json!({}));
+    let done = HookEvent {
+        background_tasks: 2,
+        ..stop(A, "Done.")
+    };
+    engine.hook_event(&done, T0);
+    advance(&mut engine, T0 + Millis(20_000));
+    engine.hook_event(&permission(A), T0 + Millis(30_000));
+    let ended = T0 + Millis(31_000);
+    engine.registry_record(&idle_since(A, 111, ended), ended);
+    let shown = bubbles(&advance(&mut engine, T0 + Millis(90_000)));
+    assert_eq!(kinds(&shown), [BubbleKind::Done]);
+    assert_eq!(
+        shown[0].lines,
+        ["test a fini son tour. 2 tâche(s) de fond tournent encore."]
+    );
+}
+
+fn failed_without_an_error(reasons: Value) -> String {
+    let (_, format) = french();
+    let mut table = phrases();
+    table.insert("reasons".to_owned(), reasons);
+    let mut engine = Engine::new(settings(json!({})), Phrases::read(&table), format);
+    engine.hook_event(&failure(A, None), T0);
+    known(&engine, A).detail
+}
+
+#[test]
+fn a_failure_without_an_error_reads_the_reason_null_as_javascript_does() {
+    let reasons = json!({"null": "no reason given", "unknown": "unknown"});
+    assert_eq!(failed_without_an_error(reasons), "no reason given");
+}
+
+#[test]
+fn a_failure_without_any_reason_in_the_language_says_error() {
+    assert_eq!(failed_without_an_error(json!({})), "error");
 }
 
 #[test]
 fn only_a_quota_stop_has_the_return_of_the_quota_said() {
     for (stopped, said) in [
         (rate_limit(A), vec![BubbleKind::QuotaBack]),
-        (failure(Some("server_error")), vec![]),
+        (failure(A, Some("server_error")), vec![]),
     ] {
         let mut engine = new_engine(json!({}));
         engine.hook_event(&stopped, T0);
@@ -392,7 +460,7 @@ fn only_a_quota_stop_has_the_return_of_the_quota_said() {
 }
 
 #[test]
-fn a_new_state_starts_from_scratch() {
+fn a_new_state_forgets_the_old_one_but_an_end_of_turn_keeps_the_tasks() {
     let at = T0 + Millis(10_000);
     let saved = json!({"version": 1, "sessions": [{
         "id": A, "pid": 111, "procStart": "1000", "cwd": "/home/x/Dev/test",
@@ -437,15 +505,36 @@ fn the_peak_counts_the_waits_until_none_is_left() {
     };
     feed(&permission(A));
     feed(&stop(B, "Shall we go on?"));
-    feed(&HookEvent {
-        error: Some("server_error".to_owned()),
-        ..hook(C, "StopFailure")
-    });
+    feed(&failure(C, Some("server_error")));
     feed(&hook(A, "UserPromptSubmit"));
     feed(&hook(B, "UserPromptSubmit"));
     feed(&hook(C, "SessionEnd"));
     feed(&permission(A));
     assert_eq!(peaks, [1, 2, 3, 3, 3, 0, 1]);
+}
+
+#[test]
+fn a_permission_answered_before_it_is_said_leaves_nothing_to_say() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&permission(A), T0);
+    engine.hook_event(&hook(A, "UserPromptSubmit"), T0 + Millis(100));
+    assert_eq!(engine.stats().notices, 0);
+    assert_eq!(engine.next_deadline(), None);
+}
+
+#[test]
+fn seen_leaves_a_failure_as_it_is_and_puts_a_finished_session_at_rest() {
+    for (start, state) in [
+        (failure(A, None), SessionState::Failed),
+        (stop(A, "Done."), SessionState::Idle),
+    ] {
+        let mut engine = new_engine(json!({}));
+        engine.hook_event(&start, T0);
+        engine.action(&seen(A), T0 + Millis(1000));
+        let known = known(&engine, A);
+        let expected = (state, true, T0);
+        assert_eq!((known.state, known.seen, known.since), expected);
+    }
 }
 
 #[test]
@@ -456,8 +545,8 @@ fn seen_on_a_session_at_work_or_at_rest_changes_nothing() {
         let before = known(&engine, A);
         let written = engine.journal().len();
         engine.action(&seen(A), T0);
-        assert_eq!(known(&engine, A), before);
-        assert_eq!(engine.journal().len(), written);
+        assert_eq!(known(&engine, A), before, "{start}");
+        assert_eq!(engine.journal().len(), written, "{start}");
     }
 }
 
