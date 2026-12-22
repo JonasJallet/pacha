@@ -9,6 +9,7 @@ use eframe::egui;
 use pacha_core::brain::{Call, Output, Probe};
 use pacha_core::director::CatCommand;
 use pacha_desk::paths::{LOCK, Paths};
+use pacha_desk::setup::{Wiring, wiring};
 use pacha_desk::startup::Startup;
 use pacha_puppet::builtin;
 use pacha_puppet::skin::Model;
@@ -54,6 +55,8 @@ struct Panel {
     found: Option<[f32; 4]>,
     events: RefCell<Vec<egui::Event>>,
     asked: Cell<Option<egui::Rect>>,
+    density: f32,
+    drawn: RefCell<Vec<egui::Shape>>,
 }
 
 impl Panel {
@@ -66,7 +69,8 @@ impl Panel {
         let place =
             egui::Rect::from_min_size(builder.position.unwrap(), builder.inner_size.unwrap());
         let mut events = Vec::new();
-        if ids.this == egui::ViewportId::from_hash_of(PANEL) {
+        let panel = ids.this == egui::ViewportId::from_hash_of(PANEL);
+        if panel {
             events = self.events.take();
             self.asked.set(Some(place));
         }
@@ -79,6 +83,7 @@ impl Panel {
         let info = egui::ViewportInfo {
             parent: Some(ids.parent),
             inner_rect: found,
+            native_pixels_per_point: Some(self.density),
             ..Default::default()
         };
         let input = egui::RawInput {
@@ -91,6 +96,10 @@ impl Panel {
         };
         let mut output = ctx.run_ui(input, |ui| viewport_ui_cb(ui));
         output.textures_delta.clear();
+        if panel {
+            let shapes = output.shapes.into_iter().map(|clipped| clipped.shape);
+            self.drawn.replace(shapes.collect());
+        }
     }
 }
 
@@ -101,6 +110,8 @@ pub(super) struct Live {
     pub(super) panel_in_place: bool,
     pub(super) panel_off: [f32; 4],
     pub(super) panel_asked: Option<egui::Rect>,
+    pub(super) panel_drawn: Vec<egui::Shape>,
+    pub(super) density: f32,
     pub(super) cursor: egui::CursorIcon,
     pub(super) keyboard_asked: bool,
     pub(super) next: Duration,
@@ -141,6 +152,8 @@ impl Live {
             panel_in_place: true,
             panel_off: [0.0; 4],
             panel_asked: None,
+            panel_drawn: Vec::new(),
+            density: 1.0,
             cursor: egui::CursorIcon::Default,
             keyboard_asked: false,
             next: Duration::MAX,
@@ -190,9 +203,20 @@ impl Live {
     }
 
     pub(super) fn frame(&mut self, at: f64, cat: Vec<egui::Event>, panel: Vec<egui::Event>) {
+        let settings = self.folder.0.join("claude").join("settings.json");
+        assert_eq!(
+            wiring(&settings),
+            Wiring::Absent,
+            "with a Claude Code folder, « Brancher » would replace the installed program"
+        );
         let window = self.window();
         self.stage.anchor = Some(window);
+        let info = egui::ViewportInfo {
+            native_pixels_per_point: Some(self.density),
+            ..Default::default()
+        };
         let input = egui::RawInput {
+            viewports: std::iter::once((egui::ViewportId::ROOT, info)).collect(),
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, window.size())),
             time: Some(at + EGUI_AHEAD),
             events: cat,
@@ -203,6 +227,8 @@ impl Live {
             found: self.panel_in_place.then_some(self.panel_off),
             events: RefCell::new(panel),
             asked: Cell::new(None),
+            density: self.density,
+            drawn: RefCell::new(Vec::new()),
         });
         let drawn = panel.clone();
         egui::Context::set_immediate_viewport_renderer(move |ctx, viewport| {
@@ -219,6 +245,7 @@ impl Live {
         let missed = panel.events.take();
         assert!(missed.is_empty(), "no panel at {at} s to take {missed:?}");
         self.panel_asked = panel.asked.get();
+        self.panel_drawn = panel.drawn.take();
         self.cursor = output.platform_output.cursor_icon;
         self.next = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         self.keyboard_asked = output

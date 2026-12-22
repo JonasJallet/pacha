@@ -157,6 +157,12 @@ fn every_view_keeps_its_place_and_its_height() {
         );
         assert_eq!((asked.left(), asked.width()), (1572.0, 300.0), "{controls}");
     }
+}
+
+#[test]
+fn the_panel_stays_over_the_ears_and_on_the_screen() {
+    let mut live = Live::new();
+    live.show(Output::ShowBubble(later_choice(7)));
     for (height, margin, left, bottom, name) in [
         (130.0, 1700.0, 0.0, 943.5, "a cat at the left edge"),
         (400.0, 48.0, 1513.4, 659.3, "a big cat"),
@@ -269,21 +275,26 @@ fn a_name_is_typed_in_the_board() {
 
 #[test]
 fn the_keyboard_presses_nothing() {
-    for what in ["board", "bubble"] {
+    for what in ["board", "bubble", "page"] {
         let mut live = armed(card(1));
         live.show(Output::View(waiting_board()));
+        live.show(Output::Prefs(prefs("taupe")));
         open(&mut live, what);
+        let wires = |(label, _): &(String, [i32; 4])| {
+            label.starts_with("Brancher") || label.starts_with("Mettre")
+        };
+        assert!(!live.stage.noted.iter().any(wires), "no key goes near it");
         live.notes();
-        for (step, pressed) in [egui::Key::Tab, egui::Key::Enter, egui::Key::Space]
-            .into_iter()
-            .enumerate()
-        {
-            let at = 5.0 + 0.2 * step as f64;
-            live.frame(at, Vec::new(), key(pressed));
-            live.frame(at + 0.1, Vec::new(), Vec::new());
-            let told = live.told(&["gesture: "]);
-            let told = (told.as_slice(), shown(&live));
-            assert_eq!(told, (&[][..], what), "{pressed:?} on the {what}");
+        let controls = live.stage.noted.len();
+        for step in 1..=controls + 1 {
+            for pressed in [egui::Key::Tab, egui::Key::Enter, egui::Key::Space] {
+                live.later(0.01);
+                live.frame(5.0 + 0.1 * step as f64, Vec::new(), key(pressed));
+                let told = live.told(&["gesture: "]);
+                let told = (told.as_slice(), shown(&live), live.stage.quit);
+                let name = format!("{pressed:?} on the {what}, after {step} Tab");
+                assert_eq!(told, (&[][..], what, false), "{name}");
+            }
         }
     }
 }
@@ -450,7 +461,10 @@ fn the_board_closes_by_itself_unless_it_is_used() {
     live.show(Output::Prefs(never));
     open(&mut live, "board");
     assert_eq!(live.stage.panel_deadline, None, "« Jamais »");
+}
 
+#[test]
+fn the_brain_knows_when_a_bubble_is_read() {
     let mut live = armed(message(7));
     let over = egui::Event::PointerMoved(egui::pos2(150.0, 30.0));
     for (event, on) in [(over, true), (egui::Event::PointerGone, false)] {
@@ -460,5 +474,40 @@ fn the_board_closes_by_itself_unless_it_is_used() {
         live.frame(3.0, Vec::new(), vec![event]);
         assert_eq!(live.stage.bubble_hover, on, "the pointer on a bubble");
         assert_eq!(live.views(), ["update"], "the brain is told");
+    }
+}
+
+#[test]
+fn a_denser_screen_loads_finer_pictures_at_the_same_place() {
+    let mut live = Live::new();
+    live.show(Output::Prefs(prefs("taupe")));
+    let mut look = |density: f32| {
+        live.density = density;
+        open(&mut live, "page");
+        let stage = &live.stage;
+        let (_, icons, _) = stage.panel_icons.as_ref().unwrap();
+        let (_, mascot) = stage.mascot.as_ref().unwrap();
+        let cat = stage.pixmap.as_ref().unwrap();
+        let cat = [cat.width() as usize, cat.height() as usize];
+        let told = (stage.noted.clone(), [icons[0].size(), mascot.size(), cat]);
+        let drawn = live.stage.drawn.0;
+        live.later(0.1);
+        assert_eq!(live.stage.drawn.0, drawn, "drawn once at {density}");
+        told
+    };
+    let (places, sizes) = look(1.0);
+    let (finer_places, finer) = look(2.0);
+    for ((size, twice), name) in sizes.iter().zip(&finer).zip(["icons", "mascot", "cat"]) {
+        let near = |side: usize| twice[side].abs_diff(2 * size[side]) <= 1;
+        assert!(near(0) && near(1), "the {name}: {size:?}, then {twice:?}");
+    }
+    assert_eq!(places.len(), finer_places.len());
+    for ((label, place), (known, finer)) in places.iter().zip(&finer_places) {
+        assert_eq!(label, known);
+        let still = place
+            .iter()
+            .zip(finer)
+            .all(|(one, two)| one.abs_diff(*two) <= 1);
+        assert!(still, "« {label} » at {place:?}, then {finer:?}");
     }
 }

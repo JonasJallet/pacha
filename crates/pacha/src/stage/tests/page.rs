@@ -5,6 +5,7 @@ use pacha_core::conductor::ViewPrefs;
 use super::live::Live;
 use super::panel::{after_a_click, does, open};
 use super::samples::prefs;
+use super::texts_in;
 
 fn chosen() -> ViewPrefs {
     ViewPrefs {
@@ -16,15 +17,18 @@ fn chosen() -> ViewPrefs {
     }
 }
 
+fn on() -> ViewPrefs {
+    ViewPrefs {
+        discreet: true,
+        sound: true,
+        ..chosen()
+    }
+}
+
 #[test]
 fn each_control_of_the_settings_does_one_thing() {
     let closing = |close_ms: Option<f64>| ViewPrefs {
         close_ms,
-        ..chosen()
-    };
-    let on = || ViewPrefs {
-        discreet: true,
-        sound: true,
         ..chosen()
     };
     let mut live = Live::new();
@@ -68,11 +72,20 @@ fn each_control_of_the_settings_does_one_thing() {
             does(lines, "page"),
             "{name}"
         );
+        let brain = match label {
+            _ if line.is_empty() => vec![],
+            "English" | "Français" => vec!["update", "applyPrefs", "update"],
+            _ => vec!["applyPrefs", "update"],
+        };
+        assert_eq!(live.views(), brain, "{name}, what the brain sends");
         assert!(line.is_empty() || live.saved(line), "{name}, not saved");
     }
+}
 
-    let silent = Output::Prefs(chosen());
-    live.show(silent);
+#[test]
+fn the_volume_is_tried_once_when_it_is_released() {
+    let mut live = Live::new();
+    live.show(Output::Prefs(chosen()));
     open(&mut live, "page");
     live.touch("Volume", true);
     let further = live.control("Volume") + egui::vec2(16.0, 0.0);
@@ -124,4 +137,36 @@ fn the_page_loads_its_pictures_once() {
     assert_eq!(first.len(), 4, "three flags and the mascot");
     live.later(0.1);
     assert_eq!(pictures(&live), first, "loaded once");
+}
+
+fn on_the_right(live: &Live, label: &str) -> bool {
+    let middle = live.control(label);
+    let around = egui::Rect::from_center_size(middle, egui::vec2(80.0, 4.0));
+    let places = live
+        .panel_drawn
+        .iter()
+        .map(egui::Shape::visual_bounding_rect);
+    let knob = places.filter(|place| around.contains(place.center()) && place.width() < 20.0);
+    let knob = Vec::from_iter(knob.map(|place| place.center().x > middle.x));
+    assert!(!knob.is_empty(), "nothing to slide on « {label} »");
+    knob.iter().all(|right| *right)
+}
+
+#[test]
+fn the_page_shows_what_the_stage_knows() {
+    let mut live = Live::new();
+    live.show(Output::Prefs(chosen()));
+    for (on, volume, note) in [(false, None, None), (true, Some(90), Some("no right"))] {
+        live.stage.startup_on = on;
+        live.stage.volume_draft = volume;
+        live.stage.startup_note = note.map(String::from);
+        open(&mut live, "page");
+        let said = texts_in(&live.panel_drawn);
+        let noted = said.iter().any(|line| line.text == "no right");
+        assert_eq!(noted, note.is_some(), "the note of the startup");
+        let startup = on_the_right(&live, "Lancer à l'ouverture de session");
+        assert_eq!(startup, on, "the switch of the startup");
+        let loud = on_the_right(&live, "Volume");
+        assert_eq!(loud, volume.is_some(), "« Volume » held at {volume:?}");
+    }
 }
