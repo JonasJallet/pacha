@@ -1,6 +1,6 @@
 use super::moves::{Class, Edit, Move};
 use super::world::HOUR;
-use super::{Rings, advance_js, advance_rust, fresh_js, rest_js, rest_rust};
+use super::{Rings, RustSide, advance_js, advance_rust, fresh_js, rest_js, rest_rust};
 use pacha_core::brain::{Brain, Input};
 use pacha_core::director::{Field, Gesture};
 use pacha_core::host::{ChangeKind, Host, Paths};
@@ -175,8 +175,11 @@ fn move_js(brain: &mut JsBrain, mv: &Move, now: Millis) -> Result<Rings, String>
     brain.send(entry, args, now).map(|_| Rings::default())
 }
 
-pub(super) fn play_rust(brain: &mut Brain<Memory>, mv: &Move, now: Millis) -> bool {
+pub(super) fn play_rust(side: &mut RustSide, mv: &Move, now: Millis) -> bool {
+    let brain = &mut side.brain;
     let stuck = move_rust(brain, mv, now);
+    side.moved
+        .extend(std::iter::from_fn(|| brain.poll_output()));
     if mv.timed() {
         return stuck;
     }

@@ -316,6 +316,7 @@ impl Tally {
         before: &Value,
         after: &Value,
         rings: Rings,
+        moved: &[Value],
     ) {
         self.moved(mv, state);
         let restarted = matches!(mv, Move::Start(_) | Move::Stop);
@@ -354,7 +355,7 @@ impl Tally {
         {
             self.action(action, before, after, &logs);
         }
-        self.director(mv, state, after);
+        self.director(mv, state, after, moved);
     }
 
     fn moved(&mut self, mv: &Move, state: &State) {
@@ -628,7 +629,7 @@ impl Tally {
         self.add(&name);
     }
 
-    fn director(&mut self, mv: &Move, state: &State, after: &Value) {
+    fn director(&mut self, mv: &Move, state: &State, after: &Value, moved: &[Value]) {
         let cat = listed(after, "cat");
         let played = |command: &Value| {
             kind(command) == Some("play")
@@ -645,11 +646,11 @@ impl Tally {
                 self.add(name);
             }
         }
-        let acted = !cat.is_empty();
+        let acted = !moved.is_empty();
         let name = match mv {
             Move::Pointer(_) if state.game && acted => "director: pointer",
             Move::Carry(true) if state.viewing && !state.carried => "director: carry",
-            Move::Gesture(Gesture::Hover) if cat.iter().any(played) => "director: hover",
+            Move::Gesture(Gesture::Hover) if moved.iter().any(played) => "director: hover",
             Move::Gesture(Gesture::Pet) if acted => "director: pet",
             _ => return,
         };

@@ -139,7 +139,7 @@ impl Counts {
         clippy::print_stderr,
         reason = "the counts of the run are read in its output"
     )]
-    pub(crate) fn report(&self, name: &str) {
+    fn report(&self, name: &str) {
         for (count_name, count) in &self.by_name {
             eprintln!("{name}: {count_name}: {count}");
         }

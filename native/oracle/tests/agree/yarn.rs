@@ -273,7 +273,7 @@ fn yarn_roll_agrees() {
     let js = Js::new();
     js.eval(ROLL).unwrap();
     let mut counts = Counts::default();
-    if agree_strictly(NAME, SEED, CASES, |draw| {
+    let covered = agree_strictly(NAME, SEED, CASES, |draw| {
         let case = draw_case(draw);
         let arguments = arguments(&case);
         let javascript = js.call("__roll", &arguments).unwrap();
@@ -285,8 +285,6 @@ fn yarn_roll_agrees() {
             javascript,
             rust,
         )
-    }) {
-        counts.report(NAME);
-        counts.check(MINIMUMS);
-    }
+    });
+    counts.close(NAME, covered, MINIMUMS);
 }

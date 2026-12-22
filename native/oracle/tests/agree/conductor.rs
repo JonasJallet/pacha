@@ -14,7 +14,7 @@ use crate::place::{Counts, Place, Replay};
 use boot::Boot;
 use minimums::{DAY_MINIMUMS, START_MINIMUMS};
 use moves::{Move, between, draw_move, durable};
-use pacha_core::brain::{Brain, Input};
+use pacha_core::brain::{Brain, Input, Output};
 use pacha_core::host::Host;
 use pacha_core::memory::{Memory, T0};
 use pacha_core::time::Millis;
@@ -184,6 +184,7 @@ fn rest_rust(brain: &mut Brain<Memory>, now: Millis) -> bool {
 struct RustSide {
     brain: Brain<Memory>,
     board: Option<Value>,
+    moved: Vec<Output>,
 }
 
 impl RustSide {
@@ -191,6 +192,7 @@ impl RustSide {
         RustSide {
             brain: Brain::start(world, paths(), VERSION, now),
             board: None,
+            moved: Vec::new(),
         }
     }
 }
@@ -255,7 +257,8 @@ fn observe_js(brain: &mut JsBrain) -> Value {
 )]
 fn observe_rust(side: &mut RustSide) -> Value {
     let brain = &mut side.brain;
-    let outputs = std::iter::from_fn(|| brain.poll_output()).collect();
+    let mut outputs = std::mem::take(&mut side.moved);
+    outputs.extend(std::iter::from_fn(|| brain.poll_output()));
     let calls = calls_of(outputs);
     let update = calls.views.iter().rev().find(|call| call[0] == "update");
     if let Some(update) = update {
@@ -285,7 +288,7 @@ fn index(round: u32) -> usize {
 fn detail(shown: &Value, javascript: &Value, rust: &Value, path: &str) -> Value {
     let key = path
         .trim_start_matches("$.")
-        .split(['.', '['])
+        .split(['.', '[', '\n'])
         .next()
         .unwrap_or_default();
     let side = |observation: &Value| observation.get(key).cloned().unwrap_or(Value::Null);
@@ -366,10 +369,7 @@ impl Duel {
         });
         let rings = play_js(&mut self.javascript, mv, now)
             .unwrap_or_else(|error| place.threw(&shown, &error));
-        let stuck = place.guard(
-            || shown.clone(),
-            || play_rust(&mut self.rust.brain, mv, now),
-        );
+        let stuck = place.guard(|| shown.clone(), || play_rust(&mut self.rust, mv, now));
         if starting {
             self.rust.board = None;
         }
@@ -381,11 +381,13 @@ impl Duel {
             };
             place.stuck(&shown, limit, &mv.time_after(now).0);
         }
+        let moved = calls_of(self.rust.moved.clone()).cat;
         let after = self.agree(&shown);
         if let Some(boot) = &boot {
             self.tally.started(boot, &self.seen, &after);
         }
-        self.tally.note(mv, &self.state, &self.seen, &after, rings);
+        self.tally
+            .note(mv, &self.state, &self.seen, &after, rings, &moved);
         self.state.follow(mv, &after);
         self.seen = after;
     }

@@ -506,7 +506,7 @@ fn js_math_agrees() {
     let js = Js::new();
     js.eval(MATH).unwrap();
     let mut counts = Counts::default();
-    if agree_strictly("js_math_agrees", 4101, 3_000, |draw| {
+    let covered = agree_strictly("js_math_agrees", 4101, 3_000, |draw| {
         let op = *draw.pick(OPERATIONS);
         let halves = op == "round";
         let a = math_number(draw, halves);
@@ -541,16 +541,18 @@ fn js_math_agrees() {
             js.call("__math", &input).unwrap(),
             json!([js::number_to_string(value), negative]),
         )
-    }) {
-        counts.report("js_math_agrees");
-        counts.check(&[
+    });
+    counts.close(
+        "js_math_agrees",
+        covered,
+        &[
             ("nan", 47),
             ("negative zero", 153),
             ("half", 100),
             ("infinite", 38),
             ("beyond 2^53", 107),
-        ]);
-    }
+        ],
+    );
 }
 
 #[test]

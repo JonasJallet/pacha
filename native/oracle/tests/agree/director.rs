@@ -303,10 +303,7 @@ fn agree_on(name: &'static str, seed: u32, sequences: usize, odd: bool, minimums
             None,
         ));
     }
-    counts.report(name);
-    if run.covers(seed, sequences) {
-        counts.check(minimums);
-    }
+    counts.close(name, run.covers(seed, sequences), minimums);
 }
 
 fn lively_opening() -> Opening {
