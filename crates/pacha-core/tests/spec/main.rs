@@ -9,6 +9,7 @@ mod reader;
 mod reader_cards;
 mod reader_cut_events;
 mod reader_fields;
+mod reader_requests;
 mod settings;
 mod text;
 mod yarn;
