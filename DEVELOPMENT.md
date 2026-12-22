@@ -36,7 +36,6 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
 
 ## How it is made
 
-- **`core/`** decides and orchestrates, in plain ECMAScript, without any host function. `engine.js` holds the sessions and the bubbles, `conductor.js` the startup, rereading the disk, the settings and failures, `director.js` the cat's pose and movements, the laser game on a stepped floor, the yarn game, and carrying, `yarn.js` the ball's roll (it slows down, bounces off the outer edges and a higher screen's step, falls from a lower one's). The same files run under gjs and node for the tests. The program no longer embeds them: the Rust brain replaced them in 0.10.0, and only the oracle still runs them, in QuickJS, as a witness.
 - **`native/desk/`** (`pacha-desk`) is the system and the host of the brain:
   - access to the system: files (`files.rs`), folders (`paths.rs`), watches (`watch.rs`), processes (`process.rs`) and the clock (`clock.rs`), put together as the brain's `Host` by `desk.rs`,
   - the loop (`cat.rs`): it feeds the brain the changes, timers and window actions, and hands the window what the brain says,
@@ -50,9 +49,10 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
   - the X11 input shape (`shape.rs`, `PACHA_SHAPE=off` disables it), the Japanese font (`fonts.rs`), the voice (`voice.rs`) and the commands (`cli.rs`, `hook.rs`).
 
   The window decides nothing, and sleeps when nothing moves.
-- **`native/core/`** (`pacha-core`) is the brain, ported from `core/` and wired into the program since 0.10.0, leaves first: JavaScript's rules, the text helpers, durations and the clock, the settings, and the reading of the registry, the status line, processes and hook events; then the engine (`engine`: the sessions, the bubbles, the quota, the requests and their answers, the snapshot), the ball of yarn's roll (`yarn`), the director (`director`: attitudes, idle life, sounds, the laser and yarn games, carrying), then the conductor (`conductor`: the startup, rereading the disk, the settings, failures, and its scheduler), the `Host` port (`host`), the in-memory host (`memory`) and the brain (`brain`). **`native/oracle/`** (`pacha-oracle`, outside the product, never shipped) keeps QuickJS, `js/host.js` and the JavaScript core as witnesses: it compares the Rust core with the JavaScript core run in QuickJS, on random inputs, and drives the JavaScript and Rust engines, then the two directors, then the two brains, side by side on random sequences, comparing what both return after every step, and the return to 0.9 (a JavaScript brain starts on the files a Rust brain left).
+- **`native/core/`** (`pacha-core`) is the brain: it decides and orchestrates, without reaching the system itself. It holds JavaScript's rules it follows (`js`), the text helpers, durations and the clock, the settings, and the reading of the registry, the status line, processes and hook events; the engine (`engine`: the sessions, the bubbles, the quota, the requests and their answers, the snapshot); the ball of yarn's roll (`yarn`: it slows down, bounces off the outer edges and a higher screen's step, falls from a lower one's); the director (`director`: the cat's attitudes and movements, idle life, sounds, the laser game on a stepped floor, the yarn game, and carrying); the conductor (`conductor`: the startup, rereading the disk, the settings, failures, and its scheduler); the `Host` port (`host`), the in-memory host (`memory`) and the brain (`brain`). `native/core/clippy.toml` refuses it the clock, files, environment variables and processes, and its `lib.rs` forbids `unsafe`.
+- A game started while the cat lands (250 ms after it is put down) is accepted at once and begins when the landing ends: until then no ball is thrown or drawn, and the cat does not run after the laser. Stopped before that, it leaves nothing pending.
 - A window must never be entirely off the screens: Xwayland then gives it one frame a second, and since the ball is drawn in the same loop as the cat, the whole program would freeze for about a second (seen on 2026-12-04, past an outer edge and in the gap under a smaller screen). The ball never leaves the screens and rolls on the floor under it, and the program brings back any window whose center would be off every screen.
-- Answering from the bubble: Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook --wait`, no `async`, `timeout` 600 s); a connection made before 0.7.0 calls plain `pacha hook`, which never waits, and the bubble keeps only “Seen”. While the cat runs, `pacha hook --wait` tags the event with a request id (`pacha_request`), drops it in `events/` as usual, then waits up to 590 s for `requests/<id>.json` in the runtime folder (private, 0700). The brain keeps the request with its session and shows a decision bubble; a click becomes a `reply` effect that the host writes to that file, and `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`). The card shows control characters as escapes (`\x1b`) and says when it is cut. A press must begin at least 0.5 s after the bubble is on screen. When the session moves on without it (answer given in the terminal), the brain writes `gone` and the hook leaves quietly; with no answer, the hook drops a `RequestEnd` event and the bubble goes away. `PACHA_REQUEST_WAIT_MS` shortens the wait for the tests.
+- Answering from the bubble: Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook --wait`, no `async`, `timeout` 600 s); a connection made before 0.7.0 calls plain `pacha hook`, which never waits, and the bubble keeps only “Seen”. While the cat runs, `pacha hook --wait` tags the event with a request id (`pacha_request`), drops it in `events/` as usual, then waits up to 590 s for `requests/<id>.json` in the runtime folder (private, 0700). The brain keeps the request with its session and shows a decision bubble; a click becomes a `reply` effect that the host writes to that file, and `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`). The card shows control characters as escapes (`\x1b`) and says when it is cut. On a card, a press on an answer or on “Seen” must begin at least 0.5 s after the card is on screen. The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. That happens when the session moves on (answer given in the terminal) or ends, when the card is seen or closed, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision and, if the cat still runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request. `PACHA_REQUEST_WAIT_MS` shortens the wait for the tests.
 - The truth is on disk: the state is rebuilt at each start, what happened during an absence is not retold, only the sessions still waiting get their bubble.
 
 ### The cat's drawing
@@ -73,7 +73,7 @@ Then rebuild: the drawing is embedded in the program.
 
 ### Languages
 
-One file per language, `data/languages/<code>.json`, with the same keys: `phrases` (what the brain says, by tone, `polite` and `sober`), `format` (durations, quotes, lists), `ui` (the window's labels). French is the source language: a key missing from another language is said in French. One test (`tests/core/languages.test.js`) checks that each language has all the keys of French, with the same `{variables}`, another that each key the window asks for exists. Adding a language: a file, and its code in `LANGUAGES` (`core/conductor.js` and `native/core/src/conductor/config.rs`), in `builtin::LANGUAGES` (`native/lib/src/lib.rs`) and in the desk's `LANGUAGES` (`native/desk/src/files.rs`). All of them must agree: the brain refuses a language its own list lacks. Chantier 7 merges them into one source.
+One file per language, `data/languages/<code>.json`, with the same keys: `phrases` (what the brain says, by tone, `polite` and `sober`), `format` (durations, quotes, lists), `ui` (the window's labels). French is the source language: a key missing from another language is said in French. A test per language (`en_same_keys_and_same_variables_as_french`, `ja_same_keys_and_same_variables_as_french`, in `native/core/tests/spec/conductor/language.rs`) checks that it has the keys of French, with the same `{variables}`; `every_key_the_window_asks_for_exists` (`native/lib/tests/languages.rs`) checks that French has each key the window asks for. Adding a language: a file, its test, and its code in three lists: `LANGUAGES` in `native/core/src/conductor/config.rs`, `builtin::LANGUAGES` (`native/lib/src/lib.rs`) and the desk's `LANGUAGES` (`native/desk/src/files.rs`). All three must agree: the brain refuses a language its own list lacks. Chantier 7 merges them into one source.
 
 ## Sounds
 
@@ -115,55 +115,32 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 - On Linux, the program goes through X11 (XWayland in a Wayland session): that is where a window chooses its place and stays in front of the others.
 - The end of a permission wait is read from Claude Code's registry, which is not documented.
 - The permission request and the notification have not been observed on a real session, reading them follows the documentation. Sessions from VS Code and from the desktop app have not been checked on a real session yet.
-- No answering from the bubble, discreet mode is switched by hand.
+- Discreet mode is switched by hand.
 - On Windows and macOS, during a yarn game, the cat's whole window rectangle takes clicks, not only the cat.
 
 ## Tests
 
 ```bash
-tests/run-all.sh                  # everything, lightest first (--no-shell to stop before the test Shell)
+tests/run-all.sh                  # everything, lightest first (--no-shell to stop before the test Shell), fails without cargo
 
-gjs -m tests/core/run.js          # shared core (523 tests, on gjs then on node), languages included
-node tests/core/run.js
-
-tools/cargo-capped.sh test        # the whole workspace (1,048 tests): the program, then pacha-core and pacha-oracle (both below, with
-                                  #   their random cases); only the program: test -p pacha -p pacha-desk -p pacha-lib.
+tools/cargo-capped.sh test        # the whole workspace (1,048 tests): the program, then pacha-core (below);
+                                  #   only the program: test -p pacha -p pacha-desk -p pacha-lib.
                                   #   The program (295): `pacha` (143: window, bubble, settings, screens, floor, font, veil, voice, yarn,
                                   #   board and nicknames 135, the hook 7, the numbers 1), `pacha-desk` (88: desk 16, host 8,
                                   #   loop 9, answers and reading of requests 11, startup 10, installer and hookup 34) and
                                   #   `pacha-lib` (64: puppet 38, languages and flags 9, coats 6, sounds 11)
 tools/cargo-capped.sh test -p pacha-core
-                                  # the Rust core (692: 31 in the library, 661 in `tests/spec`): text, settings and
-                                  #   reader (99, 82 of them ported from tests/core), JavaScript's rules it follows, the
+                                  # the brain (692: 31 in the library, 661 in `tests/spec`): text, settings and
+                                  #   reader (99, 82 of them ported from the JavaScript core of 0.9), JavaScript's rules it follows, the
                                   #   clock and the random source (28, 3 of them own: the cut characters, the whole-number
-                                  #   bound and the float conversion of `js::exact_f64`), the engine (239: 195 ported from
-                                  #   tests/core, 44 of its own, 31 of them pinning paths no test covered), the ball of
-                                  #   yarn (8, all ported), the director (137: 120 ported from tests/core, 17 of its own),
-                                  #   the Host port and the in-memory host (14), the conductor (131: 82 ported from
-                                  #   conductor.test.js, 10 from scheduler.test.js, 20 from the language files, 19 of its
+                                  #   bound and the float conversion of `js::exact_f64`), the engine (239: 195 ported from the
+                                  #   JavaScript core, 44 of its own, 31 of them pinning paths no test covered), the ball of
+                                  #   yarn (8, all ported), the director (137: 120 ported from the JavaScript core, 17 of its own),
+                                  #   the Host port and the in-memory host (14), the conductor (131: 82 ported from the
+                                  #   JavaScript conductor's tests, 10 from its scheduler's, 20 from the language files, 19 of its
                                   #   own), the brain (33: 24 scenes taken from the former native/lib/tests/brain.rs, 6 of
                                   #   its own, 3 on the window's typed settings) and the JSON depth bound (3, in a 512 KiB
                                   #   thread)
-tools/cargo-capped.sh test -p pacha-oracle
-                                  # the Rust core against the JavaScript core in QuickJS (61 tests: 59 in `agree`, the core's 523
-                                  #   JavaScript tests replayed in QuickJS, the module loader): 28 comparisons on
-                                  #   70,000 random inputs (2,000 to 5,000 each), the two engines side by side (50 random
-                                  #   event sequences, then 50 random worlds: settings, phrases, format, requests
-                                  #   and damaged snapshots, 150 moves each), the two directors side by side (60
-                                  #   random sequences of 150 rounds, then 40 on odd fields and settings), the two
-                                  #   brains side by side (50 random starts, then 40 random days, compared after
-                                  #   every move, the files of the in-memory world byte for byte), the return to 0.9
-                                  #   (a JavaScript brain started on the files a Rust brain left shows the same sessions),
-                                  #   the depth QuickJS reads, never below `JSON_DEPTH`, the order of the hops (what runs
-                                  #   after each `await`) checked under QuickJS, the minimum number
-                                  #   of times each path is seen, and 23 checks of the oracle itself, which plant
-                                  #   seven bugs in the JavaScript director and eight in the conductor and must see
-                                  #   each one
-PACHA_ORACLE_SEED=121 PACHA_ORACLE_CASE=2 tools/cargo-capped.sh test -p pacha-oracle -- the_engines_agree_on_random_worlds
-                                  # another seed, one case alone, or another count (PACHA_ORACLE_CASES) for every
-                                  #   random comparison of the oracle: each case draws from its own seed, so a
-                                  #   difference or a panic prints the line that replays that case alone; minimum
-                                  #   counts are checked only on the default seed, with at least the default count
 tests/native/test.sh              # its commands, without a screen, in a fake home folder (62)
 tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed, and the licences it carries (34)
 tools/check-targets.sh            # type check for Windows and macOS
@@ -194,36 +171,20 @@ PACHA_BINARY=native/target/release/pacha tests/shell/run.sh tests/shell/cost.js 
 
 `tests/shell/run.sh` starts a second GNOME Shell, apart from your session (separate bus, settings and folders), capped at 900 MB and in time (`PACHA_TEST_TIMEOUT`, 90 s by default), one at a time. `--screens=…` gives it several virtual screens, `PACHA_TEST_KEEP=1` keeps its working folder. There the cat has a fake sound player that writes the sounds down instead of playing them, and its startup files are only written into the bench's temporary folders: your real settings are never touched.
 
-The Rust director (`pacha_core::director`) follows `core/director.js` except in these places, and the oracle draws none of them unless said otherwise:
+The brain (`pacha_core::brain`) is driven from outside: `Brain::start` boots it on a `Host` and the time, `stop` ends it, `probe` reports its state (alive, errors, last error, safe mode, health, alarms, watches), `handle` takes one `Input` at a time (a change of a watched folder, a timer, a window action, a gesture, the pointer, the games, carrying), `poll_output` gives back what the window and the system must do (`Output`), and `next_deadline` says when to call it again. It has no clock and no thread: the caller passes the time with every input.
 
-- Inputs its types cannot hold are the caller's to translate: `view(null)`, `bubble(null)`, a bubble without an `id`, a terrain that is not an object, a floor missing a key or with a number written as text, a `yarnPoints` pair without two items, an unknown gesture, a pointer whose `x` is text, a `bubbleGone` with a negative id. The oracle draws the unknown gesture and the terrain that is not an object, translated as the caller will.
-- `Math.sin` becomes `f64::sin`, the C library's, as is QuickJS's, so the two agree on one machine. node and gjs may differ in the last digit, which rounding to a tenth hides except on an exact half. The oracle draws it and compares against QuickJS.
-- The seed is a `u32`, where the JavaScript takes any number (`seed >>> 0`): the caller converts it.
-- A timer for a move that the current rhythm lacks is not rescheduled, where the JavaScript would throw. The director never asks for one.
-- A laser game stopped during the 250 ms landing forgets its pending moves at once. In the JavaScript they still run inside the landing window, and throw or act on a later game. The oracle never draws `play(true)` while the cat is landing.
+Coming from 0.9, these differences can show:
 
-The Rust brain (`pacha_core::brain`) is `core/conductor.js` and `native/oracle/js/host.js` in Rust: `Brain::start` boots it on a `Host` and the time, `stop` ends it, `probe` reports its state (alive, errors, last error, safe mode, health, alarms, watches), `handle` takes one `Input` at a time (a change of a watched folder, a timer, a window action, a gesture, the pointer, the games, carrying), `poll_output` gives back what the window and the system must do (`Output`), and `next_deadline` says when to call it again. It has no clock and no thread: the caller passes the time with every input. It follows the JavaScript except in these places, and the oracle draws none of them unless said otherwise:
-
-1. A key shaped like an index (`"0"`, `"12"`) in a file read back and rewritten (`prefs.json`, `names.json`): JavaScript sorts it first, Rust keeps the insertion order. Real session ids are UUIDs with dashes. The oracle draws ids with a dash and no such key.
-2. A lone half of a surrogate pair (`\ud800`) in a file read back and rewritten, or made by cutting `lastError` at 300 units (`health.json`): JavaScript writes it escaped, Rust writes U+FFFD. The log is the same on both sides. The oracle draws no message long enough to be cut.
-3. One time per input: in Rust, the time does not move during an input. With the real desk, the JavaScript reads the clock again at each `platform.now()`. With `Memory`, there is no difference.
-4. Logs without a stack: `[pacha] error <n>: <message>` and `[pacha] cannot start: <message>` stop at the first line. The oracle compares logs as `[level, first line]`.
-5. Several startup reads failing at once: the message kept may differ (the JavaScript keeps the first rejected promise, which depends on how deep the `await`s are). The oracle sets one startup failure at a time.
-6. Incomplete shipped settings: `Settings::read` gives `None` and the Rust does not start (`unreadable cat data files`). The JavaScript would start with `undefined` settings. The oracle draws shipped settings that are unreadable or not an object, which both sides refuse, and never an object with keys missing.
-7. A director deadline that is not finite: Rust arms nothing. The JavaScript arms a `NaN` delay, which the desk reads as 0 and would rearm forever. The director never asks for one.
-8. A registry file name above 2^53 (`9007199254740993.json`): the name gives a pid only when the watch reports the file gone. The JavaScript rounds the number, Rust reads a `u64`, or ignores the `registry_gone` if it does not fit. Both count it in `health.registry` and `lastRegistryAt`. When the file exists, the pid comes from its content: no difference. The oracle draws no such name.
-9. A non-finite number in a terrain (`Field`): JSON would turn it into `null`. The brain passes it as it is to the director. The window only measures finite numbers.
-10. A startup in one piece: `Brain::start` gives back a started cat, so a stop cannot fall in the middle of it. The oracle stops a brain and starts a new one on the same world.
-
-The oracle draws whole-number times in `state.json` (the admitted divergence of chantier 2 on fractional milliseconds in a snapshot), and fractional ones only for `seenAt` and the marker.
-
-The JavaScript tests were adapted where the Rust types make a case impossible: unknown actions, wrongly typed values, an unknown gesture and a negative bubble id are gone (see the caller's table below), `memoryPlatform({minimal: true})` removes only what Rust has no use for, and test 1 of `conductor.test.js` no longer asserts that `view.options.onAction` is a function, since Rust has no callback: actions come back as `Input::Action`. Test 60 (an error the view reports as text) and `purity.test.js` are not ported: the first is dropped for good, the window has no error to report (its inputs are typed and cannot fail), the second is replaced by `clippy.toml` and `forbid(unsafe_code)`.
+- Times written to disk are whole milliseconds (see [the switch](#the-switch-0100), point 2).
+- A key shaped like an index (`"0"`, `"12"`) in a file read back and rewritten (`prefs.json`, `names.json`) keeps its place, where 0.9 sorted it first. Real session ids are UUIDs with dashes.
+- A lone half of a surrogate pair (`\ud800`) in a file read back and rewritten, or made by cutting `lastError` at 300 units (`health.json`), is written as U+FFFD, where 0.9 wrote it escaped.
+- The depth of JSON has a fixed bound (see [the switch](#the-switch-0100), point 3).
 
 ### What the brain's caller does
 
 The window and the system are the caller's: `pacha-desk` implements `Host` and runs the loop, the loop reads `Output` and hands the window its `Call`s. What the types make impossible, and who translates it:
 
-| JavaScript case | Rust | Who | Test |
+| Case in the JavaScript core of 0.9 | Rust | Who | Test |
 | :-- | :-- | :-- | :-- |
 | `decide` with a value that is neither `allow` nor `deny` | `Action::Decide { request_id, value }` | the brain | `a_decision_with_an_unknown_value_only_moves_the_engine_on` |
 | an unknown action, `action(null)` | impossible | the window: `Outcome.actions` is a `Vec<Action>` | the window's rename tests compare `Action`s |
@@ -233,7 +194,7 @@ The window and the system are the caller's: `pacha-desk` implements `Host` and r
 | a pointer coordinate that is not finite | `x` absent, `y` 0, as JSON would | the brain | `a_pointer_coordinate_that_is_not_finite_reads_like_json` |
 | `setupStatus` outside the four values | `Wiring` | the desk, through `setup::wiring` | `the_desk_reads_the_wiring_of_the_settings_it_is_given` |
 | `processInfo` giving anything but an object | `Option<ProcStat>` | the desk | `a_process_state_is_read`, `a_process_state_can_also_be_asked_from_ps` |
-| `Settings::read` giving `None`, a restore into an engine in use, a registry file name above 2^53 | `unreadable cat data files`; a new engine, at `start` only; `u64` (divergence 8) | the conductor | the chantier 4 tests, unchanged |
+| `Settings::read` giving `None`, a restore into an engine in use, a registry file name above 2^53 | `unreadable cat data files`; a new engine, at `start` only; `u64` | the conductor | the chantier 4 tests, unchanged |
 | a request id outside `[a-z0-9-]{1,64}` | refused | the desk, through `request::write_reply`; the conductor counts the error | `replies_are_written_where_the_hook_waits_and_bad_ids_are_refused` |
 | `watch.cancel`, `view.destroy` or `platform.stopped` throwing | `unwatch` without an error; `Destroy` and `Stopped` are outputs | the desk | `unwatching_twice_is_harmless` |
 | a view without `applyPrefs`, a minimal platform | not applicable | none | none |
@@ -245,16 +206,16 @@ Also the caller's:
 - The timers: once `next_deadline()` has come, call `handle(Input::Timer, now)` while `next_deadline() <= now`, at most 50 rounds, as `cat.rs` does. Each call rings only the alarms that were due when it started (chantier 4 plan, "Minuteries").
 - The changes: one change per `Input::Changed`, in the order they arrived, as `cat::pump` sends each change on its own. The order of the continuations relies on it.
 - The time: `now` is the wall clock, in whole milliseconds since the epoch. It is written into `state.json`, `names.json` and `health.json`, and `next_deadline` is on the same timeline.
-- A `Host::watch` that fails returns `cannot watch <folder>`, `host.js`'s message (`watch.rs` adds its reason after a colon; `Memory` says `simulated failure: watch <folder>`).
+- A `Host::watch` that fails returns `cannot watch <folder>`, the message of 0.9 (`watch.rs` adds its reason after a colon; `Memory` says `simulated failure: watch <folder>`).
 - `read_bounded` and `read_tail` cut in the host's unit (`Memory` in UTF-16 units, the real desk in bytes, then `from_utf8_lossy`), and `has_setup` is `true` for the real desk.
 
 ## The switch (0.10.0)
 
-0.10.0 ships the Rust brain: `pacha-desk` hosts it, the window talks to it in types, and the program no longer embeds QuickJS (`cargo tree -p pacha` has no `rquickjs`). The product follows what QuickJS and `host.js` did, except in these places:
+0.10.0 ships the Rust brain: `pacha-desk` hosts it, the window talks to it in types, and the program no longer embeds QuickJS. The product follows what QuickJS and `host.js` did, except in these places:
 
-1. **`view: create` and `view: applySettings`** in the trace carry only `height`, `marginRight` and `marginBottom`, no longer the whole merged settings map. The window reads no more, and the Shell scenarios read nothing there. The oracle compares these two calls after reading the JavaScript's map through `WindowSettings::read`, and the whole map against `Brain::settings()`.
-2. **Times written to disk are whole milliseconds** (`state.json`, `seenAt` in `names.json`, `health.json`, the marker); the JavaScript desk gave fractional ones. 0.9 files are read back (`files_left_by_0_9_2_are_read`): a fractional `seenAt` is kept as it is (`f64`), a fractional time in `state.json` is floored (`Millis::from_f64`). Going back to 0.9 works too: 0.9.2 reads a whole-number time like any number, and the Rust brain's files are, byte for byte, the JavaScript brain's (the oracle's side-by-side brains). `the_javascript_brain_reads_the_files_the_rust_brain_left` shows it at startup.
-3. **The depth of JSON has a fixed bound,** `JSON_DEPTH` = 600, where QuickJS's depended on its stack. Past it, the file counts as broken in both cases (between 601 and 4,581 levels, 0.9.2 read a file whole and 0.10.0 counts it as broken: an event is salvaged as partial, and a request is filed without `pacha_request`, so it gets no card, only the plain permission bubble with no tool, no command and no buttons), and the oracle checks that `JSON_DEPTH` never exceeds what QuickJS reads. `JSON.parse` in QuickJS reads up to 4,581 levels under the brain's limits (48 MiB, 512 KiB stack); the Rust bound is 600. The rule: the largest hundred, at most 4,500, for which every depth test passes with its thread temporarily set to 320 KiB, then never below 128. 320 KiB is 5/8 of 512 KiB, which leaves room for the 32 bytes of shadow space the Windows x64 calling convention reserves per call and for its stack probes; the committed tests run in a 512 KiB thread, half of Windows' 1 MiB main thread. Three tests prove the bound, the third running a whole brain fed settings, prefs, names, state, a personal language file, the Claude Code status file, a registry entry, a deep `AskUserQuestion` and a deep non-Bash `PermissionRequest`, each at the bound, plus a live settings reload. The hook reads requests with the same bound (`request::read_payload`): 0.9.2 filed a request deeper than 128 levels without its `pacha_request`, so it got no card, only the plain permission bubble. It now gets a card that can answer, up to `JSON_DEPTH`.
+1. **`view: create` and `view: applySettings`** in the trace carry only `height`, `marginRight` and `marginBottom`, no longer the whole merged settings map. The window reads no more, and the Shell scenarios read nothing there.
+2. **Times written to disk are whole milliseconds** (`state.json`, `seenAt` in `names.json`, `health.json`, the marker); the JavaScript desk gave fractional ones. 0.9 files are read back (`files_left_by_0_9_2_are_read`): a fractional `seenAt` is kept as it is (`f64`), a fractional time in `state.json` is floored (`Millis::from_f64`). Going back to 0.9 works too: 0.9.2 reads a whole-number time like any number. `native/core/tests/data/read-by-0.9/` holds `state.json`, `names.json` and `prefs.json` as a stopped brain left them and 0.9 read them back, and `a_stopped_brain_leaves_the_bytes_0_9_reads` (`native/core/tests/spec/conductor/downgrade.rs`) compares the brain's files with them byte for byte: when it fails, what 0.9 would read has changed, so check a return to 0.9 by hand before freezing new bytes.
+3. **The depth of JSON has a fixed bound,** `JSON_DEPTH` = 600, where QuickJS's depended on its stack. Past it, the file counts as broken in both cases (between 601 and 4,581 levels, 0.9.2 read a file whole and 0.10.0 counts it as broken: an event is salvaged as partial, and a request is filed without `pacha_request`, so it gets no card, only the plain permission bubble with no tool, no command and no buttons). `JSON.parse` in QuickJS reads up to 4,581 levels under the brain's limits (48 MiB, 512 KiB stack); the Rust bound is 600. The rule: the largest hundred, at most 4,500, for which every depth test passes with its thread temporarily set to 320 KiB, then never below 128. 320 KiB is 5/8 of 512 KiB, which leaves room for the 32 bytes of shadow space the Windows x64 calling convention reserves per call and for its stack probes; the committed tests run in a 512 KiB thread, half of Windows' 1 MiB main thread. Three tests prove the bound, the third running a whole brain fed settings, prefs, names, state, a personal language file, the Claude Code status file, a registry entry, a deep `AskUserQuestion` and a deep non-Bash `PermissionRequest`, each at the bound, plus a live settings reload. The hook reads requests with the same bound (`request::read_payload`): 0.9.2 filed a request deeper than 128 levels without its `pacha_request`, so it got no card, only the plain permission bubble. It now gets a card that can answer, up to `JSON_DEPTH`.
 4. **`list` no longer returns the size,** which the conductor never read.
 5. **`ppid` is read on 32 bits.** A Linux pid fits in 22 bits, macOS's and Windows' in 32.
 6. **The wake-up is counted in whole milliseconds** from wall-clock deadlines, instead of monotonic alarms with a fractional delay. The brain already rounds the director's deadline up (chantier 4): the wake-up is never early.
@@ -275,12 +236,12 @@ Rust is pinned in `rust-toolchain.toml` (1.100.0, minimal profile, with rustfmt 
 (cd native && cargo fmt --all --check)    # the format, nothing compiled
 tools/cargo-capped.sh clippy --workspace --all-targets --locked -- -D warnings
                                           # the lints, on Linux
-PACHA_CHECK=clippy tools/check-targets.sh "windows macos" -p pacha -p pacha-desk -p pacha-lib --all-targets --locked -- -D warnings
+PACHA_CHECK=clippy tools/check-targets.sh "windows macos" -p pacha -p pacha-desk -p pacha-lib -p pacha-core --all-targets --locked -- -D warnings
                                           # the same lints for Windows and macOS
 (cd native && cargo deny check)           # the dependencies: advisories, licences, sources (cargo install cargo-deny --locked)
 ```
 
-`.github/workflows/check.yml` runs all of them, with the tests on Linux, Windows and macOS and the core's tests on node, at every push to `main` and on every pull request. Another branch is checked on demand: `gh workflow run check.yml --ref <branch>`. Its actions are pinned by commit hash, each step's name giving the version that hash is.
+`.github/workflows/check.yml` runs the format check, the lints and the tests on Linux, Windows and macOS, and `cargo deny`, at every push to `main` and on every pull request. Another branch is checked on demand: `gh workflow run check.yml --ref <branch>`. Its actions are pinned by commit hash, each step's name giving the version that hash is.
 
 The lints are set once for the workspace, in `native/Cargo.toml`: clippy's `pedantic` group, no `unwrap`, `expect`, `panic` or indexing outside the tests, and `unsafe` refused. Where the code does not follow them yet, an `#[expect(…, reason = "…")]` says why; it turns into an error the day it is no longer needed.
 
@@ -289,4 +250,4 @@ The lints are set once for the workspace, in `native/Cargo.toml`: clippy's `peda
 - Single functions, each with its reason: the longest ones of the window, its structures with many switches, the hookup's `install`.
 - Tests and examples: `unwrap`, `expect` and `panic`, since a failed step fails the test.
 
-The dependencies (`native/deny.toml`): known vulnerabilities and yanked versions refused, permissive licences only (the fonts egui bundles add the OFL and the Ubuntu font licence, for that crate alone), crates.io as the only source. `cargo tree -p pacha` shows no `rquickjs`: the shipped program has no QuickJS. `cargo deny` leaves out the test-only `pacha-oracle` crate through `[graph] exclude`: the oracle has `publish = false`, is never shipped and runs only the repo's JavaScript, but it still uses rquickjs 0.14, whose `rquickjs-sys` RUSTSEC-2026-0709 covers, so the shipped program's graph is audited in full.
+The dependencies (`native/deny.toml`): known vulnerabilities and yanked versions refused, permissive licences only (the fonts egui bundles add the OFL and the Ubuntu font licence, for that crate alone), crates.io as the only source.
