@@ -78,32 +78,87 @@ fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+fn argument(rest: &str) -> &str {
+    let mut depth = 0u32;
+    let end = rest.find(|c| {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' if depth > 0 => depth -= 1,
+            ')' | ',' => return depth == 0,
+            _ => {}
+        }
+        false
+    });
+    rest[..end.unwrap()].trim()
+}
+
+fn literals(code: &str) -> impl Iterator<Item = &str> {
+    code.split('"').skip(1).step_by(2)
+}
+
+fn asked_in(source: &str) -> (Vec<&str>, Vec<&str>) {
+    let (mut keys, mut unread) = (Vec::new(), Vec::new());
+    for (index, name) in source.match_indices("texts") {
+        let call = source[index + name.len()..].trim_start();
+        let Some(rest) = call
+            .strip_prefix(".get(")
+            .or_else(|| call.strip_prefix(".fill("))
+        else {
+            continue;
+        };
+        let given = argument(rest.trim_start());
+        if given.starts_with('"') || given.starts_with("if ") {
+            keys.extend(literals(given));
+        } else {
+            unread.push(given);
+        }
+    }
+    for (index, name) in source.match_indices("part(") {
+        let before = source[..index].chars().next_back();
+        if before.is_some_and(|c| c == '.' || c == '_' || c.is_alphanumeric()) {
+            continue;
+        }
+        let given = argument(source[index + name.len()..].trim_start());
+        if given.starts_with('"') {
+            keys.extend(literals(given));
+        }
+    }
+    (keys, unread)
+}
+
 #[test]
 fn every_key_the_window_asks_for_exists() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pacha/src");
     let french = Texts::new("fr");
     let mut files = Vec::new();
     sources(&folder, &mut files);
-    let mut asked = Vec::new();
+    let (mut asked, mut unread) = (Vec::new(), Vec::new());
     for path in files {
         let source = std::fs::read_to_string(&path).unwrap();
-        for pattern in ["texts.get(", "texts.fill("] {
-            for (index, _) in source.match_indices(pattern) {
-                let rest = source[index + pattern.len()..].trim_start();
-                let Some(rest) = rest.strip_prefix('"') else {
-                    continue;
-                };
-                let key = &rest[..rest.find('"').unwrap()];
-                asked.push((
-                    path.strip_prefix(&folder).unwrap().display().to_string(),
-                    key.to_string(),
-                ));
-            }
-        }
+        let file = path.strip_prefix(&folder).unwrap().display().to_string();
+        let (keys, forms) = asked_in(&source);
+        asked.extend(keys.into_iter().map(|key| (file.clone(), key.to_string())));
+        unread.extend(forms.into_iter().map(String::from));
     }
     assert!(asked.len() >= 40, "only {} keys found", asked.len());
     let missing: Vec<_> = asked.iter().filter(|(_, key)| !french.has(key)).collect();
     assert!(missing.is_empty(), "keys missing from fr.json: {missing:?}");
+    for label in ["quota.5h", "quota.7d"] {
+        assert!(
+            asked.iter().any(|(_, key)| key == label),
+            "{label} is no longer read"
+        );
+    }
+    unread.sort();
+    assert_eq!(
+        unread,
+        [
+            r#"&format!("coat.{id}")"#,
+            r#"&format!("pattern.{id}")"#,
+            "label",
+        ],
+        "a key this test cannot read"
+    );
 }
 
 use pacha_puppet::flags::flag;
