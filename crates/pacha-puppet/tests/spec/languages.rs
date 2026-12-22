@@ -96,6 +96,20 @@ fn literals(code: &str) -> impl Iterator<Item = &str> {
     code.split('"').skip(1).step_by(2)
 }
 
+fn lone_literal(code: &str) -> Option<&str> {
+    let key = code.trim().strip_prefix('"')?.strip_suffix('"')?;
+    (!key.contains('"')).then_some(key)
+}
+
+fn branches(condition: &str) -> Option<Vec<&str>> {
+    condition
+        .split(['{', '}'])
+        .skip(1)
+        .step_by(2)
+        .map(lone_literal)
+        .collect()
+}
+
 fn asked_in(source: &str) -> (Vec<&str>, Vec<&str>) {
     let (mut keys, mut unread) = (Vec::new(), Vec::new());
     for (index, name) in source.match_indices("texts") {
@@ -107,8 +121,10 @@ fn asked_in(source: &str) -> (Vec<&str>, Vec<&str>) {
             continue;
         };
         let given = argument(rest.trim_start());
-        if given.starts_with('"') || given.starts_with("if ") {
+        if given.starts_with('"') {
             keys.extend(literals(given));
+        } else if let Some(found) = branches(given).filter(|_| given.starts_with("if ")) {
+            keys.extend(found);
         } else {
             unread.push(given);
         }
@@ -119,8 +135,9 @@ fn asked_in(source: &str) -> (Vec<&str>, Vec<&str>) {
             continue;
         }
         let given = argument(source[index + name.len()..].trim_start());
-        if given.starts_with('"') {
-            keys.extend(literals(given));
+        match lone_literal(given) {
+            Some(key) => keys.push(key),
+            None => unread.push(given),
         }
     }
     (keys, unread)
@@ -143,12 +160,6 @@ fn every_key_the_window_asks_for_exists() {
     assert!(asked.len() >= 40, "only {} keys found", asked.len());
     let missing: Vec<_> = asked.iter().filter(|(_, key)| !french.has(key)).collect();
     assert!(missing.is_empty(), "keys missing from fr.json: {missing:?}");
-    for label in ["quota.5h", "quota.7d"] {
-        assert!(
-            asked.iter().any(|(_, key)| key == label),
-            "{label} is no longer read"
-        );
-    }
     unread.sort();
     assert_eq!(
         unread,
@@ -159,6 +170,12 @@ fn every_key_the_window_asks_for_exists() {
         ],
         "a key this test cannot read"
     );
+    for label in ["quota.5h", "quota.7d"] {
+        assert!(
+            asked.iter().any(|(_, key)| key == label),
+            "{label} is no longer read"
+        );
+    }
 }
 
 use pacha_puppet::flags::flag;
