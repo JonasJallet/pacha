@@ -40,6 +40,22 @@ fn questions() -> Value {
 }
 
 #[test]
+fn an_identifier_is_the_process_and_a_number_nobody_can_guess() {
+    let (first, second) = (new_id(), new_id());
+    assert_ne!(first, second);
+    let prefix = format!("r{}-", std::process::id());
+    for id in [first, second] {
+        assert!(valid_id(&id), "{id}");
+        let random = id
+            .as_str()
+            .strip_prefix(&prefix)
+            .expect("the process number");
+        assert_eq!(random.len(), 16, "{id}");
+        assert!(u64::from_str_radix(random, 16).is_ok(), "{id}");
+    }
+}
+
+#[test]
 fn a_reply_round_trip_gives_the_allow_output() {
     let scratch = Scratch::new();
     let id = new_id();

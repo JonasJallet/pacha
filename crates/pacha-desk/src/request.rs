@@ -1,5 +1,6 @@
+use std::hash::{BuildHasher, RandomState};
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use pacha_core::ids::RequestId;
 use serde_json::{Map, Value};
@@ -34,10 +35,8 @@ const PERMISSION: &str = "PermissionRequest";
 const DENIED: &str = "Denied from the Pacha bubble.";
 
 pub fn new_id() -> RequestId {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
-    RequestId::from(format!("r{}-{nanos}", std::process::id()))
+    let random = RandomState::new().hash_one(0_u8);
+    RequestId::from(format!("r{}-{random:016x}", std::process::id()))
 }
 
 pub fn valid_id(id: &RequestId) -> bool {
