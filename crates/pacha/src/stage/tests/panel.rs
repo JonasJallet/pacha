@@ -6,6 +6,7 @@ use pacha_core::conductor::ViewPrefs;
 
 use super::card::{SEEN, armed};
 use super::live::{Live, starting};
+use super::press;
 use super::renaming::key;
 use super::samples::{
     bubble, card, later_choice, masked_card, message, prefs, question, settings, waiting_board,
@@ -510,4 +511,66 @@ fn a_denser_screen_loads_finer_pictures_at_the_same_place() {
             .all(|(one, two)| one.abs_diff(*two) <= 1);
         assert!(still, "« {label} » at {place:?}, then {finer:?}");
     }
+}
+
+fn an_ordinary_day(trace: bool) -> Vec<String> {
+    let mut live = Live::new();
+    live.stage.trace = trace;
+    let mut told = Vec::new();
+    let mut tell = |live: &mut Live, what: &str| {
+        live.unveil();
+        let (hover, game) = (live.stage.bubble_hover, live.stage.game.is_some());
+        let state = (shown(live), hover, game, live.saved_home());
+        told.push(format!("{what}: {state:?}, {:?}", live.views()));
+    };
+    live.show(Output::View(waiting_board()));
+    live.show(Output::Prefs(prefs("taupe")));
+    live.show(Output::ShowBubble(card(1)));
+    tell(&mut live, "a card");
+    live.later(0.6);
+    for (x, y, what) in [(218.0, 122.0, "« Valider »"), (259.0, 26.0, "« Vu »")] {
+        live.press_panel(egui::pos2(x, y), true);
+        live.press_panel(egui::pos2(x, y), false);
+        tell(&mut live, what);
+    }
+    let cat = live.on_cat();
+    live.click_cat(egui::PointerButton::Primary, cat, 5.0);
+    tell(&mut live, "a click on the cat");
+    for (x, y, what) in [
+        (235.0, 168.0, "« Réglages »"),
+        (110.0, 295.0, "« Noir »"),
+        (195.0, 154.0, "« Volume »"),
+        (20.0, 26.0, "« Retour »"),
+        (280.0, 26.0, "the cross"),
+    ] {
+        live.press_panel(egui::pos2(x, y), true);
+        live.press_panel(egui::pos2(x, y), false);
+        tell(&mut live, what);
+    }
+    live.frame(
+        12.0,
+        press(egui::PointerButton::Primary, cat, true),
+        Vec::new(),
+    );
+    live.later(0.35);
+    tell(&mut live, "taken");
+    let away = egui::pos2(900.0, 700.0);
+    live.later(0.1);
+    live.frame(
+        15.0,
+        press(egui::PointerButton::Primary, away, false),
+        Vec::new(),
+    );
+    live.later(1.0);
+    live.later(0.1);
+    tell(&mut live, "landed");
+    told
+}
+
+#[test]
+fn the_cat_does_the_same_without_its_trace() {
+    let traced = an_ordinary_day(true);
+    let last = traced.last().unwrap();
+    assert!(last.contains("DP-1"), "the day ends elsewhere: {last}");
+    assert_eq!(an_ordinary_day(false), traced);
 }
