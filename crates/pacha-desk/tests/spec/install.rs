@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
 use pacha_desk::setup::{EVENTS, install, is_ours, write_back};
-use serde_json::{Value, json};
+#[cfg(unix)]
+use serde_json::Value;
+use serde_json::json;
 
 use crate::home::{EXISTING, Home, ours};
 
