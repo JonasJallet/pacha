@@ -1,5 +1,6 @@
 mod boot;
 mod constants;
+mod downgrade;
 mod hops;
 mod minimums;
 mod moves;
