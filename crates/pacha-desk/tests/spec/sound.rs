@@ -6,8 +6,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use pacha_puppet::builtin;
-use pacha_puppet::sound::{Reader, command, duration, ensure, pick, scaled};
+use pacha_desk::sound::{Reader, SOUNDS, command, duration, ensure, pick, scaled};
 
 fn args(list: &[&str]) -> Vec<OsString> {
     list.iter().map(OsString::from).collect()
@@ -127,12 +126,12 @@ fn the_file_is_written_only_once() {
 
 #[test]
 fn six_embedded_sounds() {
-    let names: Vec<&str> = builtin::SOUNDS.iter().map(|(name, _)| *name).collect();
+    let names: Vec<&str> = SOUNDS.iter().map(|(name, _)| *name).collect();
     assert_eq!(
         names,
         ["meow", "meowLong", "meowDouble", "meowSad", "mrrp", "purr"]
     );
-    for (name, bytes) in builtin::SOUNDS {
+    for (name, bytes) in SOUNDS {
         assert!(bytes.starts_with(b"RIFF"), "{name}");
     }
 }
@@ -142,10 +141,7 @@ fn a_remade_sound_replaces_its_copy() {
     let folder = std::env::temp_dir().join(format!("pacha-sounds-remade-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let file = ensure(&folder, "meow").expect("written");
-    let (_, bytes) = builtin::SOUNDS
-        .iter()
-        .find(|(name, _)| *name == "meow")
-        .unwrap();
+    let (_, bytes) = SOUNDS.iter().find(|(name, _)| *name == "meow").unwrap();
     let mut old = bytes.to_vec();
     let last = old.len() - 1;
     old[last] ^= 0xff;
@@ -168,7 +164,7 @@ fn a_sound_duration_is_read_from_its_header() {
         Some(std::time::Duration::from_millis(500))
     );
     assert_eq!(duration(b"not a sound"), None);
-    for (name, bytes) in builtin::SOUNDS {
+    for (name, bytes) in SOUNDS {
         let seconds = duration(bytes)
             .unwrap_or_else(|| panic!("{name}"))
             .as_secs_f64();

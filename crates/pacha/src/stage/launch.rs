@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use eframe::egui;
 use pacha_desk::paths::{LOCK, Paths};
+use pacha_desk::sound;
 use pacha_puppet::builtin;
 use pacha_puppet::skin::Model;
-use pacha_puppet::sound;
 use serde_json::Value;
 
 use super::window::{Look, overlay};

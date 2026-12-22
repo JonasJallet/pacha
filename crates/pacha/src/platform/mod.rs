@@ -66,8 +66,7 @@ fn whole_wav(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::whole_wav;
-    use pacha_puppet::builtin::SOUNDS;
-    use pacha_puppet::sound::scaled;
+    use pacha_desk::sound::{SOUNDS, scaled};
 
     const PCM: [u8; 16] = [1, 0, 1, 0, 0x22, 0x56, 0, 0, 0x44, 0xAC, 0, 0, 2, 0, 16, 0];
 

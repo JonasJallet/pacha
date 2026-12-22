@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use pacha_desk::sound::{self, Reader};
 use pacha_desk::startup::hidden;
-use pacha_puppet::sound::{self, Reader};
 
 const CHECK: Duration = Duration::from_millis(100);
 const LIMIT: Duration = Duration::from_secs(5);
@@ -196,7 +196,7 @@ impl Voice {
         expect(clippy::unused_self, reason = "only Windows plays a sound from memory")
     )]
     fn play_memory(&mut self, name: &str) -> Result<Playing, String> {
-        let (_, bytes) = pacha_puppet::builtin::SOUNDS
+        let (_, bytes) = pacha_desk::sound::SOUNDS
             .iter()
             .find(|(known, _)| *known == name)
             .ok_or("unknown sound")?;
@@ -247,7 +247,7 @@ impl Drop for Voice {
 #[cfg(all(unix, not(target_os = "macos")))]
 mod tests {
     use super::Voice;
-    use pacha_puppet::sound::Reader;
+    use pacha_desk::sound::Reader;
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
@@ -276,11 +276,11 @@ mod tests {
     }
 
     fn breath() -> Duration {
-        let (_, bytes) = pacha_puppet::builtin::SOUNDS
+        let (_, bytes) = pacha_desk::sound::SOUNDS
             .iter()
             .find(|(name, _)| *name == "purr")
             .unwrap();
-        pacha_puppet::sound::duration(bytes).unwrap()
+        pacha_desk::sound::duration(bytes).unwrap()
     }
 
     fn scratch(name: &str) -> PathBuf {

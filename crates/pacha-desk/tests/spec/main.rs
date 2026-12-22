@@ -9,6 +9,7 @@ mod host;
 mod install;
 mod program;
 mod request;
+mod sound;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod startup;
 mod uninstall;

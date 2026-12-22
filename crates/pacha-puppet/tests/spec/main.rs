@@ -7,5 +7,4 @@ mod framing;
 mod icons;
 mod motion;
 mod rig;
-mod sound;
 mod sprites;

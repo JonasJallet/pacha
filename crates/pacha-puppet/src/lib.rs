@@ -11,7 +11,6 @@ pub mod coat;
 pub mod flags;
 pub mod paint;
 pub mod skin;
-pub mod sound;
 
 pub use resvg::tiny_skia;
 
@@ -53,24 +52,6 @@ pub mod builtin {
             "Calico",
             include_str!("../../../skins/polite/patterns/calico.svg"),
         ),
-    ];
-
-    pub const SOUNDS: [(&str, &[u8]); 6] = [
-        ("meow", include_bytes!("../../../data/sounds/meow.wav")),
-        (
-            "meowLong",
-            include_bytes!("../../../data/sounds/meowLong.wav"),
-        ),
-        (
-            "meowDouble",
-            include_bytes!("../../../data/sounds/meowDouble.wav"),
-        ),
-        (
-            "meowSad",
-            include_bytes!("../../../data/sounds/meowSad.wav"),
-        ),
-        ("mrrp", include_bytes!("../../../data/sounds/mrrp.wav")),
-        ("purr", include_bytes!("../../../data/sounds/purr.wav")),
     ];
 
     pub fn pattern(id: &str) -> Option<&'static str> {

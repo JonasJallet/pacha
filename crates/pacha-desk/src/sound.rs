@@ -8,7 +8,23 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::builtin;
+pub const SOUNDS: [(&str, &[u8]); 6] = [
+    ("meow", include_bytes!("../../../data/sounds/meow.wav")),
+    (
+        "meowLong",
+        include_bytes!("../../../data/sounds/meowLong.wav"),
+    ),
+    (
+        "meowDouble",
+        include_bytes!("../../../data/sounds/meowDouble.wav"),
+    ),
+    (
+        "meowSad",
+        include_bytes!("../../../data/sounds/meowSad.wav"),
+    ),
+    ("mrrp", include_bytes!("../../../data/sounds/mrrp.wav")),
+    ("purr", include_bytes!("../../../data/sounds/purr.wav")),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reader {
@@ -122,7 +138,7 @@ pub fn scaled(wav: &[u8], volume: u8) -> Vec<u8> {
 }
 
 pub fn ensure(folder: &Path, name: &str) -> io::Result<PathBuf> {
-    let (_, bytes) = builtin::SOUNDS
+    let (_, bytes) = SOUNDS
         .iter()
         .find(|(known, _)| *known == name)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("unknown sound: {name}")))?;

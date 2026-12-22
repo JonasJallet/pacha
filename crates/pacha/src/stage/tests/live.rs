@@ -140,7 +140,7 @@ impl Live {
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         let voice = Voice::new(
             paths.state.join("sounds"),
-            Some(pacha_puppet::sound::Reader::Custom(
+            Some(pacha_desk::sound::Reader::Custom(
                 folder.0.join("no-player"),
             )),
         );
