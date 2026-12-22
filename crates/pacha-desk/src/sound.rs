@@ -1,10 +1,6 @@
-#![expect(
-    clippy::indexing_slicing,
-    reason = "the sound moves to the desk, reshaped there"
-)]
-
 use std::ffi::OsString;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -88,35 +84,38 @@ pub fn command(reader: &Reader, file: &Path, volume: u8) -> (OsString, Vec<OsStr
     }
 }
 
-fn chunks(wav: &[u8]) -> Vec<(&[u8], usize, usize)> {
+fn chunks(wav: &[u8]) -> Vec<(&[u8], Range<usize>)> {
     let mut found = Vec::new();
-    if wav.len() < 12 || &wav[..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
+    if wav.get(..4) != Some(b"RIFF") || wav.get(8..12) != Some(b"WAVE") {
         return found;
     }
-    let mut at = 12;
-    while at + 8 <= wav.len() {
-        let size =
-            u32::from_le_bytes([wav[at + 4], wav[at + 5], wav[at + 6], wav[at + 7]]) as usize;
+    let mut at: usize = 12;
+    while let Some((name, rest)) = wav.get(at..).and_then(<[u8]>::split_first_chunk::<4>) {
+        let Some(size) = rest.first_chunk() else {
+            break;
+        };
+        let size = usize::try_from(u32::from_le_bytes(*size)).unwrap_or(usize::MAX);
         let start = at + 8;
-        found.push((
-            &wav[at..at + 4],
-            start,
-            start.saturating_add(size).min(wav.len()),
-        ));
+        found.push((&name[..], start..start.saturating_add(size).min(wav.len())));
         at = start.saturating_add(size).saturating_add(size & 1);
     }
     found
 }
 
+fn chunk(wav: &[u8], wanted: &[u8]) -> Option<Range<usize>> {
+    chunks(wav)
+        .into_iter()
+        .find(|(name, _)| *name == wanted)
+        .map(|(_, body)| body)
+}
+
 pub fn duration(wav: &[u8]) -> Option<Duration> {
-    let parts = chunks(wav);
-    let (_, format, format_end) = parts.iter().find(|(name, _, _)| *name == b"fmt ")?;
-    if format_end - format < 12 {
-        return None;
-    }
-    let rate = u32::from_le_bytes(wav[format + 8..format + 12].try_into().ok()?);
-    let (_, start, end) = parts.iter().find(|(name, _, _)| *name == b"data")?;
-    (rate > 0).then(|| Duration::from_secs_f64((end - start) as f64 / f64::from(rate)))
+    let format = wav.get(chunk(wav, b"fmt ")?)?;
+    let rate = u32::from_le_bytes(*format.get(8..)?.first_chunk()?);
+    let length = u32::try_from(chunk(wav, b"data")?.len())
+        .map(f64::from)
+        .ok()?;
+    (rate > 0).then(|| Duration::from_secs_f64(length / f64::from(rate)))
 }
 
 pub fn scaled(wav: &[u8], volume: u8) -> Vec<u8> {
@@ -125,13 +124,12 @@ pub fn scaled(wav: &[u8], volume: u8) -> Vec<u8> {
     if volume == 100 {
         return out;
     }
-    if let Some((_, start, end)) = chunks(wav)
-        .into_iter()
-        .find(|(name, _, _)| *name == b"data")
-    {
-        for pair in out[start..end].as_chunks_mut::<2>().0 {
-            let sample = i32::from(i16::from_le_bytes([pair[0], pair[1]]));
-            pair.copy_from_slice(&((sample * volume / 100) as i16).to_le_bytes());
+    if let Some(data) = chunk(wav, b"data").and_then(|body| out.get_mut(body)) {
+        for pair in data.as_chunks_mut::<2>().0 {
+            let sample = i32::from(i16::from_le_bytes(*pair));
+            if let Ok(quieter) = i16::try_from(sample * volume / 100) {
+                *pair = quieter.to_le_bytes();
+            }
         }
     }
     out
