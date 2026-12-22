@@ -397,6 +397,13 @@ pub fn uninstall(setup: &Setup) -> Result<Vec<String>, String> {
             .or_else(|| original_from_backups(path));
         match original {
             Some(original) => {
+                if calls_our_bar(&original) {
+                    report.push(
+                        "status line: it still runs the cat's inside another command, \
+                         edit it before removing the program"
+                            .into(),
+                    );
+                }
                 set_bar(&mut settings, original);
                 report.push("status line: original command restored".into());
                 changed = true;

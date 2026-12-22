@@ -124,8 +124,11 @@ fn a_restored_status_line_that_runs_the_cat_does_not_keep_the_original_file() {
     std::fs::create_dir_all(&config).unwrap();
     let original = config.join("statusline-original");
     std::fs::write(&original, "~/x.sh; pacha statusline").unwrap();
-    uninstall(&home.setup()).unwrap();
+    let report = uninstall(&home.setup()).unwrap();
     assert!(!original.exists(), "it would call itself");
+    let said = "status line: it still runs the cat's inside another command, \
+                edit it before removing the program";
+    assert!(report.iter().any(|line| line == said), "{report:?}");
 }
 
 #[test]

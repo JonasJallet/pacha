@@ -78,17 +78,18 @@ fn hooking_up_from_the_package_copies_nothing() {
 fn a_program_under_usr_with_another_name_is_copied_as_the_cat() {
     let home = Home::new();
     home.write("{}");
-    let installed = home.0.join(".local/share/pacha/pacha");
-    let settings = home.0.join(".claude/settings.json");
-    hookup(
-        std::path::Path::new("/usr/bin/env"),
-        &installed,
-        &settings,
+    let error = hookup(
+        std::path::Path::new("/usr/nowhere/pacha-dev"),
+        &home.0.join(".local/share/pacha/pacha"),
+        &home.0.join(".claude/settings.json"),
         &home.0.join(".config/pacha"),
     )
-    .expect("hooked up");
-    assert!(installed.is_file());
-    assert_eq!(wiring(&settings, |path| path == installed), Wiring::Hooked);
+    .unwrap_err();
+    assert!(
+        error.starts_with("copying /usr/nowhere/pacha-dev: "),
+        "{error}"
+    );
+    assert_eq!(home.read(), serde_json::json!({}));
 }
 
 #[test]
