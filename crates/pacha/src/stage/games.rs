@@ -28,7 +28,7 @@ const POINTER_GAP: f64 = 0.09;
 
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "split when the stage is reshaped"
+    reason = "independent facts of one frame, not the phases of one thing"
 )]
 pub(super) struct Game {
     pub(super) terrain: Terrain,

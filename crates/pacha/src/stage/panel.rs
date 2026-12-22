@@ -20,7 +20,7 @@ pub(super) const PANEL_WIDTH: f32 = 300.0;
 #[derive(Default)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "split when the stage is reshaped"
+    reason = "independent facts of one frame, not the phases of one thing"
 )]
 pub(super) struct Outcome {
     pub(super) actions: Vec<Action>,

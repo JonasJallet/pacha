@@ -60,7 +60,7 @@ fn note(text: &str) {
 
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "split when the stage is reshaped"
+    reason = "independent facts of one frame, not the phases of one thing"
 )]
 struct Stage {
     _lock: std::fs::File,
