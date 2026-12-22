@@ -298,7 +298,7 @@ fn a_command_that_is_not_a_text_is_shown_as_a_field() {
         assert_eq!(request.kind, RequestKind::Other, "{tool}");
         assert_eq!(
             request.lines,
-            ["container: web", r#"command: ["rm","-rf","/"]"#].map(|text| line(text, Tone::Plain)),
+            [r#"command: ["rm","-rf","/"]"#, "container: web"].map(|text| line(text, Tone::Plain)),
             "{tool}"
         );
     }

@@ -27,7 +27,7 @@ fn a_sandbox_value_other_than_false_is_said_before_the_command() {
         "Bash",
         &json!({"command": "ls", "dangerouslyDisableSandbox": "x".repeat(300)}),
     );
-    assert_eq!(js::utf16_len(&long.lines[0].text), 240);
+    assert_eq!(js::utf16_len(&long.lines[0].text), 58);
     assert!(long.lines[0].text.ends_with("x…"));
     assert_eq!(long.lines[1], line("ls", Tone::Plain));
     assert!(long.truncated);

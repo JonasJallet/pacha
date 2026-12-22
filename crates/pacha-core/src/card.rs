@@ -11,6 +11,7 @@ const MAX_LINE: usize = 12_000;
 const MAX_LABEL: usize = 80;
 const MOST_FIELDS: usize = 1_000;
 const SHORT: usize = 240;
+const SANDBOX_ROOM: usize = 58;
 const CUT_HERE: &str = " …";
 const BEFORE_CUT: usize = MAX_LINE - 2;
 const SANDBOX: &str = "dangerouslyDisableSandbox";
@@ -60,10 +61,19 @@ fn value_text(value: &Value) -> String {
     }
 }
 
+fn sandbox_text(value: &Value) -> String {
+    let reads_false = |text: &str| js::head(js::trim(text), 5).eq_ignore_ascii_case("false");
+    if value.as_str().is_some_and(reads_false) {
+        js::stringify(value)
+    } else {
+        on_one_line(&value_text(value))
+    }
+}
+
 struct Given<'a> {
     name: String,
     value: &'a Value,
-    kept: bool,
+    rank: Option<usize>,
 }
 
 struct Field {
@@ -87,6 +97,7 @@ impl Field {
 }
 
 fn named<'a>(data: &'a Value, prefix: &str, skip: &[&str], quiet: &[&str]) -> Vec<Given<'a>> {
+    let colon = written_out(':');
     entries(data)
         .into_iter()
         .filter(|(key, value)| {
@@ -94,11 +105,20 @@ fn named<'a>(data: &'a Value, prefix: &str, skip: &[&str], quiet: &[&str]) -> Ve
             !silent && !skip.contains(&key.as_str())
         })
         .map(|(key, value)| Given {
-            name: format!("{prefix}{key}"),
+            name: format!("{prefix}{}", key.replace(':', &colon)),
             value,
-            kept: prefix.is_empty() && FIELDS_ALWAYS_KEPT.contains(&key.as_str()),
+            rank: FIELDS_ALWAYS_KEPT
+                .iter()
+                .position(|kept| prefix.is_empty() && *kept == key),
         })
         .collect()
+}
+
+fn by_length(given: &[Given<'_>], tone: Tone) -> (Vec<Field>, Vec<Field>) {
+    given
+        .iter()
+        .map(|given| Field::new(given, tone))
+        .partition(Field::is_short)
 }
 
 struct Half<'a> {
@@ -184,19 +204,26 @@ impl Lines {
         kept
     }
 
-    fn sorted(&mut self, given: &[Given<'_>], tone: Tone) -> (Vec<Field>, Vec<Field>) {
+    fn within<'a>(&mut self, mut given: Vec<Given<'a>>) -> Vec<Given<'a>> {
         self.cut |= given.len() > MOST_FIELDS;
-        let kept = given.iter().filter(|given| given.kept).count();
-        let mut free = MOST_FIELDS.saturating_sub(kept);
+        let ranked = given.iter().filter(|given| given.rank.is_some()).count();
+        let mut free = MOST_FIELDS.saturating_sub(ranked);
+        given.retain(|given| {
+            let stays = given.rank.is_some() || free > 0;
+            free = free.saturating_sub(usize::from(given.rank.is_none()));
+            stays
+        });
         given
-            .iter()
-            .filter(|given| {
-                let stays = given.kept || free > 0;
-                free = free.saturating_sub(usize::from(!given.kept));
-                stays
-            })
-            .map(|given| Field::new(given, tone))
-            .partition(Field::is_short)
+    }
+
+    fn mark_last(&mut self) {
+        if let Some(last) = self
+            .lines
+            .last_mut()
+            .filter(|last| !last.text.ends_with(CUT_HERE))
+        {
+            last.text = format!("{}{CUT_HERE}", js::head(&last.text, BEFORE_CUT));
+        }
     }
 
     fn fields(&mut self, fields: &[Field], later: usize) {
@@ -231,24 +258,33 @@ impl Lines {
             room: room / 2,
             waiting: count(Tone::Added),
         };
+        let mut missing = false;
         for (index, half) in halves.iter().enumerate() {
             let share = if half.tone == Tone::Removed {
                 &mut removed
             } else {
                 &mut added
             };
+            let room = share.allowance();
+            if missing && room > 0 {
+                self.mark_last();
+            }
+            missing = room == 0;
             let followed = later > 0 || index + 1 < halves.len();
-            let kept = self.add_text(half.text, half.sign, half.tone, share.allowance(), followed);
+            let kept = self.add_text(half.text, half.sign, half.tone, room, followed);
             share.spend(kept);
+        }
+        if missing && later > 0 {
+            self.mark_last();
         }
     }
 
     fn sandbox(&mut self, data: &Value) -> Option<&'static str> {
         let value = inner(Some(data), SANDBOX).filter(|value| **value != Value::Bool(false))?;
-        let said = visible(&format!("{SANDBOX}: {}", on_one_line(&value_text(value))));
-        self.cut |= js::utf16_len(&said) > SHORT;
+        let said = visible(&format!("{SANDBOX}: {}", sandbox_text(value)));
+        self.cut |= js::utf16_len(&said) > SANDBOX_ROOM;
         self.lines.push(Line {
-            text: truncate(&said, SHORT),
+            text: truncate(&said, SANDBOX_ROOM),
             tone: Tone::Removed,
         });
         Some(SANDBOX)
@@ -256,7 +292,7 @@ impl Lines {
 
     fn path(&mut self, path: Option<(&str, &str)>, later: usize) {
         if let Some((_, path)) = path {
-            self.add_text(&on_one_line(path), "", Tone::Muted, 1, later > 0);
+            self.add_text(&name_text(path), "", Tone::Muted, 1, later > 0);
         }
     }
 }
@@ -302,16 +338,18 @@ fn questions_of(data: &Value) -> Vec<Question> {
     }
 }
 
-fn describe_command(card: &mut Lines, data: &Value, command: &str, quiet: &[&str]) {
+fn describe_command(card: &mut Lines, data: &Value, command: &str) {
     let mut skip = vec!["command"];
     skip.extend(card.sandbox(data));
-    let (short, long) = card.sorted(&named(data, "", &skip, quiet), Tone::Muted);
+    let given = named(data, "", &skip, &[SANDBOX, "run_in_background"]);
+    let (short, long) = by_length(&card.within(given), Tone::Muted);
     card.body(command, short.len() + long.len());
     card.fields(&short, long.len());
     card.fields(&long, 0);
 }
 
-fn describe_edit(card: &mut Lines, data: &Value, quiet: &[&str]) {
+fn describe_edit(card: &mut Lines, data: &Value) {
+    let quiet = ["replace_all"];
     let path = path_of(data);
     let edits = inner(Some(data), "edits")
         .and_then(Value::as_array)
@@ -321,36 +359,37 @@ fn describe_edit(card: &mut Lines, data: &Value, quiet: &[&str]) {
     skip.extend(path.map(|(key, _)| key));
     skip.extend(halves.iter().map(|half| half.key));
     skip.extend(edits.map(|_| "edits"));
-    let mut fields = named(data, "", &skip, quiet);
+    let mut fields = named(data, "", &skip, &quiet);
     for (index, edit) in edits.into_iter().flatten().enumerate() {
         let name = format!("edits.{index}");
         if edit.as_object().is_some_and(|edit| !edit.is_empty()) {
             let own = halves_of(edit);
             let skip: Vec<&str> = own.iter().map(|half| half.key).collect();
-            fields.extend(named(edit, &format!("{name}."), &skip, quiet));
+            fields.extend(named(edit, &format!("{name}."), &skip, &quiet));
             halves.extend(own);
         } else {
             fields.push(Given {
                 name,
                 value: edit,
-                kept: false,
+                rank: None,
             });
         }
     }
-    let (short, long) = card.sorted(&fields, Tone::Muted);
+    let (short, long) = by_length(&card.within(fields), Tone::Muted);
     card.path(path, short.len() + halves.len() + long.len());
     card.fields(&short, halves.len() + long.len());
     card.halves(&halves, long.len());
     card.fields(&long, 0);
 }
 
-fn describe_write(card: &mut Lines, data: &Value, quiet: &[&str]) {
+fn describe_write(card: &mut Lines, data: &Value) {
     let path = path_of(data);
     let content = text_in(data, "content");
     let mut skip = Vec::from_iter(card.sandbox(data));
     skip.extend(path.map(|(key, _)| key));
     skip.extend(content.map(|_| "content"));
-    let (short, long) = card.sorted(&named(data, "", &skip, quiet), Tone::Muted);
+    let given = named(data, "", &skip, &[]);
+    let (short, long) = by_length(&card.within(given), Tone::Muted);
     let body = usize::from(content.is_some());
     card.path(path, short.len() + body + long.len());
     card.fields(&short, body + long.len());
@@ -360,9 +399,15 @@ fn describe_write(card: &mut Lines, data: &Value, quiet: &[&str]) {
     card.fields(&long, 0);
 }
 
-fn describe_other(card: &mut Lines, data: &Value, quiet: &[&str]) {
+fn describe_other(card: &mut Lines, data: &Value, tone: Tone) {
     let skip = Vec::from_iter(card.sandbox(data));
-    let (short, long) = card.sorted(&named(data, "", &skip, quiet), Tone::Plain);
+    let given = card.within(named(data, "", &skip, &[]));
+    let (mut first, rest): (Vec<_>, Vec<_>) =
+        given.into_iter().partition(|given| given.rank.is_some());
+    first.sort_by_key(|given| given.rank);
+    let first: Vec<Field> = first.iter().map(|given| Field::new(given, tone)).collect();
+    let (short, long) = by_length(&rest, tone);
+    card.fields(&first, short.len() + long.len());
     card.fields(&short, long.len());
     card.fields(&long, 0);
 }
@@ -396,23 +441,21 @@ pub(crate) fn describe_request(
         lines: Vec::new(),
         cut: clipped,
     };
-    let quiet: &[&str] = match tool {
-        Some("Bash") => &[SANDBOX, "run_in_background"],
-        Some("Edit" | "MultiEdit") => &["replace_all"],
-        _ => &[],
-    };
     let command = text_in(data, "command").filter(|_| tool == Some("Bash"));
     let kind = if let Some(command) = command {
-        describe_command(&mut card, data, command, quiet);
+        describe_command(&mut card, data, command);
         RequestKind::Command
     } else if matches!(tool, Some("Edit" | "MultiEdit")) {
-        describe_edit(&mut card, data, quiet);
+        describe_edit(&mut card, data);
+        if card.lines.is_empty() {
+            describe_other(&mut card, data, Tone::Muted);
+        }
         RequestKind::Edit
     } else if tool == Some("Write") {
-        describe_write(&mut card, data, quiet);
+        describe_write(&mut card, data);
         RequestKind::Write
     } else {
-        describe_other(&mut card, data, quiet);
+        describe_other(&mut card, data, Tone::Plain);
         RequestKind::Other
     };
     Request {
