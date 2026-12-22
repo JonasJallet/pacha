@@ -133,7 +133,7 @@ impl Motion {
 
     #[expect(
         clippy::manual_midpoint,
-        reason = "JavaScript adds then halves, and overflows where midpoint would not"
+        reason = "adding then halving overflows where midpoint would not, and that result is kept"
     )]
     pub(super) fn height(&self, at: f64) -> f64 {
         if at >= self.end_at || self.end_at <= self.start_at {

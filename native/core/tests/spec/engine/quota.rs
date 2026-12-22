@@ -11,7 +11,7 @@ const R2: Millis = Millis(R1.0 + 5 * 3_600_000);
 
 #[expect(
     clippy::unnecessary_wraps,
-    reason = "the helper fills the optional field of a status line, as the JavaScript fiveHour does"
+    reason = "the helper returns the type of the optional status line field it fills"
 )]
 fn five_hour(pct: f64, resets_at: Millis) -> Option<Limit> {
     Some(Limit {

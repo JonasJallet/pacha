@@ -107,7 +107,7 @@ impl NoticeKind {
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "the session is saved with these flags as the JavaScript names them"
+    reason = "each flag is a field of the session as it is saved"
 )]
 pub struct Session {
     pub id: String,

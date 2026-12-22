@@ -147,7 +147,7 @@ fn it_rolls_to_the_left_as_well() {
 }
 
 #[test]
-#[expect(clippy::float_cmp, reason = "the JavaScript test compares with ===")]
+#[expect(clippy::float_cmp, reason = "the expected values are exact")]
 fn it_bounces_off_the_outer_edges_and_stays_inside() {
     let flat = flat();
     let Roll { path, end } = roll(
@@ -222,7 +222,7 @@ fn it_falls_from_the_step_of_a_lower_screen_then_rolls_on() {
 }
 
 #[test]
-#[expect(clippy::float_cmp, reason = "the JavaScript test compares with ===")]
+#[expect(clippy::float_cmp, reason = "the expected values are exact")]
 fn a_lifted_ball_follows_an_arc_and_lands_on_its_floor() {
     let flat = flat();
     let Roll { path, end } = roll(

@@ -172,7 +172,7 @@ pub struct View {
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "the panel row carries these flags as the JavaScript names them"
+    reason = "each flag is a field of the serialized panel row"
 )]
 pub struct SessionLine {
     pub id: String,

@@ -151,7 +151,7 @@ fn number(value: Option<&Value>) -> Option<f64> {
 
 #[expect(
     clippy::float_cmp,
-    reason = "the version is compared as strictly as the JavaScript does"
+    reason = "only the exact saved format version is accepted"
 )]
 fn readable(version: Option<&Value>) -> bool {
     number(version).is_some_and(|version| version == f64::from(VERSION))
