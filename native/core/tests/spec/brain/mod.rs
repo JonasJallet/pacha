@@ -3,7 +3,7 @@ mod scenes;
 mod window;
 
 use crate::conductor::{LANGUAGE_FILES, SETTINGS, advance, deliver, outputs};
-use pacha_core::brain::{Brain, Input, Output, Point};
+use pacha_core::brain::{Brain, Call, Input, Point};
 use pacha_core::director::Field;
 use pacha_core::host::{Hookup, Paths, Wiring};
 use pacha_core::memory::Memory;
@@ -170,32 +170,11 @@ impl Scene {
 
     fn collect(&mut self) {
         for output in outputs(&mut self.brain) {
-            self.record(&output);
+            match output.into_call() {
+                Call::View { method, data } => self.views.push((method, data.unwrap_or_default())),
+                Call::Cat(command) => self.cat.push(command),
+                Call::Stopped => self.stopped += 1,
+            }
         }
-    }
-
-    fn record(&mut self, output: &Output) {
-        let method = match output {
-            Output::Cat(command) => {
-                self.cat.push(json(command));
-                return;
-            }
-            Output::Stopped => {
-                self.stopped += 1;
-                return;
-            }
-            Output::Create(_) => "create",
-            Output::View(_) => "update",
-            Output::ShowBubble(_) => "showBubble",
-            Output::HideBubble(_) => "hideBubble",
-            Output::StartPlay => "startPlay",
-            Output::StartYarn => "startYarn",
-            Output::ResetHome => "resetHome",
-            Output::Settings(_) => "applySettings",
-            Output::Prefs(_) => "applyPrefs",
-            Output::Destroy => "destroy",
-        };
-        let payload = json(output).get("value").cloned().unwrap_or_default();
-        self.views.push((method, payload));
     }
 }

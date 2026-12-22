@@ -1,5 +1,5 @@
 use super::{RUN_CAT, START, fresh};
-use crate::conductor::{PATHS, advance, boot, created, deliver, outputs};
+use crate::conductor::{PATHS, advance, boot, created, deliver, last_board, outputs};
 use pacha_core::brain::{Brain, Call, Input, Output, WindowSettings};
 use pacha_core::director::Gesture;
 use pacha_core::engine::Effect;
@@ -29,6 +29,15 @@ fn the_window_settings_keep_what_the_window_reads() {
         WindowSettings {
             height: 600.0,
             margin_right: 0.0,
+            margin_bottom: 0.0
+        }
+    );
+    let other = json!({"height": "200", "marginRight": true, "marginBottom": null});
+    assert_eq!(
+        WindowSettings::read(other.as_object().expect("an object")),
+        WindowSettings {
+            height: 130.0,
+            margin_right: 48.0,
             margin_bottom: 0.0
         }
     );
@@ -131,6 +140,22 @@ fn every_output_becomes_the_view_call_host_js_made() {
                 "home": null,
                 "prefs": creation.prefs,
             }))
+        }
+    );
+    assert_eq!(
+        Output::Prefs(creation.prefs.clone()).into_call(),
+        Call::View {
+            method: "applyPrefs",
+            data: Some(json!(creation.prefs))
+        }
+    );
+
+    let board = last_board(&seen).cloned().expect("a board");
+    assert_eq!(
+        Output::View(board.clone()).into_call(),
+        Call::View {
+            method: "update",
+            data: Some(json!(board))
         }
     );
 

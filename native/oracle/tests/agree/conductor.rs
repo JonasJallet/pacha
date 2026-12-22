@@ -560,6 +560,12 @@ fn the_javascript_brain_starts_on_the_memory_world() {
     let mut brain = JsBrain::new(default_world(T0));
     brain.start(&paths(), VERSION, T0).unwrap();
     let calls = brain.take_calls();
+    assert_eq!(
+        brain
+            .take_settings()
+            .map(|settings| settings["size"].clone()),
+        Some(json!(128))
+    );
     let created: Vec<&Value> = calls
         .views
         .iter()
