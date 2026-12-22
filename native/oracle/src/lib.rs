@@ -1,3 +1,6 @@
+pub mod brain;
+pub mod desk;
+
 use pacha_core::js;
 use pacha_lib::brain::{Modules, describe};
 use rquickjs::{CatchResultExt, Context, Function, Module, Runtime};
@@ -133,6 +136,10 @@ impl Js {
 
     pub fn eval(&self, code: &str) -> Result<Value, String> {
         self.call("eval", &[Value::from(code)])
+    }
+
+    pub fn install_clock(&self) -> Result<(), String> {
+        self.context.with(|ctx| brain::install_clock(&ctx))
     }
 }
 

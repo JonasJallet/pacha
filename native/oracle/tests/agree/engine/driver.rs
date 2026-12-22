@@ -1,17 +1,6 @@
 pub(super) const DRIVER: &str = r"
 (() => {
     const {Engine} = globalThis.engine;
-    const offset = t => (Math.floor(t / 3600000) % 2 === 0 ? 330 : -150);
-    const clock = t => {
-        const minutes = Math.floor(t / 60000) + offset(t);
-        return ((minutes % 1440) + 1440) % 1440;
-    };
-    Date.prototype.getHours = function () {
-        return Math.floor(clock(this.getTime()) / 60);
-    };
-    Date.prototype.getMinutes = function () {
-        return clock(this.getTime()) % 60;
-    };
     const environment = change => (change.closeMs === 'auto' ? {...change, closeMs: undefined} : change);
     let numbered = 0;
     const log = Engine.prototype._log;

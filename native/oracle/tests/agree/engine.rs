@@ -59,7 +59,7 @@ impl Duel {
     )]
     fn start(place: Place, tables: Tables, keys: Vec<String>) -> Duel {
         let js = Js::new();
-        if let Err(message) = js.eval(DRIVER) {
+        if let Err(message) = js.install_clock().and_then(|()| js.eval(DRIVER)) {
             place.threw(&json!({"op": "driver"}), &message);
         }
         let (settings, phrases, format, engine) = guarded(|| {

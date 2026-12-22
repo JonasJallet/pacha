@@ -3,6 +3,7 @@ use pacha_core::reader::{HookEvent, ProcStat, RegistryEntry, Status};
 use pacha_core::settings::{Phrases, Settings};
 use pacha_core::text::Format;
 use pacha_core::time::Millis;
+use pacha_oracle::brain::utc_offset;
 use serde_json::{Map, Value, json};
 
 pub(crate) enum Step {
@@ -99,14 +100,6 @@ impl Step {
 
 pub(crate) fn read_format(format: &Map<String, Value>) -> Format {
     Format::read(&Value::Object(format.clone()))
-}
-
-fn utc_offset(at: Millis) -> i32 {
-    if at.0.div_euclid(3_600_000).rem_euclid(2) == 0 {
-        330
-    } else {
-        -150
-    }
 }
 
 fn action_object(action: &Action) -> Value {

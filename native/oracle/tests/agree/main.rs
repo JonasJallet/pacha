@@ -1,3 +1,4 @@
+mod conductor;
 mod director;
 mod engine;
 mod js;
