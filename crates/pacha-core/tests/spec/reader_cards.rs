@@ -345,15 +345,22 @@ fn an_option_without_a_label_is_left_out() {
     assert_eq!(questions[1].labels, Vec::<String>::new());
 }
 
+fn asked_texts(questions: &Value) -> Vec<String> {
+    asked(questions)
+        .into_iter()
+        .map(|question| question.question)
+        .collect()
+}
+
 #[test]
 fn an_entry_that_is_not_an_object_is_not_a_question() {
-    let texts: Vec<String> = asked(&json!([
-        "no", null, 5, [], {"question": null}, {"question": "b"},
-    ]))
-    .into_iter()
-    .map(|question| question.question)
-    .collect();
-    assert_eq!(texts, ["", "", "b"]);
+    let texts = asked_texts(&json!(["no", null, 5, {"question": "b"}]));
+    assert_eq!(texts, ["b"]);
+}
+
+#[test]
+fn an_array_or_a_question_without_a_text_is_shown_blank() {
+    assert_eq!(asked_texts(&json!([[], {"question": null}])), ["", ""]);
 }
 
 #[test]
