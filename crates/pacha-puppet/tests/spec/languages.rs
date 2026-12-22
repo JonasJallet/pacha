@@ -87,9 +87,12 @@ fn every_key_the_window_asks_for_exists() {
     let mut asked = Vec::new();
     for path in files {
         let source = std::fs::read_to_string(&path).unwrap();
-        for pattern in ["texts.get(\"", "texts.fill(\""] {
+        for pattern in ["texts.get(", "texts.fill("] {
             for (index, _) in source.match_indices(pattern) {
-                let rest = &source[index + pattern.len()..];
+                let rest = source[index + pattern.len()..].trim_start();
+                let Some(rest) = rest.strip_prefix('"') else {
+                    continue;
+                };
                 let key = &rest[..rest.find('"').unwrap()];
                 asked.push((
                     path.strip_prefix(&folder).unwrap().display().to_string(),
