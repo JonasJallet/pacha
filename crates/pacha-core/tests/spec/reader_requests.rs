@@ -428,6 +428,9 @@ fn a_rare_blank_space_is_written_out_and_a_common_one_is_not() {
         ('\u{202f}', "a\u{202f}b"),
         ('\u{205e}', "a\u{205e}b"),
         ('\u{205f}', "a‹U+205F›b"),
+        ('\u{27ff}', "a\u{27ff}b"),
+        ('\u{2800}', "a‹U+2800›b"),
+        ('\u{2801}', "a\u{2801}b"),
         ('\u{3000}', "a\u{3000}b"),
     ]);
 }

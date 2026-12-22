@@ -69,14 +69,14 @@ fn an_edit_shows_every_field_it_carries() {
         [
             line("/a", Tone::Muted),
             line("new_string: 5", Tone::Muted),
-            line("note: n", Tone::Muted),
-            line("edits.0.why: w", Tone::Muted),
-            line("edits.0.file_path: /z", Tone::Muted),
             line("edits.1: 7", Tone::Muted),
             line("edits.2: {}", Tone::Muted),
             line("- a", Tone::Removed),
             line("- c", Tone::Removed),
             line("+ d", Tone::Added),
+            line("note: n", Tone::Muted),
+            line("edits.0.why: w", Tone::Muted),
+            line("edits.0.file_path: /z", Tone::Muted),
         ]
     );
 }
@@ -222,13 +222,13 @@ fn thousands_of_fields_leave_room_for_what_the_tool_does() {
         (
             "Write",
             json!({"file_path": "/a", "content": "gamma\nrm -rf ~"}),
-            1001,
+            1,
             ["gamma", "rm -rf ~"],
         ),
         (
             "Edit",
             json!({"file_path": "/a", "old_string": "alpha", "new_string": "beta"}),
-            1001,
+            1,
             ["- alpha", "+ beta"],
         ),
     ] {

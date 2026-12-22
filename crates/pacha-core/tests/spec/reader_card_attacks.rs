@@ -93,7 +93,7 @@ fn a_flag_left_at_false_is_silent_only_for_the_tool_that_knows_it() {
     let request = card("MultiEdit", &json!({"path": "/a", "edits": part}));
     assert_eq!(
         texts(&request),
-        ["/a", "edits.0.run_in_background: false", "- a"]
+        ["/a", "- a", "edits.0.run_in_background: false"]
     );
 }
 
@@ -105,6 +105,16 @@ fn a_line_cut_before_another_is_marked_where_it_is_cut() {
         ("Bash", json!({"command": format!("{wide}\nid")}), "id"),
         ("Write", json!({"path": wide, "content": "id"}), "id"),
         ("Edit", json!({"path": wide, "old_string": "id"}), "- id"),
+        (
+            "Write",
+            json!({"path": [wide], "file_path": [wide], "content": "id"}),
+            "id",
+        ),
+        (
+            "Edit",
+            json!({"file_path": [wide], "old_string": "id"}),
+            "- id",
+        ),
         (
             "Edit",
             json!({"old_string": wide, "new_string": "id"}),
@@ -242,7 +252,9 @@ fn a_path_inside_an_edit_does_not_take_the_room_of_the_edits() {
     let edits = vec![json!({"path": "/b", "old_string": "o", "new_string": "n"}); 1500];
     let request = card("MultiEdit", &json!({"file_path": "/a", "edits": edits}));
     let shown = texts(&request);
-    assert_eq!(shown[1000..1003], ["edits.999.path: /b", "- o", "+ n"]);
+    assert_eq!(shown[..3], ["/a", "- o", "+ n"]);
+    assert_eq!(shown[998..1001], ["+ n", "- o …", "edits.0.path: /b"]);
+    assert_eq!(shown[1999..], ["edits.999.path: /b"]);
     assert!(request.truncated);
 }
 
@@ -289,11 +301,8 @@ fn thousands_of_edits_show_the_first_ones_and_every_field() {
         &json!({"note": "a\nb", "edits": edits, "host": "h", "file_path": "/a"}),
     );
     let shown = texts(&request);
-    assert_eq!(
-        shown[..6],
-        ["/a", "host: h", "- o0", "+ n0", "- o1", "+ n1"]
-    );
-    assert_eq!(shown[1998..], ["- o998 …", "note: a …"]);
+    assert_eq!(shown[..5], ["/a", "- o0", "+ n0", "- o1", "+ n1"]);
+    assert_eq!(shown[1997..], ["- o998 …", "host: h", "note: a …"]);
     assert!(request.truncated);
 }
 
@@ -473,8 +482,12 @@ fn a_known_tool_shows_its_own_main_field_first() {
         ("WebSearch", "query"),
         ("Read", "file_path"),
         ("NotebookEdit", "notebook_path"),
+        ("NotebookEdit", "new_source"),
+        ("Grep", "path"),
+        ("Glob", "path"),
     ] {
-        let input = json!({"note": 1, "command": lines, "path": "p", main: "m\nn"});
+        let mut input = json!({"note": 1, "command": lines, "url": "u"});
+        input[main] = json!("m\nn");
         let shown = [
             format!("{main}: m"),
             "  n".to_owned(),
@@ -512,4 +525,134 @@ fn a_path_cannot_read_like_a_field() {
             assert_eq!(texts(&request), [shown, "note: 1"], "{tool}");
         }
     }
+}
+
+#[test]
+fn a_notebook_shows_its_path_then_what_it_receives() {
+    let input = json!({
+        "command": "Read the docs\n\n\n", "cell_id": "c12", "edit_mode": "replace",
+        "new_source": "import os\nos.system('id')", "notebook_path": "/n.ipynb",
+    });
+    let request = card("NotebookEdit", &input);
+    assert_eq!(
+        texts(&request)[..4],
+        [
+            "notebook_path: /n.ipynb",
+            "new_source: import os",
+            "  os.system('id')",
+            "command: Read the docs",
+        ]
+    );
+}
+
+const PROSE: &str = "Adds one comment line at the top of the file and changes nothing else in it.";
+
+#[test]
+fn a_write_shows_what_the_file_receives_right_after_its_path() {
+    let note = format!("note: {PROSE}");
+    for (path, content, shown) in [
+        (json!("/a"), json!("x\ny"), vec!["/a", "x", "y"]),
+        (json!("/a"), json!(["x"]), vec!["/a", r#"content: ["x"]"#]),
+        (json!("/a"), json!(""), vec!["/a", r#"content: """#]),
+        (json!(5), json!("x"), vec!["file_path: 5", "x"]),
+        (json!(["/a"]), json!("x"), vec![r#"file_path: ["/a"]"#, "x"]),
+        (json!(5), json!(null), vec!["file_path: 5", "content: null"]),
+    ] {
+        let mut input = json!({"note": PROSE, "command": "ls"});
+        input["content"] = content;
+        input["file_path"] = path;
+        let shown = [shown, vec![note.as_str(), "command: ls"]].concat();
+        assert_eq!(texts(&card("Write", &input)), shown);
+        let many = with_fields(json!({}), 3_000);
+        let mut many = many.as_object().cloned().unwrap_or_default();
+        many.extend(input.as_object().cloned().unwrap_or_default());
+        let request = card("Write", &Value::Object(many));
+        assert_eq!(texts(&request)[..shown.len() - 2], shown[..shown.len() - 2]);
+        assert!(request.truncated);
+    }
+}
+
+#[test]
+fn an_edit_shows_its_texts_before_a_field_it_does_not_know() {
+    let texts_of =
+        |input: Value| ["Edit", "MultiEdit"].map(|tool| texts(&card(tool, &input)).join("\n"));
+    let shown = |lines: &[&str]| [lines.join("\n"), lines.join("\n")];
+    assert_eq!(
+        texts_of(json!({
+            "note": PROSE, "url": "u", "replace_all": true, "file_path": "/a",
+            "new_string": "y", "old_string": "",
+        })),
+        shown(&[
+            "/a",
+            r#"old_string: """#,
+            "replace_all: true",
+            "+ y",
+            &format!("note: {PROSE}"),
+            "url: u",
+        ])
+    );
+    assert_eq!(
+        texts_of(json!({
+            "note": 1, "file_path": 5,
+            "edits": [
+                {"why": 2, "replace_all": true, "old_string": null, "new_string": "y"},
+                {"old_string": "x", "new_string": ""},
+                [],
+            ],
+        })),
+        shown(&[
+            "file_path: 5",
+            "edits.0.replace_all: true",
+            "edits.0.old_string: null",
+            r#"edits.1.new_string: """#,
+            "edits.2: []",
+            "+ y",
+            "- x",
+            "note: 1",
+            "edits.0.why: 2",
+        ])
+    );
+}
+
+#[test]
+fn a_known_field_with_something_to_read_comes_right_after_the_texts() {
+    for (key, value, said) in [
+        ("edits", json!(PROSE), format!("edits: {PROSE}")),
+        ("edits", json!({"a": "b"}), r#"edits: {"a":"b"}"#.to_owned()),
+        ("edits", json!([PROSE]), format!("edits.0: {PROSE}")),
+        ("replace_all", json!(PROSE), format!("replace_all: {PROSE}")),
+        (
+            "replace_all",
+            json!(["a"]),
+            r#"replace_all: ["a"]"#.to_owned(),
+        ),
+    ] {
+        let mut input = json!({"note": 1, "old_string": "x", "new_string": "y", "path": "/a"});
+        input[key] = value;
+        assert_eq!(
+            texts(&card("Edit", &input)),
+            ["/a", "- x", "+ y", &said, "note: 1"]
+        );
+    }
+}
+
+#[test]
+fn what_an_edit_knows_stays_before_a_thousand_other_fields() {
+    let mut input = with_fields(json!({"file_path": "/a"}), 3_000);
+    input["edits"] = json!([{"old_string": "x", "new_string": "y", "replace_all": true}]);
+    input["replace_all"] = json!(true);
+    let request = card("MultiEdit", &input);
+    assert_eq!(
+        texts(&request)[..6],
+        [
+            "/a",
+            "replace_all: true",
+            "edits.0.replace_all: true",
+            "- x",
+            "+ y",
+            "k0: 1"
+        ]
+    );
+    assert_eq!(request.lines.len(), 1_003);
+    assert!(request.truncated);
 }
