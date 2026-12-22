@@ -480,6 +480,7 @@ fn a_big_leap_catches_a_dot_at_the_very_limits_of_its_reach() {
         (Some(700.0), 261.0, 0),
         (Some(700.0), 140.0, 1),
         (Some(700.0), 139.0, 0),
+        (Some(700.0), 0.0, 0),
         (None, 0.0, 0),
     ] {
         let mut cat = hunting(&field2(), 200.0, 3700.0);
