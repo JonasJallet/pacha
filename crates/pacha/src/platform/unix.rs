@@ -86,6 +86,7 @@ pub(crate) fn map_file(path: &Path) -> Option<Mapped> {
 #[cfg(test)]
 mod tests {
     use super::{map_file, root_alone_can_write};
+    use std::os::unix::fs::MetadataExt;
     use std::path::Path;
 
     #[test]
@@ -97,10 +98,17 @@ mod tests {
         assert!(!root_alone_can_write(0, 0o100_646), "anyone writes");
 
         let shell = Path::new("/bin/sh");
-        let mapped = map_file(shell).expect("the shell belongs to root");
-        assert!(
-            mapped.as_ref() == std::fs::read(shell).unwrap(),
-            "the whole file, byte for byte"
+        let metadata = std::fs::metadata(shell).unwrap();
+        let mapped = map_file(shell);
+        assert_eq!(
+            mapped.is_some(),
+            root_alone_can_write(metadata.uid(), metadata.mode())
         );
+        if let Some(mapped) = mapped {
+            assert!(
+                mapped.as_ref() == std::fs::read(shell).unwrap(),
+                "the whole file, byte for byte"
+            );
+        }
     }
 }
