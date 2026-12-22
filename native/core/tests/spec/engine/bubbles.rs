@@ -22,7 +22,7 @@ fn busy(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
     }
 }
 
-fn waiting(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
+pub(super) fn waiting(session_id: &str, pid: u64, at: Millis) -> RegistryEntry {
     RegistryEntry {
         status: Some("waiting".to_owned()),
         waiting_for: Some("dialog open".to_owned()),

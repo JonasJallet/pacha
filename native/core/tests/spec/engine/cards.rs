@@ -71,7 +71,7 @@ fn reply(body: ReplyBody) -> Effect {
     }
 }
 
-fn request_end(request_id: Option<&str>) -> HookEvent {
+pub(super) fn request_end(request_id: Option<&str>) -> HookEvent {
     HookEvent {
         request_id: request_id.map(str::to_owned),
         ..hook(A, "RequestEnd")

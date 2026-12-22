@@ -6,6 +6,7 @@ mod held;
 mod names;
 mod notices;
 mod quota;
+mod request_paths;
 mod reset_times;
 mod shapes;
 mod snapshot;

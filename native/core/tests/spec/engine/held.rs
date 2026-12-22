@@ -51,7 +51,7 @@ fn answer_each_card(
     replied
 }
 
-fn seen(session_id: &str) -> Action {
+pub(super) fn seen(session_id: &str) -> Action {
     Action::Seen {
         session_id: session_id.to_owned(),
     }

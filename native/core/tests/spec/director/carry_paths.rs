@@ -12,7 +12,7 @@ fn carried(scene: &Scene) -> Director {
     director
 }
 
-fn landing() -> Director {
+pub(super) fn landing() -> Director {
     let mut director = carried(&working());
     director.carry(false, T0 + 2000.0);
     assert_eq!(seen(&mut director), landed(2250.0));

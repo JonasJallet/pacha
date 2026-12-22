@@ -1,6 +1,7 @@
 mod attitude_paths;
 mod carry_paths;
 mod engine_cues;
+mod landing_paths;
 mod laser;
 mod laser_guards;
 mod laser_paths;

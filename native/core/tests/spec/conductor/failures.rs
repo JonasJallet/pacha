@@ -44,7 +44,7 @@ fn session_end(brain: &mut Brain<Memory>) {
     deliver(brain);
 }
 
-fn status_file() -> String {
+pub(super) fn status_file() -> String {
     format!("{}/{A}.json", PATHS.status)
 }
 

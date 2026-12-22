@@ -27,7 +27,7 @@ pub(super) fn reply(request_id: &str, body: ReplyBody) -> Effect {
     }
 }
 
-fn shown_request(
+pub(super) fn shown_request(
     session_id: &str,
     request_id: &str,
     request: Request,

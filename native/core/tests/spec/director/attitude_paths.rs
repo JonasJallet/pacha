@@ -45,7 +45,7 @@ pub(super) fn hush() -> Value {
     json!({"type": "hush"})
 }
 
-fn sick() -> Scene {
+pub(super) fn sick() -> Scene {
     Scene {
         sick: true,
         ..calm()

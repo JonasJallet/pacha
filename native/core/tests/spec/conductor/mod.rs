@@ -1,3 +1,4 @@
+mod clock_paths;
 mod commands;
 mod deadlines;
 mod downgrade;
