@@ -222,7 +222,11 @@ impl<H: Host> Conductor<H> {
             Action::Rename { session_id, name } => self.rename(&session_id, &name, now),
             Action::Hookup => self.hookup(now),
             Action::HookupLater => self.hookup_later(now),
-            Action::Language { .. } => {}
+            Action::Language { value } => {
+                if valid_language(&value) {
+                    self.switch_language(value, now);
+                }
+            }
         }
     }
 

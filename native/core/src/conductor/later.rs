@@ -82,9 +82,7 @@ pub(crate) const RELOAD_READS: u32 = 1;
 pub(crate) const RELOAD_APPLY: u32 = 6;
 pub(crate) const RELOAD_SETTINGS_ERROR: u32 = 5;
 pub(crate) const RELOAD_LANGUAGE_ERROR: u32 = 7;
-#[expect(dead_code, reason = "used by _switchLanguage, Task 12")]
 pub(crate) const SWITCH_LANGUAGE_APPLY: u32 = 4;
-#[expect(dead_code, reason = "used by _switchLanguage, Task 12")]
 pub(crate) const SWITCH_LANGUAGE_ERROR: u32 = 5;
 pub(crate) const HOOKUP_RESULT: u32 = 1;
 pub(crate) const ASK_HOOKUP_RESULT: u32 = 1;
@@ -158,6 +156,7 @@ pub(crate) enum Step {
         user_settings: Value,
         language: Option<Box<Words>>,
     },
+    LanguageSwitched(Option<Box<Words>>),
     Wiring(Wiring),
     Hookup(Hookup),
 }

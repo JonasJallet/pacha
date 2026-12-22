@@ -1,6 +1,8 @@
-use super::{A, PATHS, act, advance, boot, deliver, hook, kinds, last_board, outputs, running};
-use pacha_core::brain::{Action, Output};
-use pacha_core::conductor::ViewPrefs;
+use super::{
+    A, PATHS, act, advance, boot, bubbles, deliver, hook, kinds, last_board, last_prefs, outputs,
+    running,
+};
+use pacha_core::brain::Action;
 use pacha_core::engine::{Bubble, ChoiceAction};
 use pacha_core::host::{ChangeKind, Hookup, Level, Wiring};
 use pacha_core::memory::Memory;
@@ -12,32 +14,6 @@ fn unhooked(world: &mut Memory) {
 
 fn outdated(world: &mut Memory) {
     world.set_wiring(Ok(Wiring::Outdated));
-}
-
-fn bubbles(outputs: &[Output]) -> Vec<&Bubble> {
-    outputs
-        .iter()
-        .filter_map(|output| match output {
-            Output::ShowBubble(bubble) => Some(bubble),
-            _ => None,
-        })
-        .collect()
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "a view that was never built is a broken test"
-)]
-fn last_prefs(outputs: &[Output]) -> &ViewPrefs {
-    outputs
-        .iter()
-        .rev()
-        .find_map(|output| match output {
-            Output::Prefs(prefs) => Some(prefs),
-            Output::Create(creation) => Some(&creation.prefs),
-            _ => None,
-        })
-        .expect("the view was built")
 }
 
 fn choices(bubble: &Bubble) -> (Vec<&str>, Vec<ChoiceAction>) {

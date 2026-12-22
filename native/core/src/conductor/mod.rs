@@ -605,6 +605,7 @@ impl<H: Host> Conductor<H> {
                 user_settings,
                 language,
             } => self.reload_apply(stage, &user_settings, language, now),
+            Step::LanguageSwitched(language) => self.language_switched(stage, language, now),
             Step::Wiring(wiring) => self.wiring_read(stage, wiring, now),
             Step::Hookup(result) => self.hookup_answered(stage, &result, now),
         }

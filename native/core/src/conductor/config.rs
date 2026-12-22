@@ -1,6 +1,6 @@
 use super::later::{
     RELOAD_APPLY, RELOAD_KIND_ERROR, RELOAD_LANGUAGE_ERROR, RELOAD_READS, RELOAD_SETTINGS_ERROR,
-    RELOAD_STOP, Step,
+    RELOAD_STOP, SWITCH_LANGUAGE_APPLY, SWITCH_LANGUAGE_ERROR, Step,
 };
 use super::{Conductor, Timer, UNREADABLE};
 use crate::brain::Stage;
@@ -195,19 +195,54 @@ impl<H: Host> Conductor<H> {
             return;
         };
         self.settings = settings;
-        let (phrases, format) = match language {
-            Some(words) => {
-                let phrases = Phrases::read(&words.phrases);
-                let format = words.format.clone();
-                self.words = Some(*words);
-                (Some(phrases), Some(format))
-            }
-            None => (None, None),
-        };
+        let (phrases, format) = language.map(|words| self.adopt(*words)).unzip();
         if let Some(engine) = self.engine.as_mut() {
             engine.configure(Some(typed), phrases, format);
         }
         stage.apply_settings(self.settings.clone(), now);
+        self.pump(stage, now);
+    }
+
+    fn adopt(&mut self, words: Words) -> (Phrases, Format) {
+        let phrases = Phrases::read(&words.phrases);
+        let format = words.format.clone();
+        self.words = Some(words);
+        (phrases, format)
+    }
+
+    pub(super) fn switch_language(&mut self, value: String, now: Millis) {
+        self.set_preference("language", Value::String(value), now);
+        let code = self.language();
+        match load_language(&mut self.host, &self.paths, &code) {
+            Ok(language) => self.later.push(
+                SWITCH_LANGUAGE_APPLY,
+                Step::LanguageSwitched(language.map(Box::new)),
+            ),
+            Err(error) => self
+                .later
+                .push(SWITCH_LANGUAGE_ERROR, Step::Failed(error.0)),
+        }
+    }
+
+    pub(super) fn language_switched(
+        &mut self,
+        stage: &mut Stage,
+        language: Option<Box<Words>>,
+        now: Millis,
+    ) {
+        if !self.alive || self.engine.is_none() {
+            return;
+        }
+        if let Some(words) = language {
+            let (phrases, format) = self.adopt(*words);
+            if let Some(engine) = self.engine.as_mut() {
+                engine.configure(None, Some(phrases), Some(format));
+            }
+        }
+        stage.apply_prefs(self.view_prefs());
+        if let Some(engine) = self.engine.as_mut() {
+            engine.request_refresh(now);
+        }
         self.pump(stage, now);
     }
 

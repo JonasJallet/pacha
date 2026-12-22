@@ -3,6 +3,7 @@ mod deadlines;
 mod events;
 mod failures;
 mod hookup;
+mod language;
 mod life;
 mod names;
 mod order;
@@ -10,8 +11,8 @@ mod prefs;
 mod start;
 
 use pacha_core::brain::{Action, Board, Brain, Creation, Input, Output, Probe};
-use pacha_core::conductor::Health;
-use pacha_core::engine::SessionLine;
+use pacha_core::conductor::{Health, ViewPrefs};
+use pacha_core::engine::{Bubble, SessionLine};
 use pacha_core::host::{Level, Paths};
 use pacha_core::memory::{Memory, T0};
 use pacha_core::reader::{ProcStat, ProcState};
@@ -33,7 +34,7 @@ pub(crate) const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 pub(crate) const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 
 pub(crate) const SETTINGS: &str = include_str!("../../../../../data/settings.json");
-const LANGUAGES: [(&str, &str); 3] = [
+pub(crate) const LANGUAGE_FILES: [(&str, &str); 3] = [
     ("fr", include_str!("../../../../../data/languages/fr.json")),
     ("en", include_str!("../../../../../data/languages/en.json")),
     ("ja", include_str!("../../../../../data/languages/ja.json")),
@@ -42,7 +43,7 @@ const LANGUAGES: [(&str, &str); 3] = [
 pub(crate) fn world_without_registry() -> Memory {
     let mut world = Memory::new(T0);
     world.put(&format!("{}/settings.json", PATHS.data), SETTINGS);
-    for (code, text) in LANGUAGES {
+    for (code, text) in LANGUAGE_FILES {
         world.put(&format!("{}/languages/{code}.json", PATHS.data), text);
     }
     world
@@ -66,6 +67,32 @@ pub(crate) fn boot_first(prepare: impl FnOnce(&mut Memory)) -> Brain<Memory> {
     prepare(&mut world);
     let now = world.time();
     Brain::start(world, PATHS.clone(), "test", now)
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Boot {
+    pub(crate) first_run: bool,
+    pub(crate) locale: &'static str,
+    pub(crate) start_language: Option<&'static str>,
+}
+
+pub(crate) const BOOT: Boot = Boot {
+    first_run: false,
+    locale: "fr_FR.UTF-8",
+    start_language: Some("fr"),
+};
+
+pub(crate) fn boot_with(prepare: impl FnOnce(&mut Memory), options: Boot) -> Brain<Memory> {
+    let prepare = |world: &mut Memory| {
+        world.set_locale(Some(options.locale.to_owned()));
+        world.set_default_language(options.start_language.map(str::to_owned));
+        prepare(world);
+    };
+    if options.first_run {
+        boot_first(prepare)
+    } else {
+        boot(prepare)
+    }
 }
 
 pub(crate) fn advance(brain: &mut Brain<Memory>, ms: i64) {
@@ -124,6 +151,32 @@ pub(crate) fn kinds(outputs: &[Output]) -> Vec<&'static str> {
             _ => None,
         })
         .collect()
+}
+
+pub(crate) fn bubbles(outputs: &[Output]) -> Vec<&Bubble> {
+    outputs
+        .iter()
+        .filter_map(|output| match output {
+            Output::ShowBubble(bubble) => Some(bubble),
+            _ => None,
+        })
+        .collect()
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "a view that was never built is a broken test"
+)]
+pub(crate) fn last_prefs(outputs: &[Output]) -> &ViewPrefs {
+    outputs
+        .iter()
+        .rev()
+        .find_map(|output| match output {
+            Output::Prefs(prefs) => Some(prefs),
+            Output::Create(creation) => Some(&creation.prefs),
+            _ => None,
+        })
+        .expect("the view was built")
 }
 
 pub(crate) fn created(outputs: &[Output]) -> Option<&Creation> {
