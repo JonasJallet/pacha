@@ -129,11 +129,11 @@ struct Stage {
     quit: bool,
     trace: bool,
     #[cfg(all(unix, not(target_os = "macos")))]
-    shaper: Option<crate::shape::Shaper>,
+    shaper: Option<crate::platform::x11::Shaper>,
     #[cfg(all(unix, not(target_os = "macos")))]
-    monitors: Option<crate::monitors::Monitors>,
+    monitors: Option<crate::platform::x11::Monitors>,
     #[cfg(all(unix, not(target_os = "macos")))]
-    monitor_list: Option<(Vec<crate::monitors::Monitor>, f64)>,
+    monitor_list: Option<(Vec<crate::platform::x11::Monitor>, f64)>,
     #[cfg(all(unix, not(target_os = "macos")))]
     clear_tries: u8,
     shaped: bool,
@@ -430,7 +430,7 @@ impl Stage {
             let cleared = self
                 .shaper
                 .as_mut()
-                .map_or_default(super::shape::Shaper::clear_backgrounds);
+                .map_or_default(crate::platform::x11::Shaper::clear_backgrounds);
             if self.trace {
                 for id in cleared {
                     note(&format!("transparent background: window {id:#x}"));

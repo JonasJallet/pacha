@@ -197,7 +197,7 @@ impl Stage {
             let read = self
                 .shaper
                 .as_ref()
-                .map_or_default(crate::shape::Shaper::work_areas);
+                .map_or_default(crate::platform::x11::Shaper::work_areas);
             #[cfg(not(all(unix, not(target_os = "macos"))))]
             let read: Vec<(i32, i32, u32, u32)> = Vec::new();
             self.work_cache = Some(WorkAreas {

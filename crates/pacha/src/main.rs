@@ -24,10 +24,7 @@ mod cli;
 mod floor;
 mod fonts;
 mod hook;
-#[cfg(all(unix, not(target_os = "macos")))]
-mod monitors;
-#[cfg(all(unix, not(target_os = "macos")))]
-mod shape;
+mod platform;
 mod stage;
 mod veil;
 mod voice;

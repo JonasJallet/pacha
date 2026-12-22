@@ -99,11 +99,11 @@ fn dress(ctx: &egui::Context) {
 #[cfg(all(unix, not(target_os = "macos")))]
 impl Stage {
     fn connect_to_x11(&mut self, ctx: &egui::Context) {
-        self.shaper = crate::shape::Shaper::new();
+        self.shaper = crate::platform::x11::Shaper::new();
         let waker = ctx.clone();
         self.monitors = (std::env::var_os("DISPLAY").is_some()
             && std::env::var_os("PACHA_WAYLAND").is_none())
-        .then(|| crate::monitors::Monitors::new(move || waker.request_repaint()))
+        .then(|| crate::platform::x11::Monitors::new(move || waker.request_repaint()))
         .flatten();
     }
 }
