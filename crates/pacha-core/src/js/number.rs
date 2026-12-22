@@ -1,4 +1,3 @@
-use super::trim;
 use serde_json::{Number, Value};
 
 pub fn serialize_number<S: serde::Serializer>(
@@ -133,69 +132,6 @@ pub fn number_to_string(x: f64) -> String {
     format!("{sign}{body}")
 }
 
-fn is_decimal_literal(text: &str) -> bool {
-    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let (mantissa, exponent) = match unsigned.split_once(['e', 'E']) {
-        Some((mantissa, exponent)) => (mantissa, Some(exponent)),
-        None => (unsigned, None),
-    };
-    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let digits_only = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
-    if !digits_only(whole) || !digits_only(fraction) || whole.is_empty() && fraction.is_empty() {
-        return false;
-    }
-    exponent.is_none_or(|exponent| {
-        let exponent = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-        !exponent.is_empty() && digits_only(exponent)
-    })
-}
-
-fn radix_value(digits: &str, radix: u32) -> f64 {
-    let bits = radix.trailing_zeros();
-    let mut mantissa: u64 = 0;
-    let mut shift: i32 = 0;
-    let mut sticky = false;
-    for c in digits.chars() {
-        let digit = u64::from(c.to_digit(radix).unwrap_or(0));
-        if mantissa >> (64 - bits) == 0 {
-            mantissa = mantissa << bits | digit;
-        } else {
-            shift = shift.saturating_add(i32::try_from(bits).unwrap_or(0));
-            sticky |= digit != 0;
-        }
-    }
-    if sticky {
-        mantissa |= 1;
-    }
-    exact_unsigned_f64(mantissa) * 2f64.powi(shift)
-}
-
-pub fn to_number(text: &str) -> f64 {
-    let text = trim(text);
-    if text.is_empty() {
-        return 0.0;
-    }
-    let radix = match text.get(..2) {
-        Some("0x" | "0X") => Some(16),
-        Some("0o" | "0O") => Some(8),
-        Some("0b" | "0B") => Some(2),
-        _ => None,
-    };
-    if let Some(radix) = radix {
-        let digits = text.get(2..).unwrap_or_default();
-        if !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix)) {
-            return radix_value(digits, radix);
-        }
-        return f64::NAN;
-    }
-    match text {
-        "Infinity" | "+Infinity" => f64::INFINITY,
-        "-Infinity" => f64::NEG_INFINITY,
-        _ if is_decimal_literal(text) => text.parse().unwrap_or(f64::NAN),
-        _ => f64::NAN,
-    }
-}
-
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the value is a whole number no larger than 2^53 in magnitude"
@@ -213,13 +149,6 @@ pub fn number(x: f64) -> Value {
 pub fn exact_f64(n: i64) -> f64 {
     let [h0, h1, h2, h3, l0, l1, l2, l3] = n.to_be_bytes();
     let high = i32::from_be_bytes([h0, h1, h2, h3]);
-    let low = u32::from_be_bytes([l0, l1, l2, l3]);
-    f64::from(high) * 4_294_967_296.0 + f64::from(low)
-}
-
-fn exact_unsigned_f64(n: u64) -> f64 {
-    let [h0, h1, h2, h3, l0, l1, l2, l3] = n.to_be_bytes();
-    let high = u32::from_be_bytes([h0, h1, h2, h3]);
     let low = u32::from_be_bytes([l0, l1, l2, l3]);
     f64::from(high) * 4_294_967_296.0 + f64::from(low)
 }
@@ -265,27 +194,6 @@ mod tests {
     }
 
     #[test]
-    fn strings_are_read_as_numbers_like_javascript() {
-        let cases = [
-            (" 12 ", 12.0),
-            ("", 0.0),
-            ("0x1A", 26.0),
-            ("1e3", 1000.0),
-            (".5", 0.5),
-            ("5.", 5.0),
-            ("-Infinity", f64::NEG_INFINITY),
-            ("\u{a0}7\u{feff}", 7.0),
-            ("0b11", 3.0),
-        ];
-        for (text, number) in cases {
-            assert_eq!(to_number(text), number, "{text:?}");
-        }
-        for text in ["abc", "1_000", "-0x1A", "1e", "--1", "0x"] {
-            assert!(to_number(text).is_nan(), "{text:?}");
-        }
-    }
-
-    #[test]
     fn whole_numbers_stay_integers() {
         assert_eq!(number(144.0), json!(144));
         assert_eq!(number(1.5), json!(1.5));
@@ -294,20 +202,6 @@ mod tests {
 
     #[test]
     fn edge_cases_agree_with_javascript() {
-        let cases = [
-            ("0x1fffffffffffff1", 144_115_188_075_855_860.0),
-            ("0xfffffffffffffbff", 18_446_744_073_709_550_000.0),
-            ("+Infinity", f64::INFINITY),
-            ("1e1000", f64::INFINITY),
-            ("+.5e-2", 0.005),
-            ("0X1f", 31.0),
-        ];
-        for (text, number) in cases {
-            assert_eq!(to_number(text), number, "{text:?}");
-        }
-        for text in ["1 2", "0x+1", ".", "e5"] {
-            assert!(to_number(text).is_nan(), "{text:?}");
-        }
         assert_eq!(number_to_string(123e-20), "1.23e-18");
         assert_eq!(number_to_string(-1.5e-9), "-1.5e-9");
         assert!(round_half_up(-0.2).is_sign_negative());
