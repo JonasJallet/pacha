@@ -3899,7 +3899,9 @@ fn speech(
                 |ui| {
                     let response = pill(ui, &seen, icons.check);
                     outcome.controls.push((seen.clone(), response.rect));
-                    if response.clicked_by(egui::PointerButton::Primary) {
+                    if (bubble.decision.is_none() || pressed_in_time)
+                        && response.clicked_by(egui::PointerButton::Primary)
+                    {
                         outcome.actions.push(close_action(bubble));
                     }
                     if let Some(decision) = &bubble.decision {
@@ -7325,6 +7327,59 @@ mod tests {
                 session_id: "s1".into()
             }
         );
+    }
+
+    fn seen_pressed_after(mut bubble: Bubble, delay: f64) -> Vec<Action> {
+        let texts = Texts::new("fr");
+        let seen = texts.get("bubble.seen");
+        let ctx = egui::Context::default();
+        let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
+        let appeared = 10.0;
+        bubble.armed_since = Some(appeared);
+        let mut spot = egui::Pos2::ZERO;
+        let mut actions = Vec::new();
+        for (step, later) in [(0, 0.0), (1, delay), (2, delay + 0.05)] {
+            let events = match step {
+                1 => press(spot, true),
+                2 => press(spot, false),
+                _ => Vec::new(),
+            };
+            let input = egui::RawInput {
+                time: Some(appeared + later),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let outcome = speech(ui, &bubble, 150.0, &texts, &icons);
+                spot = outcome
+                    .controls
+                    .iter()
+                    .find(|(label, _)| *label == seen)
+                    .expect("seen")
+                    .1
+                    .center();
+                bubble.pressed_at = outcome.bubble_pressed.or(bubble.pressed_at);
+                actions.extend(outcome.actions);
+            });
+            output.textures_delta.clear();
+        }
+        actions
+    }
+
+    #[test]
+    fn a_click_on_seen_meant_for_the_bubble_before_a_card_is_ignored() {
+        let card = decision_bubble(1, false);
+        let seen = close_action(&card);
+        assert_eq!(seen_pressed_after(card.clone(), 0.2), []);
+        assert_eq!(seen_pressed_after(card, 0.5), [seen]);
+    }
+
+    #[test]
+    fn seen_acts_at_once_on_a_bubble_without_a_card() {
+        let mut plain = decision_bubble(1, false);
+        plain.decision = None;
+        let seen = close_action(&plain);
+        assert_eq!(seen_pressed_after(plain, 0.2), [seen]);
     }
 
     #[test]
