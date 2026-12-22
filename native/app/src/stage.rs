@@ -7363,4 +7363,19 @@ mod tests {
         assert!(!more_below(160.0, 112.0, 48.0));
         assert!(!more_below(48.0, 0.0, 48.0));
     }
+
+    #[test]
+    fn the_core_window_settings_agree_with_the_window_look() {
+        for raw in [
+            json!({}),
+            json!({"height": 1000, "marginRight": -5, "marginBottom": -1}),
+            json!({"height": 10, "marginRight": -0.5}),
+            json!({"height": "200", "marginRight": true, "marginBottom": null}),
+        ] {
+            let map = raw.as_object().expect("an object");
+            let core = pacha_core::brain::WindowSettings::read(map);
+            let sent = serde_json::to_value(core).expect("settings serialize");
+            assert_eq!(super::Look::from(&sent), super::Look::from(&raw), "{raw}");
+        }
+    }
 }
