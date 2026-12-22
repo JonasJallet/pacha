@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use eframe::egui;
 use pacha_core::brain::Action;
 use pacha_puppet::texts::Texts;
@@ -191,7 +193,6 @@ pub(super) fn close_action(bubble: &Bubble) -> Action {
 
 const CROSS: f32 = 26.0;
 
-#[expect(clippy::too_many_lines, reason = "split when the stage is reshaped")]
 pub(super) fn card(
     ui: &mut egui::Ui,
     bubble: &Bubble,
@@ -200,8 +201,43 @@ pub(super) fn card(
     outcome: &mut Outcome,
 ) {
     let hidden = decision.masked && !bubble.revealed;
-    let font = egui::FontId::monospace(13.0);
     let inner = ui.available_width() - 2.0 * 10.0 - 2.0;
+    let (galley, scrolls) = lay_out(ui, card_text(decision, hidden), inner, bubble.open);
+    let rows = galley.rows.len();
+    let row = galley.size().y / rows.max(1) as f32;
+    let (visible, long) = card_view(rows, bubble.open);
+    let shown = egui::Frame::new()
+        .fill(CARD_FILL)
+        .stroke(egui::Stroke::new(1.0, CARD_EDGE))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(inner);
+            show_text(ui, bubble.id, &galley, visible as f32 * row, scrolls)
+        });
+    let (offset, content, height) = shown.inner;
+    if scrolls {
+        outcome.card_scroll = Some(CardScroll {
+            area: shown.response.rect,
+            offset,
+            room: (content - height).max(0.0),
+        });
+    }
+    if long && !bubble.open && !hidden && more_below(content, offset, height) {
+        fade_the_end(ui, shown.response.rect.shrink(1.0));
+    }
+    if decision.truncated && !hidden {
+        say_it_is_cut(ui, texts);
+    }
+    let toggles = card_toggles(bubble, decision, texts, long && !hidden);
+    if toggles.is_empty() {
+        return;
+    }
+    show_toggles(ui, toggles, bubble, outcome);
+}
+
+fn card_text(decision: &Decision, hidden: bool) -> egui::text::LayoutJob {
+    let font = egui::FontId::monospace(13.0);
     let mut job = egui::text::LayoutJob::default();
     let format = |color: egui::Color32| egui::TextFormat {
         font_id: font.clone(),
@@ -226,93 +262,102 @@ pub(super) fn card(
             job.append(&text, 0.0, format(color));
         }
     }
+    job
+}
+
+fn lay_out(
+    ui: &egui::Ui,
+    mut job: egui::text::LayoutJob,
+    inner: f32,
+    open: bool,
+) -> (Arc<egui::Galley>, bool) {
     job.wrap.max_width = inner;
     job.wrap.break_anywhere = true;
     let mut galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job.clone()));
-    let scrolls = card_scrolls(galley.rows.len(), bubble.open);
+    let scrolls = card_scrolls(galley.rows.len(), open);
     if scrolls {
         job.wrap.max_width = inner - 12.0;
         galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
     }
-    let rows = galley.rows.len();
-    let row = galley.size().y / rows.max(1) as f32;
-    let (visible, long) = card_view(rows, bubble.open);
-    let shown = egui::Frame::new()
-        .fill(CARD_FILL)
-        .stroke(egui::Stroke::new(1.0, CARD_EDGE))
-        .corner_radius(8)
-        .inner_margin(egui::Margin::symmetric(10, 7))
+    (galley, scrolls)
+}
+
+fn show_text(
+    ui: &mut egui::Ui,
+    id: u64,
+    galley: &Arc<egui::Galley>,
+    height: f32,
+    scrolls: bool,
+) -> (f32, f32, f32) {
+    ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
+    let area = egui::ScrollArea::vertical()
+        .id_salt(("card", id))
+        .max_height(height)
+        .min_scrolled_height(0.0)
+        .auto_shrink([false, true])
+        .scroll_source(if scrolls {
+            egui::scroll_area::ScrollSource::ALL
+        } else {
+            egui::scroll_area::ScrollSource::NONE
+        })
+        .scroll_bar_visibility(if scrolls {
+            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
+        } else {
+            egui::scroll_area::ScrollBarVisibility::AlwaysHidden
+        })
         .show(ui, |ui| {
-            ui.set_width(inner);
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
-            let area = egui::ScrollArea::vertical()
-                .id_salt(("card", bubble.id))
-                .max_height(visible as f32 * row)
-                .min_scrolled_height(0.0)
-                .auto_shrink([false, true])
-                .scroll_source(if scrolls {
-                    egui::scroll_area::ScrollSource::ALL
-                } else {
-                    egui::scroll_area::ScrollSource::NONE
-                })
-                .scroll_bar_visibility(if scrolls {
-                    egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
-                } else {
-                    egui::scroll_area::ScrollBarVisibility::AlwaysHidden
-                })
-                .show(ui, |ui| {
-                    ui.add(egui::Label::new(galley.clone()).selectable(false));
-                });
-            (
-                area.state.clamped_offset().y,
-                area.content_size.y,
-                area.inner_rect.height(),
-            )
+            ui.add(egui::Label::new(galley.clone()).selectable(false));
         });
-    let (offset, content, height) = shown.inner;
-    if scrolls {
-        outcome.card_scroll = Some(CardScroll {
-            area: shown.response.rect,
-            offset,
-            room: (content - height).max(0.0),
-        });
-    }
-    if long && !bubble.open && !hidden && more_below(content, offset, height) {
-        let rect = shown.response.rect.shrink(1.0);
-        let painter = ui.painter();
-        for step in 0..6 {
-            let top = rect.bottom() - 22.0 + step as f32 * 3.0;
-            let band = egui::Rect::from_min_max(
-                egui::pos2(rect.left(), top),
-                egui::pos2(rect.right(), (top + 3.0).min(rect.bottom() - 6.0)),
-            );
-            painter.rect_filled(
-                band,
-                0.0,
-                CARD_FILL.gamma_multiply(0.15 + 0.15 * step as f32),
-            );
-        }
+    (
+        area.state.clamped_offset().y,
+        area.content_size.y,
+        area.inner_rect.height(),
+    )
+}
+
+fn fade_the_end(ui: &egui::Ui, rect: egui::Rect) {
+    let painter = ui.painter();
+    for step in 0..6 {
+        let top = rect.bottom() - 22.0 + step as f32 * 3.0;
+        let band = egui::Rect::from_min_max(
+            egui::pos2(rect.left(), top),
+            egui::pos2(rect.right(), (top + 3.0).min(rect.bottom() - 6.0)),
+        );
         painter.rect_filled(
-            egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 6.0), rect.max),
-            egui::CornerRadius {
-                sw: 7,
-                se: 7,
-                ..Default::default()
-            },
-            CARD_FILL,
+            band,
+            0.0,
+            CARD_FILL.gamma_multiply(0.15 + 0.15 * step as f32),
         );
     }
-    if decision.truncated && !hidden {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(texts.get("bubble.cut"))
-                    .size(11.5)
-                    .italics()
-                    .color(MUTED),
-            )
-            .wrap(),
-        );
-    }
+    painter.rect_filled(
+        egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 6.0), rect.max),
+        egui::CornerRadius {
+            sw: 7,
+            se: 7,
+            ..Default::default()
+        },
+        CARD_FILL,
+    );
+}
+
+fn say_it_is_cut(ui: &mut egui::Ui, texts: &Texts) {
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(texts.get("bubble.cut"))
+                .size(11.5)
+                .italics()
+                .color(MUTED),
+        )
+        .wrap(),
+    );
+}
+
+fn card_toggles(
+    bubble: &Bubble,
+    decision: &Decision,
+    texts: &Texts,
+    long: bool,
+) -> Vec<(String, bool)> {
     let mut toggles = Vec::new();
     if decision.masked {
         toggles.push((
@@ -324,7 +369,7 @@ pub(super) fn card(
             true,
         ));
     }
-    if long && !hidden {
+    if long {
         toggles.push((
             texts.get(if bubble.open {
                 "bubble.less"
@@ -334,9 +379,15 @@ pub(super) fn card(
             false,
         ));
     }
-    if toggles.is_empty() {
-        return;
-    }
+    toggles
+}
+
+fn show_toggles(
+    ui: &mut egui::Ui,
+    toggles: Vec<(String, bool)>,
+    bubble: &Bubble,
+    outcome: &mut Outcome,
+) {
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), 18.0),
         egui::Layout::right_to_left(egui::Align::Center),
