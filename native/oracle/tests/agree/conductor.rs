@@ -1,7 +1,9 @@
 mod boot;
 mod constants;
 mod hops;
+mod minimums;
 mod moves;
+mod plants;
 mod play;
 mod state;
 mod tally;
@@ -10,6 +12,7 @@ mod world;
 
 use crate::place::{Counts, Place, Replay};
 use boot::Boot;
+use minimums::{DAY_MINIMUMS, START_MINIMUMS};
 use moves::{Move, between, draw_move, durable};
 use pacha_core::brain::{Brain, Input};
 use pacha_core::host::Host;
@@ -17,10 +20,12 @@ use pacha_core::memory::{Memory, T0};
 use pacha_core::time::Millis;
 use pacha_oracle::brain::{JsBrain, calls_of, utc_offset};
 use pacha_oracle::desk::{Calls, VERSION, default_world, log_lines, paths};
-use pacha_oracle::{Draw, Run, case_seed, difference};
+use pacha_oracle::{Draw, Run, case_seed, difference, guarded};
+use plants::PLANTS;
 use play::{play_js, play_rust, touch};
 use serde_json::{Map, Value, json};
 use state::State;
+use std::cell::Cell;
 use tally::{Tally, report};
 
 const ROUNDS: usize = 2_000;
@@ -33,6 +38,13 @@ const START_MOVES: u32 = 40;
 const DAY_SEED: u32 = 4402;
 const DAY_CASES: usize = 40;
 const DAY_MOVES: u32 = 120;
+const PLANTED: &str = "the_oracle_sees_each_planted_conductor_bug";
+const DIFFERENCE: &str = "the brains differ";
+const WINDOW: usize = 120;
+
+thread_local! {
+    static PLANT: Cell<Option<&'static str>> = const { Cell::new(None) };
+}
 
 const CAPTURE: &str = r"(() => {
     const start = Conductor.prototype.start;
@@ -99,6 +111,9 @@ impl Rings {
 
 fn fresh_js(world: Memory) -> Result<JsBrain, String> {
     let brain = JsBrain::new(world);
+    if let Some(plant) = PLANT.get() {
+        brain.eval(plant)?;
+    }
     brain.eval(CAPTURE)?;
     Ok(brain)
 }
@@ -450,8 +465,9 @@ fn days_case(place: Place, draw: &mut Draw) -> Counts {
     duel.finish(DAY_MOVES)
 }
 
-fn compare(name: &'static str, seed: u32, cases: usize, case: fn(Place, &mut Draw) -> Counts) {
-    let run = Run::from_environment(seed, cases);
+type Case = fn(Place, &mut Draw) -> Counts;
+
+fn pass(name: &'static str, run: Run, replay: Replay, case: Case) -> Counts {
     let mut counts = Counts::default();
     for sequence in run.indexes() {
         let place = Place {
@@ -460,12 +476,62 @@ fn compare(name: &'static str, seed: u32, cases: usize, case: fn(Place, &mut Dra
             run,
             sequence,
             round: 0,
-            replay: Replay::Case,
+            replay,
         };
         let mut draw = Draw::new(case_seed(run.seed, sequence));
         counts.merge(case(place, &mut draw));
     }
+    counts
+}
+
+fn compare(name: &'static str, seed: u32, cases: usize, case: Case, minimums: &[(&str, u64)]) {
+    let run = Run::from_environment(seed, cases);
+    let counts = pass(name, run, Replay::Case, case);
     report(name, &counts);
+    if run.covers(seed, cases) {
+        counts.check(minimums);
+    }
+}
+
+fn first_seen(message: &str) -> String {
+    let lines: Vec<&str> = message.lines().map(str::trim).collect();
+    let after = |prefix: &str| {
+        lines
+            .iter()
+            .find_map(|line| line.strip_prefix(prefix))
+            .unwrap_or_default()
+    };
+    let step: Value = serde_json::from_str(after("step: ")).unwrap_or(Value::Null);
+    let (javascript, rust) = (after("JavaScript: "), after("Rust: "));
+    let from = javascript
+        .chars()
+        .zip(rust.chars())
+        .take_while(|(left, right)| left == right)
+        .count()
+        .saturating_sub(WINDOW / 2);
+    let window = |text: &str| text.chars().skip(from).take(WINDOW).collect::<String>();
+    format!(
+        "{} | move {} | first difference: {} | JavaScript: {} | Rust: {}",
+        lines.first().unwrap_or(&""),
+        step.pointer("/step/move").unwrap_or(&Value::Null),
+        after("first difference: "),
+        window(javascript),
+        window(rust),
+    )
+}
+
+fn planted_pass() {
+    for (seed, cases, case) in [
+        (START_SEED, START_CASES, starts_case as Case),
+        (DAY_SEED, DAY_CASES, days_case as Case),
+    ] {
+        let run = Run {
+            seed,
+            cases,
+            case: None,
+        };
+        pass(PLANTED, run, Replay::WholeRun, case);
+    }
 }
 
 #[test]
@@ -568,10 +634,26 @@ fn both_brains_agree_on_a_quiet_start() {
 
 #[test]
 fn the_brains_agree_on_random_starts() {
-    compare(STARTS, START_SEED, START_CASES, starts_case);
+    compare(STARTS, START_SEED, START_CASES, starts_case, START_MINIMUMS);
 }
 
 #[test]
 fn the_brains_agree_on_random_days() {
-    compare(DAYS, DAY_SEED, DAY_CASES, days_case);
+    compare(DAYS, DAY_SEED, DAY_CASES, days_case, DAY_MINIMUMS);
+}
+
+#[test]
+fn the_oracle_sees_each_planted_conductor_bug() {
+    for &(name, plant) in PLANTS {
+        PLANT.set(Some(plant));
+        let outcome = guarded(planted_pass);
+        PLANT.set(None);
+        match outcome {
+            Ok(()) => panic!("the oracle missed the planted bug: {name}"),
+            Err(message) if message.contains(DIFFERENCE) => {
+                eprintln!("{PLANTED}: {name}: {}", first_seen(&message));
+            }
+            Err(message) => panic!("the planted bug {name} did not end in a difference: {message}"),
+        }
+    }
 }
