@@ -36,6 +36,7 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
 
 ## How it is made
 
+- **`native/core/`** (`pacha-core`) is the brain: it decides and orchestrates, without reaching the system itself. It holds JavaScript's rules it follows (`js`), the text helpers, durations and the clock, the settings, and the reading of the registry, the status line, processes and hook events; the engine (`engine`: the sessions, the bubbles, the quota, the requests and their answers, the snapshot); the ball of yarn's roll (`yarn`: it slows down, bounces off the outer edges and a higher screen's step, falls from a lower one's); the director (`director`: the cat's attitudes and movements, idle life, sounds, the laser game on a stepped floor, the yarn game, and carrying); the conductor (`conductor`: the startup, rereading the disk, the settings, failures, and its scheduler); the `Host` port (`host`), the in-memory host (`memory`) and the brain (`brain`). `native/core/clippy.toml` refuses it the clock, files, environment variables and processes, and its `lib.rs` forbids `unsafe`.
 - **`native/desk/`** (`pacha-desk`) is the system and the host of the brain:
   - access to the system: files (`files.rs`), folders (`paths.rs`), watches (`watch.rs`), processes (`process.rs`) and the clock (`clock.rs`), put together as the brain's `Host` by `desk.rs`,
   - the loop (`cat.rs`): it feeds the brain the changes, timers and window actions, and hands the window what the brain says,
@@ -49,10 +50,9 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
   - the X11 input shape (`shape.rs`, `PACHA_SHAPE=off` disables it), the Japanese font (`fonts.rs`), the voice (`voice.rs`) and the commands (`cli.rs`, `hook.rs`).
 
   The window decides nothing, and sleeps when nothing moves.
-- **`native/core/`** (`pacha-core`) is the brain: it decides and orchestrates, without reaching the system itself. It holds JavaScript's rules it follows (`js`), the text helpers, durations and the clock, the settings, and the reading of the registry, the status line, processes and hook events; the engine (`engine`: the sessions, the bubbles, the quota, the requests and their answers, the snapshot); the ball of yarn's roll (`yarn`: it slows down, bounces off the outer edges and a higher screen's step, falls from a lower one's); the director (`director`: the cat's attitudes and movements, idle life, sounds, the laser game on a stepped floor, the yarn game, and carrying); the conductor (`conductor`: the startup, rereading the disk, the settings, failures, and its scheduler); the `Host` port (`host`), the in-memory host (`memory`) and the brain (`brain`). `native/core/clippy.toml` refuses it the clock, files, environment variables and processes, and its `lib.rs` forbids `unsafe`.
-- A game started while the cat lands (250 ms after it is put down) is accepted at once and begins when the landing ends: until then no ball is thrown or drawn, and the cat does not run after the laser. Stopped before that, it leaves nothing pending.
+- A game started while the cat lands (the 250 ms after it is put down) is accepted at once and begins when the landing ends: until then no ball is thrown or drawn, and the cat does not run after the laser. Stopped before that, it leaves nothing pending.
 - A window must never be entirely off the screens: Xwayland then gives it one frame a second, and since the ball is drawn in the same loop as the cat, the whole program would freeze for about a second (seen on 2026-12-04, past an outer edge and in the gap under a smaller screen). The ball never leaves the screens and rolls on the floor under it, and the program brings back any window whose center would be off every screen.
-- Answering from the bubble: Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook --wait`, no `async`, `timeout` 600 s); a connection made before 0.7.0 calls plain `pacha hook`, which never waits, and the bubble keeps only “Seen”. While the cat runs, `pacha hook --wait` tags the event with a request id (`pacha_request`), drops it in `events/` as usual, then waits up to 590 s for `requests/<id>.json` in the runtime folder (private, 0700). The brain keeps the request with its session and shows a decision bubble; a click becomes a `reply` effect that the host writes to that file, and `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`). The card shows control characters as escapes (`\x1b`) and says when it is cut. On a card, a press on an answer or on “Seen” must begin at least 0.5 s after the card is on screen. The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. That happens when the session moves on (answer given in the terminal) or ends, when the card is seen or closed, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision and, if the cat still runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request. `PACHA_REQUEST_WAIT_MS` shortens the wait for the tests.
+- Answering from the bubble: Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook --wait`, no `async`, `timeout` 600 s); a connection made before 0.7.0 calls plain `pacha hook`, which never waits, and the bubble keeps only “Seen”. While the cat runs, `pacha hook --wait` tags the event with a request id (`pacha_request`), drops it in `events/` as usual, then waits up to 590 s for `requests/<id>.json` in the runtime folder (private, 0700). The brain keeps the request with its session and shows a decision bubble; a click becomes a `reply` effect that the host writes to that file, and `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`). The card shows control characters as escapes (`\x1b`) and says when it is cut. On a card, a press on an answer or on “Seen” must begin at least 0.5 s after the card is on screen. The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. That happens when the session moves on (answer given where it runs) or ends, when the card is seen or closed, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision and, if the cat still runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request. `PACHA_REQUEST_WAIT_MS` shortens the wait for the tests.
 - The truth is on disk: the state is rebuilt at each start, what happened during an absence is not retold, only the sessions still waiting get their bubble.
 
 ### The cat's drawing
@@ -73,7 +73,27 @@ Then rebuild: the drawing is embedded in the program.
 
 ### Languages
 
-One file per language, `data/languages/<code>.json`, with the same keys: `phrases` (what the brain says, by tone, `polite` and `sober`), `format` (durations, quotes, lists), `ui` (the window's labels). French is the source language: a key missing from another language is said in French. A test per language (`en_same_keys_and_same_variables_as_french`, `ja_same_keys_and_same_variables_as_french`, in `native/core/tests/spec/conductor/language.rs`) checks that it has the keys of French, with the same `{variables}`; `every_key_the_window_asks_for_exists` (`native/lib/tests/languages.rs`) checks that French has each key the window asks for. Adding a language: a file, its test, and its code in three lists: `LANGUAGES` in `native/core/src/conductor/config.rs`, `builtin::LANGUAGES` (`native/lib/src/lib.rs`) and the desk's `LANGUAGES` (`native/desk/src/files.rs`). All three must agree: the brain refuses a language its own list lacks. Chantier 7 merges them into one source.
+One file per language, `data/languages/<code>.json`, with the same keys: `phrases` (what the brain says, by tone, `polite` and `sober`), `format` (durations, quotes, lists), `ui` (the window's labels), and `language`, its name written in itself. French is the source language: a key missing from another language is said in French.
+
+The tests check that each language has the keys of French, with the same `{variables}` (`native/core/tests/spec/conductor/language.rs`), and that French has each key the window asks for (`every_key_the_window_asks_for_exists`, `native/lib/tests/languages.rs`).
+
+Adding a language, with a two-letter code (here `de`):
+
+1. `data/languages/de.json`: the keys of French, the same `{variables}`, and `"language": "Deutsch"`.
+2. Add it to the four lists of the program, and to their sizes:
+   - `LANGUAGES` in `native/core/src/conductor/config.rs` (what the brain accepts),
+   - `builtin::LANGUAGES` in `native/lib/src/lib.rs` (the window's labels and the flags offered),
+   - `LANGUAGES` in `native/desk/src/files.rs` (the file the brain reads),
+   - `LANGUAGE_VALUES` in `native/app/src/stage.rs` (what the window accepts from the brain).
+3. A round flag: a `"de"` arm in `design`, `native/lib/src/flags.rs`.
+4. In the tests of `native/core/tests/spec`:
+   - `LANGUAGE_FILES` in `conductor/mod.rs`, and its size,
+   - the line of `brain/mod.rs` that takes `LANGUAGE_FILES` apart (one more `_`),
+   - in `conductor/language.rs`: a test `de_same_keys_and_same_variables_as_french`, the codes listed in `same_keys_and_variables_as_french`, the names listed in `each_language_has_a_file_with_its_name_written_in_that_language`, and the `de_DE` case of `the_system_one_if_pacha_speaks_it_otherwise_english`, which expects English.
+5. The names listed in `languages_in_their_order_with_their_own_name`, `native/lib/tests/languages.rs`.
+6. To cover it too, add it to the window tests of `stage.rs` that loop over `"fr", "en", "ja"`.
+7. The window draws with egui's own fonts, plus one Japanese system font: a script that neither covers needs work in `native/app/src/fonts.rs`.
+8. Outside the program: the desktop entries of `tools/package-deb.sh` (`Comment[de]`, `GenericName[de]`), and the README, which names the languages and counts the flags.
 
 ## Sounds
 
@@ -173,7 +193,15 @@ PACHA_BINARY=native/target/release/pacha tests/shell/run.sh tests/shell/cost.js 
 
 The brain (`pacha_core::brain`) is driven from outside: `Brain::start` boots it on a `Host` and the time, `stop` ends it, `probe` reports its state (alive, errors, last error, safe mode, health, alarms, watches), `handle` takes one `Input` at a time (a change of a watched folder, a timer, a window action, a gesture, the pointer, the games, carrying), `poll_output` gives back what the window and the system must do (`Output`), and `next_deadline` says when to call it again. It has no clock and no thread: the caller passes the time with every input.
 
-Coming from 0.9, these differences can show:
+Coming from 0.9, a user can notice that:
+
+- Petting the cat no longer hides a permission card. In 0.9 it marked the session as seen.
+- “Seen”, “All seen”, `pacha seen`, and a permission bubble without a card that closes hand the question back to Claude Code at once. 0.9 kept the hook waiting, up to 590 s.
+- On a card, a click on “Seen” begun in the first half second is ignored. 0.9 took it.
+- A game started while the cat lands begins when the landing ends. In 0.9 the ball of yarn froze, and the laser ran during the landing then stopped.
+- A decision for another session than the one on the card brings that card back afterwards, where 0.9 dropped it. The window's buttons only answer the card on screen.
+
+In the files and logs:
 
 - Times written to disk are whole milliseconds (see [the switch](#the-switch-0100), point 2).
 - A key shaped like an index (`"0"`, `"12"`) in a file read back and rewritten (`prefs.json`, `names.json`) keeps its place, where 0.9 sorted it first. Real session ids are UUIDs with dashes.
@@ -241,7 +269,7 @@ PACHA_CHECK=clippy tools/check-targets.sh "windows macos" -p pacha -p pacha-desk
 (cd native && cargo deny check)           # the dependencies: advisories, licences, sources (cargo install cargo-deny --locked)
 ```
 
-`.github/workflows/check.yml` runs the format check, the lints and the tests on Linux, Windows and macOS, and `cargo deny`, at every push to `main` and on every pull request. Another branch is checked on demand: `gh workflow run check.yml --ref <branch>`. Its actions are pinned by commit hash, each step's name giving the version that hash is.
+`.github/workflows/check.yml` runs the format check (on Linux), the lints and the tests on Linux, Windows and macOS, and `cargo deny`, at every push to `main` and on every pull request. Another branch is checked on demand: `gh workflow run check.yml --ref <branch>`. Its actions are pinned by commit hash, each step's name giving the version that hash is.
 
 The lints are set once for the workspace, in `native/Cargo.toml`: clippy's `pedantic` group, no `unwrap`, `expect`, `panic` or indexing outside the tests, and `unsafe` refused. Where the code does not follow them yet, an `#[expect(…, reason = "…")]` says why; it turns into an error the day it is no longer needed.
 
