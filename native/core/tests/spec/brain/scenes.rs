@@ -519,8 +519,13 @@ fn the_hookup_question_goes_through_the_host() {
     scene.advance(3000);
     assert_eq!(
         scene.world().hookups(),
-        1,
-        "a single hookup through the host"
+        [("/claude/settings.json".to_owned(), "/cfg".to_owned())],
+        "the Claude Code settings and the cat's"
+    );
+    let checks = scene.world().setup_checks();
+    assert!(
+        !checks.is_empty() && checks.iter().all(|path| path == "/claude/settings.json"),
+        "{checks:?}"
     );
     assert!(
         scene

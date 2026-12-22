@@ -62,7 +62,8 @@ pub struct Memory {
     processes: BTreeMap<u64, Option<ProcStat>>,
     wiring: Option<Result<Wiring, String>>,
     hookup_answer: Result<Hookup, String>,
-    hookups: u64,
+    hookups: Vec<(String, String)>,
+    setup_checks: Vec<String>,
     locale: Option<String>,
     default_language: Option<String>,
     offset: fn(Millis) -> i32,
@@ -130,7 +131,8 @@ impl Memory {
                 ok: true,
                 message: String::from("hooked up"),
             }),
-            hookups: 0,
+            hookups: Vec::new(),
+            setup_checks: Vec::new(),
             locale: Some(String::from("fr_FR.UTF-8")),
             default_language: Some(String::from("fr")),
             offset: |_| 0,
@@ -237,8 +239,12 @@ impl Memory {
         self.hookup_answer = hookup;
     }
 
-    pub fn hookups(&self) -> u64 {
-        self.hookups
+    pub fn hookups(&self) -> &[(String, String)] {
+        &self.hookups
+    }
+
+    pub fn setup_checks(&self) -> &[String] {
+        &self.setup_checks
     }
 
     pub fn set_locale(&mut self, locale: Option<String>) {
@@ -436,15 +442,17 @@ impl Host for Memory {
         self.wiring.is_some()
     }
 
-    fn setup_status(&mut self, _claude_settings: &str) -> Result<Wiring, HostError> {
+    fn setup_status(&mut self, claude_settings: &str) -> Result<Wiring, HostError> {
+        self.setup_checks.push(claude_settings.to_owned());
         self.wiring
             .clone()
             .unwrap_or(Ok(Wiring::Absent))
             .map_err(HostError)
     }
 
-    fn hookup(&mut self, _claude_settings: &str, _config: &str) -> Result<Hookup, HostError> {
-        self.hookups = self.hookups.saturating_add(1);
+    fn hookup(&mut self, claude_settings: &str, config: &str) -> Result<Hookup, HostError> {
+        self.hookups
+            .push((claude_settings.to_owned(), config.to_owned()));
         self.hookup_answer.clone().map_err(HostError)
     }
 

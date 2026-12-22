@@ -45,7 +45,7 @@ fn not_hooked_up_yet_it_offers_to_hook_up() {
         "the settings page knows it too"
     );
     assert_eq!(
-        brain.host().hookups(),
+        brain.host().hookups().len(),
         0,
         "nothing is done without an answer"
     );
@@ -63,7 +63,7 @@ fn later_is_kept_the_question_does_not_come_back() {
         first.host().json(&PATHS.prefs).expect("prefs.json")["hookupAsked"],
         json!(true)
     );
-    assert_eq!(first.host().hookups(), 0);
+    assert_eq!(first.host().hookups().len(), 0);
     first.stop(first.host().time());
 
     let mut second = boot(|world| {
@@ -88,7 +88,7 @@ fn connect_hooks_up_then_says_so() {
     act(&mut brain, Action::Hookup);
     advance(&mut brain, 2000);
     let seen = outputs(&mut brain);
-    assert_eq!(brain.host().hookups(), 1);
+    assert_eq!(brain.host().hookups().len(), 1);
     assert_eq!(
         brain.host().json(&PATHS.prefs).expect("prefs.json")["hookupAsked"],
         json!(true)
@@ -248,7 +248,7 @@ fn an_outdated_wiring_shows_in_the_settings() {
     act(&mut brain, Action::Hookup);
     advance(&mut brain, 2000);
     seen.extend(outputs(&mut brain));
-    assert_eq!(brain.host().hookups(), 1);
+    assert_eq!(brain.host().hookups().len(), 1);
     assert!(
         !last_prefs(&seen).outdated,
         "up to date once hooked up again"

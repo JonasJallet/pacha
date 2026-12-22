@@ -1,14 +1,16 @@
 use super::{RUN_CAT, START, Scene, fresh_at, game_field, json, pointer};
-use crate::conductor::{A as SESSION, outputs};
+use crate::conductor::{A as SESSION, advance, outputs};
 use pacha_core::brain::{Action, Brain, Input, Output};
+use pacha_core::director::Field;
 use pacha_core::memory::Memory;
 use pacha_core::time::Millis;
+use pacha_core::yarn::Floor;
 use serde_json::{Value, json};
 
-fn game() -> Scene {
+fn game(field: Field) -> Scene {
     let mut scene = Scene::started();
     scene.advance(12_000);
-    scene.send(Input::Play(Some(game_field())));
+    scene.send(Input::Play(Some(field)));
     scene.cat.clear();
     scene
 }
@@ -45,9 +47,9 @@ fn timeline(start: Millis) -> Vec<(i64, Value)> {
         let Some(due) = brain.next_deadline().filter(|due| *due <= end) else {
             break;
         };
-        let now = due.max(brain.host().time());
-        brain.host_mut().set_time(now);
-        brain.handle(Input::Timer, now);
+        let step = (due - brain.host().time()).0.max(0);
+        advance(&mut brain, step);
+        let now = brain.host().time();
         note(&mut brain, now);
     }
     seen
@@ -96,17 +98,33 @@ fn a_pointer_coordinate_that_is_not_finite_reads_like_json() {
         json!({"type": "move", "x": 1000, "y": 0, "seconds": 0}),
     ];
     for y in [0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let mut scene = game();
+        let mut scene = game(game_field());
         scene.send(pointer(700.0, y));
         assert_eq!(scene.cat, chase, "y {y}");
     }
-    let mut gone = game();
+    let floored = Field {
+        floors: vec![Floor {
+            left: 0.0,
+            right: 2000.0,
+            ground: -100.0,
+            top: 300.0,
+        }],
+        ..game_field()
+    };
+    let leap = json!({"type": "leap", "x": 700, "y": -100, "seconds": 0.446, "peak": 100});
+    for y in [0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut scene = game(floored.clone());
+        scene.send(pointer(700.0, y));
+        scene.advance(2000);
+        assert_eq!(scene.commands("leap").last().copied(), Some(&leap), "y {y}");
+    }
+    let mut gone = game(game_field());
     gone.send(pointer(700.0, 0.0));
     gone.cat.clear();
     gone.send(Input::Pointer(None));
     assert_eq!(gone.cat, halt);
     for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let mut scene = game();
+        let mut scene = game(game_field());
         scene.send(pointer(700.0, 0.0));
         scene.cat.clear();
         scene.send(pointer(x, 3.0));
