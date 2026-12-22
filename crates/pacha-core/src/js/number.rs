@@ -1,5 +1,16 @@
 use serde_json::{Number, Value};
 
+pub const MAX_EXACT: f64 = 9_007_199_254_740_992.0;
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the value is a whole number within the bounds of i64 when it is converted"
+)]
+pub fn whole(value: f64) -> Option<i64> {
+    let bounds = -9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0;
+    (value.fract() == 0.0 && bounds.contains(&value)).then_some(value as i64)
+}
+
 pub fn serialize_number<S: serde::Serializer>(
     value: &f64,
     serializer: S,
@@ -132,16 +143,14 @@ pub fn number_to_string(x: f64) -> String {
     format!("{sign}{body}")
 }
 
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the value is a whole number no larger than 2^53 in magnitude"
-)]
 pub fn number(x: f64) -> Value {
     if !x.is_finite() {
         return Value::Null;
     }
-    if x.fract() == 0.0 && x.abs() <= 9_007_199_254_740_992.0 {
-        return Value::from(x as i64);
+    if x.abs() <= MAX_EXACT
+        && let Some(whole) = whole(x)
+    {
+        return Value::from(whole);
     }
     Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
@@ -198,6 +207,13 @@ mod tests {
         assert_eq!(number(144.0), json!(144));
         assert_eq!(number(1.5), json!(1.5));
         assert_eq!(number(f64::NAN), Value::Null);
+        assert_eq!(whole(-9_223_372_036_854_775_808.0), Some(i64::MIN));
+        assert_eq!(whole(-9_223_372_036_854_777_856.0), None);
+        assert_eq!(whole(9_223_372_036_854_774_784.0), Some(i64::MAX - 1023));
+        assert_eq!(whole(9_223_372_036_854_775_808.0), None);
+        for not_whole in [1.5, -0.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(whole(not_whole), None, "{not_whole}");
+        }
     }
 
     #[test]

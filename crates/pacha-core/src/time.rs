@@ -23,21 +23,13 @@ impl Sub for Millis {
 }
 
 impl Millis {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the floor is within the bounds of i64 when it is converted"
-    )]
     pub fn from_f64(value: f64) -> Millis {
-        if value.is_nan() {
-            return Millis(0);
-        }
         let floor = value.floor();
-        if floor >= 9_223_372_036_854_775_807.0 {
-            Millis(i64::MAX)
-        } else if floor <= -9_223_372_036_854_775_808.0 {
-            Millis(i64::MIN)
-        } else {
-            Millis(floor as i64)
+        match js::whole(floor) {
+            Some(whole) => Millis(whole),
+            None if floor > 0.0 => Millis(i64::MAX),
+            None if floor < 0.0 => Millis(i64::MIN),
+            None => Millis(0),
         }
     }
 
@@ -96,6 +88,7 @@ mod tests {
         );
         assert_eq!(Millis::from_f64(12.9), Millis(12));
         assert_eq!(Millis::from_f64(-0.5), Millis(-1));
+        assert_eq!(Millis::from_f64(1e16), Millis(10_000_000_000_000_000));
         assert_eq!(Millis::from_f64(1e300), Millis(i64::MAX));
         assert_eq!(Millis::from_f64(f64::NEG_INFINITY), Millis(i64::MIN));
         assert_eq!(Millis::from_f64(f64::NAN), Millis(0));

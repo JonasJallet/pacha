@@ -2,7 +2,7 @@ use super::config::Words;
 use super::events::Event;
 use super::registry::Records;
 use crate::engine::ReplyBody;
-use crate::host::{Entry, Hookup, Wiring};
+use crate::host::{Entry, Hookup, HostError, Wiring};
 use crate::reader::ProcStat;
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -120,7 +120,7 @@ pub(crate) enum Step {
     TitleRead {
         records: Records,
         session_id: String,
-        tail: Result<Option<String>, String>,
+        tail: Result<Option<String>, HostError>,
     },
     NextRecord(Records),
     RegistryDone {

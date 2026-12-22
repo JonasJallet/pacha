@@ -1,6 +1,6 @@
 use pacha_core::js;
 use pacha_core::text::{
-    Format, clip, clip_end, fill, final_question, folder_of, last_sentence, one_line, truncate,
+    Format, fill, final_question, folder_of, last_sentence, one_line, truncate,
 };
 use pacha_core::time::{Millis, format_clock, format_duration};
 use serde_json::json;
@@ -40,20 +40,20 @@ fn truncate_never_leaves_half_an_emoji() {
 }
 
 #[test]
-fn clip_keeps_the_start_of_a_text_without_splitting_an_emoji() {
-    assert_eq!(clip("ab😀", 4), "ab😀");
-    assert_eq!(clip("ab😀", 3), "ab");
-    assert_eq!(clip("ab😀", 2), "ab");
-    assert_eq!(clip("abc", 10), "abc");
-    assert_eq!(clip("abc", 0), "");
+fn head_keeps_the_start_of_a_text_without_splitting_an_emoji() {
+    assert_eq!(js::head("ab😀", 4), "ab😀");
+    assert_eq!(js::head("ab😀", 3), "ab");
+    assert_eq!(js::head("ab😀", 2), "ab");
+    assert_eq!(js::head("abc", 10), "abc");
+    assert_eq!(js::head("abc", 0), "");
 }
 
 #[test]
-fn clip_end_keeps_the_end_of_a_text_without_splitting_an_emoji() {
-    assert_eq!(clip_end("😀ab", 4), "😀ab");
-    assert_eq!(clip_end("😀ab", 3), "ab");
-    assert_eq!(clip_end("abc", 10), "abc");
-    assert_eq!(clip_end("abc", 0), "");
+fn tail_keeps_the_end_of_a_text_without_splitting_an_emoji() {
+    assert_eq!(js::tail("😀ab", 4), "😀ab");
+    assert_eq!(js::tail("😀ab", 3), "ab");
+    assert_eq!(js::tail("abc", 10), "abc");
+    assert_eq!(js::tail("abc", 0), "");
 }
 
 #[test]

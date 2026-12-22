@@ -5,7 +5,7 @@ use super::{
 use pacha_core::brain::{Action, Output};
 use pacha_core::conductor::ViewPrefs;
 use pacha_core::engine::{Bubble, ChoiceAction};
-use pacha_core::host::{ChangeKind, Hookup, Level, Wiring};
+use pacha_core::host::{ChangeKind, Hookup, HostError, Level, Wiring};
 use pacha_core::memory::Memory;
 use serde_json::json;
 
@@ -160,7 +160,8 @@ fn already_hooked_up_or_without_claude_code_no_question() {
 
 #[test]
 fn an_unreadable_hookup_status_does_not_stop_the_cat() {
-    let mut brain = boot(|world| world.set_wiring(Err("unreadable settings".to_owned())));
+    let mut brain =
+        boot(|world| world.set_wiring(Err(HostError("unreadable settings".to_owned()))));
     advance(&mut brain, 3000);
     let seen = outputs(&mut brain);
     let (alive, errors, last_error) = running(&brain);

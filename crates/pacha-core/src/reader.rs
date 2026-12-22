@@ -1,5 +1,5 @@
 use crate::js;
-use crate::text::{clip, clip_end, folder_of, one_line};
+use crate::text::{folder_of, one_line};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -7,7 +7,6 @@ const MAX_TITLE_REPEATS: usize = 400;
 const QUOTE: u16 = 0x22;
 const COLON: u16 = 0x3a;
 const BACKSLASH: u16 = 0x5c;
-const MAX_SAFE: f64 = 9_007_199_254_740_992.0;
 const MAX_FIELD: usize = 400;
 const MAX_MESSAGE: usize = 4000;
 const MAX_LINES: usize = 2000;
@@ -154,7 +153,7 @@ pub(crate) enum Reading {
 
 pub(crate) fn text(value: Option<&Value>, max: usize) -> Option<String> {
     match value {
-        Some(Value::String(text)) => Some(clip(text, max).to_owned()),
+        Some(Value::String(text)) => Some(js::head(text, max).to_owned()),
         _ => None,
     }
 }
@@ -180,8 +179,8 @@ pub(crate) fn read(source: &str) -> Reading {
 
 fn whole_pid(value: Option<&Value>) -> Option<u64> {
     let pid = number(value)?;
-    if pid.fract() == 0.0 && pid > 0.0 && pid <= MAX_SAFE {
-        js::number_to_string(pid).parse().ok()
+    if pid > 0.0 && pid <= js::MAX_EXACT {
+        js::whole(pid).and_then(|pid| u64::try_from(pid).ok())
     } else {
         None
     }
@@ -372,7 +371,7 @@ fn is_true(value: Option<&Value>) -> bool {
     value == Some(&Value::Bool(true))
 }
 
-fn is_object(value: &Value) -> bool {
+fn is_object_or_array(value: &Value) -> bool {
     matches!(value, Value::Object(_) | Value::Array(_))
 }
 
@@ -465,7 +464,7 @@ impl Lines {
             let shown = visible(piece);
             let text = if js::utf16_len(&shown) > MAX_LINE {
                 self.cut = true;
-                clip(&shown, MAX_LINE).to_owned()
+                js::head(&shown, MAX_LINE).to_owned()
             } else {
                 shown
             };
@@ -473,6 +472,11 @@ impl Lines {
             kept += 1;
         }
         kept
+    }
+
+    fn fill_text(&mut self, text: &str, tone: Tone) {
+        let room = self.room();
+        self.add_text(text, tone, room);
     }
 
     fn fields(&mut self, data: &Value, skip: &[&str], tone: Tone) {
@@ -484,8 +488,7 @@ impl Lines {
                 Value::String(text) => format!("{key}: {text}"),
                 other => format!("{key}: {}", js::stringify(other)),
             };
-            let room = self.room();
-            self.add_text(&shown, tone, room);
+            self.fill_text(&shown, tone);
         }
     }
 }
@@ -503,7 +506,7 @@ fn question_of(entry: &Value) -> Question {
         Some(Value::Array(options)) => options
             .iter()
             .map(|option| {
-                clip(
+                js::head(
                     &one_line(&loose_text(inner(Some(option), "label"))),
                     MAX_LABEL,
                 )
@@ -514,7 +517,7 @@ fn question_of(entry: &Value) -> Question {
         _ => Vec::new(),
     };
     Question {
-        question: clip(&one_line(&loose_text(inner(entry, "question"))), MAX_LINE).to_owned(),
+        question: js::head(&one_line(&loose_text(inner(entry, "question"))), MAX_LINE).to_owned(),
         labels,
         multi_select: is_true(inner(entry, "multiSelect")),
     }
@@ -524,7 +527,7 @@ fn questions_of(data: &Value) -> Vec<Question> {
     match inner(Some(data), "questions") {
         Some(Value::Array(entries)) => entries
             .iter()
-            .filter(|entry| is_object(entry))
+            .filter(|entry| is_object_or_array(entry))
             .map(question_of)
             .collect(),
         _ => Vec::new(),
@@ -534,13 +537,15 @@ fn questions_of(data: &Value) -> Vec<Question> {
 fn describe_edit(lines: &mut Lines, data: &Value, path: Option<&Value>) {
     lines.add(path, Tone::Muted, 1);
     let edits: Vec<&Value> = match inner(Some(data), "edits") {
-        Some(Value::Array(items)) => items.iter().filter(|edit| is_object(edit)).collect(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter(|edit| is_object_or_array(edit))
+            .collect(),
         _ => vec![data],
     };
     let replaces = |edit: &Value| is_true(inner(Some(edit), "replace_all"));
     if replaces(data) || edits.iter().any(|edit| replaces(edit)) {
-        let room = lines.room();
-        lines.add_text("replace_all: true", Tone::Muted, room);
+        lines.fill_text("replace_all: true", Tone::Muted);
     }
     let room = lines.room();
     let mut removed_left = room.div_ceil(2);
@@ -555,7 +560,9 @@ fn describe_edit(lines: &mut Lines, data: &Value, path: Option<&Value>) {
 
 fn describe_request(tool: Option<&str>, input: Option<&Value>, clipped: bool) -> Request {
     let empty = Value::Object(Map::new());
-    let data = input.filter(|value| is_object(value)).unwrap_or(&empty);
+    let data = input
+        .filter(|value| is_object_or_array(value))
+        .unwrap_or(&empty);
     let bare = |kind, questions| Request {
         kind,
         lines: Vec::new(),
@@ -575,11 +582,9 @@ fn describe_request(tool: Option<&str>, input: Option<&Value>, clipped: bool) ->
         .into_iter()
         .find_map(|key| inner(Some(data), key).filter(|value| !value.is_null()));
     let kind = if let Some(command) = string(inner(Some(data), "command")) {
-        let room = lines.room();
-        lines.add_text(command, Tone::Plain, room);
+        lines.fill_text(command, Tone::Plain);
         if is_true(inner(Some(data), "dangerouslyDisableSandbox")) {
-            let room = lines.room();
-            lines.add_text("dangerouslyDisableSandbox: true", Tone::Removed, room);
+            lines.fill_text("dangerouslyDisableSandbox: true", Tone::Removed);
         }
         if tool != Some("Bash") {
             lines.fields(
@@ -622,7 +627,7 @@ fn background(tasks: Option<&Value>) -> (u32, u32) {
     if let Some(Value::Array(tasks)) = tasks {
         for task in tasks
             .iter()
-            .filter(|task| is_object(task) && is_running(task))
+            .filter(|task| is_object_or_array(task) && is_running(task))
         {
             match string(inner(Some(task), "type")) {
                 Some("subagent") => agents = agents.saturating_add(1),
@@ -642,7 +647,7 @@ pub fn parse_hook(source: &str) -> Option<Hook> {
     };
     if let Some(pacha) = string(data.get("pacha")) {
         return Some(Hook::Command(PachaCommand {
-            command: clip(pacha, MAX_COMMAND).to_owned(),
+            command: js::head(pacha, MAX_COMMAND).to_owned(),
             argument: text(data.get("argument"), MAX_FIELD),
         }));
     }
@@ -666,9 +671,9 @@ pub fn parse_hook(source: &str) -> Option<Hook> {
         notification_type: text(data.get("notification_type"), 60),
         message: text(data.get("message"), MAX_FIELD),
         tool: text(data.get("tool_name"), 80),
-        tool_detail: clip(&one_line(&describe_tool(input)), MAX_FIELD).to_owned(),
+        tool_detail: js::head(&one_line(&describe_tool(input)), MAX_FIELD).to_owned(),
         last_message: string(data.get("last_assistant_message"))
-            .map(|message| clip_end(message, MAX_MESSAGE).to_owned()),
+            .map(|message| js::tail(message, MAX_MESSAGE).to_owned()),
         background_tasks,
         background_agents,
         error: text(data.get("error"), 60),

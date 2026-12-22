@@ -60,8 +60,8 @@ pub struct Memory {
     last_watch: u64,
     changes: Vec<Change>,
     processes: BTreeMap<u64, Option<ProcStat>>,
-    wiring: Option<Result<Wiring, String>>,
-    hookup_answer: Result<Hookup, String>,
+    wiring: Option<Result<Wiring, HostError>>,
+    hookup_answer: Result<Hookup, HostError>,
     hookups: Vec<(String, String)>,
     setup_checks: Vec<String>,
     locale: Option<String>,
@@ -231,11 +231,11 @@ impl Memory {
         self.processes.insert(pid, info);
     }
 
-    pub fn set_wiring(&mut self, wiring: Result<Wiring, String>) {
+    pub fn set_wiring(&mut self, wiring: Result<Wiring, HostError>) {
         self.wiring = Some(wiring);
     }
 
-    pub fn set_hookup(&mut self, hookup: Result<Hookup, String>) {
+    pub fn set_hookup(&mut self, hookup: Result<Hookup, HostError>) {
         self.hookup_answer = hookup;
     }
 
@@ -444,16 +444,13 @@ impl Host for Memory {
 
     fn setup_status(&mut self, claude_settings: &str) -> Result<Wiring, HostError> {
         self.setup_checks.push(claude_settings.to_owned());
-        self.wiring
-            .clone()
-            .unwrap_or(Ok(Wiring::Absent))
-            .map_err(HostError)
+        self.wiring.clone().unwrap_or(Ok(Wiring::Absent))
     }
 
     fn hookup(&mut self, claude_settings: &str, config: &str) -> Result<Hookup, HostError> {
         self.hookups
             .push((claude_settings.to_owned(), config.to_owned()));
-        self.hookup_answer.clone().map_err(HostError)
+        self.hookup_answer.clone()
     }
 
     fn reply(

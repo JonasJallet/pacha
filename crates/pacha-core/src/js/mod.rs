@@ -3,8 +3,8 @@ mod number;
 
 pub use json::{JSON_DEPTH, parse, parse_bounded, stringify, to_js_string};
 pub use number::{
-    clamp, exact_f64, max, min, number, number_to_string, round_half_up, serialize_number,
-    serialize_optional_number, sign,
+    MAX_EXACT, clamp, exact_f64, max, min, number, number_to_string, round_half_up,
+    serialize_number, serialize_optional_number, sign, whole,
 };
 
 pub fn present(text: Option<&str>) -> Option<&str> {

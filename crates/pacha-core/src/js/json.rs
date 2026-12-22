@@ -204,7 +204,8 @@ mod tests {
 
     #[test]
     fn json_is_written_like_javascript() {
-        let value = parse("{\"b\":1,\"a\":[1.0,\"x\\u0001\u{2028}é\",null,true,-0,1e21]}").unwrap();
+        let source = "{\"b\":1,\"a\":[1.0,\"x\\u0001\u{2028}é\",null,true,-0,1e21]}";
+        let value = parse(source).unwrap();
         assert_eq!(
             stringify(&value),
             "{\"b\":1,\"a\":[1,\"x\\u0001\u{2028}é\",null,true,0,1e+21]}"

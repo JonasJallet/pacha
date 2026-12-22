@@ -6,7 +6,7 @@ use super::later::{
 };
 use super::{Conductor, JSON, Timer};
 use crate::brain::Stage;
-use crate::host::{Entry, Host, Level};
+use crate::host::{Entry, Host, HostError, Level};
 use crate::reader::{ProcStat, RegistryEntry, last_ai_title, parse_registry, parse_status};
 use crate::time::Millis;
 use std::collections::VecDeque;
@@ -220,10 +220,7 @@ impl<H: Host> Conductor<H> {
             project_folder(cwd),
             record.session_id
         );
-        let tail = self
-            .host
-            .read_tail(&path, TITLE_TAIL)
-            .map_err(|error| error.0);
+        let tail = self.host.read_tail(&path, TITLE_TAIL);
         let session_id = record.session_id.clone();
         self.later.push(
             TITLE_RESUME,
@@ -239,7 +236,7 @@ impl<H: Host> Conductor<H> {
         &mut self,
         records: Records,
         session_id: &str,
-        tail: Result<Option<String>, String>,
+        tail: Result<Option<String>, HostError>,
         now: Millis,
     ) {
         match tail {
@@ -251,8 +248,8 @@ impl<H: Host> Conductor<H> {
                     engine.session_title(session_id, &title, now);
                 }
             }
-            Err(message) => {
-                let text = format!("[pacha] unreadable session title: {message}");
+            Err(error) => {
+                let text = format!("[pacha] unreadable session title: {}", error.0);
                 self.host.log(Level::Warn, &text);
             }
         }

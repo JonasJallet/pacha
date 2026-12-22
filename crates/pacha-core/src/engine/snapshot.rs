@@ -2,12 +2,12 @@ use super::{
     Engine, Notice, NoticeData, QuotaReading, QuotaReadings, Session, SessionState, announced,
     attention_key, find, find_mut, is_attention_key,
 };
+use crate::js;
 use crate::time::Millis;
 use serde::Serialize;
 use serde_json::Value;
 
 const VERSION: u32 = 1;
-const PID_MAX: f64 = 9_007_199_254_740_992.0;
 const COUNTER_MAX: f64 = 4_294_967_295.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -161,34 +161,25 @@ fn time(value: Option<&Value>) -> Option<Millis> {
     number(value).map(Millis::from_f64)
 }
 
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the floor is within the bounds of u32 when it is converted"
-)]
 fn counter(value: Option<&Value>) -> u32 {
     let Some(number) = number(value) else {
         return 0;
     };
     let floor = number.floor();
-    if floor <= 0.0 {
-        0
-    } else if floor >= COUNTER_MAX {
+    if floor >= COUNTER_MAX {
         u32::MAX
     } else {
-        floor as u32
+        js::whole(floor)
+            .and_then(|whole| u32::try_from(whole).ok())
+            .unwrap_or(0)
     }
 }
 
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the pid is a whole number between 0 and 2^53 when it is converted"
-)]
 fn pid(value: Option<&Value>) -> Option<u64> {
     number(value)
-        .filter(|pid| pid.fract() == 0.0 && (0.0..=PID_MAX).contains(pid))
-        .map(|pid| pid as u64)
+        .filter(|pid| (0.0..=js::MAX_EXACT).contains(pid))
+        .and_then(js::whole)
+        .and_then(|pid| u64::try_from(pid).ok())
 }
 
 fn text(value: Option<&Value>) -> Option<String> {

@@ -18,14 +18,6 @@ pub fn one_line(text: &str) -> String {
     js::trim(&out).to_owned()
 }
 
-pub fn clip(text: &str, max: usize) -> &str {
-    js::head(text, max)
-}
-
-pub fn clip_end(text: &str, max: usize) -> &str {
-    js::tail(text, max)
-}
-
 fn as_float(count: usize) -> f64 {
     i64::try_from(count).map_or(f64::INFINITY, js::exact_f64)
 }
@@ -34,7 +26,7 @@ pub fn truncate(text: &str, max: usize) -> String {
     if js::utf16_len(text) <= max {
         return text.to_owned();
     }
-    let mut cut = clip(text, max.saturating_sub(1));
+    let mut cut = js::head(text, max.saturating_sub(1));
     if let Some(at) = cut.rfind(' ') {
         let before = cut.get(..at).unwrap_or(cut);
         if as_float(js::utf16_len(before)) >= as_float(max) * 0.6 {
