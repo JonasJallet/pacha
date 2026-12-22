@@ -611,7 +611,7 @@ impl Engine {
         self.log(Entry::State {
             at,
             session: id.to_owned(),
-            state: logged(state),
+            state: state.into(),
             why: change.why,
         });
         let announce_at = change.announce_at.unwrap_or(at);
@@ -666,15 +666,4 @@ impl Engine {
 fn mentions_permission(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     lower.contains("permission") || lower.contains("sandbox")
-}
-
-fn logged(state: SessionState) -> LoggedState {
-    match state {
-        SessionState::Busy => LoggedState::Busy,
-        SessionState::Permission => LoggedState::Permission,
-        SessionState::Question => LoggedState::Question,
-        SessionState::Done => LoggedState::Done,
-        SessionState::Idle => LoggedState::Idle,
-        SessionState::Failed => LoggedState::Failed,
-    }
 }

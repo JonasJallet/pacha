@@ -5,6 +5,7 @@ mod director;
 mod engine;
 mod host;
 mod js;
+mod named;
 mod reader;
 mod reader_cards;
 mod reader_cut_events;

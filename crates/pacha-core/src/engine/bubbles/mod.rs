@@ -2,6 +2,7 @@ mod compose;
 mod phrases;
 
 pub(super) use compose::Content;
+pub(super) use phrases::attention;
 
 use super::{
     Bubble, BubbleClose, BubbleKind, Command, Effect, Engine, Entry, EnvironmentChange, Notice,
@@ -10,7 +11,7 @@ use super::{
 };
 use crate::js::{present, utf16_len};
 use crate::time::Millis;
-use phrases::{attention, reminders};
+use phrases::reminders;
 
 impl Engine {
     pub fn command(&mut self, command: Command, vars: &[(&str, &str)], at: Millis) {

@@ -80,7 +80,7 @@ impl Engine {
         let Some(state) = raw
             .get("state")
             .and_then(Value::as_str)
-            .and_then(state_named)
+            .and_then(SessionState::named)
         else {
             return;
         };
@@ -121,7 +121,7 @@ impl Engine {
         if raw
             .get("kind")
             .and_then(Value::as_str)
-            .and_then(state_named)
+            .and_then(SessionState::named)
             != Some(session.state)
         {
             return;
@@ -198,16 +198,4 @@ fn reading(raw: Option<&Value>, at: Millis) -> Option<QuotaReading> {
         at: time(raw.get("at")).unwrap_or(at),
         step: number(raw.get("step")).unwrap_or(0.0),
     })
-}
-
-fn state_named(name: &str) -> Option<SessionState> {
-    match name {
-        "busy" => Some(SessionState::Busy),
-        "permission" => Some(SessionState::Permission),
-        "question" => Some(SessionState::Question),
-        "done" => Some(SessionState::Done),
-        "idle" => Some(SessionState::Idle),
-        "failed" => Some(SessionState::Failed),
-        _ => None,
-    }
 }

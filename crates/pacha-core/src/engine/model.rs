@@ -1,4 +1,5 @@
 use crate::js::{serialize_number, serialize_optional_number};
+use crate::named::named;
 use crate::reader::{Line, Question, RequestKind};
 use crate::settings::Settings;
 use crate::time::Millis;
@@ -50,8 +51,7 @@ pub enum BubbleClose {
     After(Millis),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionState {
     Busy,
     Permission,
@@ -61,8 +61,16 @@ pub enum SessionState {
     Failed,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+named!(SessionState {
+    Busy => "busy",
+    Permission => "permission",
+    Question => "question",
+    Done => "done",
+    Idle => "idle",
+    Failed => "failed",
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeKind {
     Permission,
     Question,
@@ -80,6 +88,24 @@ pub enum NoticeKind {
     ContextHigh,
     QuotaBack,
 }
+
+named!(NoticeKind {
+    Permission => "permission",
+    Question => "question",
+    Failed => "failed",
+    Done => "done",
+    Suspended => "suspended",
+    Forgotten => "forgotten",
+    Hookup => "hookup",
+    Say => "say",
+    Test => "test",
+    Hello => "hello",
+    Quota => "quota",
+    QuotaHigh => "quotaHigh",
+    Context => "context",
+    ContextHigh => "contextHigh",
+    QuotaBack => "quotaBack",
+});
 
 impl NoticeKind {
     pub fn priority(self) -> u8 {

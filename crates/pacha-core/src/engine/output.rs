@@ -1,5 +1,6 @@
 use crate::js::serialize_number;
 use crate::js::serialize_optional_number;
+use crate::named::named;
 use crate::reader::{Line, RequestKind};
 use crate::time::Millis;
 use serde::ser::SerializeMap;
@@ -74,41 +75,31 @@ pub enum BubbleKind {
     ContextHigh,
 }
 
-impl BubbleKind {
-    pub fn name(self) -> &'static str {
-        match self {
-            BubbleKind::Permission => "permission",
-            BubbleKind::Question => "question",
-            BubbleKind::Failed => "failed",
-            BubbleKind::Done => "done",
-            BubbleKind::DoneMany => "doneMany",
-            BubbleKind::Forgotten => "forgotten",
-            BubbleKind::ForgottenMany => "forgottenMany",
-            BubbleKind::Suspended => "suspended",
-            BubbleKind::Decided => "decided",
-            BubbleKind::Hookup => "hookup",
-            BubbleKind::HookupUpdate => "hookupUpdate",
-            BubbleKind::HookupDone => "hookupDone",
-            BubbleKind::HookupFailed => "hookupFailed",
-            BubbleKind::Test => "test",
-            BubbleKind::Hello => "hello",
-            BubbleKind::Sick => "sick",
-            BubbleKind::Quota5h => "quota5h",
-            BubbleKind::Quota5hHigh => "quota5hHigh",
-            BubbleKind::Quota7d => "quota7d",
-            BubbleKind::Quota7dHigh => "quota7dHigh",
-            BubbleKind::QuotaBack => "quotaBack",
-            BubbleKind::Context => "context",
-            BubbleKind::ContextHigh => "contextHigh",
-        }
-    }
-}
-
-impl Serialize for BubbleKind {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.name())
-    }
-}
+named!(BubbleKind {
+    Permission => "permission",
+    Question => "question",
+    Failed => "failed",
+    Done => "done",
+    DoneMany => "doneMany",
+    Forgotten => "forgotten",
+    ForgottenMany => "forgottenMany",
+    Suspended => "suspended",
+    Decided => "decided",
+    Hookup => "hookup",
+    HookupUpdate => "hookupUpdate",
+    HookupDone => "hookupDone",
+    HookupFailed => "hookupFailed",
+    Test => "test",
+    Hello => "hello",
+    Sick => "sick",
+    Quota5h => "quota5h",
+    Quota5hHigh => "quota5hHigh",
+    Quota7d => "quota7d",
+    Quota7dHigh => "quota7dHigh",
+    QuotaBack => "quotaBack",
+    Context => "context",
+    ContextHigh => "contextHigh",
+});
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -340,8 +331,7 @@ impl Serialize for Entry {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoggedState {
     Busy,
     Permission,
@@ -353,3 +343,28 @@ pub enum LoggedState {
     Suspended,
     Uncertain,
 }
+
+impl From<SessionState> for LoggedState {
+    fn from(state: SessionState) -> Self {
+        match state {
+            SessionState::Busy => LoggedState::Busy,
+            SessionState::Permission => LoggedState::Permission,
+            SessionState::Question => LoggedState::Question,
+            SessionState::Done => LoggedState::Done,
+            SessionState::Idle => LoggedState::Idle,
+            SessionState::Failed => LoggedState::Failed,
+        }
+    }
+}
+
+named!(LoggedState {
+    Busy => "busy",
+    Permission => "permission",
+    Question => "question",
+    Done => "done",
+    Idle => "idle",
+    Failed => "failed",
+    Gone => "gone",
+    Suspended => "suspended",
+    Uncertain => "uncertain",
+});

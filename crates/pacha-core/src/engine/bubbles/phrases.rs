@@ -73,7 +73,7 @@ impl Engine {
     }
 }
 
-pub(super) fn attention(kind: NoticeKind) -> bool {
+pub(in crate::engine) fn attention(kind: NoticeKind) -> bool {
     matches!(
         kind,
         NoticeKind::Permission | NoticeKind::Question | NoticeKind::Failed

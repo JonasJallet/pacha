@@ -1,4 +1,5 @@
 use crate::js::serialize_number;
+use crate::named::named;
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -71,8 +72,7 @@ pub enum CatCommand {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pose {
     Loaf,
     Sit,
@@ -89,16 +89,36 @@ pub enum Pose {
     Curious,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+named!(Pose {
+    Loaf => "loaf",
+    Sit => "sit",
+    Alert => "alert",
+    Sad => "sad",
+    Wave => "wave",
+    Scream => "scream",
+    Happy => "happy",
+    Stand => "stand",
+    Held => "held",
+    Crouch => "crouch",
+    SitPlay => "sitPlay",
+    Belly => "belly",
+    Curious => "curious",
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ease {
     Inout,
     Back,
     Out,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+named!(Ease {
+    Inout => "inout",
+    Back => "back",
+    Out => "out",
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Animation {
     Plop,
     Droop,
@@ -128,8 +148,36 @@ pub enum Animation {
     Nibble,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+named!(Animation {
+    Plop => "plop",
+    Droop => "droop",
+    Talk => "talk",
+    Nod => "nod",
+    Waving => "waving",
+    Hop => "hop",
+    Shake => "shake",
+    Purr => "purr",
+    Dangle => "dangle",
+    Blink => "blink",
+    TailSwish => "tailSwish",
+    EarTwitch => "earTwitch",
+    EarTwitchL => "earTwitchL",
+    Look => "look",
+    HeadTilt => "headTilt",
+    Snooze => "snooze",
+    Sway => "sway",
+    Stretch => "stretch",
+    Run => "run",
+    Walk => "walk",
+    Wiggle => "wiggle",
+    Pounce => "pounce",
+    Turn => "turn",
+    Swat => "swat",
+    SwatUp => "swatUp",
+    Nibble => "nibble",
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
     Meow,
     MeowLong,
@@ -138,6 +186,15 @@ pub enum Sound {
     Mrrp,
     Purr,
 }
+
+named!(Sound {
+    Meow => "meow",
+    MeowLong => "meowLong",
+    MeowDouble => "meowDouble",
+    MeowSad => "meowSad",
+    Mrrp => "mrrp",
+    Purr => "purr",
+});
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -163,9 +220,13 @@ pub enum Attitude {
     Landed,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Left,
     Right,
 }
+
+named!(Side {
+    Left => "left",
+    Right => "right",
+});

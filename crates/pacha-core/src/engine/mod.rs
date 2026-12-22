@@ -21,6 +21,7 @@ pub use snapshot::Snapshot;
 use crate::settings::{Phrases, Settings};
 use crate::text::Format;
 use crate::time::Millis;
+use bubbles::attention;
 use model::{
     attention_key, context_key, decided_key, is_attention_key, is_decided_key, suspended_key,
 };
@@ -339,10 +340,7 @@ fn put<T>(list: &mut Vec<T>, item: T, key: impl Fn(&T) -> &str) {
 }
 
 fn waits(state: SessionState) -> bool {
-    matches!(
-        state,
-        SessionState::Permission | SessionState::Question | SessionState::Failed
-    )
+    announced(state).is_some_and(attention)
 }
 
 fn announced(state: SessionState) -> Option<NoticeKind> {

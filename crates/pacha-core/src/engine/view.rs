@@ -178,7 +178,7 @@ impl Engine {
     }
 
     fn label(&self, session: &Session) -> String {
-        let state = state_name(session.state);
+        let state = session.state.name();
         let mut label = self.phrases.label(state).unwrap_or(state).to_owned();
         if session.state == SessionState::Busy
             && session.background > 0
@@ -209,16 +209,5 @@ fn quota_line(reading: QuotaReading, at: Millis) -> QuotaLine {
         resets_at: reading.resets_at,
         stale: reading.resets_at.is_some_and(|resets_at| at > resets_at),
         at: reading.at,
-    }
-}
-
-fn state_name(state: SessionState) -> &'static str {
-    match state {
-        SessionState::Busy => "busy",
-        SessionState::Permission => "permission",
-        SessionState::Question => "question",
-        SessionState::Done => "done",
-        SessionState::Idle => "idle",
-        SessionState::Failed => "failed",
     }
 }

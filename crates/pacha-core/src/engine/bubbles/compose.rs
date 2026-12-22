@@ -22,17 +22,12 @@ pub(in crate::engine) struct Content {
 }
 
 impl Content {
-    pub(in crate::engine) fn decided(
-        id: &str,
-        line: String,
-        mood: Mood,
-        duration: Millis,
-    ) -> Content {
+    fn new(kind: BubbleKind, session_id: Option<&str>, lines: Vec<String>, mood: Mood) -> Content {
         Content {
-            kind: BubbleKind::Decided,
+            kind,
             stage: 0,
-            session_id: Some(id.to_owned()),
-            lines: vec![line],
+            session_id: session_id.map(str::to_owned),
+            lines,
             mood,
             sticky: false,
             actions: false,
@@ -40,7 +35,19 @@ impl Content {
             merged: None,
             decision: None,
             until: None,
+            duration: None,
+        }
+    }
+
+    pub(in crate::engine) fn decided(
+        id: &str,
+        line: String,
+        mood: Mood,
+        duration: Millis,
+    ) -> Content {
+        Content {
             duration: Some(duration),
+            ..Content::new(BubbleKind::Decided, Some(id), vec![line], mood)
         }
     }
 }
@@ -98,18 +105,16 @@ impl Engine {
             && let Some((line, decision)) = self.decision(id)
         {
             return Some(Content {
-                kind: BubbleKind::Permission,
                 stage: notice.stage,
-                session_id: Some(id.to_owned()),
-                lines: vec![line],
-                mood: attention_mood(notice.stage.saturating_add(1)),
-                sticky: false,
                 actions: true,
-                choices: None,
-                merged: None,
                 decision: Some(decision),
                 until: Some(since + self.settings.request_wait_ms),
-                duration: None,
+                ..Content::new(
+                    BubbleKind::Permission,
+                    Some(id),
+                    vec![line],
+                    attention_mood(notice.stage.saturating_add(1)),
+                )
             });
         }
         let session = find(&self.sessions, id)?;
@@ -131,22 +136,19 @@ impl Engine {
             lines.extend(self.quote(&detail));
         }
         Some(Content {
-            kind,
             stage: notice.stage,
-            session_id: Some(id.to_owned()),
-            lines,
-            mood: if failed {
-                Mood::Error
-            } else {
-                attention_mood(notice.stage.saturating_add(1))
-            },
             sticky: notice.stage >= 1 && !failed,
             actions: true,
-            choices: None,
-            merged: None,
-            decision: None,
-            until: None,
-            duration: None,
+            ..Content::new(
+                kind,
+                Some(id),
+                lines,
+                if failed {
+                    Mood::Error
+                } else {
+                    attention_mood(notice.stage.saturating_add(1))
+                },
+            )
         })
     }
 
@@ -189,18 +191,8 @@ impl Engine {
             let merged = together.iter().map(|other| other.key.clone()).collect();
             let line = self.phrase("doneMany", &[("n", &count), ("names", &listed)]);
             return Some(Content {
-                kind: BubbleKind::DoneMany,
-                stage: 0,
-                session_id: None,
-                lines: vec![line],
-                mood: Mood::Happy,
-                sticky: false,
-                actions: false,
-                choices: None,
                 merged: Some(merged),
-                decision: None,
-                until: None,
-                duration: None,
+                ..Content::new(BubbleKind::DoneMany, None, vec![line], Mood::Happy)
             });
         }
         let name = self.name(session);
@@ -214,18 +206,8 @@ impl Engine {
         let mut lines = vec![self.phrase(key, &[("name", &name), ("n", &background.to_string())])];
         lines.extend(self.quote(&detail));
         Some(Content {
-            kind: BubbleKind::Done,
-            stage: 0,
-            session_id: Some(id.to_owned()),
-            lines,
-            mood: Mood::Happy,
-            sticky: false,
             actions: true,
-            choices: None,
-            merged: None,
-            decision: None,
-            until: None,
-            duration: None,
+            ..Content::new(BubbleKind::Done, Some(id), lines, Mood::Happy)
         })
     }
 
@@ -249,38 +231,22 @@ impl Engine {
             let name = self.name(session);
             let duration = format_duration(at - session.since, &self.format);
             let line = self.phrase("forgotten", &[("name", &name), ("duration", &duration)]);
-            return Some(Content {
-                kind: BubbleKind::Forgotten,
-                stage: 0,
-                session_id: Some(id.clone()),
-                lines: vec![line],
-                mood: Mood::Calm,
-                sticky: false,
-                actions: false,
-                choices: None,
-                merged: None,
-                decision: None,
-                until: None,
-                duration: None,
-            });
+            return Some(Content::new(
+                BubbleKind::Forgotten,
+                Some(id),
+                vec![line],
+                Mood::Calm,
+            ));
         }
         let count = idle.len().to_string();
         let duration = format_duration(self.settings.forgotten_ms, &self.format);
         let line = self.phrase("forgottenMany", &[("n", &count), ("duration", &duration)]);
-        Some(Content {
-            kind: BubbleKind::ForgottenMany,
-            stage: 0,
-            session_id: None,
-            lines: vec![line],
-            mood: Mood::Calm,
-            sticky: false,
-            actions: false,
-            choices: None,
-            merged: None,
-            decision: None,
-            until: None,
-            duration: None,
-        })
+        Some(Content::new(
+            BubbleKind::ForgottenMany,
+            None,
+            vec![line],
+            Mood::Calm,
+        ))
     }
 
     fn compose_suspended(&mut self, id: &str) -> Option<Content> {
@@ -290,20 +256,12 @@ impl Engine {
         }
         let name = self.name(session);
         let line = self.phrase("suspended", &[("name", &name)]);
-        Some(Content {
-            kind: BubbleKind::Suspended,
-            stage: 0,
-            session_id: Some(id.to_owned()),
-            lines: vec![line],
-            mood: Mood::Calm,
-            sticky: false,
-            actions: false,
-            choices: None,
-            merged: None,
-            decision: None,
-            until: None,
-            duration: None,
-        })
+        Some(Content::new(
+            BubbleKind::Suspended,
+            Some(id),
+            vec![line],
+            Mood::Calm,
+        ))
     }
 
     fn compose_said(&mut self, notice: &Notice, id: Option<&str>) -> Option<Content> {
@@ -323,18 +281,8 @@ impl Engine {
         );
         let line = self.phrase(phrase.name(), &vars);
         Some(Content {
-            kind: phrase,
-            stage: 0,
-            session_id: id.map(str::to_owned),
-            lines: vec![line],
-            mood: mood_of(phrase),
-            sticky: false,
-            actions: false,
             choices: self.choices(phrase),
-            merged: None,
-            decision: None,
-            until: None,
-            duration: None,
+            ..Content::new(phrase, id, vec![line], mood_of(phrase))
         })
     }
 }
