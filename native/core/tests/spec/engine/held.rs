@@ -164,3 +164,25 @@ fn every_held_request_ends_with_a_reply_whatever_the_action() {
     }
     assert_eq!(failing, Vec::<&str>::new());
 }
+
+#[test]
+fn a_plain_bubble_making_room_hands_its_request_back_in_the_same_call() {
+    let plan = Request {
+        kind: RequestKind::Plan,
+        lines: Vec::new(),
+        questions: Vec::new(),
+        truncated: false,
+    };
+    let mut engine = new_engine(json!({}));
+    engine.set_environment(&close(BubbleClose::Never), T0);
+    engine.hook_event(&ask(A, "r1", plan, "ExitPlanMode"), T0);
+    let first = bubbles(&advance(&mut engine, shown_at()));
+    assert_eq!(first.len(), 1);
+    engine.hook_event(&super::stop(B, "Done."), shown_at() + Millis(1000));
+    engine.drain_effects();
+    let due = shown_at() + Millis(1000) + settings(json!({})).settle_ms;
+    engine.tick(due);
+    let effects = engine.drain_effects();
+    assert_eq!(hidden(&effects), [first[0].id]);
+    assert_eq!(replies(&effects), [reply("r1", ReplyBody::Gone)]);
+}
