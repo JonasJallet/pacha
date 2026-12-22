@@ -4,17 +4,6 @@ use pacha_core::js;
 use pacha_core::reader::{Question, Request, RequestKind, Tone};
 use serde_json::json;
 
-fn is_hidden(c: char) -> bool {
-    matches!(
-        c,
-        '\u{0}'..='\u{8}'
-            | '\u{b}'..='\u{1f}'
-            | '\u{7f}'..='\u{9f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}'
-    )
-}
-
 #[test]
 fn a_bash_request_keeps_every_line_of_its_command() {
     let request = request_of(&hook(
@@ -272,7 +261,9 @@ fn a_huge_or_escaped_command_stays_bounded_its_escapes_shown() {
         "every line is clipped"
     );
     assert!(
-        lines.iter().all(|entry| !entry.text.chars().any(is_hidden)),
+        lines
+            .iter()
+            .all(|entry| entry.text.chars().all(|c| matches!(c, ' '..='~'))),
         "no raw control character"
     );
     assert_eq!(lines[0].text, "\\x1b[31mrm -rf build\\x1b[0m\\x0d");
@@ -315,13 +306,17 @@ fn control_and_bidi_characters_are_escaped_and_their_neighbours_are_not() {
         ('\u{202d}', "a\\u202db"),
         ('\u{202e}', "a\\u202eb"),
         ('\u{202f}', "a\u{202f}b"),
-        ('\u{2065}', "a\u{2065}b"),
+        ('\u{2065}', "a\\u2065b"),
         ('\u{2066}', "a\\u2066b"),
         ('\u{2067}', "a\\u2067b"),
         ('\u{2068}', "a\\u2068b"),
         ('\u{2069}', "a\\u2069b"),
-        ('\u{206a}', "a\u{206a}b"),
+        ('\u{206a}', "a\\u206ab"),
     ];
+    assert_each_shown(cases);
+}
+
+fn assert_each_shown(cases: &[(char, &str)]) {
     for (letter, shown) in cases {
         let request = request_of(&hook(json!({
             "hook_event_name": "PermissionRequest",
@@ -334,5 +329,94 @@ fn control_and_bidi_characters_are_escaped_and_their_neighbours_are_not() {
             .map(|entry| entry.text.as_str())
             .collect();
         assert_eq!(texts, [*shown], "U+{:04x}", u32::from(*letter));
+    }
+}
+
+#[test]
+fn a_right_to_left_script_is_written_out_up_to_its_bounds() {
+    assert_each_shown(&[
+        ('\u{58f}', "a\u{58f}b"),
+        ('\u{590}', "a\\u0590b"),
+        ('\u{61c}', "a\\u061cb"),
+        ('\u{8ff}', "a\\u08ffb"),
+        ('\u{900}', "a\u{900}b"),
+        ('\u{fb1c}', "a\u{fb1c}b"),
+        ('\u{fb1d}', "a\\ufb1db"),
+        ('\u{fdff}', "a\\ufdffb"),
+        ('\u{fe6f}', "a\u{fe6f}b"),
+        ('\u{fe70}', "a\\ufe70b"),
+        ('\u{feff}', "a\\ufeffb"),
+        ('\u{ff00}', "a\u{ff00}b"),
+        ('\u{107ff}', "a\u{107ff}b"),
+        ('\u{10800}', "a\\u10800b"),
+        ('\u{10fff}', "a\\u10fffb"),
+        ('\u{11000}', "a\u{11000}b"),
+        ('\u{1e7ff}', "a\u{1e7ff}b"),
+        ('\u{1e800}', "a\\u1e800b"),
+        ('\u{1efff}', "a\\u1efffb"),
+        ('\u{1f000}', "a\u{1f000}b"),
+    ]);
+}
+
+#[test]
+fn a_character_without_width_is_written_out() {
+    assert_each_shown(&[
+        ('\u{ac}', "a\u{ac}b"),
+        ('\u{ad}', "a\\xadb"),
+        ('\u{ae}', "a\u{ae}b"),
+        ('\u{34e}', "a\u{34e}b"),
+        ('\u{34f}', "a\\u034fb"),
+        ('\u{350}', "a\u{350}b"),
+        ('\u{180d}', "a\u{180d}b"),
+        ('\u{180e}', "a\\u180eb"),
+        ('\u{180f}', "a\u{180f}b"),
+        ('\u{200a}', "a\u{200a}b"),
+        ('\u{200b}', "a\\u200bb"),
+        ('\u{200d}', "a\\u200db"),
+        ('\u{200f}', "a\\u200fb"),
+        ('\u{2010}', "a\u{2010}b"),
+        ('\u{205f}', "a\u{205f}b"),
+        ('\u{2060}', "a\\u2060b"),
+        ('\u{2068}', "a\\u2068b"),
+        ('\u{206f}', "a\\u206fb"),
+        ('\u{2070}', "a\u{2070}b"),
+        ('\u{fe00}', "a\\ufe00b"),
+        ('\u{fe07}', "a\\ufe07b"),
+        ('\u{fe0f}', "a\\ufe0fb"),
+        ('\u{fe10}', "a\u{fe10}b"),
+        ('\u{ffef}', "a\u{ffef}b"),
+        ('\u{fff0}', "a\\ufff0b"),
+        ('\u{fff4}', "a\\ufff4b"),
+        ('\u{fff8}', "a\\ufff8b"),
+        ('\u{fff9}', "a\u{fff9}b"),
+        ('\u{1d172}', "a\u{1d172}b"),
+        ('\u{1d173}', "a\\u1d173b"),
+        ('\u{1d176}', "a\\u1d176b"),
+        ('\u{1d17a}', "a\\u1d17ab"),
+        ('\u{1d17b}', "a\u{1d17b}b"),
+        ('\u{dffff}', "a\u{dffff}b"),
+        ('\u{e0000}', "a\\ue0000b"),
+        ('\u{e0800}', "a\\ue0800b"),
+        ('\u{e0fff}', "a\\ue0fffb"),
+        ('\u{e1000}', "a\u{e1000}b"),
+    ]);
+}
+
+#[test]
+fn a_right_to_left_letter_cannot_reverse_a_line_of_the_card() {
+    for (letter, escape) in [('\u{61c}', r"\u061c"), ('\u{5d0}', r"\u05d0")] {
+        let sent = format!(": '{letter}'; sh x # txt.eton tac");
+        let shown = format!(": '{escape}'; sh x # txt.eton tac");
+        for (tool, input, expected) in [
+            ("Bash", json!({"command": sent}), shown.clone()),
+            ("Edit", json!({"file_path": sent}), shown.clone()),
+            ("Write", json!({"file_path": sent}), shown.clone()),
+            ("mcp__x__y", json!({"note": sent}), format!("note: {shown}")),
+        ] {
+            let request = request_of(&hook(json!({
+                "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": input,
+            })));
+            assert_eq!(request.lines[0].text, expected, "{tool}");
+        }
     }
 }
