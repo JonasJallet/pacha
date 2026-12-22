@@ -17,7 +17,7 @@ fn laser_director() -> Director {
     )
 }
 
-fn ground_field(x: f64, min: f64, max: f64) -> Field {
+pub(super) fn ground_field(x: f64, min: f64, max: f64) -> Field {
     Field {
         x,
         min,

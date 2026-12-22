@@ -52,7 +52,7 @@ fn sick() -> Scene {
     }
 }
 
-fn later(director: &mut Director, from: f64, until: f64) -> Vec<(f64, Value)> {
+pub(super) fn later(director: &mut Director, from: f64, until: f64) -> Vec<(f64, Value)> {
     timed(director, T0 + from, T0 + until)
         .into_iter()
         .map(|(at, command)| (at - T0, command))

@@ -1,57 +1,54 @@
+use super::attitude_paths::{later, pose};
 use super::laser::{base, field, field2, started_high, steps};
-use super::yarn_game::timed;
+use super::numbers::ground_field;
+use super::shapes::floor;
 use super::{T0, drain};
 use pacha_core::director::{Director, DirectorSettings, Field};
-use pacha_core::yarn::Floor;
 use serde_json::{Value, json};
 
-fn game(field: &Field) -> Director {
+pub(super) fn game(field: &Field) -> Director {
     started_high(field, base())
 }
 
-fn dot(cat: &mut Director, x: Option<f64>, y: f64, at: f64) -> Value {
+pub(super) fn dot(cat: &mut Director, x: Option<f64>, y: f64, at: f64) -> Value {
     cat.pointer(x, Some(y), T0 + at);
     json!(drain(cat))
 }
 
-fn story(cat: &mut Director, from: f64, until: f64) -> Value {
-    timed(cat, T0 + from, T0 + until)
-        .into_iter()
-        .map(|(at, command)| json!([at - T0, command]))
-        .collect()
+pub(super) fn end(cat: &mut Director, at: f64) -> Value {
+    cat.play(false, None, T0 + at);
+    json!(drain(cat))
 }
 
-fn next(cat: &Director) -> Option<f64> {
+pub(super) fn story(cat: &mut Director, from: f64, until: f64) -> Value {
+    json!(later(cat, from, until))
+}
+
+pub(super) fn next(cat: &Director) -> Option<f64> {
     cat.next_deadline().map(|at| at - T0)
 }
 
-fn hunting(field: &Field, y: f64, until: f64) -> Director {
+pub(super) fn hunting(field: &Field, y: f64, until: f64) -> Director {
     let mut cat = game(field);
     dot(&mut cat, Some(700.0), y, 2000.0);
     story(&mut cat, 2000.0, until);
     cat
 }
 
-fn stairs(grounds: [f64; 3]) -> Field {
+pub(super) fn stairs(grounds: [f64; 3]) -> Field {
     let [low, middle, high] = grounds;
-    let floor = |left, right, ground| Floor {
-        left,
-        right,
-        ground,
-        top: ground + 700.0,
-    };
     Field {
         floors: vec![
-            floor(0.0, 600.0, low),
-            floor(600.0, 1000.0, middle),
-            floor(1000.0, 1600.0, high),
+            floor(0.0, 600.0, low, low + 700.0),
+            floor(600.0, 1000.0, middle, middle + 700.0),
+            floor(1000.0, 1600.0, high, high + 700.0),
         ],
         ..steps()
     }
 }
 
-fn crouch() -> Value {
-    json!([{"type": "pose", "name": "crouch", "seconds": 0.16, "ease": "out"}])
+pub(super) fn crouch() -> Value {
+    json!([pose("crouch", 0.16, "out")])
 }
 
 #[test]
@@ -328,9 +325,8 @@ fn a_game_that_ends_in_mid_pounce_brings_the_cat_down() {
         ])
     );
     let mut stopped = hunting(&field2(), 200.0, 3800.0);
-    stopped.play(false, None, T0 + 3900.0);
     assert_eq!(
-        json!(drain(&mut stopped)),
+        end(&mut stopped, 3900.0),
         json!([
             {"type": "leap", "x": 727, "y": 0, "seconds": 0.3, "peak": 0},
             {"type": "played", "catches": 0, "x": 727},
@@ -339,9 +335,8 @@ fn a_game_that_ends_in_mid_pounce_brings_the_cat_down() {
         ])
     );
     let mut barely_up = hunting(&field(), 0.0, 3633.5);
-    barely_up.play(false, None, T0 + 3634.0);
     assert_eq!(
-        json!(drain(&mut barely_up)),
+        end(&mut barely_up, 3634.0),
         json!([
             {"type": "played", "catches": 0, "x": 750},
             {"type": "face", "right": false},
@@ -396,18 +391,9 @@ fn a_dot_that_cannot_be_read_during_the_crouch_is_a_lost_dot() {
     );
 }
 
-fn left_of_zero() -> Field {
-    Field {
-        x: -1001.5,
-        min: -1500.0,
-        max: 0.0,
-        ..field()
-    }
-}
-
 #[test]
 fn a_run_halted_left_of_zero_rounds_its_half_up() {
-    let mut cat = game(&left_of_zero());
+    let mut cat = game(&ground_field(-1001.5, -1500.0, 0.0));
     dot(&mut cat, Some(-700.5), 0.0, 2000.0);
     assert_eq!(
         dot(&mut cat, None, 0.0, 2000.0),
@@ -417,7 +403,7 @@ fn a_run_halted_left_of_zero_rounds_its_half_up() {
 
 #[test]
 fn a_pounce_left_of_zero_rounds_its_half_up() {
-    let mut cat = game(&left_of_zero());
+    let mut cat = game(&ground_field(-1001.5, -1500.0, 0.0));
     assert_eq!(dot(&mut cat, Some(-1050.5), 0.0, 2000.0), crouch());
     assert_eq!(
         story(&mut cat, 2000.0, 4000.0),
@@ -429,9 +415,8 @@ fn a_pounce_left_of_zero_rounds_its_half_up() {
             [2800.0, {"type": "leap", "x": -1050, "y": 0, "seconds": 0.32, "peak": 30}]
         ])
     );
-    cat.play(false, None, T0 + 4000.0);
     assert_eq!(
-        json!(drain(&mut cat)),
+        end(&mut cat, 4000.0),
         json!([
             {"type": "played", "catches": 1, "x": -1050},
             {"type": "face", "right": false},
