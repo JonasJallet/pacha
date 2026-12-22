@@ -83,10 +83,10 @@ pub(super) fn start_of_ball(commands: &[Value], points: usize) -> Vec<[f64; 3]> 
     rolled
 }
 
-pub(super) fn before_the_ball(commands: &[Value]) -> Vec<&Value> {
+pub(super) fn around_the_ball(commands: &[Value]) -> Vec<&Value> {
     commands
         .iter()
-        .take_while(|command| command.get("type").and_then(Value::as_str) != Some("ball"))
+        .filter(|command| command.get("type").and_then(Value::as_str) != Some("ball"))
         .collect()
 }
 
@@ -133,7 +133,7 @@ fn at_a_ball_still_rolling_it_turns_to_it_and_waits_for_its_stop() {
     assert_eq!(wake(&mut director), (1300.0, vec![face(false)]));
     let (at, commands) = wake(&mut director);
     assert_eq!(at, 1337.0);
-    assert_eq!(before_the_ball(&commands), [&pose("belly", 0.3, "out")]);
+    assert_eq!(around_the_ball(&commands), [&pose("belly", 0.3, "out")]);
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn a_ball_held_left_of_zero_rounds_its_halves_up() {
     let mut director = after(base(), &left_steps(), 75, 1332.0);
     let (at, commands) = wake(&mut director);
     assert_eq!(at, 1333.0);
-    assert_eq!(before_the_ball(&commands), [&pose("belly", 0.3, "out")]);
+    assert_eq!(around_the_ball(&commands), [&pose("belly", 0.3, "out")]);
     assert_eq!(
         start_of_ball(&commands, 7),
         [
@@ -422,7 +422,7 @@ fn a_cat_twice_as_big_plays_at_its_own_scale() {
     let (at, commands) = wake(&mut director);
     assert_eq!(at, 2_263.636_474_609_375);
     assert_eq!(
-        before_the_ball(&commands),
+        around_the_ball(&commands),
         [&stop("walk"), &pose("belly", 0.3, "out")]
     );
     assert_eq!(
@@ -510,7 +510,7 @@ fn one_bout_in_three_is_a_pounce_then_come_the_swats_the_juggle_and_the_nibble()
     ] {
         let commands = at_wakeup(base(), &flat(), seed, at);
         assert_eq!(
-            before_the_ball(&commands),
+            around_the_ball(&commands),
             [&stop("run"), &bout],
             "seed {seed}"
         );

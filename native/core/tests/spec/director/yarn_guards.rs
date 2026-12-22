@@ -2,7 +2,7 @@ use super::attitude_paths::{play, pose, stop};
 use super::shapes::floor;
 use super::yarn_game::{base, flat, started, stepped};
 use super::yarn_paths::{
-    after, at_wakeup, ball_of, before_the_ball, face, landed, leapt, moved, seated, sleepy,
+    after, around_the_ball, at_wakeup, ball_of, face, landed, leapt, moved, seated, sleepy,
     start_of_ball, stopped, told, wake,
 };
 use super::yarn_rules::left_steps;
@@ -362,7 +362,7 @@ fn it_plays_on_the_spot_only_where_the_ball_fits_under_both_hands() {
     ] {
         let commands = at_wakeup(base(), &field, seed, at);
         assert_eq!(
-            before_the_ball(&commands),
+            around_the_ball(&commands),
             [&stop(gait), &then],
             "seed {seed}"
         );
@@ -406,7 +406,7 @@ fn right_beside_an_edge_or_a_step_it_still_plays_on_the_spot() {
         ),
     ] {
         let commands = at_wakeup(base(), &field, seed, at);
-        assert_eq!(before_the_ball(&commands), [&first, &then], "seed {seed}");
+        assert_eq!(around_the_ball(&commands), [&first, &then], "seed {seed}");
         assert_eq!(start_of_ball(&commands, 7)[6][1], ball, "seed {seed}");
     }
 }
