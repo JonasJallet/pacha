@@ -1,9 +1,9 @@
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use pacha_core::ids::RequestId;
-use pacha_desk::files::write_text;
+use pacha_desk::files::{retrying, write_text};
 use pacha_desk::paths::Paths;
 use pacha_desk::request::{self, MAX_CHARS};
 use serde_json::{Value, json};
@@ -37,9 +37,9 @@ pub(crate) fn run(paths: &Paths, wait: bool) {
     };
     let permission = if wait { permission(&text) } else { None };
     if let Some(data) = permission
-        && let Some(id) = ask(&events, &text)
+        && let Some((id, asked)) = ask(&events, &text)
     {
-        answer(paths, cat, &data, &id);
+        answer(paths, cat, &data, &id, &asked);
         return;
     }
     let _ = deposit(&events, &text);
@@ -65,13 +65,13 @@ fn permission(text: &str) -> Option<Value> {
     (filled("hook_event_name")? == "PermissionRequest").then_some(data)
 }
 
-fn ask(events: &Path, text: &str) -> Option<RequestId> {
+fn ask(events: &Path, text: &str) -> Option<(RequestId, PathBuf)> {
     let id = request::new_id();
-    deposit(events, &request::tag_payload(text, &id)?).ok()?;
-    Some(id)
+    let asked = deposit(events, &request::tag_payload(text, &id)?).ok()?;
+    Some((id, asked))
 }
 
-fn answer(paths: &Paths, cat: SystemTime, data: &Value, id: &RequestId) {
+fn answer(paths: &Paths, cat: SystemTime, data: &Value, id: &RequestId, asked: &Path) {
     let tool = data.get("tool_name").and_then(Value::as_str).unwrap_or("");
     let input = data.get("tool_input").unwrap_or(&Value::Null);
     let output = request::wait_reply(&paths.runtime, id, request::wait_limit(), || {
@@ -80,17 +80,21 @@ fn answer(paths: &Paths, cat: SystemTime, data: &Value, id: &RequestId) {
     .and_then(|reply| request::decision_output(tool, input, &reply));
     if let Some(output) = output {
         println!("{output}");
-    } else if paths.running() {
+        return;
+    }
+    let _ = retrying(cfg!(windows), || std::fs::remove_file(asked));
+    if paths.running() {
         let end = json!({"session_id": data.get("session_id"), "hook_event_name": "RequestEnd", "pacha_request": id});
         let _ = deposit(&paths.runtime.join("events"), &end.to_string());
     }
 }
 
-fn deposit(events: &Path, text: &str) -> Result<(), String> {
+fn deposit(events: &Path, text: &str) -> Result<PathBuf, String> {
     let payload: String = text.chars().take(MAX_CHARS).collect();
     let stamp = SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
     let name = events.join(format!("{}-{stamp}.json", std::process::id()));
-    write_text(&name.to_string_lossy(), &payload)
+    write_text(&name.to_string_lossy(), &payload)?;
+    Ok(name)
 }

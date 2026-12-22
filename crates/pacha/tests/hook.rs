@@ -234,20 +234,17 @@ fn the_hook_returns_at_once_when_the_cat_is_not_running() {
 fn the_hook_leaves_a_request_end_event_when_nobody_answers() {
     let home = Home::new();
     let _lock = home.hold();
-    let child = home.hook(300, &permission());
+    let child = home.hook(1000, &permission());
+    let request = home.events_written(1).remove(0);
+    assert_eq!(request["hook_event_name"], "PermissionRequest");
+    std::fs::remove_file(&home.event_files()[0]).unwrap();
     assert_eq!(output(child), "");
-    let events = home.events_written(2);
-    assert_eq!(events.len(), 2, "{events:?}");
-    let id = events
-        .iter()
-        .find(|event| event["hook_event_name"] == "PermissionRequest")
-        .unwrap()["pacha_request"]
-        .clone();
-    let end = events
-        .iter()
-        .find(|event| event["hook_event_name"] == "RequestEnd")
-        .expect("a RequestEnd");
-    assert_eq!(end["pacha_request"], id);
+    let events = home.events_written(1);
+    assert_eq!(events.len(), 1, "{events:?}");
+    let end = &events[0];
+    assert_eq!(end["hook_event_name"], "RequestEnd");
+    assert!(end["pacha_request"].is_string());
+    assert_eq!(end["pacha_request"], request["pacha_request"]);
     assert_eq!(end["session_id"], "aaaaaaaa-0000-4000-8000-000000000001");
 }
 
@@ -312,21 +309,19 @@ fn the_hook_reads_its_input_before_leaving() {
 fn a_permission_request_as_deep_as_the_core_reads_waits_for_its_card() {
     let home = Home::new();
     let _lock = home.hold();
-    let child = home.hook(300, &permission_as_deep_as(JSON_DEPTH));
+    let child = home.hook(1000, &permission_as_deep_as(JSON_DEPTH));
+    let start = Instant::now();
+    while home.event_files().is_empty() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let request = home.event_texts().remove(0);
+    let tag = "{\"pacha_request\":\"";
+    assert!(request.starts_with(tag), "the request is tagged");
+    let id = request[tag.len()..].split('"').next().unwrap();
     assert_eq!(output(child), "");
     let texts = home.event_texts();
-    assert_eq!(texts.len(), 2, "the request, then its end");
-    let tag = "{\"pacha_request\":\"";
-    let request = texts
-        .iter()
-        .find(|text| text.starts_with(tag))
-        .expect("the request is tagged");
-    let id = request[tag.len()..].split('"').next().unwrap();
-    let end: Value = texts
-        .iter()
-        .find(|text| !text.starts_with(tag))
-        .and_then(|text| serde_json::from_str(text).ok())
-        .expect("a flat RequestEnd");
+    assert_eq!(texts.len(), 1, "the end alone, the request was not read");
+    let end: Value = serde_json::from_str(&texts[0]).expect("a flat RequestEnd");
     assert_eq!(end["hook_event_name"], "RequestEnd");
     assert_eq!(end["pacha_request"], id);
 
@@ -373,12 +368,9 @@ fn the_hook_leaves_when_another_cat_takes_over() {
         "{:?}",
         start.elapsed()
     );
-    let events = home.events_written(2);
-    assert!(
-        events
-            .iter()
-            .any(|event| event["hook_event_name"] == "RequestEnd")
-    );
+    let left = home.events_written(1);
+    assert_eq!(left.len(), 1, "the request nobody read is gone: {left:?}");
+    assert_eq!(left[0]["hook_event_name"], "RequestEnd");
 }
 
 #[test]
@@ -395,7 +387,11 @@ fn the_hook_leaves_without_a_word_when_the_cat_stops() {
         "{:?}",
         start.elapsed()
     );
-    assert_eq!(home.event_files().len(), 1, "nobody left to tell");
+    assert_eq!(
+        std::fs::read_dir(home.events()).unwrap().count(),
+        0,
+        "nothing of the request is left, and nobody to tell"
+    );
 }
 
 #[cfg(unix)]
