@@ -282,11 +282,6 @@ fn the_view_shares_no_object_with_the_engine() {
     assert_eq!(state.sessions.len(), 1);
     assert_eq!(state.badge.as_ref().map(|badge| badge.count), Some(1));
     seen.extend(reloaded);
-    let still_shown = seen.iter().rev().find_map(|output| match output {
-        Output::ShowBubble(bubble) => Some(bubble.id),
-        _ => None,
-    });
-    act(&mut brain, Action::BubbleClosed { id: still_shown });
     advance(&mut brain, 130_000);
     seen.extend(outputs(&mut brain));
     assert_eq!(

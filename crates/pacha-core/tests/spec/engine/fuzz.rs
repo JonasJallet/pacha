@@ -175,6 +175,11 @@ impl Play {
         let seed = self.seed;
         let at = self.at;
         let engine = &self.engine;
+        assert_eq!(
+            engine.bubble_shown(),
+            self.shown.is_some(),
+            "the player lost track of the bubble (seed {seed})"
+        );
         assert!(
             engine.next_deadline().is_none_or(|next| next > at),
             "deadline in the past (seed {seed})"
