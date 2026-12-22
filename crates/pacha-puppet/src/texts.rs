@@ -1,3 +1,9 @@
+#![expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "the labels move to the window, reshaped there"
+)]
+
 use std::collections::HashMap;
 
 use serde_json::Value;

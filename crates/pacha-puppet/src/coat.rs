@@ -30,7 +30,7 @@ fn rgb(color: &str) -> Option<[u8; 3]> {
     let hex = color
         .strip_prefix('#')
         .filter(|hex| hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))?;
-    let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+    let byte = |at: usize| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok();
     Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
@@ -83,7 +83,8 @@ impl Coats {
             ROLES
                 .iter()
                 .position(|known| *known == role)
-                .and_then(|index| rgb(&coat.colors[index]))
+                .and_then(|index| coat.colors.get(index))
+                .and_then(|color| rgb(color))
         };
         Some((color("main")?, color("light")?))
     }
@@ -94,17 +95,16 @@ impl Coats {
             .ok_or_else(|| format!("unknown coat: {coat}"))?;
         let mut dressed = String::with_capacity(template.len());
         let mut rest = template;
-        while let Some(start) = rest.find('@') {
-            dressed.push_str(&rest[..start]);
-            let after = &rest[start + 1..];
-            let end = after.find('@').ok_or("unterminated color role")?;
-            let role = &after[..end];
-            let index = ROLES
+        while let Some((before, after)) = rest.split_once('@') {
+            dressed.push_str(before);
+            let (role, after) = after.split_once('@').ok_or("unterminated color role")?;
+            let color = ROLES
                 .iter()
                 .position(|known| *known == role)
+                .and_then(|index| palette.colors.get(index))
                 .ok_or_else(|| format!("unknown color role: {role}"))?;
-            dressed.push_str(&palette.colors[index]);
-            rest = &after[end + 1..];
+            dressed.push_str(color);
+            rest = after;
         }
         dressed.push_str(rest);
         Ok(dressed)

@@ -1,8 +1,4 @@
-#![expect(
-    clippy::indexing_slicing,
-    clippy::expect_used,
-    reason = "written before the workspace lints, removed when the crate is reshaped"
-)]
+#![forbid(unsafe_code)]
 #![expect(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,

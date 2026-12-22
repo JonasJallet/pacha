@@ -1,3 +1,8 @@
+#![expect(
+    clippy::indexing_slicing,
+    reason = "the sound moves to the desk, reshaped there"
+)]
+
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};

@@ -28,7 +28,9 @@ pub struct Player {
 impl Player {
     pub fn new(model: Arc<Model>) -> Player {
         let pose = model.rest_pose.clone();
-        let values = model.pose(&pose).expect("the rest pose exists").to_vec();
+        let values = model
+            .pose(&pose)
+            .map_or_else(|| vec![Values::REST; model.parts.len()], <[Values]>::to_vec);
         Player {
             model,
             pose,
@@ -67,7 +69,15 @@ impl Player {
         let Some(animation) = self.model.animation(name) else {
             return false;
         };
-        if self.model.animations()[animation].looping {
+        let Some(looping) = self
+            .model
+            .animations()
+            .get(animation)
+            .map(|found| found.looping)
+        else {
+            return false;
+        };
+        if looping {
             if self
                 .active
                 .iter()
@@ -120,8 +130,9 @@ impl Player {
             {
                 return false;
             }
-            let animation = &animations[active.animation];
-            animation.looping || now - active.start < animation.duration
+            animations
+                .get(active.animation)
+                .is_some_and(|found| found.looping || now - active.start < found.duration)
         });
     }
 
@@ -136,7 +147,8 @@ impl Player {
         let animations = self.model.animations();
         self.active
             .iter()
-            .map(|active| animations[active.animation].fps.unwrap_or(DEFAULT_FPS))
+            .filter_map(|active| animations.get(active.animation))
+            .map(|animation| animation.fps.unwrap_or(DEFAULT_FPS))
             .reduce(f32::max)
     }
 
@@ -164,7 +176,9 @@ impl Player {
         let mut values = self.base(now);
         let animations = self.model.animations();
         for active in &self.active {
-            let animation = &animations[active.animation];
+            let Some(animation) = animations.get(active.animation) else {
+                continue;
+            };
             let elapsed = now - active.start;
             if elapsed < 0.0 {
                 continue;
@@ -187,7 +201,9 @@ impl Player {
             let weight = weight as f32;
             for track in &animation.tracks {
                 let sample = track.curve.sample(at as f32);
-                let value = &mut values[track.part];
+                let Some(value) = values.get_mut(track.part) else {
+                    continue;
+                };
                 match track.key {
                     Key::R | Key::X | Key::Y => {
                         value.set(track.key, value.get(track.key) + sample * weight);

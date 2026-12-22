@@ -164,22 +164,26 @@ impl Curve {
                 times,
                 ease,
             } => {
-                if at <= times[0] {
-                    return values[0];
+                let (Some(&first), Some(&start)) = (values.first(), times.first()) else {
+                    return 0.0;
+                };
+                if at <= start {
+                    return first;
                 }
-                for index in 1..values.len() {
-                    if at <= times[index] {
-                        let span = times[index] - times[index - 1];
+                for (&[from, to], &[begin, end]) in
+                    values.array_windows().zip(times.array_windows())
+                {
+                    if at <= end {
+                        let span = end - begin;
                         let local = if span <= 0.0 {
                             0.0
                         } else {
-                            (at - times[index - 1]) / span
+                            (at - begin) / span
                         };
-                        return values[index - 1]
-                            + (values[index] - values[index - 1]) * ease.at(local);
+                        return from + (to - from) * ease.at(local);
                     }
                 }
-                values[values.len() - 1]
+                values.last().copied().unwrap_or(first)
             }
         }
     }
@@ -345,7 +349,10 @@ impl Model {
             .iter()
             .map(|part| Part {
                 id: part.id.clone(),
-                parent: part.parent.as_ref().map(|parent| placed[parent.as_str()]),
+                parent: part
+                    .parent
+                    .as_ref()
+                    .and_then(|parent| placed.get(parent.as_str()).copied()),
                 pivot: (part.pivot[0], part.pivot[1]),
                 z: part.z,
                 rest: Values {
@@ -367,10 +374,10 @@ impl Model {
         for (name, pose) in &moves.poses {
             let mut values: Vec<Values> = parts.iter().map(|part| part.rest).collect();
             for (part, given) in pose {
-                let at = *index
+                let value = index
                     .get(part.as_str())
+                    .and_then(|&at| values.get_mut(at))
                     .ok_or_else(|| format!("pose \"{name}\": unknown part \"{part}\""))?;
-                let value = &mut values[at];
                 value.r = given.r.unwrap_or(value.r);
                 value.x = given.x.unwrap_or(value.x);
                 value.y = given.y.unwrap_or(value.y);
@@ -387,12 +394,11 @@ impl Model {
             ));
         }
 
-        let mut names: Vec<&String> = moves.animations.keys().collect();
-        names.sort();
-        let mut animations = Vec::with_capacity(names.len());
+        let mut files: Vec<(&String, &AnimationFile)> = moves.animations.iter().collect();
+        files.sort_by_key(|&(name, _)| name);
+        let mut animations = Vec::with_capacity(files.len());
         let mut animation_index = HashMap::new();
-        for name in names {
-            let file = &moves.animations[name];
+        for (name, file) in files {
             let default_ease = match &file.ease {
                 Some(ease) => Ease::parse(ease)
                     .ok_or_else(|| format!("animation \"{name}\": unknown ease \"{ease}\""))?,
@@ -403,11 +409,10 @@ impl Model {
             {
                 return Err(format!("animation \"{name}\": unknown pose \"{pose}\""));
             }
-            let mut track_names: Vec<&String> = file.tracks.keys().collect();
-            track_names.sort();
+            let mut track_files: Vec<(&String, &TrackFile)> = file.tracks.iter().collect();
+            track_files.sort_by_key(|&(part, _)| part);
             let mut tracks = Vec::new();
-            for part in track_names {
-                let track = &file.tracks[part];
+            for (part, track) in track_files {
                 let at = *index
                     .get(part.as_str())
                     .ok_or_else(|| format!("animation \"{name}\": unknown part \"{part}\""))?;
@@ -428,13 +433,13 @@ impl Model {
                     let Some(curve) = curve else { continue };
                     let curve = match curve {
                         CurveFile::Wave { wave, bias } => {
-                            if wave.is_empty() {
+                            let Some(&amplitude) = wave.first() else {
                                 return Err(format!(
                                     "animation \"{name}\", \"{part}\": wave without amplitude"
                                 ));
-                            }
+                            };
                             Curve::Wave {
-                                amplitude: wave[0],
+                                amplitude,
                                 phase: wave.get(1).copied().unwrap_or(0.0),
                                 cycles: wave.get(2).copied().unwrap_or(1.0),
                                 bias: *bias,
@@ -524,14 +529,15 @@ impl Model {
 
 fn draw_order(parts: &[Part]) -> Vec<(Layer, usize)> {
     fn visit(index: usize, parts: &[Part], children: &[Vec<usize>], out: &mut Vec<usize>) {
-        for &kid in &children[index] {
-            if parts[kid].z < 0.0 {
+        let kids = children.get(index).map_or(&[][..], Vec::as_slice);
+        for &kid in kids {
+            if parts.get(kid).is_some_and(|part| part.z < 0.0) {
                 visit(kid, parts, children, out);
             }
         }
         out.push(index);
-        for &kid in &children[index] {
-            if parts[kid].z >= 0.0 {
+        for &kid in kids {
+            if parts.get(kid).is_some_and(|part| part.z >= 0.0) {
                 visit(kid, parts, children, out);
             }
         }
@@ -539,8 +545,8 @@ fn draw_order(parts: &[Part]) -> Vec<(Layer, usize)> {
 
     fn chain(index: usize, parts: &[Part], children: &[Vec<usize>], out: &mut Vec<usize>) {
         out.push(index);
-        for &kid in &children[index] {
-            if parts[kid].ink.is_some() {
+        for &kid in children.get(index).into_iter().flatten() {
+            if parts.get(kid).is_some_and(|part| part.ink.is_some()) {
                 chain(kid, parts, children, out);
             }
         }
@@ -550,28 +556,37 @@ fn draw_order(parts: &[Part]) -> Vec<(Layer, usize)> {
     let mut roots = Vec::new();
     for (index, part) in parts.iter().enumerate() {
         match part.parent {
-            Some(parent) => children[parent].push(index),
+            Some(parent) => {
+                if let Some(kids) = children.get_mut(parent) {
+                    kids.push(index);
+                }
+            }
             None => roots.push(index),
         }
     }
+    let depth = |index: usize| parts.get(index).map_or(0.0, |part| part.z);
     for kids in &mut children {
-        kids.sort_by(|a, b| parts[*a].z.total_cmp(&parts[*b].z));
+        kids.sort_by(|a, b| depth(*a).total_cmp(&depth(*b)));
     }
     let mut order = Vec::with_capacity(parts.len());
     for root in roots {
         visit(root, parts, &children, &mut order);
     }
+    let ordered: Vec<(usize, &Part)> = order
+        .iter()
+        .filter_map(|&index| Some((index, parts.get(index)?)))
+        .collect();
     let mut draw = Vec::new();
-    for &index in &order {
-        if parts[index].contour.is_some() {
+    for &(index, part) in &ordered {
+        if part.contour.is_some() {
             draw.push((Layer::Contour, index));
         }
     }
-    for &index in &order {
-        let part = &parts[index];
+    for &(index, part) in &ordered {
         let parent_inked = part
             .parent
-            .is_some_and(|parent| parts[parent].ink.is_some());
+            .and_then(|parent| parts.get(parent))
+            .is_some_and(|parent| parent.ink.is_some());
         if part.ink.is_some() && !parent_inked {
             let mut members = Vec::new();
             chain(index, parts, &children, &mut members);
