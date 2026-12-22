@@ -48,184 +48,244 @@ const NAME_ROW: f32 = 22.0;
 const STATE_ROW: f32 = 20.0;
 const NICKNAME_MAX: usize = 32;
 
-#[expect(
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    reason = "split when the stage is reshaped"
-)]
-pub(super) fn session_row(
-    ui: &mut egui::Ui,
-    session: &Value,
+struct Row<'a> {
+    session: &'a Value,
+    id: &'a str,
+    name: &'a str,
+    nickname: Option<&'a str>,
     discreet: bool,
-    texts: &Texts,
-    icons: &PanelIcons,
-    renaming: &mut Option<Renaming>,
-    outcome: &mut Outcome,
-    unseen: &dyn Fn(&Value) -> bool,
-) {
-    let id = session["id"].as_str().unwrap_or("");
-    let name = session["name"].as_str().unwrap_or("session");
-    let nickname = session["nickname"].as_str();
-    let offered = nickname.unwrap_or_else(|| name.strip_suffix('…').map_or(name, str::trim_end));
-    let editing = renaming.as_ref().is_some_and(|open| open.session == id);
-    let width = ui.available_width();
-    let gap = ui.spacing().item_spacing.y;
-    let row = egui::Rect::from_min_size(
-        ui.cursor().min,
-        egui::vec2(width, NAME_ROW + gap + STATE_ROW),
-    );
-    let hovered = ui.rect_contains_pointer(row);
-    outcome.controls.push((format!("row {name}"), row));
-    if hovered && !editing && !discreet {
-        ui.painter()
-            .rect_filled(row.expand2(egui::vec2(4.0, 2.0)), 8.0, ROW_HOVER);
-    }
+    texts: &'a Texts,
+    icons: &'a PanelIcons,
+}
+
+fn unseen(session: &Value) -> bool {
+    session["seen"] == false
+        && matches!(
+            session["state"].as_str(),
+            Some("permission" | "question" | "failed" | "done")
+        )
+}
+
+fn dot_color(session: &Value) -> egui::Color32 {
     let color = match session["state"].as_str() {
         Some("permission" | "question" | "failed") => URGENT,
         Some("done") => INFO,
         Some("busy") => CALM,
         _ => MUTED,
     };
-    let dot = if session["seen"] == true {
+    if session["seen"] == true {
         egui::Color32::from_gray(200)
     } else {
         color
-    };
+    }
+}
+
+fn select_all(ui: &egui::Ui, field: egui::Id, open: &Renaming) {
+    let mut edit = egui::text_edit::TextEditState::load(ui.ctx(), field).unwrap_or_default();
+    let length = open.draft.chars().count();
+    edit.cursor
+        .set_char_range(Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(length),
+        )));
+    edit.store(ui.ctx(), field);
+    ui.memory_mut(|memory| memory.request_focus(field));
+}
+
+impl Row<'_> {
+    fn offered(&self) -> &str {
+        self.nickname
+            .unwrap_or_else(|| self.name.strip_suffix('…').map_or(self.name, str::trim_end))
+    }
+
+    fn name_line(
+        &self,
+        ui: &mut egui::Ui,
+        hovered: bool,
+        renaming: &mut Option<Renaming>,
+        outcome: &mut Outcome,
+    ) {
+        let (spot, _) = ui.allocate_exact_size(egui::vec2(11.0, 16.0), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(spot.center(), 4.5, dot_color(self.session));
+        let room = (ui.available_width() - PENCIL - ui.spacing().item_spacing.x).max(10.0);
+        if let Some(open) = renaming.as_mut().filter(|open| open.session == self.id) {
+            if self.field(ui, room, open, outcome) {
+                *renaming = None;
+            }
+        } else {
+            self.show_name(ui, room);
+            self.pencil(ui, hovered, renaming, outcome);
+        }
+    }
+
+    fn field(
+        &self,
+        ui: &mut egui::Ui,
+        room: f32,
+        open: &mut Renaming,
+        outcome: &mut Outcome,
+    ) -> bool {
+        let field = egui::Id::unique(("nickname", self.id));
+        if open.fresh {
+            select_all(ui, field, open);
+            open.fresh = false;
+        }
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(room, NAME_ROW), egui::Sense::hover());
+        ui.painter().rect_filled(rect, NAME_ROW / 2.0, PILL);
+        let mut draft = open.draft.clone();
+        let edit = egui::TextEdit::singleline(&mut draft)
+            .id(field)
+            .frame(egui::Frame::NONE)
+            .font(egui::FontId::proportional(13.5))
+            .text_color(INK)
+            .char_limit(NICKNAME_MAX)
+            .desired_width(room - 18.0);
+        let visuals = ui.visuals_mut();
+        visuals.text_cursor.stroke.color = INK;
+        visuals.selection.bg_fill = SELECTION;
+        visuals.selection.stroke.color = INK;
+        let response = ui.put(rect.shrink2(egui::vec2(9.0, 2.0)), edit);
+        outcome
+            .controls
+            .push((self.texts.get("table.nickname"), rect));
+        open.draft = draft;
+        let window = ui.input(|input| input.focused);
+        let left = open.held && !window;
+        open.held |= window;
+        let escaped = ui.input(|input| input.key_pressed(egui::Key::Escape));
+        let closes = escaped || left || response.lost_focus();
+        if closes {
+            let wanted = open
+                .draft
+                .chars()
+                .map(|letter| if letter.is_control() { ' ' } else { letter })
+                .collect::<String>()
+                .trim()
+                .to_string();
+            let before = self.offered();
+            if !escaped && wanted != before && !(wanted.is_empty() && self.nickname.is_none()) {
+                outcome.actions.push(Action::Rename {
+                    session_id: self.id.to_string(),
+                    name: wanted,
+                });
+            }
+        }
+        closes
+    }
+
+    fn show_name(&self, ui: &mut egui::Ui, room: f32) {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(room, NAME_ROW), egui::Sense::hover());
+        ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        )
+        .add(egui::Label::new(egui::RichText::new(self.name).size(13.5).color(INK)).truncate());
+    }
+
+    fn pencil(
+        &self,
+        ui: &mut egui::Ui,
+        hovered: bool,
+        renaming: &mut Option<Renaming>,
+        outcome: &mut Outcome,
+    ) {
+        let shown = hovered && !self.discreet && renaming.is_none();
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(PENCIL, PENCIL),
+            if shown {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            },
+        );
+        if shown {
+            let label = format!("{} {}", self.texts.get("table.rename"), self.name);
+            let over = response.hovered();
+            ui.painter().circle_filled(
+                rect.center(),
+                PENCIL / 2.0,
+                if over { PILL_HOVER } else { PILL },
+            );
+            draw_icon(
+                ui.painter(),
+                self.icons.pencil,
+                rect.center(),
+                18.0,
+                if over { INK } else { MUTED },
+            );
+            outcome.controls.push((label, rect));
+            if response
+                .on_hover_text(self.texts.get("table.rename"))
+                .clicked()
+            {
+                *renaming = Some(Renaming {
+                    session: self.id.to_string(),
+                    draft: self.offered().to_string(),
+                    fresh: true,
+                    held: false,
+                });
+                outcome.focus = true;
+            }
+        }
+    }
+
+    fn state_line(&self, ui: &mut egui::Ui, typing: bool, outcome: &mut Outcome) {
+        ui.add_space(21.0);
+        if typing {
+            ui.label(
+                egui::RichText::new(self.texts.get("table.renameHelp"))
+                    .size(11.5)
+                    .color(MUTED),
+            );
+        } else {
+            let label = format!(
+                "{} · {}",
+                self.session["label"].as_str().unwrap_or(""),
+                self.session["sinceText"].as_str().unwrap_or("")
+            );
+            ui.label(egui::RichText::new(label).size(12.0).color(MUTED));
+            if unseen(self.session)
+                && small_pill(ui, &self.texts.get("bubble.seen"), self.icons.check).clicked()
+            {
+                outcome.actions.push(Action::Seen {
+                    session_id: self.id.to_string(),
+                });
+            }
+        }
+    }
+}
+
+fn session_row(
+    ui: &mut egui::Ui,
+    row: &Row,
+    renaming: &mut Option<Renaming>,
+    outcome: &mut Outcome,
+) {
+    let editing = renaming.as_ref().is_some_and(|open| open.session == row.id);
+    let width = ui.available_width();
+    let gap = ui.spacing().item_spacing.y;
+    let area = egui::Rect::from_min_size(
+        ui.cursor().min,
+        egui::vec2(width, NAME_ROW + gap + STATE_ROW),
+    );
+    let hovered = ui.rect_contains_pointer(area);
+    outcome.controls.push((format!("row {}", row.name), area));
+    if hovered && !editing && !row.discreet {
+        ui.painter()
+            .rect_filled(area.expand2(egui::vec2(4.0, 2.0)), 8.0, ROW_HOVER);
+    }
     ui.allocate_ui_with_layout(
         egui::vec2(width, NAME_ROW),
         egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            let (spot, _) = ui.allocate_exact_size(egui::vec2(11.0, 16.0), egui::Sense::hover());
-            ui.painter().circle_filled(spot.center(), 4.5, dot);
-            let room = (ui.available_width() - PENCIL - ui.spacing().item_spacing.x).max(10.0);
-            if let Some(open) = renaming.as_mut().filter(|open| open.session == id) {
-                let field = egui::Id::unique(("nickname", id));
-                if open.fresh {
-                    let mut edit =
-                        egui::text_edit::TextEditState::load(ui.ctx(), field).unwrap_or_default();
-                    let length = open.draft.chars().count();
-                    edit.cursor
-                        .set_char_range(Some(egui::text::CCursorRange::two(
-                            egui::text::CCursor::new(0),
-                            egui::text::CCursor::new(length),
-                        )));
-                    edit.store(ui.ctx(), field);
-                    ui.memory_mut(|memory| memory.request_focus(field));
-                    open.fresh = false;
-                }
-                let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(room, NAME_ROW), egui::Sense::hover());
-                ui.painter().rect_filled(rect, NAME_ROW / 2.0, PILL);
-                let mut draft = open.draft.clone();
-                let edit = egui::TextEdit::singleline(&mut draft)
-                    .id(field)
-                    .frame(egui::Frame::NONE)
-                    .font(egui::FontId::proportional(13.5))
-                    .text_color(INK)
-                    .char_limit(NICKNAME_MAX)
-                    .desired_width(room - 18.0);
-                let visuals = ui.visuals_mut();
-                visuals.text_cursor.stroke.color = INK;
-                visuals.selection.bg_fill = SELECTION;
-                visuals.selection.stroke.color = INK;
-                let response = ui.put(rect.shrink2(egui::vec2(9.0, 2.0)), edit);
-                outcome.controls.push((texts.get("table.nickname"), rect));
-                open.draft = draft;
-                let window = ui.input(|input| input.focused);
-                let left = open.held && !window;
-                open.held |= window;
-                let escaped = ui.input(|input| input.key_pressed(egui::Key::Escape));
-                if escaped || left || response.lost_focus() {
-                    let wanted = open
-                        .draft
-                        .chars()
-                        .map(|letter| if letter.is_control() { ' ' } else { letter })
-                        .collect::<String>()
-                        .trim()
-                        .to_string();
-                    let before = offered;
-                    if !escaped && wanted != before && !(wanted.is_empty() && nickname.is_none()) {
-                        outcome.actions.push(Action::Rename {
-                            session_id: id.to_string(),
-                            name: wanted,
-                        });
-                    }
-                    *renaming = None;
-                }
-            } else {
-                let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(room, NAME_ROW), egui::Sense::hover());
-                ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(rect)
-                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                )
-                .add(egui::Label::new(egui::RichText::new(name).size(13.5).color(INK)).truncate());
-                let shown = hovered && !discreet && renaming.is_none();
-                let (rect, response) = ui.allocate_exact_size(
-                    egui::vec2(PENCIL, PENCIL),
-                    if shown {
-                        egui::Sense::click()
-                    } else {
-                        egui::Sense::hover()
-                    },
-                );
-                if shown {
-                    let label = format!("{} {name}", texts.get("table.rename"));
-                    let over = response.hovered();
-                    ui.painter().circle_filled(
-                        rect.center(),
-                        PENCIL / 2.0,
-                        if over { PILL_HOVER } else { PILL },
-                    );
-                    draw_icon(
-                        ui.painter(),
-                        icons.pencil,
-                        rect.center(),
-                        18.0,
-                        if over { INK } else { MUTED },
-                    );
-                    outcome.controls.push((label, rect));
-                    if response.on_hover_text(texts.get("table.rename")).clicked() {
-                        *renaming = Some(Renaming {
-                            session: id.to_string(),
-                            draft: offered.to_string(),
-                            fresh: true,
-                            held: false,
-                        });
-                        outcome.focus = true;
-                    }
-                }
-            }
-        },
+        |ui| row.name_line(ui, hovered, renaming, outcome),
     );
+    let typing = editing && renaming.is_some();
     ui.allocate_ui_with_layout(
         egui::vec2(width, STATE_ROW),
         egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.add_space(21.0);
-            if editing && renaming.is_some() {
-                ui.label(
-                    egui::RichText::new(texts.get("table.renameHelp"))
-                        .size(11.5)
-                        .color(MUTED),
-                );
-            } else {
-                let label = format!(
-                    "{} · {}",
-                    session["label"].as_str().unwrap_or(""),
-                    session["sinceText"].as_str().unwrap_or("")
-                );
-                ui.label(egui::RichText::new(label).size(12.0).color(MUTED));
-                if unseen(session)
-                    && small_pill(ui, &texts.get("bubble.seen"), icons.check).clicked()
-                {
-                    outcome.actions.push(Action::Seen {
-                        session_id: id.to_string(),
-                    });
-                }
-            }
-        },
+        |ui| row.state_line(ui, typing, outcome),
     );
 }
 
@@ -253,13 +313,6 @@ pub(super) fn table(
     let mut outcome = Outcome::default();
     let framed = balloon(ui, tail_x, true, None, |ui| {
         let sessions = state["sessions"].as_array().cloned().unwrap_or_default();
-        let unseen = |session: &Value| {
-            session["seen"] == false
-                && matches!(
-                    session["state"].as_str(),
-                    Some("permission" | "question" | "failed" | "done")
-                )
-        };
         ui.allocate_ui_with_layout(
             egui::vec2(ui.available_width(), 22.0),
             egui::Layout::left_to_right(egui::Align::Center),
@@ -302,16 +355,16 @@ pub(super) fn table(
             *renaming = None;
         }
         for session in shown {
-            session_row(
-                ui,
+            let row = Row {
                 session,
+                id: session["id"].as_str().unwrap_or(""),
+                name: session["name"].as_str().unwrap_or("session"),
+                nickname: session["nickname"].as_str(),
                 discreet,
                 texts,
                 icons,
-                renaming,
-                &mut outcome,
-                &unseen,
-            );
+            };
+            session_row(ui, &row, renaming, &mut outcome);
         }
         if sessions.len() > 8 {
             ui.label(
