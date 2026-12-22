@@ -299,6 +299,29 @@ fn the_wall_turns_the_cat_and_the_trace_says_so() {
 }
 
 #[test]
+fn a_run_that_is_over_obeys_no_more() {
+    let mut live = Live::new();
+    live.play((400.0, 0.0));
+    live.order(leap(600.0, 300.0, 1.0, 400.0), 1.0);
+    let height = live.motion().at(1.5).1;
+    assert!(height > 100.0, "in the air: {height}");
+    live.order(played(500.0), 1.5);
+    let ground = Motion::still((500.0, 0.0));
+    assert_eq!(live.motion(), ground, "put on the ground");
+    live.notes();
+    let wall = CatCommand::Wall {
+        side: Some(Side::Right),
+    };
+    for command in [run(900.0, 0.0, 0.5), wall, played(500.0)] {
+        live.order(command.clone(), 1.6);
+        assert_eq!(live.motion(), ground, "{command:?} after the end");
+        let game = live.stage.game.as_ref().unwrap();
+        assert_eq!((game.wall, game.tilt), (None, None), "{command:?}");
+        assert_eq!(live.notes(), [""; 0], "{command:?} after the end");
+    }
+}
+
+#[test]
 fn a_size_change_waits_for_the_end_of_the_run() {
     let mut live = Live::new();
     live.play((400.0, 0.0));
@@ -572,8 +595,16 @@ fn the_end_of_a_yarn_game_remembers_the_new_place() {
 
     let mut live = Live::new();
     live.spin((400.0, 0.0));
+    live.stage.placed_for = Some("DP-1".into());
     live.order(CatCommand::YarnPlayed { x: 700.0 }, 1.0);
+    assert_eq!(live.stage.placed_for, None, "it did not move");
     assert_eq!(live.stage.home, None);
     assert_eq!(live.saved_home(), None);
     assert_eq!(live.notes(), ["yarn: over, cat at 400"]);
+
+    live.stage.yarn_offered = Some(live.wool((400.0, 0.0)));
+    live.order(CatCommand::YarnPlayed { x: 400.0 }, 1.0);
+    let offered = live.stage.yarn_offered.is_some();
+    assert!(!offered, "an offer that ends before it starts");
+    assert!(live.stage.yarn.is_none());
 }
