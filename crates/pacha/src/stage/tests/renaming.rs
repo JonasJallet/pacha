@@ -92,7 +92,7 @@ fn has(frame: &Frame, start: &str) -> bool {
         .any(|(label, _)| label.starts_with(start))
 }
 
-fn key(key: egui::Key) -> Vec<egui::Event> {
+pub(super) fn key(key: egui::Key) -> Vec<egui::Event> {
     vec![egui::Event::Key {
         key,
         physical_key: None,
@@ -125,8 +125,8 @@ fn open_field(
         renaming,
         vec![
             vec![egui::Event::PointerMoved(row)],
-            press(pencil, true),
-            press(pencil, false),
+            press(egui::PointerButton::Primary, pencil, true),
+            press(egui::PointerButton::Primary, pencil, false),
             Vec::new(),
         ],
     )
@@ -239,8 +239,8 @@ fn a_click_elsewhere_in_the_board_keeps_what_was_typed() {
         &mut renaming,
         vec![
             vec![egui::Event::Text("Boutique".into())],
-            press(elsewhere, true),
-            press(elsewhere, false),
+            press(egui::PointerButton::Primary, elsewhere, true),
+            press(egui::PointerButton::Primary, elsewhere, false),
             Vec::new(),
         ],
     );
@@ -437,8 +437,8 @@ fn the_cross_cancels_what_was_typed() {
         &mut renaming,
         vec![
             vec![egui::Event::Text("Boutique".into())],
-            press(cross, true),
-            press(cross, false),
+            press(egui::PointerButton::Primary, cross, true),
+            press(egui::PointerButton::Primary, cross, false),
             Vec::new(),
         ],
     );
@@ -507,8 +507,8 @@ fn a_renamed_session_offers_its_nickname_to_edit() {
         &mut renaming,
         vec![
             vec![egui::Event::PointerMoved(row)],
-            press(pencil, true),
-            press(pencil, false),
+            press(egui::PointerButton::Primary, pencil, true),
+            press(egui::PointerButton::Primary, pencil, false),
         ],
     );
     assert_eq!(
@@ -581,8 +581,8 @@ fn a_cut_claude_name_is_offered_without_its_ellipsis() {
         &mut renaming,
         vec![
             vec![egui::Event::PointerMoved(row)],
-            press(pencil, true),
-            press(pencil, false),
+            press(egui::PointerButton::Primary, pencil, true),
+            press(egui::PointerButton::Primary, pencil, false),
         ],
     );
     assert_eq!(

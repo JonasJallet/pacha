@@ -260,6 +260,11 @@ impl Voice {
         &self.heard
     }
 
+    #[cfg(test)]
+    pub(crate) fn volume(&self) -> u8 {
+        self.volume
+    }
+
     #[cfg(all(test, unix, not(target_os = "macos")))]
     pub(crate) fn set_limit(&mut self, limit: Duration) {
         self.limit = limit;

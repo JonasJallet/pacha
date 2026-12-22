@@ -332,8 +332,8 @@ fn seen_clicked(mut bubble: Bubble, pressed: f64, released: f64) -> Vec<Action> 
     let mut actions = Vec::new();
     for (step, later) in [(0, 0.0), (1, pressed), (2, released)] {
         let events = match step {
-            1 => press(spot, true),
-            2 => press(spot, false),
+            1 => press(egui::PointerButton::Primary, spot, true),
+            2 => press(egui::PointerButton::Primary, spot, false),
             _ => Vec::new(),
         };
         let input = egui::RawInput {
