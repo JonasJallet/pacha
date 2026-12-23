@@ -23,6 +23,9 @@ pub(crate) use windows::{Speaker, attach_console, settle, work_area};
 #[cfg(not(windows))]
 pub(crate) fn attach_console() {}
 
+#[cfg(not(unix))]
+pub(crate) fn leave_session(_command: &mut std::process::Command) {}
+
 #[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn settle(_window: &winit::window::Window) {}
 

@@ -53,7 +53,7 @@ fn declared() -> Paths {
 #[cfg(unix)]
 fn detach() -> Option<i32> {
     use std::io::IsTerminal;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
     if !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal()) {
         return None;
     }
@@ -62,13 +62,8 @@ fn detach() -> Option<i32> {
         return Some(1);
     }
     let exe = pacha_desk::setup::current().ok()?;
-    let mut command = Command::new(exe);
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    platform::leave_session(&mut command);
-    command.spawn().ok().map(|_| 0)
+    let started = start::spawn_apart(&mut Command::new(exe));
+    started.ok().map(|_| 0)
 }
 
 #[cfg(not(unix))]

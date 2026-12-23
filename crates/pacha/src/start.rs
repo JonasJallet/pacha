@@ -1,12 +1,13 @@
 use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use pacha_desk::paths::Paths;
 use pacha_desk::setup;
 
 use crate::cli::{refusal, shown};
+use crate::platform;
 
 const PAUSE: Duration = Duration::from_millis(50);
 const LOOKS: u32 = 200;
@@ -28,16 +29,20 @@ pub(crate) fn hindrance(paths: &Paths) -> Option<String> {
     ))
 }
 
+pub(crate) fn spawn_apart(program: &mut Command) -> std::io::Result<Child> {
+    program
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    platform::leave_session(program);
+    program.spawn()
+}
+
 fn launch(paths: &Paths, program: &mut Command, looks: u32) -> Result<&'static str, String> {
     let marker = paths.for_brain().marker;
     let stamp = || std::fs::read_to_string(&marker).ok();
     let before = stamp();
-    let mut cat = program
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| error.to_string())?;
+    let mut cat = spawn_apart(program).map_err(|error| error.to_string())?;
     let up = || {
         let now = stamp();
         now.is_some() && now != before && paths.running()
@@ -318,6 +323,20 @@ mod tests {
 
         let _cat = paths.take().unwrap();
         assert_eq!(start(), Ok("The cat is already running."));
+    }
+
+    #[test]
+    fn the_cat_leaves_the_group_that_a_ctrl_c_reaches() {
+        let home = Home::new("group");
+        let paths = home.paths();
+        let groups = home.0.join("groups");
+        std::fs::create_dir_all(&home.0).unwrap();
+        let tells = format!("(echo $$; ps -o pgid= -p $$) > '{}'", groups.display());
+        assert!(launch(&paths, &mut stand_in(&tells, &paths), LOOKS).is_err());
+        let told = std::fs::read_to_string(&groups).unwrap();
+        let ids: Vec<&str> = told.split_whitespace().collect();
+        assert_eq!(ids.len(), 2, "the process and its group: {told}");
+        assert_eq!(ids.first(), ids.last(), "the cat leads its own group");
     }
 
     fn leaves_after(delay: Duration, cat: std::fs::File) -> std::thread::JoinHandle<()> {
