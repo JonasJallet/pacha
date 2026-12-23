@@ -447,11 +447,14 @@ fn listed<'a>(data: &'a Value, key: &str) -> Option<&'a Vec<Value>> {
     inner(Some(data), key).and_then(Value::as_array)
 }
 
-fn question_of(entry: &Value) -> Question {
-    let text = one_line(&visible(&loose_text(inner(Some(entry), "question"))));
+fn question_of(index: usize, entry: &Value) -> Question {
+    let asked = inner(Some(entry), "question");
+    let text = one_line(&visible(&loose_text(asked)));
+    let answerable = index == 0 && asked.is_some_and(Value::is_string);
     Question {
         question: js::head(&text, MAX_LINE).to_owned(),
         labels: listed(entry, "options")
+            .filter(|_| answerable)
             .into_iter()
             .flatten()
             .filter_map(label_of)
@@ -460,21 +463,19 @@ fn question_of(entry: &Value) -> Question {
     }
 }
 
-fn option_fields(option: &Value, index: usize, buttons: bool) -> Vec<Field> {
+fn option_fields(option: &Value, index: usize, buttons: bool) -> (Option<Field>, Vec<Field>) {
     let Some(label) = label_of(option) else {
         let whole = plain(format!("options.{index}"), option);
-        return vec![Field::new(&whole, Tone::Muted)];
+        return (None, vec![Field::new(&whole, Tone::Muted)]);
     };
     let name = one_line(&visible(&label.sent));
-    let mut fields = Vec::new();
-    if let Some(description) = inner(Some(option), "description") {
-        fields.push(Field::new(&plain(name.clone(), description), Tone::Muted));
-    } else if !buttons {
-        fields.push(Field {
-            text: name.clone(),
-            tone: Tone::Muted,
-        });
-    }
+    let meaning = inner(Some(option), "description")
+        .map(|description| one_line(&visible(&format!("{name}: {}", value_text(description)))))
+        .or_else(|| (!buttons).then(|| name.clone()));
+    let answer = meaning.map(|text| Field {
+        text,
+        tone: Tone::Muted,
+    });
     let others = named(
         option,
         &format!("{name}."),
@@ -482,8 +483,8 @@ fn option_fields(option: &Value, index: usize, buttons: bool) -> Vec<Field> {
         &["label", "description"],
         &[],
     );
-    fields.extend(others.iter().map(|given| Field::new(given, Tone::Muted)));
-    fields
+    let others = others.iter().map(|given| Field::new(given, Tone::Muted));
+    (answer, others.collect())
 }
 
 fn describe_question(card: &mut Lines, data: &Value, said: &[&str]) -> Vec<Question> {
@@ -501,24 +502,26 @@ fn describe_question(card: &mut Lines, data: &Value, said: &[&str]) -> Vec<Quest
             .into_iter()
             .map(|(index, entry)| plain(format!("questions.{index}"), entry)),
     );
-    let questions: Vec<Question> = asked.iter().map(|(_, entry)| question_of(entry)).collect();
-    let (mut whole, mut options) = (None, Vec::new());
+    let questions: Vec<Question> = asked
+        .iter()
+        .map(|(index, entry)| question_of(*index, entry))
+        .collect();
+    let (mut whole, mut answers, mut options) = (None, Vec::new(), Vec::new());
     if let ([(_, entry)], [question]) = (asked.as_slice(), questions.as_slice()) {
         let offered = listed(entry, "options");
         let mut skip: Vec<&str> = text_in(entry, "question")
+            .filter(|_| !question.question.is_empty())
             .map(|_| "question")
             .into_iter()
             .collect();
         skip.extend(offered.map(|_| "options"));
         given.extend(named(entry, "", &[], &skip, &["multiSelect"]));
         let buttons = buttons_fit(&question.labels);
-        options.extend(
-            offered
-                .into_iter()
-                .flatten()
-                .enumerate()
-                .flat_map(|(index, option)| option_fields(option, index, buttons)),
-        );
+        for (index, option) in offered.into_iter().flatten().enumerate() {
+            let (answer, others) = option_fields(option, index, buttons);
+            answers.extend(answer);
+            options.extend(others);
+        }
         whole = (js::utf16_len(&question.question) > SHORT)
             .then(|| loose_text(inner(Some(entry), "question")));
     }
@@ -530,8 +533,9 @@ fn describe_question(card: &mut Lines, data: &Value, said: &[&str]) -> Vec<Quest
     fields.extend(options);
     let fields = short_first(fields);
     if let Some(text) = whole {
-        card.body(&text, fields.len());
+        card.body(&text, answers.len() + fields.len());
     }
+    card.fields(&answers, fields.len());
     card.fields(&fields, 0);
     questions
 }

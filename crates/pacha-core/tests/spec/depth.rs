@@ -37,12 +37,15 @@ fn permission_request(depth: usize) -> String {
     )
 }
 
-fn question_request(depth: usize) -> String {
+fn question_request(depth: usize, question: &str) -> String {
     format!(
-        r#"{{"hook_event_name": "PermissionRequest", "session_id": "{A}", "pacha_request": "r2", "tool_name": "AskUserQuestion", "tool_input": {{"questions": [{{"question": {}, "multiSelect": false, "options": [{{"label": "Yes deep", "preview": {}}}, {{"label": "No"}}]}}]}}}}"#,
-        around(depth - 4, r#""Deep?""#),
+        r#"{{"hook_event_name": "PermissionRequest", "session_id": "{A}", "pacha_request": "r2", "tool_name": "AskUserQuestion", "tool_input": {{"questions": [{{"question": {question}, "multiSelect": false, "options": [{{"label": "Yes deep", "preview": {}}}, {{"label": "No"}}]}}]}}}}"#,
         around(depth - 6, r#""deep""#)
     )
+}
+
+fn deep_question(depth: usize) -> String {
+    question_request(depth, &around(depth - 4, r#""Deep?""#))
 }
 
 fn registry_record(depth: usize) -> String {
@@ -114,7 +117,9 @@ fn live_run(scene: &mut Scene) {
     scene.advance(12_000);
     scene.drop_event("1.json", &permission_request(JSON_DEPTH));
     scene.advance(10_000);
-    scene.drop_event("2.json", &question_request(JSON_DEPTH));
+    scene.drop_event("2.json", &deep_question(JSON_DEPTH));
+    scene.advance(10_000);
+    scene.drop_event("3.json", &question_request(JSON_DEPTH, r#""Deep?""#));
     scene.advance(10_000);
     scene.send(Input::Action(Action::Sound { value: false }));
     scene.send(Input::Action(Action::MenuOpened));
@@ -195,23 +200,47 @@ fn a_permission_request_as_deep_as_the_bound_is_read_and_described_whole() {
     });
 }
 
-fn assert_requests_described(scene: &Scene) {
-    let described = shows_bubble(scene, |bubble| {
-        let lines = bubble.pointer("/decision/lines").and_then(Value::as_array);
-        lines.is_some_and(|lines| {
-            lines.iter().any(|line| {
-                line["text"]
-                    .as_str()
-                    .is_some_and(|text| text.starts_with("payload: [["))
-            })
-        })
+#[test]
+fn a_question_as_deep_as_the_bound_is_read_whole_and_has_no_buttons() {
+    on_small_stack(|| {
+        let Some(Hook::Event(event)) = parse_hook(&deep_question(JSON_DEPTH)) else {
+            panic!("not an event");
+        };
+        assert!(!event.partial);
+        let request = event.request.as_ref().unwrap();
+        assert_eq!(request.questions[0].question, "Deep?");
+        assert_eq!(request.questions[0].labels, []);
+        for start in ["question: [[", "Yes deep.preview: [["] {
+            let mut lines = request.lines.iter();
+            assert!(lines.any(|line| line.text.starts_with(start)), "{start}");
+        }
+        let Some(Hook::Event(deeper)) = parse_hook(&deep_question(JSON_DEPTH + 1)) else {
+            panic!("not an event");
+        };
+        assert!(deeper.partial);
     });
+}
+
+fn has_a_line(bubble: &Value, start: &str) -> bool {
+    let lines = bubble.pointer("/decision/lines").and_then(Value::as_array);
+    lines.is_some_and(|lines| {
+        lines.iter().any(|line| {
+            line["text"]
+                .as_str()
+                .is_some_and(|text| text.starts_with(start))
+        })
+    })
+}
+
+fn assert_requests_described(scene: &Scene) {
+    let described = shows_bubble(scene, |bubble| has_a_line(bubble, "payload: [["));
     assert!(described, "{:?}", scene.methods());
     let asked = shows_bubble(scene, |bubble| {
         let choices = json!([
             {"shown": "Yes deep", "sent": "Yes deep"}, {"shown": "No", "sent": "No"},
         ]);
         bubble.pointer("/decision/choices") == Some(&choices)
+            && has_a_line(bubble, "Yes deep.preview: [[")
             && bubble["lines"]
                 .as_array()
                 .is_some_and(|lines| lines.iter().any(|line| line == "Deep?"))

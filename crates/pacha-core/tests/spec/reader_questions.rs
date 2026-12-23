@@ -1,24 +1,31 @@
 use super::reader::{hook, label, line, request_of};
 use super::reader_cards::{card, numbered};
 use pacha_core::reader::{Label, Tone, buttons_fit};
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[test]
 fn a_long_question_is_written_whole_on_the_card() {
-    let lines = |count: usize| {
-        let question = "x".repeat(count);
+    let lines = |question: &str| {
         card(
             "AskUserQuestion",
             &json!({"questions": [{"question": question}]}),
         )
         .lines
     };
-    assert_eq!(lines(240), []);
-    assert_eq!(lines(241), [line(&"x".repeat(241), Tone::Plain)]);
+    assert_eq!(lines(&"x".repeat(240)), []);
+    let long = "x".repeat(241);
+    assert_eq!(lines(&long), [line(&long, Tone::Plain)]);
+    let hidden = |count: usize, code: &str| format!("{}{code}", "x".repeat(count));
+    assert_eq!(lines(&hidden(232, "\u{202e}")), [], "240 once written out");
+    assert_eq!(
+        lines(&hidden(234, "\u{202e}")),
+        [line(&hidden(234, "‹U+202E›"), Tone::Plain)],
+        "235 as given, 242 once written out"
+    );
 }
 
 #[test]
-fn a_question_of_many_lines_leaves_room_for_its_fields_the_short_ones_first() {
+fn a_question_of_many_lines_leaves_room_for_its_answers_and_its_fields() {
     let long = "x".repeat(300);
     let request = card(
         "AskUserQuestion",
@@ -33,9 +40,9 @@ fn a_question_of_many_lines_leaves_room_for_its_fields_the_short_ones_first() {
         request.lines[1996..],
         [
             line("step 1997 …", Tone::Plain),
-            line("header: h", Tone::Muted),
-            line("B: y", Tone::Muted),
             line(&format!("A: {long}"), Tone::Muted),
+            line("B: y", Tone::Muted),
+            line("header: h", Tone::Muted),
         ]
     );
     assert!(request.truncated);
@@ -55,8 +62,8 @@ fn the_options_of_a_question_are_described_on_the_card() {
     assert_eq!(
         request.lines,
         [
-            "header: Fichier",
             "Oui: Créer",
+            "header: Fichier",
             "Oui.preview: p",
             r#"options.2: {"label":3}"#
         ]
@@ -107,6 +114,108 @@ fn what_a_question_carries_besides_its_text_is_on_its_card() {
         .map(|text| line(text, Tone::Muted)),
     );
     assert_eq!(request.lines, wanted);
+    let blank = card(
+        "AskUserQuestion",
+        &json!({"questions": [{
+            "question": " \n", "options": [{"label": "Oui"}, {"label": "Non"}],
+        }]}),
+    );
+    assert_eq!(
+        blank.lines,
+        ["question:  ", "  "].map(|text| line(text, Tone::Muted))
+    );
+}
+
+#[test]
+fn what_each_answer_means_comes_before_the_other_fields() {
+    let long = "x".repeat(300);
+    let texts = |question: Value| {
+        let input = json!({"questions": [question], "dangerouslyDisableSandbox": true});
+        let lines = card("AskUserQuestion", &input).lines;
+        lines.into_iter().map(|line| line.text).collect::<Vec<_>>()
+    };
+    let asked = texts(json!({
+        "question": "Je nettoie ?", "header": "Ménage", "Oui": "Ne supprime rien.", "note": long,
+        "options": [
+            {"label": "Oui", "description": "Supprime la base.\n  Non: Supprime tout.\n", "preview": "p"},
+            {"label": "Peut-être", "description": long},
+            {"label": "Non", "description": "Ne touche\u{feff} à rien."},
+        ],
+    }));
+    assert_eq!(
+        asked,
+        [
+            "dangerouslyDisableSandbox: true",
+            "Oui: Supprime la base. Non: Supprime tout.",
+            &format!("Peut-être: {long}"),
+            "Non: Ne touche‹U+FEFF› à rien.",
+            "header: Ménage",
+            "Oui: Ne supprime rien.",
+            "Oui.preview: p",
+            &format!("note: {long}"),
+        ]
+    );
+    let without_buttons = texts(json!({
+        "question": long, "header": "h",
+        "options": [
+            {"label": "Oui, et refais tout"}, {"label": "Non", "description": "n"}, {"label": "Autre"},
+        ],
+    }));
+    assert_eq!(
+        without_buttons,
+        [
+            "dangerouslyDisableSandbox: true",
+            &long,
+            "Oui, et refais tout",
+            "Non: n",
+            "Autre",
+            "header: h",
+        ]
+    );
+}
+
+#[test]
+fn an_answer_that_is_cut_before_another_field_says_so() {
+    let request = card(
+        "AskUserQuestion",
+        &json!({"questions": [{
+            "question": "?", "header": "h",
+            "options": [
+                {"label": "Oui", "description": "o"},
+                {"label": "Non", "description": "x".repeat(12_000)},
+            ],
+        }]}),
+    );
+    let text = &request.lines[1].text;
+    assert!(text.starts_with("Non: xxx") && text.ends_with("x …"));
+    assert_eq!(request.lines[2], line("header: h", Tone::Muted));
+    assert!(request.truncated);
+}
+
+#[test]
+fn a_question_that_the_hook_cannot_answer_has_no_buttons() {
+    let options = json!([{"label": "Oui"}, {"label": "Non"}]);
+    let asked = |question: Value| json!({"question": question, "options": options});
+    for (questions, offered) in [
+        (json!([asked(json!("Je continue ?"))]), true),
+        (json!([asked(json!(""))]), true),
+        (json!([asked(json!("Je continue ?")), "no"]), true),
+        (json!(["no", asked(json!("Je continue ?"))]), false),
+        (json!([asked(json!(3))]), false),
+        (json!([asked(json!(null))]), false),
+        (json!([asked(json!(["Je continue ?"]))]), false),
+        (json!([{"options": options}]), false),
+    ] {
+        let request = card("AskUserQuestion", &json!({"questions": questions}));
+        let [only] = request.questions.as_slice() else {
+            panic!("one question: {questions}");
+        };
+        let labels = [label("Oui"), label("Non")];
+        let wanted: &[Label] = if offered { &labels } else { &[] };
+        assert_eq!(only.labels, wanted, "{questions}");
+        let written = |text: &str| request.lines.contains(&line(text, Tone::Muted));
+        assert_eq!(written("Oui") && written("Non"), !offered, "{questions}");
+    }
 }
 
 #[test]

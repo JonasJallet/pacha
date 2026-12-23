@@ -85,8 +85,8 @@ fn a_question_request_keeps_its_questions_and_labels() {
         Request {
             kind: RequestKind::Question,
             lines: vec![
-                line("header: Fichier", Tone::Muted),
                 line("Oui: Créer", Tone::Muted),
+                line("header: Fichier", Tone::Muted),
             ],
             questions: vec![Question {
                 question: "Je crée salut.txt ?".to_owned(),

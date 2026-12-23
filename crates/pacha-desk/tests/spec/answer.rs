@@ -82,3 +82,32 @@ fn a_label_reaches_claude_as_it_was_written() {
         assert_eq!(answers, json!({ QUESTION: label }), "{label:?}");
     }
 }
+
+#[test]
+fn the_card_offers_only_what_the_hook_accepts() {
+    let options = json!([{"label": "Oui"}, {"label": "Non"}]);
+    let asked = |question: Value| json!({"question": question, "options": options});
+    for questions in [
+        json!([asked(json!(QUESTION))]),
+        json!([asked(json!(""))]),
+        json!([asked(json!(QUESTION)), "no"]),
+        json!(["no", asked(json!(QUESTION))]),
+        json!([asked(json!(3))]),
+        json!([asked(json!(null))]),
+        json!([{"options": options}]),
+        json!([[asked(json!(QUESTION))]]),
+    ] {
+        let input = json!({"questions": questions});
+        let payload = json!({
+            "session_id": "s1", "hook_event_name": "PermissionRequest",
+            "tool_name": "AskUserQuestion", "tool_input": input,
+        });
+        let Some(Hook::Event(event)) = parse_hook(&payload.to_string()) else {
+            panic!("not an event: {payload}");
+        };
+        let offered = !event.request.unwrap().questions[0].labels.is_empty();
+        let reply = json!({"decision": "answer", "label": "Oui"});
+        let accepted = decision_output("AskUserQuestion", &input, &reply).is_some();
+        assert_eq!(offered, accepted, "{questions}");
+    }
+}
