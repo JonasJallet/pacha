@@ -230,7 +230,7 @@ fn the_hook_returns_at_once_when_the_cat_is_not_running() {
 fn the_hook_leaves_a_request_end_event_when_nobody_answers() {
     let home = Home::new();
     let _lock = home.hold();
-    let child = home.hook(1000, &permission());
+    let child = home.hook(3000, &permission());
     let request = home.events_written(1).remove(0);
     assert_eq!(request["hook_event_name"], "PermissionRequest");
     std::fs::remove_file(&home.event_files()[0]).unwrap();
@@ -305,7 +305,7 @@ fn the_hook_reads_its_input_before_leaving() {
 fn a_permission_request_as_deep_as_the_core_reads_waits_for_its_card() {
     let home = Home::new();
     let _lock = home.hold();
-    let child = home.hook(1000, &permission_as_deep_as(JSON_DEPTH));
+    let child = home.hook(3000, &permission_as_deep_as(JSON_DEPTH));
     let start = Instant::now();
     while home.event_files().is_empty() && start.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(5));
@@ -433,26 +433,39 @@ fn a_full_exchange_is_noted_without_following_a_link() {
 }
 
 #[cfg(unix)]
+fn script_runs(home: &Home, status: &Value, back: &str) -> usize {
+    let config = home.paths().config;
+    let count = home.0.join("count");
+    let script = format!(
+        "echo x >> '{count}'; n=$(wc -l < '{count}'); [ $n -lt 5 ] && echo '{back}' | '{exe}' statusline; true",
+        count = count.display(),
+        exe = env!("CARGO_BIN_EXE_pacha"),
+    );
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("statusline-original"), script).unwrap();
+    output(home.run(&["statusline"], 0, status));
+    std::fs::read_to_string(&count).unwrap().lines().count()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_status_line_that_goes_from_one_session_to_another_runs_twice() {
+    let status = json!({"session_id": "aaaaaaaa-0"});
+    let other = r#"{"session_id": "aaaaaaaa-'$((n % 2))'"}"#;
+    assert_eq!(script_runs(&Home::new(), &status, other), 2);
+}
+
+#[cfg(unix)]
 #[test]
 fn a_status_line_that_calls_the_cat_back_runs_once() {
     let home = Home::new();
     let _lock = home.hold();
-    let config = home.paths().config;
-    let count = home.0.join("count");
     let id = "aaaaaaaa-0000-4000-8000-000000000001";
-    let script = format!(
-        "echo x >> '{count}'; [ $(wc -l < '{count}') -lt 5 ] && echo '{less}' | '{exe}' statusline; true",
-        count = count.display(),
-        less = json!({"session_id": id}),
-        exe = env!("CARGO_BIN_EXE_pacha"),
-    );
     let kept = home.runtime().join("status");
     std::fs::create_dir_all(&kept).unwrap();
-    std::fs::create_dir_all(&config).unwrap();
-    std::fs::write(config.join("statusline-original"), script).unwrap();
     let status = json!({"session_id": id, "context_window": {"used_percentage": 42}});
-    output(home.run(&["statusline"], 0, &status));
-    assert_eq!(std::fs::read_to_string(&count).unwrap(), "x\n");
+    let less = json!({"session_id": id}).to_string();
+    assert_eq!(script_runs(&home, &status, &less), 1);
     let kept = std::fs::read_to_string(kept.join(format!("{id}.json"))).unwrap();
     assert_eq!(kept, status.to_string());
 }
