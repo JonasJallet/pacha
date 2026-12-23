@@ -1,7 +1,7 @@
 use super::bubbles::Content;
 use super::{
-    DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeData, NoticeKind, ReplyBody, Verdict,
-    attention_key, decided_key, find, find_mut,
+    Bubble, DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeData, NoticeKind, ReplyBody,
+    Verdict, attention_key, decided_key, find, find_mut,
 };
 use crate::card::{SHORT, path_text, unread};
 use crate::ids::{RequestId, SessionId};
@@ -14,6 +14,7 @@ const FOLDER_START: usize = 48;
 const FOLDER_END: usize = 47;
 const FOLDER_MAX: usize = FOLDER_START + 1 + FOLDER_END;
 const TOOL_MAX: usize = 80;
+const LOST_MS: Millis = Millis(10_000);
 
 fn folder_shown(cwd: &str) -> String {
     let whole = visible(&path_text(cwd));
@@ -118,6 +119,22 @@ impl Engine {
         let body = ReplyBody::Answer { label: label.sent };
         let vars = [("answer", label.shown.as_str())];
         self.conclude(&id, body, "answered", &vars, Mood::Happy, at);
+    }
+
+    pub fn undelivered(&mut self, bubble: Bubble, at: Millis) -> Bubble {
+        let hide_at = Some(at + LOST_MS);
+        if let Some(shown) = &mut self.shown
+            && shown.id == bubble.id
+        {
+            shown.hide_at = hide_at;
+            shown.closes_at = hide_at;
+        }
+        Bubble {
+            lines: vec![visible(&self.phrase("decided.lost", &[]))],
+            mood: Mood::Error,
+            hide_at,
+            ..bubble
+        }
     }
 
     pub(super) fn decision(&mut self, id: &SessionId) -> Option<(String, DecisionCard)> {

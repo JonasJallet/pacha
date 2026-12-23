@@ -42,6 +42,9 @@
       "decided.deny": [
         "拒否しました · Claude が指示を待っています"
       ],
+      "decided.lost": [
+        "回答がClaudeに届きませんでした。ターミナルを確認してください。"
+      ],
       "answered": [
         "「{answer}」を Claude に送りました"
       ],
@@ -158,6 +161,9 @@
       ],
       "decided.deny": [
         "拒否しました · Claude が指示を待っています"
+      ],
+      "decided.lost": [
+        "回答がClaudeに届きませんでした。ターミナルを確認してください。"
       ],
       "answered": [
         "「{answer}」を Claude に送りました"

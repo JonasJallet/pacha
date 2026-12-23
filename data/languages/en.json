@@ -42,6 +42,9 @@
       "decided.deny": [
         "Denied · Claude waits for you"
       ],
+      "decided.lost": [
+        "Your answer did not reach Claude. Look at the terminal."
+      ],
       "answered": [
         "“{answer}” sent to Claude"
       ],
@@ -158,6 +161,9 @@
       ],
       "decided.deny": [
         "Denied · Claude waits for you"
+      ],
+      "decided.lost": [
+        "Your answer did not reach Claude. Look at the terminal."
       ],
       "answered": [
         "“{answer}” sent to Claude"

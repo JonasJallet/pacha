@@ -196,7 +196,10 @@ impl<H: Host> Conductor<H> {
                 }
             }
             Some(Hook::Command(_)) => self.pump(stage, now),
-            Some(Hook::Event(hook)) => {
+            Some(Hook::Event(mut hook)) => {
+                if hook.event == "PermissionRequest" {
+                    hook.request_id.take_if(|id| self.unattended(id));
+                }
                 let at = event.mtime.map_or(now, |mtime| mtime.min(now));
                 if let Some(engine) = self.engine.as_mut() {
                     engine.hook_event(&hook, at);

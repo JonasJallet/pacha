@@ -42,6 +42,9 @@
       "decided.deny": [
         "Refusé · Claude attend tes instructions"
       ],
+      "decided.lost": [
+        "Ta réponse n'est pas arrivée à Claude. Regarde dans le terminal."
+      ],
       "answered": [
         "« {answer} » envoyé à Claude"
       ],
@@ -158,6 +161,9 @@
       ],
       "decided.deny": [
         "Refusé · Claude attend tes instructions"
+      ],
+      "decided.lost": [
+        "Ta réponse n'est pas arrivée à Claude. Regarde dans le terminal."
       ],
       "answered": [
         "« {answer} » envoyé à Claude"

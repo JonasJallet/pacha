@@ -23,6 +23,7 @@ use crate::host::{Host, HostError, Kind, Level, Paths, WatchId};
 use crate::ids::{RequestId, SessionId};
 use crate::js;
 use crate::languages;
+use crate::reader::ProcState;
 use crate::settings::{Phrases, Settings, merge_settings};
 use crate::time::Millis;
 use config::{FALLBACK_LANGUAGE, Start, Words, load_language, read_start};
@@ -32,6 +33,7 @@ use later::{
     CHECK_PROCESS_CALL, Later, MarkerOperation, MarkerQueue, REPLY_CALL, REPLY_ERROR, RETRY_READ,
     Step, UNAWAITED_ERROR,
 };
+use leftovers::asker;
 use names::{NAMES_TOUCH_MS, Named, kept_names, names_pruned};
 use prefs::{bubble_close, valid_home};
 use serde::Serialize;
@@ -444,8 +446,22 @@ impl<H: Host> Conductor<H> {
         let Some(engine) = self.engine.as_mut() else {
             return;
         };
+        let mut lost = false;
         for effect in engine.drain_effects() {
-            self.apply(stage, effect, now);
+            match effect {
+                Effect::Reply { request_id, body } if body != ReplyBody::Gone => {
+                    lost = !self.sent(&request_id, &body);
+                }
+                Effect::Bubble(bubble) if lost => {
+                    lost = false;
+                    let told = match self.engine.as_mut() {
+                        Some(engine) => engine.undelivered(bubble, now),
+                        None => bubble,
+                    };
+                    stage.show_bubble(told, now);
+                }
+                effect => self.apply(stage, effect, now),
+            }
         }
         let Some(next) = self.engine.as_ref().map(Engine::next_deadline) else {
             return;
@@ -510,6 +526,25 @@ impl<H: Host> Conductor<H> {
         if let Err(error) = self.host.remove(&path) {
             self.later.push(UNAWAITED_ERROR, Step::Failed(error));
         }
+    }
+
+    fn unattended(&mut self, request_id: &RequestId) -> bool {
+        let Some(pid) = asker(request_id.as_str()) else {
+            return false;
+        };
+        let found = self.host.process_info(pid);
+        matches!(found, Ok(Some(info)) if info.state == ProcState::Missing)
+    }
+
+    fn sent(&mut self, request_id: &RequestId, body: &ReplyBody) -> bool {
+        if self.unattended(request_id) {
+            return false;
+        }
+        let Err(error) = self.host.reply(&self.paths.runtime, request_id, body) else {
+            return true;
+        };
+        self.later.push(REPLY_ERROR, Step::Failed(error));
+        false
     }
 
     fn reply(&mut self, request_id: &RequestId, body: &ReplyBody) {

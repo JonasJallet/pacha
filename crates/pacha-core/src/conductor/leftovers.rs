@@ -6,16 +6,14 @@ use crate::time::Millis;
 const LEFTOVER_MS: Millis = Millis(10_000);
 const TEMPORARY: &str = ".tmp";
 
-fn is_request(id: &str) -> bool {
-    id.strip_prefix('r')
-        .and_then(|rest| rest.split_once('-'))
-        .is_some_and(|(pid, unique)| {
-            is_number(pid)
-                && !unique.is_empty()
-                && unique
-                    .bytes()
-                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        })
+pub(super) fn asker(id: &str) -> Option<u64> {
+    let (pid, unique) = id.strip_prefix('r')?.split_once('-')?;
+    let ours = is_number(pid)
+        && !unique.is_empty()
+        && unique
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+    if ours { pid.parse().ok() } else { None }
 }
 
 fn is_ours(name: &str, answers: bool) -> bool {
@@ -28,7 +26,7 @@ fn is_ours(name: &str, answers: bool) -> bool {
         temporary
             .unwrap_or(name)
             .strip_suffix(JSON)
-            .is_some_and(is_request)
+            .is_some_and(|id| asker(id).is_some())
     } else {
         temporary
             .and_then(|written| written.strip_suffix(JSON))

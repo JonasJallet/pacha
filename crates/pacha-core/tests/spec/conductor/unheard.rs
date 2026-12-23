@@ -1,0 +1,360 @@
+use super::window::{drop_event, replies};
+use super::{
+    A, B, BOOT, Boot, PATHS, act, advance, boot, boot_with, bubbles, count, deliver, hook, kinds,
+    outputs, process, running,
+};
+use pacha_core::brain::{Action, Brain, Output};
+use pacha_core::engine::{Bubble, BubbleKind, Mood, Verdict};
+use pacha_core::memory::{Memory, Operation, T0};
+use pacha_core::reader::{ProcStat, ProcState};
+use pacha_core::time::Millis;
+use serde_json::{Value, json};
+
+const LOST: &str = "Ta réponse n'est pas arrivée à Claude. Regarde dans le terminal.";
+const DONE: &str = "Validé · Claude continue";
+
+fn request(session: &str, id: &str) -> String {
+    let fields = json!({
+        "tool_name": "Bash", "tool_input": {"command": "git push"}, "pacha_request": id
+    });
+    hook(session, "PermissionRequest", fields)
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "a cat that says nothing is a broken test"
+)]
+fn last_bubble(brain: &mut Brain<Memory>) -> Bubble {
+    let seen = outputs(brain);
+    bubbles(&seen).last().copied().expect("a bubble").clone()
+}
+
+fn asked(brain: &mut Brain<Memory>, id: &str) -> Bubble {
+    drop_event(brain, "1.json", &request(A, id));
+    advance(brain, 2000);
+    last_bubble(brain)
+}
+
+fn gone(brain: &mut Brain<Memory>, pid: u64) {
+    brain
+        .host_mut()
+        .set_process(pid, Some(process(ProcState::Missing)));
+}
+
+fn decide(id: &str, value: Verdict) -> Action {
+    Action::Decide {
+        request_id: id.into(),
+        value,
+    }
+}
+
+fn allow(id: &str) -> Action {
+    decide(id, Verdict::Allow)
+}
+
+fn written(id: &str, body: &str) -> (String, String) {
+    (
+        format!("{}/requests/{id}.json", PATHS.runtime),
+        body.to_owned(),
+    )
+}
+
+#[test]
+fn a_request_whose_hook_is_gone_gets_no_card() {
+    let mut brain = boot(|_| {});
+    gone(&mut brain, 41);
+    let shown = asked(&mut brain, "r41-9f3c5a7e1b2d4c60");
+    assert_eq!(shown.decision, None);
+    assert_eq!(shown.kind, BubbleKind::Permission);
+    assert_eq!(replies(&brain), [], "nobody is there to be told");
+}
+
+#[test]
+fn a_request_read_after_its_hook_has_left_gets_no_card() {
+    let mut brain = boot(|world| {
+        world.set_process(41, Some(process(ProcState::Missing)));
+        let left = format!("{}/1.json", PATHS.events);
+        world.put_at(&left, &request(A, "r41-1"), T0 - Millis(20_000));
+    });
+    advance(&mut brain, 2000);
+    let shown = last_bubble(&mut brain);
+    assert_eq!(shown.kind, BubbleKind::Permission);
+    assert_eq!(shown.decision, None, "left before the start");
+
+    let mut brain = boot(|_| {});
+    let head = format!(
+        r#"{{"pacha_request":"r41-1","session_id":"{A}","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{{"#
+    );
+    drop_event(&mut brain, "1.json", &head);
+    let file = format!("{}/1.json", PATHS.events);
+    assert!(brain.host().has(&file), "it waits to be read again");
+    gone(&mut brain, 41);
+    advance(&mut brain, 2000);
+    let shown = last_bubble(&mut brain);
+    assert_eq!(shown.kind, BubbleKind::Permission);
+    assert_eq!(shown.decision, None, "left between the two reads");
+}
+
+#[test]
+fn the_end_of_a_request_is_heard_from_a_hook_that_has_left() {
+    let mut brain = boot(|_| {});
+    let shown = asked(&mut brain, "r41-1");
+    assert!(shown.decision.is_some());
+    gone(&mut brain, 41);
+    let end = hook(A, "RequestEnd", json!({"pacha_request": "r41-1"}));
+    brain.host_mut().drop_file(&PATHS.events, "2.json", &end);
+    deliver(&mut brain);
+    assert_eq!(
+        count(&outputs(&mut brain), &Output::HideBubble(shown.id)),
+        1
+    );
+}
+
+#[test]
+fn an_answer_that_nobody_waits_for_is_not_called_done() {
+    for value in [Verdict::Allow, Verdict::Deny] {
+        let mut brain = boot(|_| {});
+        asked(&mut brain, "r41-1");
+        gone(&mut brain, 41);
+        let now = brain.host().time();
+        act(&mut brain, decide("r41-1", value));
+        let told = last_bubble(&mut brain);
+        assert_eq!(told.lines, [LOST], "{value:?}");
+        assert_eq!(told.mood, Mood::Error);
+        assert_eq!(told.hide_at, Some(now + Millis(10_000)));
+        assert!(!brain.host().has("/run/pacha/requests/r41-1.json"));
+        assert_eq!(running(&brain).1, 0, "a hook may leave: {value:?}");
+        advance(&mut brain, 9_999);
+        let hidden = Output::HideBubble(told.id);
+        assert_eq!(count(&outputs(&mut brain), &hidden), 0, "{value:?}");
+        advance(&mut brain, 1);
+        assert_eq!(count(&outputs(&mut brain), &hidden), 1, "{value:?}");
+    }
+}
+
+#[test]
+fn a_choice_that_nobody_waits_for_is_not_called_sent() {
+    let mut brain = boot(|_| {});
+    let fields = json!({"tool_name": "AskUserQuestion", "pacha_request": "r41-1", "tool_input": {"questions": [
+        {"question": "Je crée salut.txt ?", "header": "Fichier",
+         "options": [{"label": "Oui"}, {"label": "Non"}], "multiSelect": false},
+    ]}});
+    drop_event(&mut brain, "1.json", &hook(A, "PermissionRequest", fields));
+    advance(&mut brain, 2000);
+    assert!(last_bubble(&mut brain).decision.is_some());
+    gone(&mut brain, 41);
+    let label = "Oui".to_owned();
+    let request_id = "r41-1".into();
+    act(&mut brain, Action::Answer { request_id, label });
+    let told = last_bubble(&mut brain);
+    assert_eq!(
+        (told.lines, told.mood),
+        (vec![LOST.to_owned()], Mood::Error)
+    );
+    assert_eq!(replies(&brain), []);
+}
+
+#[test]
+fn an_answer_that_could_not_be_written_is_not_called_done() {
+    let mut brain = boot(|_| {});
+    asked(&mut brain, "r41-1");
+    brain
+        .host_mut()
+        .fail(Operation::Reply, "/run/pacha/requests/");
+    let now = brain.host().time();
+    act(&mut brain, allow("r41-1"));
+    let told = last_bubble(&mut brain);
+    assert_eq!(told.lines, [LOST]);
+    assert_eq!(told.mood, Mood::Error);
+    assert_eq!(told.hide_at, Some(now + Millis(10_000)));
+    let (_, errors, last_error) = running(&brain);
+    assert_eq!(errors, 1);
+    assert_eq!(
+        last_error.as_deref(),
+        Some("simulated failure: reply /run/pacha/requests/r41-1.json")
+    );
+    brain.host_mut().heal();
+    assert!(asked(&mut brain, "r42-1").decision.is_some());
+    act(&mut brain, allow("r42-1"));
+    assert_eq!(last_bubble(&mut brain).lines, [DONE]);
+    assert_eq!(
+        replies(&brain),
+        [written("r42-1", r#"{"decision":"allow"}"#)]
+    );
+    assert_eq!(running(&brain).1, 1);
+}
+
+#[test]
+fn a_request_of_another_form_counts_as_awaited() {
+    for id in [
+        "req-1",
+        "r-1",
+        "rx-1",
+        "r41",
+        "r41-",
+        "r+41-1",
+        "r41-letter",
+    ] {
+        let mut brain = boot(|_| {});
+        for pid in [0, 1, 41] {
+            gone(&mut brain, pid);
+        }
+        assert!(asked(&mut brain, id).decision.is_some(), "{id}");
+        act(&mut brain, allow(id));
+        assert_eq!(last_bubble(&mut brain).lines, [DONE], "{id}");
+        assert_eq!(
+            replies(&brain),
+            [written(id, r#"{"decision":"allow"}"#)],
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn a_hook_that_may_be_alive_counts_as_awaited() {
+    let states: [(&str, Option<ProcStat>); 3] = [
+        ("running", Some(process(ProcState::Running))),
+        ("stopped", Some(process(ProcState::Stopped))),
+        ("unknown", None),
+    ];
+    let check = |name: &str, prepare: &dyn Fn(&mut Memory)| {
+        let mut brain = boot(|world| prepare(world));
+        assert!(asked(&mut brain, "r41-1").decision.is_some(), "{name}");
+        act(&mut brain, allow("r41-1"));
+        assert_eq!(last_bubble(&mut brain).lines, [DONE], "{name}");
+        assert_eq!(
+            replies(&brain),
+            [written("r41-1", r#"{"decision":"allow"}"#)],
+            "{name}"
+        );
+        assert_eq!(running(&brain).1, 0, "{name}");
+    };
+    for (name, info) in states {
+        check(name, &|world| world.set_process(41, info.clone()));
+    }
+    check("an error", &|world| {
+        world.fail(Operation::ProcessInfo, "41");
+    });
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "a request without its card is a broken test"
+)]
+fn two_cards(settings: &Value) -> Brain<Memory> {
+    let mut brain = boot(|world| world.put(&PATHS.user_settings, &settings.to_string()));
+    drop_event(&mut brain, "1.json", &request(A, "r41-1"));
+    drop_event(&mut brain, "2.json", &request(B, "r42-1"));
+    advance(&mut brain, 2000);
+    let card = last_bubble(&mut brain).decision.expect("a card");
+    assert_eq!(card.request_id, "r41-1");
+    brain
+}
+
+#[test]
+fn a_lost_answer_says_nothing_of_the_other_one() {
+    for (dead, lines) in [(41, [LOST, DONE]), (42, [DONE, LOST])] {
+        let mut brain = two_cards(&json!({}));
+        gone(&mut brain, dead);
+        act(&mut brain, allow("r41-1"));
+        act(&mut brain, allow("r42-1"));
+        let seen = outputs(&mut brain);
+        let said: Vec<&str> = bubbles(&seen)
+            .iter()
+            .flat_map(|bubble| bubble.lines.iter().map(String::as_str))
+            .collect();
+        assert_eq!(said, lines, "{dead}");
+    }
+}
+
+#[test]
+fn a_lost_answer_keeps_its_ten_seconds_before_the_next_card() {
+    let mut brain = two_cards(&json!({}));
+    gone(&mut brain, 41);
+    act(&mut brain, allow("r41-1"));
+    let told = last_bubble(&mut brain);
+    assert_eq!(told.lines, [LOST]);
+    advance(&mut brain, 5000);
+    drop_event(&mut brain, "3.json", &hook(B, "SessionStart", json!({})));
+    advance(&mut brain, 4999);
+    assert_eq!(
+        count(&outputs(&mut brain), &Output::HideBubble(told.id)),
+        0,
+        "a card waits behind"
+    );
+    advance(&mut brain, 2000);
+    let card = last_bubble(&mut brain).decision.expect("the next card");
+    assert_eq!(card.request_id, "r42-1");
+}
+
+#[test]
+fn a_card_shown_at_once_after_a_lost_answer_is_left_as_it_is() {
+    let mut brain = two_cards(&json!({"decisionResultMs": 0, "gapMs": 0}));
+    gone(&mut brain, 41);
+    act(&mut brain, allow("r41-1"));
+    let seen = outputs(&mut brain);
+    assert_eq!(kinds(&seen), ["decided", "permission"]);
+    let card = bubbles(&seen)[1].clone();
+    assert_eq!(card.decision.expect("a card").request_id, "r42-1");
+    advance(&mut brain, 60_000);
+    assert_eq!(
+        count(&outputs(&mut brain), &Output::HideBubble(card.id)),
+        0,
+        "it keeps its own time"
+    );
+}
+
+#[test]
+fn a_request_handed_back_takes_no_bubble_of_another_one() {
+    let mut brain = boot(|world| {
+        world.put(&PATHS.user_settings, r#"{"settleMs":0,"gapMs":0}"#);
+    });
+    assert!(asked(&mut brain, "r41-1").decision.is_some());
+    gone(&mut brain, 41);
+    advance(&mut brain, 6000);
+    drop_event(&mut brain, "2.json", &request(A, "r42-1"));
+    let shown = last_bubble(&mut brain);
+    let card = shown.decision.expect("a card");
+    assert_eq!(card.request_id, "r42-1");
+    assert_eq!(shown.lines, ["Je peux lancer ça ?"]);
+    assert_eq!(
+        replies(&brain),
+        [written("r41-1", r#"{"decision":"gone"}"#)],
+        "handed back as before"
+    );
+}
+
+#[test]
+fn a_lost_answer_is_told_in_every_language_and_tone() {
+    let english = "Your answer did not reach Claude. Look at the terminal.";
+    let japanese = "回答がClaudeに届きませんでした。ターミナルを確認してください。";
+    for (language, line) in [("fr", LOST), ("en", english), ("ja", japanese)] {
+        for tone in ["polite", "sober"] {
+            let options = Boot {
+                start_language: Some(language),
+                ..BOOT
+            };
+            let prepare = |world: &mut Memory| {
+                world.put(&PATHS.user_settings, &json!({"tone": tone}).to_string());
+            };
+            let mut brain = boot_with(prepare, options);
+            asked(&mut brain, "r41-1");
+            gone(&mut brain, 41);
+            act(&mut brain, allow("r41-1"));
+            assert_eq!(last_bubble(&mut brain).lines, [line], "{language} {tone}");
+        }
+    }
+}
+
+#[test]
+fn a_lost_answer_told_in_the_words_of_the_user_hides_nothing() {
+    let mut brain = boot(|world| {
+        let words = json!({"polite": {"decided.lost": "Perdu\u{202e}"}});
+        let file = format!("{}/language-fr.json", PATHS.config);
+        world.put(&file, &json!({"phrases": words}).to_string());
+    });
+    asked(&mut brain, "r41-1");
+    gone(&mut brain, 41);
+    act(&mut brain, allow("r41-1"));
+    assert_eq!(last_bubble(&mut brain).lines, ["Perdu‹U+202E›"]);
+}
