@@ -446,6 +446,30 @@ fn a_lost_answer_is_told_in_every_language_and_tone() {
 }
 
 #[test]
+fn a_question_left_in_the_terminal_is_told_in_every_language_and_tone() {
+    let french = ["Validé", "Une autre question attend dans le terminal."];
+    let english = ["Allowed", "Another question waits in the terminal."];
+    let japanese = ["許可しました", "ターミナルで別の質問が待っています。"];
+    for (language, lines) in [("fr", french), ("en", english), ("ja", japanese)] {
+        for tone in ["polite", "sober"] {
+            let options = Boot {
+                start_language: Some(language),
+                ..BOOT
+            };
+            let prepare = |world: &mut Memory| {
+                world.put(&PATHS.user_settings, &json!({"tone": tone}).to_string());
+            };
+            let mut brain = boot_with(prepare, options);
+            asked(&mut brain, "r41-1");
+            drop_event(&mut brain, "2.json", &request(A, "r42-1"));
+            advance(&mut brain, 3000);
+            act(&mut brain, allow("r42-1"));
+            assert_eq!(last_bubble(&mut brain).lines, lines, "{language} {tone}");
+        }
+    }
+}
+
+#[test]
 fn a_lost_answer_told_in_the_words_of_the_user_hides_nothing() {
     let mut brain = boot(|world| {
         let words = json!({"polite": {"decided.lost": "Perdu\u{202e}"}});

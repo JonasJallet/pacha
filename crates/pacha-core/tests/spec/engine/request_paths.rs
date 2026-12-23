@@ -1,6 +1,6 @@
-use super::bubbles::waiting;
+use super::bubbles::{busy, waiting};
 use super::cards::request_end;
-use super::decisions::{ask, decide, reply, request_ids, shown_request};
+use super::decisions::{answer, ask, decide, reply, request_ids, shown_request};
 use super::held::seen;
 use super::{
     A, B, C, T0, advance, bubbles, command, discreet, hidden, hook, kinds, new_engine, permission,
@@ -8,10 +8,19 @@ use super::{
 };
 use crate::reader::label;
 use pacha_core::engine::{
-    Action, Badge, BadgeTone, Bubble, BubbleKind, Command, Effect, ReplyBody, Verdict,
+    Action, Badge, BadgeTone, Bubble, BubbleKind, Command, Effect, Engine, Mood, ReplyBody, Verdict,
 };
 use pacha_core::time::Millis;
 use serde_json::json;
+
+const ANOTHER: &str = "Une autre question attend dans le terminal.";
+
+fn allow_and_look(engine: &mut Engine, request_id: &str, at: Millis) -> (bool, Vec<Bubble>) {
+    engine.drain_effects();
+    engine.action(&decide(request_id, Verdict::Allow), at);
+    let told = bubbles(&engine.drain_effects());
+    (session(engine, A, at).unwrap().seen, told)
+}
 
 #[test]
 fn a_request_answered_in_the_terminal_before_its_card_shows_nothing() {
@@ -225,4 +234,118 @@ fn a_session_resumed_right_after_its_end_shows_its_cards() {
     let (_, shown) = shown_request(A, "r1", command(), "Bash", engine);
     assert_eq!(shown.len(), 1);
     assert!(shown[0].decision.is_some());
+}
+
+#[test]
+fn a_session_with_another_request_left_in_the_terminal_still_calls() {
+    let sent = ReplyBody::Answer {
+        label: "Non".to_owned(),
+    };
+    for (request, tool, click, body, line) in [
+        (
+            command(),
+            "Bash",
+            decide("r2", Verdict::Allow),
+            ReplyBody::Allow,
+            "Validé",
+        ),
+        (
+            command(),
+            "Bash",
+            decide("r2", Verdict::Deny),
+            ReplyBody::Deny,
+            "Refusé · Claude attend tes instructions",
+        ),
+        (
+            question(),
+            "AskUserQuestion",
+            answer("r2", "Non"),
+            sent,
+            "« Non » envoyé à Claude",
+        ),
+    ] {
+        for later in [Millis(1000), Millis(6000)] {
+            let first = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+            let mut engine = first.0;
+            engine.hook_event(&ask(A, "r2", request.clone(), tool), shown_at() + later);
+            let at = shown_at() + later + Millis(3000);
+            let mut told = advance(&mut engine, at);
+            engine.action(&click, at);
+            told.extend(engine.drain_effects());
+            assert_eq!(
+                replies(&told),
+                [reply("r1", ReplyBody::Gone), reply("r2", body.clone())]
+            );
+            let told = bubbles(&told).pop().unwrap();
+            assert_eq!(told.kind, BubbleKind::Decided);
+            assert_eq!(told.lines, [line, ANOTHER]);
+            assert_eq!(told.mood, Mood::Waiting);
+            assert_eq!(told.hide_at, Some(at + Millis(10_000)));
+            assert!(!session(&engine, A, at).unwrap().seen, "{line} {later:?}");
+            let badge = Badge {
+                count: 1,
+                tone: BadgeTone::Urgent,
+            };
+            assert_eq!(engine.view(at).badge, Some(badge));
+        }
+    }
+}
+
+#[test]
+fn a_request_left_in_the_terminal_is_not_forgotten_with_the_next_ones() {
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    let mut at = shown_at();
+    for next in ["r2", "r3", "r4"] {
+        at = at + Millis(6000);
+        engine.hook_event(&ask(A, next, command(), "Bash"), at);
+        let (seen, told) = allow_and_look(&mut engine, next, at + Millis(3000));
+        assert!(!seen, "{next}");
+        assert_eq!(told[0].lines, ["Validé", ANOTHER], "{next}");
+    }
+}
+
+#[test]
+fn a_request_that_could_not_be_read_waits_in_the_terminal_beside_the_card() {
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    engine.hook_event(&hook(A, "PermissionRequest"), shown_at() + Millis(1000));
+    assert_eq!(engine.drain_effects(), []);
+    let (seen, told) = allow_and_look(&mut engine, "r1", shown_at() + Millis(2000));
+    assert!(!seen);
+    assert_eq!(told[0].lines, ["Validé", ANOTHER]);
+}
+
+#[test]
+fn a_session_that_works_again_has_nothing_left_in_the_terminal() {
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+    let at = shown_at() + Millis(1000);
+    engine.hook_event(&ask(A, "r2", command(), "Bash"), at);
+    assert!(!allow_and_look(&mut engine, "r2", at + Millis(1000)).0);
+    engine.registry_record(&busy(A, 111, at + Millis(2000)), at + Millis(2000));
+    engine.hook_event(&ask(A, "r3", command(), "Bash"), at + Millis(3000));
+    let (seen, told) = allow_and_look(&mut engine, "r3", at + Millis(4000));
+    assert!(seen);
+    assert_eq!(told[0].lines, ["Validé · Claude continue"]);
+    assert_eq!(told[0].mood, Mood::Happy);
+}
+
+#[test]
+fn a_request_marked_seen_or_asked_twice_is_not_another_one() {
+    let at = shown_at() + Millis(1000);
+    for (what, before, next) in [
+        ("seen", vec![seen(A)], "r2"),
+        ("seen after the second", vec![seen(A)], "r3"),
+        ("asked twice", vec![], "r1"),
+    ] {
+        let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+        if next == "r3" {
+            engine.hook_event(&ask(A, "r2", command(), "Bash"), at);
+        }
+        for action in &before {
+            engine.action(action, at + Millis(1000));
+        }
+        engine.hook_event(&ask(A, next, command(), "Bash"), at + Millis(2000));
+        let (seen, told) = allow_and_look(&mut engine, next, at + Millis(3000));
+        assert!(seen, "{what}");
+        assert_eq!(told[0].lines, ["Validé · Claude continue"], "{what}");
+    }
 }

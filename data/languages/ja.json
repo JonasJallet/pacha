@@ -39,6 +39,12 @@
       "decided.allow": [
         "許可しました · Claude が続けます"
       ],
+      "decided.allowed": [
+        "許可しました"
+      ],
+      "decided.another": [
+        "ターミナルで別の質問が待っています。"
+      ],
       "decided.deny": [
         "拒否しました · Claude が指示を待っています"
       ],
@@ -158,6 +164,12 @@
       ],
       "decided.allow": [
         "許可しました · Claude が続けます"
+      ],
+      "decided.allowed": [
+        "許可しました"
+      ],
+      "decided.another": [
+        "ターミナルで別の質問が待っています。"
       ],
       "decided.deny": [
         "拒否しました · Claude が指示を待っています"

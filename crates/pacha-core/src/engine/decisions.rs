@@ -11,7 +11,7 @@ use crate::text::{end_of, exact_name, one_line, truncate, visible};
 use crate::time::Millis;
 
 const TOOL_MAX: usize = 80;
-const LOST_MS: Millis = Millis(10_000);
+const LOOK_THERE_MS: Millis = Millis(10_000);
 
 fn folder_shown(cwd: &str) -> String {
     let whole = path_text(cwd);
@@ -105,6 +105,9 @@ impl Engine {
             return;
         }
         let (body, phrase, mood) = match value {
+            Verdict::Allow if self.another_waits(&id) => {
+                (ReplyBody::Allow, "decided.allowed", Mood::Happy)
+            }
             Verdict::Allow => (ReplyBody::Allow, "decided.allow", Mood::Happy),
             Verdict::Deny => (ReplyBody::Deny, "decided.deny", Mood::Calm),
         };
@@ -131,7 +134,7 @@ impl Engine {
     }
 
     pub fn undelivered(&mut self, bubble: Bubble, at: Millis) -> Bubble {
-        let hide_at = Some(at + LOST_MS);
+        let hide_at = Some(at + LOOK_THERE_MS);
         if let Some(shown) = &mut self.shown
             && shown.id == bubble.id
         {
@@ -220,6 +223,10 @@ impl Engine {
         })
     }
 
+    fn another_waits(&self, id: &SessionId) -> bool {
+        find(&self.sessions, id).is_some_and(|session| session.another_waits)
+    }
+
     fn conclude(
         &mut self,
         id: &SessionId,
@@ -235,15 +242,21 @@ impl Engine {
         let Some(request) = session.request.take() else {
             return;
         };
-        session.seen = true;
+        let another_waits = session.another_waits;
+        session.seen = !another_waits;
         self.effects.push(Effect::Reply {
             request_id: request.id,
             body,
         });
         self.drop_notice(&attention_key(id));
-        let line = self.phrase(phrase, vars);
-        let duration = self.settings.decision_result_ms.max(Millis(1));
-        let content = Content::decided(id, line, mood, duration);
+        let mut lines = vec![self.phrase(phrase, vars)];
+        let content = if another_waits {
+            lines.push(self.phrase("decided.another", &[]));
+            Content::decided(id, lines, Mood::Waiting, LOOK_THERE_MS)
+        } else {
+            let duration = self.settings.decision_result_ms.max(Millis(1));
+            Content::decided(id, lines, mood, duration)
+        };
         let covered = self
             .shown
             .as_ref()

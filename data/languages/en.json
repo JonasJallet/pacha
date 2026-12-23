@@ -39,6 +39,12 @@
       "decided.allow": [
         "Allowed · Claude goes on"
       ],
+      "decided.allowed": [
+        "Allowed"
+      ],
+      "decided.another": [
+        "Another question waits in the terminal."
+      ],
       "decided.deny": [
         "Denied · Claude waits for you"
       ],
@@ -158,6 +164,12 @@
       ],
       "decided.allow": [
         "Allowed · Claude goes on"
+      ],
+      "decided.allowed": [
+        "Allowed"
+      ],
+      "decided.another": [
+        "Another question waits in the terminal."
       ],
       "decided.deny": [
         "Denied · Claude waits for you"

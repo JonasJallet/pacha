@@ -88,6 +88,7 @@ impl Engine {
             return;
         }
         session.seen = true;
+        session.another_waits = false;
         self.drop_notice(&attention_key(id));
         self.hide_session(id, at);
         if let Some(session) = find_mut(&mut self.sessions, id)

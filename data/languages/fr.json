@@ -39,6 +39,12 @@
       "decided.allow": [
         "Validé · Claude continue"
       ],
+      "decided.allowed": [
+        "Validé"
+      ],
+      "decided.another": [
+        "Une autre question attend dans le terminal."
+      ],
       "decided.deny": [
         "Refusé · Claude attend tes instructions"
       ],
@@ -158,6 +164,12 @@
       ],
       "decided.allow": [
         "Validé · Claude continue"
+      ],
+      "decided.allowed": [
+        "Validé"
+      ],
+      "decided.another": [
+        "Une autre question attend dans le terminal."
       ],
       "decided.deny": [
         "Refusé · Claude attend tes instructions"

@@ -152,7 +152,7 @@ impl NoticeKind {
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "each flag is a field of the session as it is saved"
+    reason = "each flag tells one thing of the session"
 )]
 pub struct Session {
     pub id: SessionId,
@@ -182,6 +182,8 @@ pub struct Session {
     pub shown: u32,
     pub last_event_at: Option<Millis>,
     pub request: Option<HeldRequest>,
+    #[serde(skip)]
+    pub another_waits: bool,
 }
 
 impl Session {

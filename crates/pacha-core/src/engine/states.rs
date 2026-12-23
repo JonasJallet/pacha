@@ -250,6 +250,7 @@ impl Engine {
             shown: 0,
             last_event_at: None,
             request: None,
+            another_waits: false,
         };
         put(&mut self.sessions, session, |session| &session.id);
     }
@@ -349,6 +350,9 @@ impl Engine {
             && (at - session.since > REQUEST_GAP
                 || (!detail.is_empty() && !session.detail.is_empty() && detail != session.detail));
         let confirmed = again && session.wait_confirmed;
+        let held = session.request.as_ref().map(|request| &request.id);
+        let another_waits = session.another_waits
+            || held.is_some_and(|held| Some(held) != event.request_id.as_ref());
         if again {
             session.state = SessionState::Busy;
         }
@@ -362,6 +366,9 @@ impl Engine {
                 ..Change::because("permission request")
             },
         );
+        if let Some(session) = find_mut(&mut self.sessions, id) {
+            session.another_waits = another_waits;
+        }
         if let Some(request_id) = &event.request_id {
             self.hold(event, request_id, at);
         }
@@ -600,6 +607,7 @@ impl Engine {
         session.state = state;
         session.since = at;
         session.seen = false;
+        session.another_waits = false;
         session.uncertain = false;
         session.wait_confirmed = change.confirmed;
         session.detail = change.detail;

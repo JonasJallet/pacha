@@ -50,13 +50,13 @@ impl Content {
 
     pub(in crate::engine) fn decided(
         id: &SessionId,
-        line: String,
+        lines: Vec<String>,
         mood: Mood,
         duration: Millis,
     ) -> Content {
         Content {
             duration: Some(duration),
-            ..Content::new(BubbleKind::Decided, Some(id), vec![line], mood)
+            ..Content::new(BubbleKind::Decided, Some(id), lines, mood)
         }
     }
 }
