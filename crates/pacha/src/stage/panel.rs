@@ -215,6 +215,9 @@ impl Stage {
         }
         decision.tool = around.written(&decision.tool);
         decision.name = around.written(&decision.name);
+        if let Some(folder) = &mut decision.folder {
+            *folder = around.written(folder);
+        }
         if decision.kind == RequestKind::Question {
             for line in &mut bubble.lines {
                 *line = around.written(line);

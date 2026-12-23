@@ -110,6 +110,7 @@ export async function run() {
         await waitFor(() => panelWindow() !== null && controls(log)['Brancher'] !== undefined, 8000, 'the question').catch(() => {});
         check('not hooked up yet: the question comes at startup', controls(log)['Brancher'] !== undefined && controls(log)['Plus tard'] !== undefined,
             Object.keys(controls(log)).join(', '));
+        await sleep(900);
         await capture('hookup-question');
 
         const panel = rectOf(panelWindow());

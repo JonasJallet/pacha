@@ -293,6 +293,7 @@
     "bubble.show": "表示",
     "bubble.hide": "隠す",
     "bubble.cut": "…続きはターミナルで確認してください",
+    "bubble.unread": "このリクエストを読み取れませんでした。ターミナルを確認してください。",
     "bubble.question": "質問",
     "common.close": "閉じる",
     "table.title": "セッション",

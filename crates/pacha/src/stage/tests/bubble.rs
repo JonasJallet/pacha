@@ -313,7 +313,7 @@ fn seen_clicked(bubble: Bubble, pressed: f64, released: f64) -> Vec<Action> {
     clicked(bubble, "Vu", pressed, released)
 }
 
-fn clicked(mut bubble: Bubble, label: &str, pressed: f64, released: f64) -> Vec<Action> {
+pub(super) fn clicked(mut bubble: Bubble, label: &str, pressed: f64, released: f64) -> Vec<Action> {
     let texts = Texts::new("fr");
     let ctx = egui::Context::default();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
@@ -375,7 +375,7 @@ fn an_answer_that_wires_claude_code_closes_its_bubble() {
         ("Plus tard".into(), Action::HookupLater),
     ];
     for (label, action) in bubble.choices.clone() {
-        let told = clicked(bubble.clone(), &label, 0.2, 0.25);
+        let told = clicked(bubble.clone(), &label, 0.5, 0.55);
         let closed = Action::BubbleClosed { id: 1 };
         assert_eq!(told, [action, closed], "« {label} »");
     }

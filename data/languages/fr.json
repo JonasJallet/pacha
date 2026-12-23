@@ -293,6 +293,7 @@
     "bubble.show": "Afficher",
     "bubble.hide": "Masquer",
     "bubble.cut": "… la suite se lit dans le terminal",
+    "bubble.unread": "Je n’ai pas pu lire cette demande, regarde dans le terminal.",
     "bubble.question": "question",
     "common.close": "Fermer",
     "table.title": "Sessions",

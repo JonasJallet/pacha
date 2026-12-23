@@ -1,34 +1,61 @@
+use std::sync::Arc;
+
 use eframe::egui;
+use pacha_core::brain::Action;
+use pacha_core::engine::Verdict;
 use pacha_core::reader::{RequestKind, Tone};
 
-use super::bubble::{decision_bubble, drawn, line};
-use super::shapes_of;
-use crate::stage::bubble::{Bubble, CARD_FILL, CARD_MOST, card_view, red_lines, speech};
+use super::bubble::{clicked, decision_bubble, drawn, line};
+use super::card::armed;
+use super::panel::{after_a_click, does};
+use super::samples::masked_card;
+use super::{shapes_of, texts_in, written};
+use crate::stage::bubble::{
+    Bubble, CARD_CLOSED, CARD_FILL, CARD_MOST, CARD_OPEN, card_view, red_lines, speech,
+};
+use crate::stage::widgets::MUTED;
 use crate::texts::Texts;
 
 const FRAME: f32 = 14.0;
 const FLAG: &str = "dangerouslyDisableSandbox: true";
 
-fn shapes(bubble: &Bubble) -> Vec<egui::Shape> {
-    let texts = Texts::new("fr");
+fn shapes_in(bubble: &Bubble, language: &str) -> Vec<egui::Shape> {
+    let texts = Texts::new(language);
     shapes_of(|ui, icons| speech(ui, bubble, 150.0, &texts, icons).controls).1
+}
+
+fn shapes(bubble: &Bubble) -> Vec<egui::Shape> {
+    shapes_in(bubble, "fr")
+}
+
+fn text_of(shapes: &[egui::Shape], start: &str) -> Option<(egui::Pos2, Arc<egui::Galley>)> {
+    shapes.iter().find_map(|shape| match shape {
+        egui::Shape::Text(text) if text.galley.text().starts_with(start) => {
+            Some((text.pos, text.galley.clone()))
+        }
+        _ => None,
+    })
+}
+
+fn frame_of(shapes: &[egui::Shape]) -> egui::Rect {
+    let frame = shapes.iter().find_map(|shape| match shape {
+        egui::Shape::Rect(rect) if rect.fill == CARD_FILL => Some(rect.rect),
+        _ => None,
+    });
+    frame.expect("the frame of the card")
 }
 
 fn rows_shown(bubble: &Bubble) -> usize {
     let shapes = shapes(bubble);
-    let frame = shapes.iter().position(|shape| {
-        matches!(shape, egui::Shape::Rect(rect) if rect.fill == CARD_FILL && rect.stroke.width > 0.0)
-    });
-    let after = &shapes[frame.expect("the frame of the card")..];
-    let text = after.iter().find_map(|shape| match shape {
-        egui::Shape::Text(text) => Some(&text.galley),
-        _ => None,
-    });
-    let egui::Shape::Rect(frame) = &after[0] else {
-        unreachable!("found as a rectangle")
+    let decision = bubble.decision.as_ref().unwrap();
+    let hidden = decision.masked && !bubble.revealed;
+    let start = if hidden {
+        "••"
+    } else {
+        &decision.lines[0].text
     };
-    let row = text.expect("the text of the card").rows[0].size.y;
-    ((frame.rect.height() - FRAME) / row).round() as usize
+    let (_, card) = text_of(&shapes, start).expect("the text of the card");
+    ((frame_of(&shapes).height() - FRAME) / card.rows[0].size.y).round() as usize
 }
 
 fn offers_the_rest(bubble: &Bubble) -> bool {
@@ -182,5 +209,171 @@ fn a_card_fades_as_long_as_lines_remain_below() {
         assert_eq!(rows_shown(&bubble), CARD_MOST, "open {open}");
         assert!(!offers_the_rest(&bubble), "open {open}");
         assert!(fades(&bubble), "nothing more to open, open {open}");
+    }
+}
+
+fn start_of(row: &egui::epaint::text::PlacedRow) -> Option<f32> {
+    let mut glyphs = row.glyphs.iter();
+    let first = glyphs.find(|glyph| !glyph.chr.is_whitespace())?;
+    Some(row.pos.x + first.pos.x)
+}
+
+#[test]
+fn a_line_too_long_never_starts_again_at_the_edge() {
+    for open in [true, false] {
+        for spaces in 5..=60 {
+            let name = format!("{spaces} spaces, open {open}");
+            let title = format!("title: ok{}environment: staging", " ".repeat(spaces));
+            let lines = [title, "environment: production".into()];
+            let shapes = shapes(&with_lines(&lines.map(|text| (text, Tone::Plain)), open));
+            let (_, card) = text_of(&shapes, "title: ok").unwrap();
+            assert!(card.rows.len() > 2, "{name}");
+            let scrolls = card.rows.len() > if open { CARD_OPEN } else { CARD_CLOSED };
+            let bar = if scrolls { 12.0 } else { 0.0 };
+            let right = frame_of(&shapes).width() - 10.0 - bar;
+            for row in &card.rows {
+                assert!(row.pos.x + row.size.x <= right, "{name}");
+            }
+            let edge = start_of(&card.rows[0]).unwrap();
+            for pair in card.rows.windows(2) {
+                let Some(x) = start_of(&pair[1]) else {
+                    continue;
+                };
+                let goes_on = !pair[0].ends_with_newline;
+                assert_eq!(x > edge + 1.0, goes_on, "{name}, at {x}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_command_out_of_the_sandbox_is_read_without_scrolling() {
+    let command = ": '‹U+061C›'; touch /tmp/pacha-essai # txt.eton tac";
+    assert_eq!(command.chars().count(), 51);
+    let lines = [(FLAG, Tone::Removed), (command, Tone::Plain)];
+    let bubble = with_lines(&lines.map(|(text, tone)| (text.to_owned(), tone)), false);
+    let (_, card) = text_of(&shapes(&bubble), FLAG).unwrap();
+    assert_eq!(card.rows.len(), 3);
+}
+
+const FOLDER: &str = "/home/x/Dev/shop";
+
+#[test]
+fn the_folder_of_a_command_is_written_above_it() {
+    let mut bubble = decision_bubble(1, false);
+    assert!(text_of(&shapes(&bubble), "/").is_none(), "no folder");
+    bubble.decision.as_mut().unwrap().folder = Some(FOLDER.into());
+    let shapes = shapes(&bubble);
+    let mut told = texts_in(&shapes);
+    told.retain(|line| line.text.starts_with('/'));
+    assert_eq!(told, [written(FOLDER, 11.5, MUTED)]);
+    let top = |start: &str| text_of(&shapes, start).unwrap().0.y;
+    assert!(top("Je peux lancer") < top(FOLDER), "under the question");
+    assert!(top(FOLDER) < frame_of(&shapes).top(), "above the card");
+    assert!(top(FOLDER) < top("line 0"), "above the command");
+
+    let mut masked = masked_card();
+    masked.decision.as_mut().unwrap().folder = Some(FOLDER.into());
+    let mut live = armed(masked);
+    assert!(text_of(&live.panel_drawn, FOLDER).is_none(), "masked");
+    for (label, seen) in [("Afficher", true), ("Masquer", false)] {
+        assert_eq!(after_a_click(&mut live, label), does(&[], "bubble"));
+        live.unveil();
+        let told = text_of(&live.panel_drawn, FOLDER).is_some();
+        assert_eq!(told, seen, "after « {label} »");
+    }
+}
+
+#[test]
+fn a_long_folder_goes_on_under_itself_down_to_its_end() {
+    let code = "‹U+0020›";
+    for (folder, count) in [
+        (format!("/{}…{}", "a".repeat(47), "b".repeat(47)), 3),
+        (format!("/{}…{}", "m".repeat(47), "m".repeat(47)), 4),
+        ("W".repeat(96), 5),
+        (code.repeat(12), 3),
+        (format!("/{} environment: production", "a".repeat(40)), 2),
+    ] {
+        let mut bubble = decision_bubble(1, false);
+        bubble.decision.as_mut().unwrap().folder = Some(folder.clone());
+        let shapes = shapes(&bubble);
+        let (_, galley) = text_of(&shapes, &folder).expect("the whole folder");
+        assert!(!galley.elided, "{folder}");
+        let rows = &galley.rows;
+        let read = rows
+            .iter()
+            .flat_map(|row| &row.glyphs)
+            .map(|glyph| glyph.chr);
+        assert_eq!(String::from_iter(read), folder);
+        assert_eq!(rows.len(), count, "{folder}");
+        let edge = start_of(&rows[0]).unwrap();
+        for row in &rows[1..] {
+            assert!(start_of(row).unwrap() > edge + 1.0, "{folder}");
+        }
+        for row in rows {
+            assert!(
+                row.pos.x + row.size.x <= frame_of(&shapes).width(),
+                "{folder}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_card_that_could_not_be_read_says_so() {
+    let mut bubble = decision_bubble(0, false);
+    for (language, sentence) in [
+        (
+            "fr",
+            "Je n’ai pas pu lire cette demande, regarde dans le terminal.",
+        ),
+        ("en", "I couldn't read this request, look at the terminal."),
+        (
+            "ja",
+            "このリクエストを読み取れませんでした。ターミナルを確認してください。",
+        ),
+    ] {
+        for (truncated, masked) in [(true, false), (true, true), (false, false)] {
+            let decision = bubble.decision.as_mut().unwrap();
+            (decision.truncated, decision.masked) = (truncated, masked);
+            let name = format!("{language}, cut {truncated}, masked {masked}");
+            let mut told = texts_in(&shapes_in(&bubble, language));
+            told.retain(|line| line.color == MUTED && !line.text.starts_with('·'));
+            let wanted = truncated.then(|| written(sentence, 11.5, MUTED));
+            assert_eq!(told, Vec::from_iter(wanted), "{name}");
+        }
+    }
+    let decision = bubble.decision.as_mut().unwrap();
+    (decision.truncated, decision.masked) = (true, false);
+    let allow = Action::Decide {
+        request_id: "r1".into(),
+        value: Verdict::Allow,
+    };
+    assert_eq!(clicked(bubble, "Valider", 0.5, 0.55), [allow]);
+}
+
+#[test]
+fn a_cut_card_says_so_under_its_buttons() {
+    let mut bubble = decision_bubble(12, false);
+    bubble.decision.as_mut().unwrap().truncated = true;
+    let shapes = shapes(&bubble);
+    let top = |start: &str| text_of(&shapes, start).unwrap().0.y;
+    let cut = Texts::new("fr").get("bubble.cut");
+    assert!(top("Tout voir") < top(&cut) && top(&cut) < top("Valider"));
+}
+
+#[test]
+fn a_button_that_wires_claude_code_waits_like_an_answer() {
+    let mut bubble = decision_bubble(1, false);
+    bubble.decision = None;
+    bubble.choices = vec![
+        ("Brancher".into(), Action::Hookup),
+        ("Plus tard".into(), Action::HookupLater),
+    ];
+    for (label, action) in bubble.choices.clone() {
+        let click = |pressed, released| clicked(bubble.clone(), &label, pressed, released);
+        assert_eq!(click(0.2, 0.6), [], "« {label} » too early");
+        let closed = Action::BubbleClosed { id: 1 };
+        assert_eq!(click(0.5, 0.55), [action, closed], "« {label} » in time");
     }
 }

@@ -374,6 +374,7 @@ fn a_card_is_rewritten_once_with_what_its_fonts_draw() {
     decision.lines = vec![plain("deplo\u{335}y.sh"), plain("a\u{307} 1\u{301}")];
     decision.tool = "x\u{335} 1\u{301}".into();
     decision.name = "y\u{335} a\u{307}".into();
+    decision.folder = Some("/a\u{335}/a\u{307}".into());
     let mut live = Live::new();
     live.show(Output::ShowBubble(asks));
     assert!(
@@ -384,11 +385,17 @@ fn a_card_is_rewritten_once_with_what_its_fonts_draw() {
     let written = |live: &Live| {
         let bubble = live.stage.bubble.as_ref().unwrap();
         let decision = bubble.decision.as_ref().unwrap();
-        let around = [&bubble.lines[0], &decision.tool, &decision.name].map(String::clone);
+        let folder = decision.folder.as_ref().unwrap();
+        let around = [&bubble.lines[0], &decision.tool, &decision.name, folder].map(String::clone);
         (card_lines(live), around, bubble.written)
     };
     let lines = ["deplo‹U+0335›y.sh", "a‹U+0307› 1\u{301}"];
-    let around = ["z\u{335}", "x‹U+0335› 1‹U+0301›", "y‹U+0335› a\u{307}"];
+    let around = [
+        "z\u{335}",
+        "x‹U+0335› 1‹U+0301›",
+        "y‹U+0335› a\u{307}",
+        "/a‹U+0335›/a\u{307}",
+    ];
     let shown = (
         lines.map(|text| (text.to_owned(), Tone::Plain)).into(),
         around.map(str::to_owned),

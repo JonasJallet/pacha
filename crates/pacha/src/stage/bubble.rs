@@ -37,6 +37,7 @@ pub(super) struct Decision {
     pub(super) kind: RequestKind,
     pub(super) tool: String,
     pub(super) name: String,
+    pub(super) folder: Option<String>,
     pub(super) lines: Vec<Line>,
     pub(super) choices: Vec<Label>,
     pub(super) masked: bool,
@@ -56,6 +57,7 @@ pub(super) fn decision(card: DecisionCard) -> Decision {
         kind: card.kind,
         tool: card.tool,
         name: card.name,
+        folder: card.folder,
         lines: card.lines,
         choices: card.choices.unwrap_or_default(),
         masked: card.masked,
@@ -161,6 +163,11 @@ pub(super) fn close_action(bubble: &Bubble) -> Action {
 }
 
 const CROSS: f32 = 26.0;
+const STEP_IN: f32 = 10.0;
+
+fn is_hidden(bubble: &Bubble, decision: &Decision) -> bool {
+    decision.masked && !bubble.revealed
+}
 
 pub(super) fn card(
     ui: &mut egui::Ui,
@@ -169,8 +176,8 @@ pub(super) fn card(
     texts: &Texts,
     outcome: &mut Outcome,
 ) {
-    let hidden = decision.masked && !bubble.revealed;
-    let inner = ui.available_width() - 2.0 * 10.0 - 2.0;
+    let hidden = is_hidden(bubble, decision);
+    let inner = ui.available_width() - 2.0 * 5.0 - 2.0;
     let red = red_lines(decision, hidden);
     let job = card_text(decision, hidden);
     let (galley, scrolls, red) = lay_out(ui, job, inner, bubble.open, red);
@@ -181,7 +188,7 @@ pub(super) fn card(
         .fill(CARD_FILL)
         .stroke(egui::Stroke::new(1.0, CARD_EDGE))
         .corner_radius(8)
-        .inner_margin(egui::Margin::symmetric(10, 7))
+        .inner_margin(egui::Margin::symmetric(5, 7))
         .show(ui, |ui| {
             ui.set_width(inner);
             show_text(ui, bubble.id, &galley, visible as f32 * row, scrolls)
@@ -196,9 +203,6 @@ pub(super) fn card(
     }
     if scrolls && more_below(content, offset, height) {
         fade_the_end(ui, shown.response.rect.shrink(1.0));
-    }
-    if decision.truncated && !hidden {
-        say_it_is_cut(ui, texts);
     }
     let toggles = card_toggles(bubble, decision, texts, long && !hidden);
     if toggles.is_empty() {
@@ -243,17 +247,38 @@ fn lay_out(
     open: bool,
     red_lines: usize,
 ) -> (Arc<egui::Galley>, bool, usize) {
-    job.wrap.max_width = inner;
+    job.wrap.max_width = inner - STEP_IN;
     job.wrap.break_anywhere = true;
     let mut galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job.clone()));
     let mut red = red_rows(&galley, red_lines);
     let scrolls = card_scrolls(galley.rows.len(), open, red);
     if scrolls {
-        job.wrap.max_width = inner - 12.0;
+        job.wrap.max_width = inner - STEP_IN - 12.0;
         galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
         red = red_rows(&galley, red_lines);
     }
+    step_in(&mut galley);
     (galley, scrolls, red)
+}
+
+fn step_in(galley: &mut Arc<egui::Galley>) {
+    let mut continued = false;
+    for row in &mut Arc::make_mut(galley).rows {
+        if continued {
+            row.pos.x += STEP_IN;
+        }
+        continued = !row.ends_with_newline;
+    }
+}
+
+fn show_folder(ui: &mut egui::Ui, folder: &str) {
+    let font = egui::FontId::proportional(11.5);
+    let width = ui.available_width() - STEP_IN;
+    let mut job = egui::text::LayoutJob::simple(folder.to_owned(), font, MUTED, width);
+    job.wrap.break_anywhere = true;
+    let mut galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
+    step_in(&mut galley);
+    ui.add(egui::Label::new(galley).selectable(false));
 }
 
 fn show_text(
@@ -314,16 +339,13 @@ fn fade_the_end(ui: &egui::Ui, rect: egui::Rect) {
     );
 }
 
-fn say_it_is_cut(ui: &mut egui::Ui, texts: &Texts) {
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(texts.get("bubble.cut"))
-                .size(11.5)
-                .italics()
-                .color(MUTED),
-        )
-        .wrap(),
-    );
+fn say_what_is_missing(ui: &mut egui::Ui, decision: &Decision, texts: &Texts) {
+    let note = texts.get(if decision.lines.is_empty() {
+        "bubble.unread"
+    } else {
+        "bubble.cut"
+    });
+    ui.add(egui::Label::new(egui::RichText::new(note).size(11.5).italics().color(MUTED)).wrap());
 }
 
 fn card_toggles(
@@ -497,7 +519,7 @@ impl Speech<'_> {
                 });
                 let response = ui.button(text);
                 outcome.controls.push((label.clone(), response.rect));
-                if response.clicked() {
+                if self.pressed_in_time && response.clicked_by(egui::PointerButton::Primary) {
                     outcome.actions.push(action.clone());
                     outcome
                         .actions
@@ -594,8 +616,15 @@ pub(super) fn speech(
         }
         show_lines(ui, bubble);
         if let Some(decision) = &bubble.decision {
+            let hidden = is_hidden(bubble, decision);
+            if let Some(folder) = decision.folder.as_ref().filter(|_| !hidden) {
+                show_folder(ui, folder);
+            }
             if !decision.lines.is_empty() {
                 card(ui, bubble, decision, texts, &mut outcome);
+            }
+            if decision.truncated && (!hidden || decision.lines.is_empty()) {
+                say_what_is_missing(ui, decision, texts);
             }
             speech.show_answers(ui, decision, &mut outcome);
         }
