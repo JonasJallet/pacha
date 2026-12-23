@@ -67,7 +67,9 @@ When the hook does not wait, or stops waiting:
 - When 300 events are waiting to be read, it leaves none, only the file `overflow`.
 - It writes nothing when the exchange folder is refused (see [below](#what-the-cat-does-not-protect-from)).
 
-The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. That happens when the session moves on (answer given where it runs) or ends, when the card is marked seen, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision, removes its event if nobody read it and, if a cat runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request.
+The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. That happens when the session moves on (answer given where it runs) or ends, when another request of the same session arrives, when the card is marked seen, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision, removes its event if nobody read it and, if a cat runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request.
+
+Of two requests of one session, only the last one has a card: the other one is asked in the terminal. Its session stays unseen once the card is answered (`another_waits`), so the badge still counts it, until the session changes state or is marked seen. This is not saved in `state.json`.
 
 The exception is a request whose hook looks gone when the cat reads it: it gets neither a card nor `gone`. If that hook is alive all the same, for example in a container that shares the folder, nobody tells it, and it can wait up to 590 s. An answer that could not be written leaves its hook waiting in the same way.
 

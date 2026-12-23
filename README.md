@@ -80,7 +80,7 @@ Bubbles cover: permission, question, stop on error, end of turn, quota, context 
 
 **What could mislead you.** A character that cannot be seen is written as its code (`‹U+202E›`). In a command or a path, a sign that looks like another one is shown as its code, or between marks (`‹’›`). So is a letter that looks Latin but is not, among Latin ones.
 
-**How long it stays.** Until you answer or click “Seen”, about ten minutes at most. Several requests come one after the other. You can also answer where the session runs: the first answer wins, and the bubble goes away. “Seen” hands the question back to Claude Code, which asks it there. If the cat finds that your answer did not reach Claude, the bubble says so: answer where the session runs.
+**How long it stays.** Until you answer or click “Seen”, about ten minutes at most. Requests of several sessions come one after the other. In one session, the last one takes the card, and the one before is asked where the session runs. The bubble of your answer says so, and the badge keeps counting that session until it works again or you click “Seen”. You can also answer where the session runs: the first answer wins, and the bubble goes away. “Seen” hands the question back to Claude Code, which asks it there. If the cat finds that your answer did not reach Claude, the bubble says so: answer where the session runs.
 
 **No click by accident.** A click begun in the half second after answer buttons show, or show again, is ignored, on “Seen” too. “Connect”, “Update” and “Later” wait as well. The keyboard never answers.
 
