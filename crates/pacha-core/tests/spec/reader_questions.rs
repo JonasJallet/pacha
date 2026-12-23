@@ -266,19 +266,22 @@ fn a_button_with_an_emoji_sends_what_was_written() {
         ("⚠\u{fe0f} Forcer", "⚠\u{fe0f} Forcer", true),
         ("❤\u{fe0f} Garder", "❤\u{fe0f} Garder", true),
         ("👨\u{200d}💻 Coder", "👨💻 Coder", true),
-        ("👨🏽\u{200d}💻 Coder", "👨🏽💻 Coder", true),
+        ("👨🏽\u{200d}💻 Coder", "👨💻 Coder", true),
+        ("👩\u{1f3fb}\u{200d}💻 Coder", "👩💻 Coder", true),
+        ("👩\u{1f3fb}\u{200d}👩\u{1f3ff} Oui", "👩👩 Oui", true),
         ("❤\u{fe0f}\u{200d}🔥 Oser", "❤\u{fe0f}🔥 Oser", true),
-        ("👍\u{1f3fb} abcdefghijk", "👍\u{1f3fb} abcdefghijk", true),
-        (
-            "👍\u{1f3fb} abcdefghijkl",
-            "👍\u{1f3fb} abcdefghijkl",
-            false,
-        ),
+        ("👍\u{1f3fb} abcdefghijk", "👍 abcdefghijk", true),
+        ("👍\u{1f3fb} abcdefghijkl", "👍 abcdefghijkl", false),
+        ("👍\u{1f3fb}\u{1f3fc}", "👍‹U+1F3FC›", true),
+        ("👍\u{1f3ff}👍\u{1f3fb}", "👍👍", true),
+        ("☝\u{fe0f}\u{1f3fb}", "☝\u{fe0f}‹U+1F3FB›", true),
+        ("☝\u{1f3fb}\u{fe0f}", "☝\u{fe0f}", true),
+        ("👍 \u{1f3fb}", "👍 ‹U+1F3FB›", true),
         ("Oui\u{1f3fb}", "Oui‹U+1F3FB›", true),
         ("👨\u{200d}\u{1f3fb}", "👨‹U+200D›‹U+1F3FB›", false),
         (
             "👨\u{1f3fb}\u{1f3fc}\u{200d}💻",
-            "👨\u{1f3fb}‹U+1F3FC›‹U+200D›💻",
+            "👨‹U+1F3FC›‹U+200D›💻",
             false,
         ),
         ("1\u{fe0f}\u{20e3} Un", "1 Un", true),
@@ -336,4 +339,33 @@ fn the_card_writes_what_a_button_leaves_out() {
             line("1‹U+FE0F›‹U+20E3› Un: y", Tone::Muted),
         ]
     );
+}
+
+#[test]
+fn a_label_that_its_button_shortens_is_written_without_a_description_too() {
+    for (sent, written) in [
+        ("👨\u{200d}💻 Coder", Some("👨‹U+200D›💻 Coder")),
+        ("👨💻 Coder", None),
+        ("👍\u{1f3fb} Oui", Some("👍‹U+1F3FB› Oui")),
+        ("1\u{fe0f}\u{20e3} Un", Some("1‹U+FE0F›‹U+20E3› Un")),
+        ("⚠\u{fe0f} Forcer", None),
+        ("Oui\u{200b}", None),
+        (" Oui\n vite ", None),
+        ("Non: 👍\u{1f3fb}", Some("Non‹U+003A› 👍‹U+1F3FB›")),
+        ("👍\u{1f3fb}:", Some("👍‹U+1F3FB›‹U+003A›")),
+        ("a:👍\u{1f3fb}", Some("a:👍‹U+1F3FB›")),
+        ("Non: tout", None),
+        ("Non: supprime tout", Some("Non‹U+003A› supprime tout")),
+    ] {
+        let lines = |option: Value| {
+            let asked =
+                json!({"question": "?", "header": "h", "options": [option, {"label": "Non"}]});
+            let request = card("AskUserQuestion", &json!({"questions": [asked]}));
+            let lines = request.lines.into_iter().map(|line| line.text);
+            lines.filter(|text| text != "Non").collect::<Vec<_>>()
+        };
+        let mut wanted: Vec<&str> = written.into_iter().collect();
+        wanted.push("header: h");
+        assert_eq!(lines(json!({"label": sent})), wanted, "{sent:?}");
+    }
 }

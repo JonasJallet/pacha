@@ -1,4 +1,6 @@
-use super::{Field, Lines, MAX_LINE, SHORT, named, plain, short_first, text_in, value_text};
+use super::{
+    Field, Lines, MAX_LINE, SHORT, named, plain, short_first, text_in, unlike_a_field, value_text,
+};
 use crate::js;
 use crate::reader::{Label, Question, Tone, inner, is_object_or_array, is_true};
 use crate::text::{button_text, is_symbol, marks_a_symbol, one_line, truncate, visible};
@@ -82,7 +84,7 @@ fn option_fields(option: &Value, index: usize, buttons: bool) -> (Option<Field>,
     let name = one_line(&visible(&label.sent));
     let meaning = inner(Some(option), "description")
         .map(|description| one_line(&visible(&format!("{name}: {}", value_text(description)))))
-        .or_else(|| (!buttons).then(|| name.clone()));
+        .or_else(|| (!buttons || label.shown != name).then(|| unlike_a_field(&name)));
     let answer = meaning.map(|text| Field {
         text,
         tone: Tone::Muted,

@@ -84,8 +84,12 @@ pub fn is_symbol(c: char) -> bool {
     )
 }
 
+fn is_skin_tone(c: char) -> bool {
+    matches!(c, '\u{1f3fb}'..='\u{1f3ff}')
+}
+
 pub(crate) fn marks_a_symbol(c: char) -> bool {
-    matches!(c, EMOJI_MARK | '\u{1f3fb}'..='\u{1f3ff}')
+    c == EMOJI_MARK || is_skin_tone(c)
 }
 
 fn is_kana(c: char) -> bool {
@@ -111,17 +115,22 @@ fn belongs_after(text: &str, mark: char) -> bool {
 
 pub(crate) fn button_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut letters = text.chars().peekable();
-    while let Some(c) = letters.next() {
+    let mut letters = text.char_indices().peekable();
+    while let Some((at, c)) = letters.next() {
+        let before = text.get(..at).unwrap_or_default();
         let joins = c == JOINER
-            && ends_with(out.strip_suffix(marks_a_symbol).unwrap_or(&out), is_symbol)
-            && letters.peek().copied().is_some_and(is_symbol);
-        if !joins {
+            && ends_with(
+                before.strip_suffix(marks_a_symbol).unwrap_or(before),
+                is_symbol,
+            )
+            && letters.peek().is_some_and(|(_, next)| is_symbol(*next));
+        let tints = is_skin_tone(c) && ends_with(before, is_symbol);
+        if !joins && !tints {
             out.push(c);
         }
         if matches!(c, '0'..='9' | '#' | '*') {
-            letters.next_if_eq(&EMOJI_MARK);
-            letters.next_if_eq(&KEYCAP);
+            letters.next_if(|(_, next)| *next == EMOJI_MARK);
+            letters.next_if(|(_, next)| *next == KEYCAP);
         }
     }
     out
@@ -136,7 +145,7 @@ pub fn visible(text: &str) -> String {
     for c in text.chars() {
         if c == '\t' {
             out.push_str("  ");
-        } else if is_hidden(c) && !belongs_after(&out, c) {
+        } else if is_hidden(c) && (is_skin_tone(c) || !belongs_after(&out, c)) {
             out.push_str(&written_out(c));
         } else {
             out.push(c);

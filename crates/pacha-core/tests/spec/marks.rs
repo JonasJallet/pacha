@@ -1,19 +1,20 @@
 use pacha_core::text::visible;
 
 #[test]
-fn a_skin_tone_stays_only_right_after_a_symbol() {
+fn a_skin_tone_is_always_written_out() {
     for (text, shown) in [
         ("get1\u{1f3fb}.example", "get1‹U+1F3FB›.example"),
-        ("a\u{1f3fa}\u{1f3fb}", "a\u{1f3fa}\u{1f3fb}"),
+        ("https://👍\u{1f3fb}.ws", "https://👍‹U+1F3FB›.ws"),
+        ("a\u{1f3fa}\u{1f3fb}", "a\u{1f3fa}‹U+1F3FB›"),
         ("a\u{1f3ff}\u{1f400}", "a‹U+1F3FF›\u{1f400}"),
         ("\u{1f3fd}", "‹U+1F3FD›"),
         ("👍 \u{1f3fd}", "👍 ‹U+1F3FD›"),
-        ("👍\u{1f3fb}", "👍\u{1f3fb}"),
-        ("👍\u{1f3ff}", "👍\u{1f3ff}"),
-        ("👍\u{1f3fb}\u{1f3fb}", "👍\u{1f3fb}‹U+1F3FB›"),
-        ("👍\u{1f3fb}👍\u{1f3ff}", "👍\u{1f3fb}👍\u{1f3ff}"),
+        ("👍\u{1f3fb}", "👍‹U+1F3FB›"),
+        ("👍\u{1f3ff}", "👍‹U+1F3FF›"),
+        ("👍\u{1f3fb}\u{1f3fb}", "👍‹U+1F3FB›‹U+1F3FB›"),
+        ("👍\u{1f3fb}👍\u{1f3ff}", "👍‹U+1F3FB›👍‹U+1F3FF›"),
         ("☝\u{fe0f}\u{1f3fb}", "☝\u{fe0f}‹U+1F3FB›"),
-        ("☝\u{1f3fb}\u{fe0f}", "☝\u{1f3fb}‹U+FE0F›"),
+        ("☝\u{1f3fb}\u{fe0f}", "☝‹U+1F3FB›‹U+FE0F›"),
     ] {
         assert_eq!(visible(text), shown, "{text:?}");
     }

@@ -61,6 +61,12 @@ fn a_joined_emoji_is_drawn_in_the_last_sentence_of_claude() {
             SessionState::Question,
             "On appelle 👨💻 ?",
         ),
+        ("C'est bon 👍\u{1f3fb}", SessionState::Done, "C'est bon 👍"),
+        (
+            "On y va 👍\u{1f3fb} ?",
+            SessionState::Question,
+            "On y va 👍 ?",
+        ),
         ("a\u{200d}b.", SessionState::Done, "a‹U+200D›b."),
         ("a\u{200d}b ?", SessionState::Question, "a‹U+200D›b ?"),
         (

@@ -65,9 +65,9 @@ fn component_text(piece: &str) -> String {
     name_text(name) + &name_text(edge)
 }
 
-pub(crate) fn path_text(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    let mut rest = path.chars().peekable();
+fn unlike_a_field(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.chars().peekable();
     while let Some(c) = rest.next() {
         if c == ':' && rest.peek().is_none_or(|next| js::is_space(*next)) {
             out.push_str(&written_out(c));
@@ -75,7 +75,12 @@ pub(crate) fn path_text(path: &str) -> String {
             out.push(c);
         }
     }
-    out.split_inclusive(SEPARATORS)
+    out
+}
+
+pub(crate) fn path_text(path: &str) -> String {
+    unlike_a_field(path)
+        .split_inclusive(SEPARATORS)
         .map(component_text)
         .collect()
 }

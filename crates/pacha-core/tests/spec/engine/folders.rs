@@ -101,11 +101,11 @@ fn a_joined_emoji_keeps_its_code_in_the_name_of_a_folder() {
     for hides in [false, true] {
         let mut engine = new_engine(json!({}));
         engine.set_environment(&discreet(hides), T0);
-        let cwd = "/home/x/Dev/👨\u{200d}💻 API";
+        let cwd = "/home/x/Dev/👍\u{1f3fb}👨\u{200d}💻";
         engine.registry_record(&derived(A, 11, Some(cwd), "x-11"), T0);
         let line = session(&engine, A, T0).unwrap();
-        assert_eq!(line.name, "👨‹U+200D›💻 API", "{hides}");
-        assert_eq!(line.folder, "👨‹U+200D›💻 API", "{hides}");
+        assert_eq!(line.name, "👍‹U+1F3FB›👨‹U+200D›💻", "{hides}");
+        assert_eq!(line.folder, "👍‹U+1F3FB›👨‹U+200D›💻", "{hides}");
     }
 }
 

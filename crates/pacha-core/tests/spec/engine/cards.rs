@@ -391,8 +391,11 @@ fn the_end_of_a_long_folder_never_starts_with_a_mark_without_its_symbol() {
             format!("⚠\u{fe0f}{}", ends(45)),
             format!("⚠\u{fe0f}{}", ends(45)),
         ),
-        (format!("👍\u{1f3fb}{}", ends(45)), ends(45)),
-        (format!("👍\u{1f3ff}{}", ends(46)), ends(46)),
+        (
+            format!("👍\u{1f3fb}{}", ends(45)),
+            format!("B›{}", ends(45)),
+        ),
+        (format!("👍\u{1f3ff}{}", ends(46)), format!("›{}", ends(46))),
         (format!("か\u{3099}{}", ends(46)), ends(46)),
         (format!("ハ\u{309a}{}", ends(46)), ends(46)),
         (
@@ -414,8 +417,8 @@ fn the_end_of_a_long_folder_never_starts_with_a_mark_without_its_symbol() {
 
 #[test]
 fn a_joined_emoji_keeps_its_code_in_everything_a_card_asks() {
-    let joined = "👨\u{200d}💻";
-    let written = "👨‹U+200D›💻";
+    let joined = "👍\u{1f3fb}👨\u{200d}💻";
+    let written = "👍‹U+1F3FB›👨‹U+200D›💻";
     let card_of = |tool: &str, input: Value| {
         let source = json!({
             "session_id": A, "hook_event_name": "PermissionRequest", "cwd": format!("/{joined}"),

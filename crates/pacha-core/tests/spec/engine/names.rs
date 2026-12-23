@@ -171,6 +171,12 @@ fn a_joined_emoji_is_drawn_in_every_name_that_was_given() {
             format!("👨\u{200d}💻{}", letters(28)),
             format!("👨💻{}", letters(28)),
         ),
+        (
+            "👩\u{1f3fb}\u{200d}💻 API".to_owned(),
+            "👩💻 API".to_owned(),
+        ),
+        ("👍\u{1f3ff} API".to_owned(), "👍 API".to_owned()),
+        ("a\u{1f3fb}b".to_owned(), "a‹U+1F3FB›b".to_owned()),
         ("a\u{200d}b".to_owned(), "a‹U+200D›b".to_owned()),
         ("👨\u{200d}rm".to_owned(), "👨‹U+200D›rm".to_owned()),
     ];

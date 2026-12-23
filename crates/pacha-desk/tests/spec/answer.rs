@@ -78,6 +78,7 @@ fn a_label_reaches_claude_as_it_was_written() {
         "⚠\u{fe0f} Forcer",
         "👨\u{200d}💻 Coder",
         "1\u{fe0f}\u{20e3} Un",
+        "👍\u{1f3fb} Oui",
     ] {
         let answers = answers_after_a_click(&scratch.0, label);
         assert_eq!(answers, json!({ QUESTION: label }), "{label:?}");
