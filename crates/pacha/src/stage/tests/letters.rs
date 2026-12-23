@@ -1,6 +1,8 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use eframe::egui;
+use pacha_core::text::visible;
 
 use crate::stage::letters::Letters;
 
@@ -74,7 +76,7 @@ fn a_mark_that_composes_with_its_letter_is_left_alone() {
 #[test]
 fn a_mark_with_a_width_of_its_own_is_written_out_where_it_is_not_drawn() {
     for (text, card, button) in [
-        ("1\u{301}", "1\u{301}", "1‹U+0301›"),
+        ("k\u{301}", "k\u{301}", "k‹U+0301›"),
         ("a\u{307}", "a‹U+0307›", "a\u{307}"),
     ] {
         assert_eq!(both(text), [card, button], "{text:?}");
@@ -144,16 +146,160 @@ fn an_emoji_keeps_the_mark_that_belongs_to_it() {
 
 #[test]
 fn a_pile_of_marks_is_written_out_after_the_fourth() {
-    let [card, _] = both(&format!("a{}", "\u{301}".repeat(10)));
-    let shown = format!("a{}{}", "\u{301}".repeat(4), "‹U+0301›".repeat(6));
+    let [card, _] = both("a\u{300}\u{301}\u{303}\u{309}\u{323}\u{300}");
+    let shown = "a\u{300}\u{301}\u{303}\u{309}‹U+0323›‹U+0300›";
     assert_eq!(card, shown);
+}
+
+#[test]
+fn a_mark_said_twice_on_a_letter_is_written_out_the_second_time() {
+    let pile = format!("a{}", "\u{301}".repeat(10));
+    let codes = format!("a\u{301}{}", "‹U+0301›".repeat(9));
+    assert_eq!(both(&pile), alike(&codes));
+    assert_eq!(both("n\u{311}\u{311}")[1], "n\u{311}‹U+0311›");
+    let apart = both("n\u{311}\u{327}\u{311}");
+    assert_eq!(apart[1], "n\u{311}\u{327}‹U+0311›");
+}
+
+#[test]
+fn a_mark_after_anything_but_a_letter_is_written_out() {
+    for (text, shown) in [
+        ("get1\u{17c1}.example", "get1‹U+17C1›.example"),
+        ("~/\u{17b7}", "~/‹U+17B7›"),
+        ("old_\u{17c1}backup", "old_‹U+17C1›backup"),
+        ("1\u{300}\u{e31}", "1‹U+0300›‹U+0E31›"),
+        ("1\u{301}", "1‹U+0301›"),
+        ("a \u{301}", "a ‹U+0301›"),
+        ("\u{26a0}\u{301}", "\u{26a0}‹U+0301›"),
+        ("\u{26a0}\u{fe0f}\u{301}", "\u{26a0}\u{fe0f}‹U+0301›"),
+    ] {
+        for read in everywhere(text) {
+            assert_eq!(read, alike(shown), "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_mark_that_erases_the_one_before_it_is_written_out() {
+    for (text, shown) in [
+        ("lec\u{30c}\u{327}on", "lec\u{30c}‹U+0327›on"),
+        ("a\u{302}\u{328}", "a\u{302}‹U+0328›"),
+        ("o\u{304}\u{31b}", "o\u{304}‹U+031B›"),
+    ] {
+        for read in everywhere(text) {
+            assert_eq!(read, alike(shown), "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_mark_drawn_only_after_some_letters_is_written_out() {
+    for read in everywhere("getˆ\u{17b6}x") {
+        assert_eq!(read, alike("getˆ‹U+17B6›x"));
+    }
+    if let Some((ctx, _)) = with_japanese() {
+        let shown = "データー‹U+17BE›漢";
+        assert_eq!(both_with(&ctx, "データー\u{17be}漢"), alike(shown));
+    }
+}
+
+#[test]
+fn a_blank_at_the_end_of_a_line_is_written_out() {
+    for (text, shown) in [
+        ("deploy.sh\u{a0}", "deploy.sh‹U+00A0›"),
+        ("deploy.sh\u{202f}", "deploy.sh‹U+202F›"),
+        ("a\u{a0} \u{202f}\t ", "a‹U+00A0› ‹U+202F›\t "),
+        ("a\u{a0}\nb\u{202f}\n", "a‹U+00A0›\nb‹U+202F›\n"),
+        ("\u{a0}", "‹U+00A0›"),
+        ("Oui\u{202f}?\n\u{a0}b", "Oui\u{202f}?\n\u{a0}b"),
+    ] {
+        for read in everywhere(text) {
+            assert_eq!(read, alike(shown), "{text:?}");
+        }
+    }
+    if let Some((ctx, _)) = with_japanese() {
+        let shown = "漢\u{3000}字‹U+3000›";
+        assert_eq!(both_with(&ctx, "漢\u{3000}字\u{3000}"), alike(shown));
+    }
+}
+
+const SIGNS: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@[\\]^_`{|}~\
+    \u{a0}«»‹›…–—·•°²½§€£×÷‘’“”→←\u{26a0}\u{2705}🇫、。「」〜０！";
+const LETTERS: &str = "acnoABßøıŋªʒʼˆαώΩᾳбйяաևაẁℓ\u{2126}Ⓜﬁａ🅰かハー々ｶㇰㄅㄱ漢豈〇Ⅳᄀ가각";
+
+fn drawing(ctx: &egui::Context, font: &egui::FontId, text: &str) -> Vec<(char, [u16; 4], f32)> {
+    let ink = egui::Color32::BLACK;
+    let galley = ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text.into(), font.clone(), ink));
+    let glyphs = galley.rows.iter().flat_map(|row| &row.glyphs);
+    let drawn = glyphs.map(|glyph| {
+        let ([left, top], [right, bottom]) = (glyph.uv_rect.min, glyph.uv_rect.max);
+        (glyph.chr, [left, top, right, bottom], glyph.advance_width)
+    });
+    drawn
+        .filter(|(_, [left, top, right, bottom], advance)| {
+            (left, top) != (right, bottom) || *advance > 0.0
+        })
+        .collect()
+}
+
+fn marks(ctx: &egui::Context, font: &egui::FontId) -> Vec<char> {
+    let all = Vec::from_iter('\u{300}'..='\u{1ffff}');
+    let apart = String::from_iter(all.iter().flat_map(|c| ['a', *c]));
+    let drawn = drawing(ctx, font, &apart);
+    let alone: HashSet<char> = drawn.into_iter().map(|(c, ..)| c).collect();
+    let own = |c: &char| alone.contains(c) || *c == '\u{fe0f}';
+    all.into_iter().filter(|c| !own(c)).collect()
+}
+
+fn hidden(ctx: &egui::Context, font: &egui::FontId) -> Vec<String> {
+    let marks = marks(ctx, font);
+    assert!(marks.len() > 1_500, "{} marks", marks.len());
+    let after = |base: char| {
+        let with = |mark: &char| format!("get{base}{mark}x");
+        let texts = marks.iter().map(with).filter(|text| visible(text) == *text);
+        let texts = Vec::from_iter(texts);
+        let shown = Letters::new(ctx, font.clone()).written(&texts.join("\n"));
+        let without = drawing(ctx, font, &format!("get{base}x"));
+        let kept = shown.lines().filter(|line| !line.contains("‹U+"));
+        let hidden = kept.filter(|line| drawing(ctx, font, line) == without);
+        Vec::from_iter(hidden.map(str::to_owned))
+    };
+    SIGNS
+        .chars()
+        .chain(LETTERS.chars())
+        .flat_map(after)
+        .collect()
+}
+
+fn nothing_is_hidden(ctx: &egui::Context) {
+    for font in [
+        egui::FontId::monospace(13.0),
+        egui::FontId::proportional(13.0),
+    ] {
+        let hidden = on_a_screen(ctx, |ctx| hidden(ctx, &font));
+        let few = &hidden[..hidden.len().min(5)];
+        assert!(hidden.is_empty(), "{} in {font:?}: {few:?}", hidden.len());
+    }
+}
+
+#[test]
+fn no_mark_is_hidden_in_a_text() {
+    nothing_is_hidden(&egui::Context::default());
+}
+
+#[test]
+fn no_mark_is_hidden_in_a_text_with_a_japanese_font() {
+    if let Some((ctx, _)) = with_japanese() {
+        nothing_is_hidden(&ctx);
+    }
 }
 
 #[test]
 fn a_text_with_too_many_accented_letters_keeps_the_first_ones() {
     let ctx = egui::Context::default();
     let kept = |text: &str| both_with(&ctx, text)[0] == *text;
-    let letters = ('!'..='\u{24ff}').flat_map(|c| ['\u{300}', '\u{301}'].map(|mark| [c, mark]));
+    let marks = Vec::from_iter('\u{300}'..='\u{30f}');
+    let letters = ('A'..='\u{58f}').flat_map(|c| marks.iter().map(move |mark| [c, *mark]));
     let drawn = Vec::from_iter(letters.map(String::from_iter).filter(|letter| kept(letter)));
     assert!(drawn.len() > 2_100, "{} letters", drawn.len());
     let known = drawn[..2_000].concat();

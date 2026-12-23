@@ -5,6 +5,8 @@ use pacha_core::text::{is_symbol, written_out};
 
 const EMOJI_MARK: char = '\u{fe0f}';
 const LETTER: char = 'a';
+const WIDE_LETTER: char = '漢';
+const BLANKS: [char; 3] = ['\u{a0}', '\u{202f}', '\u{3000}'];
 const NEVER_DRAWN: char = '\u{1ab0}';
 const MOST_MARKS: usize = 4;
 const MOST_GROUPS: usize = 2_000;
@@ -74,9 +76,17 @@ impl Letters<'_> {
         if self.groups.len() >= MOST_GROUPS {
             return false;
         }
-        let drawn = self.inked(whole.clone());
-        let trace = drawn != self.inked(group.to_owned())
-            && drawn != self.inked(format!("{group}{NEVER_DRAWN}"));
+        let trace = [LETTER, WIDE_LETTER].into_iter().all(|before| {
+            let ink = |text: &str| self.inked(format!("{before}{text}"));
+            let drawn = ink(&whole);
+            drawn != ink(group)
+                && drawn != ink(&format!("{group}{NEVER_DRAWN}"))
+                && group.char_indices().skip(1).all(|(at, _)| {
+                    let mut without = whole.clone();
+                    without.remove(at);
+                    drawn != ink(&without)
+                })
+        });
         self.groups.insert(whole, trace);
         trace
     }
@@ -85,20 +95,22 @@ impl Letters<'_> {
         if mark == EMOJI_MARK {
             return group.chars().next_back().is_some_and(is_symbol);
         }
-        (1..=MOST_MARKS).contains(&group.chars().count()) && self.leaves_a_trace(group, mark)
+        group.starts_with(char::is_alphabetic)
+            && !group.contains(mark)
+            && group.chars().count() <= MOST_MARKS
+            && self.leaves_a_trace(group, mark)
     }
 
-    pub(super) fn written(&mut self, text: &str) -> String {
-        self.learn(text);
-        let mut out = String::with_capacity(text.len());
+    fn write(&mut self, line: &str, out: &mut String) {
+        let end = line.trim_end().len();
         let mut group = String::new();
-        for c in text.chars() {
+        for (at, c) in line.char_indices() {
             let stays = match self.kinds.get(&c) {
                 Some(Kind::Missing) => false,
                 Some(Kind::Mark) => self.stays(&group, c),
                 Some(Kind::Drawn) | None => {
                     group.clear();
-                    true
+                    at < end || !BLANKS.contains(&c)
                 }
             };
             if stays {
@@ -108,9 +120,14 @@ impl Letters<'_> {
                 group.clear();
                 out.push_str(&written_out(c));
             }
-            if c == '\n' {
-                group.clear();
-            }
+        }
+    }
+
+    pub(super) fn written(&mut self, text: &str) -> String {
+        self.learn(text);
+        let mut out = String::with_capacity(text.len());
+        for line in text.split_inclusive('\n') {
+            self.write(line, &mut out);
         }
         out
     }

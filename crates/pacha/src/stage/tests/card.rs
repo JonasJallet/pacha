@@ -371,8 +371,8 @@ fn a_card_is_rewritten_once_with_what_its_fonts_draw() {
     let mut asks = card(0);
     asks.lines = vec!["z\u{335}".into()];
     let decision = asks.decision.as_mut().unwrap();
-    decision.lines = vec![plain("deplo\u{335}y.sh"), plain("a\u{307} 1\u{301}")];
-    decision.tool = "x\u{335} 1\u{301}".into();
+    decision.lines = vec![plain("deplo\u{335}y.sh"), plain("a\u{307} k\u{301}")];
+    decision.tool = "x\u{335} k\u{301}".into();
     decision.name = "y\u{335} a\u{307}".into();
     decision.folder = Some("/a\u{335}/a\u{307}".into());
     let mut live = Live::new();
@@ -389,10 +389,10 @@ fn a_card_is_rewritten_once_with_what_its_fonts_draw() {
         let around = [&bubble.lines[0], &decision.tool, &decision.name, folder].map(String::clone);
         (card_lines(live), around, bubble.written)
     };
-    let lines = ["deplo‹U+0335›y.sh", "a‹U+0307› 1\u{301}"];
+    let lines = ["deplo‹U+0335›y.sh", "a‹U+0307› k\u{301}"];
     let around = [
         "z\u{335}",
-        "x‹U+0335› 1‹U+0301›",
+        "x‹U+0335› k‹U+0301›",
         "y‹U+0335› a\u{307}",
         "/a‹U+0335›/a\u{307}",
     ];
@@ -419,15 +419,15 @@ fn a_card_is_rewritten_once_with_what_its_fonts_draw() {
 
 #[test]
 fn a_question_is_written_out_with_its_labels() {
-    let mut asks = question(&["O\u{335}ui", "Non 1\u{301}"]);
-    asks.lines = vec!["De\u{335}ployer ?".into(), "1\u{301}".into()];
+    let mut asks = question(&["O\u{335}ui", "Non k\u{301}"]);
+    asks.lines = vec!["De\u{335}ployer ?".into(), "k\u{301}".into()];
     let mut live = armed(asks);
     let bubble = live.stage.bubble.as_ref().unwrap();
-    assert_eq!(bubble.lines, ["De‹U+0335›ployer ?", "1‹U+0301›"]);
+    assert_eq!(bubble.lines, ["De‹U+0335›ployer ?", "k‹U+0301›"]);
     assert_eq!(card_lines(&live), []);
     for (shown, sent) in [
         ("O‹U+0335›ui", "O\u{335}ui"),
-        ("Non 1‹U+0301›", "Non 1\u{301}"),
+        ("Non k‹U+0301›", "Non k\u{301}"),
     ] {
         let answer = format!(r#"{{"type":"answer","requestId":"r1","label":"{sent}"}}"#);
         let told = after_a_click(&mut live, shown);
