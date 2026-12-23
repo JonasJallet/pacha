@@ -152,6 +152,7 @@ fn without_request(session: &Session) -> Session {
     };
     Session {
         request: None,
+        of_agents: Vec::new(),
         detail,
         ..session.clone()
     }

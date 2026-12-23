@@ -1,3 +1,4 @@
+use super::decisions::held_request;
 use super::{
     Effect, Engine, Entry, LoggedState, NoticeData, NoticeKind, ReplyBody, Session, SessionState,
     announced, attention_key, context_key, decided_key, find, find_mut, put, suspended_key, waits,
@@ -13,7 +14,7 @@ const ENDED_MAX: usize = 100;
 const REQUEST_GAP: Millis = Millis(5000);
 const REGISTRY_SLACK: Millis = Millis(5000);
 
-struct Change {
+pub(super) struct Change {
     why: &'static str,
     detail: String,
     confirmed: bool,
@@ -21,7 +22,7 @@ struct Change {
 }
 
 impl Change {
-    fn because(why: &'static str) -> Change {
+    pub(super) fn because(why: &'static str) -> Change {
         Change {
             why,
             detail: String::new(),
@@ -251,12 +252,14 @@ impl Engine {
             last_event_at: None,
             request: None,
             another_waits: false,
+            of_agents: Vec::new(),
         };
         put(&mut self.sessions, session, |session| &session.id);
     }
 
     fn remove(&mut self, id: &SessionId, at: Millis, why: &'static str) {
         self.release(id);
+        self.release_agents(id);
         self.sessions.retain(|session| session.id != *id);
         for key in [attention_key(id), suspended_key(id), context_key(id)] {
             self.drop_notice(&key);
@@ -286,6 +289,7 @@ impl Engine {
     pub(super) fn release_all(&mut self) {
         for id in self.ids() {
             self.release(&id);
+            self.release_agents(&id);
         }
     }
 
@@ -298,11 +302,10 @@ impl Engine {
 
     pub(super) fn release_unshown(&mut self) {
         for id in self.ids() {
-            let key = attention_key(&id);
-            let shown = self.shown.as_ref().is_some_and(|shown| shown.key == key);
-            if !shown && !self.notices.iter().any(|notice| notice.key == key) {
+            if !self.shown_or_queued(&attention_key(&id)) {
                 self.release(&id);
             }
+            self.release_unshown_agents(&id);
         }
     }
 
@@ -335,6 +338,12 @@ impl Engine {
 
     fn permission_requested(&mut self, event: &HookEvent, at: Millis) {
         let id = &event.session_id;
+        if let Some(request_id) = &event.request_id
+            && self.waits_apart(event)
+        {
+            self.hold_apart(id, held_request(event, request_id, at), at);
+            return;
+        }
         let mut parts = Vec::new();
         if let Some(tool) = present(event.tool.as_deref()) {
             parts.push(exact_name(tool));
@@ -585,7 +594,13 @@ impl Engine {
         }
     }
 
-    fn set_state(&mut self, id: &SessionId, state: SessionState, at: Millis, change: Change) {
+    pub(super) fn set_state(
+        &mut self,
+        id: &SessionId,
+        state: SessionState,
+        at: Millis,
+        change: Change,
+    ) {
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
         };

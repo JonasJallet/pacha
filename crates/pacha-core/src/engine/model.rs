@@ -8,6 +8,7 @@ use serde::{Serialize, Serializer};
 use std::ops::Range;
 
 use super::output::BubbleKind;
+use super::waits;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -184,12 +185,67 @@ pub struct Session {
     pub request: Option<HeldRequest>,
     #[serde(skip)]
     pub another_waits: bool,
+    #[serde(skip)]
+    pub of_agents: Vec<HeldRequest>,
 }
 
 impl Session {
     pub(super) fn forgets_at(&self, settings: &Settings) -> Option<Millis> {
         (self.state == SessionState::Idle && !self.forgotten_announced)
             .then(|| self.since + settings.forgotten_ms)
+    }
+
+    pub(super) fn face(&self) -> Face {
+        let own = Face {
+            state: self.state,
+            since: self.since,
+            seen: self.seen,
+            uncertain: self.uncertain,
+            shown: self.shown,
+        };
+        match self.of_agents.first() {
+            Some(request) if !own.calls() => Face {
+                state: SessionState::Permission,
+                since: request.since,
+                seen: false,
+                uncertain: false,
+                shown: 0,
+            },
+            _ => own,
+        }
+    }
+
+    pub(super) fn held(&self) -> impl Iterator<Item = &HeldRequest> {
+        self.request.iter().chain(&self.of_agents)
+    }
+
+    pub(super) fn asked_itself(&self, request_id: &RequestId) -> bool {
+        let own = self.request.as_ref();
+        own.is_some_and(|request| request.id == *request_id)
+    }
+
+    pub(super) fn held_under(&self, key: &str) -> Option<&HeldRequest> {
+        if is_attention_key(key) {
+            return self.request.as_ref();
+        }
+        self.of_agents
+            .iter()
+            .find(|request| agent_key(&request.id) == key)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Face {
+    pub(super) state: SessionState,
+    pub(super) since: Millis,
+    pub(super) seen: bool,
+    pub(super) uncertain: bool,
+    pub(super) shown: u32,
+}
+
+impl Face {
+    pub(super) fn calls(self) -> bool {
+        waits(self.state) && !self.seen && !self.uncertain
     }
 }
 
@@ -230,6 +286,7 @@ pub struct Notice {
 
 const ATTENTION: &str = "attn:";
 const DECIDED: &str = "decided:";
+const AGENT: &str = "agent:";
 
 pub(super) fn attention_key(id: &SessionId) -> String {
     format!("{ATTENTION}{id}")
@@ -245,6 +302,14 @@ pub(super) fn decided_key(id: &SessionId) -> String {
 
 pub(super) fn is_decided_key(key: &str) -> bool {
     key.starts_with(DECIDED)
+}
+
+pub(super) fn agent_key(request_id: &RequestId) -> String {
+    format!("{AGENT}{request_id}")
+}
+
+pub(super) fn is_agent_key(key: &str) -> bool {
+    key.starts_with(AGENT)
 }
 
 pub(super) fn suspended_key(id: &SessionId) -> String {

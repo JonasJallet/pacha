@@ -2,7 +2,10 @@ use super::{T0, hook, new_engine, record, settings, stamp, utc};
 use pacha_core::engine::{Action, Command, Effect, Engine, EnvironmentChange, SessionState, Stats};
 use pacha_core::reader::{HookEvent, Limit, ProcStat, ProcState, RegistryEntry, Status};
 use pacha_core::time::Millis;
+use requests::Requests;
 use serde_json::{Value, json};
+
+mod requests;
 
 const SECRET: &str = "SECRETWORD";
 const SESSIONS: [Sample; 5] = [
@@ -117,6 +120,7 @@ struct Play {
     at: Millis,
     shown: Option<u64>,
     env: Environment,
+    requests: Option<Requests>,
 }
 
 impl Play {
@@ -128,6 +132,7 @@ impl Play {
             at: T0,
             shown: None,
             env: Environment::default(),
+            requests: None,
         }
     }
 
@@ -138,6 +143,7 @@ impl Play {
                 Effect::HideBubble { id } => {
                     if self.shown == Some(id) {
                         self.shown = None;
+                        self.forget_card();
                     }
                 }
                 Effect::Bubble(bubble) => {
@@ -165,6 +171,17 @@ impl Play {
                         );
                     }
                     self.shown = Some(bubble.id);
+                    if let Some(requests) = &mut self.requests {
+                        let card = bubble.decision.as_ref();
+                        requests.card = card.map(|card| card.request_id.to_string());
+                    }
+                }
+                Effect::Reply { request_id, .. } => {
+                    let requests = self.requests.as_mut();
+                    assert!(
+                        requests.is_some_and(|requests| requests.open.remove(request_id.as_str())),
+                        "{request_id} was already answered (seed {seed})"
+                    );
                 }
                 _ => {}
             }
@@ -190,7 +207,7 @@ impl Play {
             "too many sessions (seed {seed})"
         );
         assert!(
-            stats.notices <= SESSIONS.len() * 3 + 12,
+            stats.notices <= SESSIONS.len() * 3 + 12 + self.open(),
             "too many notices: {} (seed {seed})",
             stats.notices
         );
@@ -208,6 +225,7 @@ impl Play {
             let key = format!("attn:{}", session.id);
             assert!(
                 !waiting
+                    || self.requests.is_some()
                     || session.shown >= 1
                     || snapshot.notices.iter().any(|notice| notice.key == key),
                 "wait {} neither announced nor queued (seed {seed})",
@@ -268,21 +286,23 @@ impl Play {
         let background_tasks = self.random.below(3);
         let error = *self.random.pick(&["rate_limit", "server_error", "other"]);
         let partial = self.random.next() < 0.1;
-        self.engine.hook_event(
-            &HookEvent {
-                title,
-                tool: Some("Bash".to_owned()),
-                tool_detail,
-                notification_type: Some(notification_type.to_owned()),
-                message: Some(format!("message {SECRET}")),
-                last_message,
-                background_tasks,
-                error: Some(error.to_owned()),
-                partial,
-                ..hook(session.id, kind)
-            },
-            when,
-        );
+        let event = HookEvent {
+            title,
+            tool: Some("Bash".to_owned()),
+            tool_detail,
+            notification_type: Some(notification_type.to_owned()),
+            message: Some(format!("message {SECRET}")),
+            last_message,
+            background_tasks,
+            error: Some(error.to_owned()),
+            partial,
+            ..hook(session.id, kind)
+        };
+        if self.requests.is_some() && kind == "PermissionRequest" {
+            self.ask(&event, when);
+        } else {
+            self.engine.hook_event(&event, when);
+        }
     }
 
     fn random_record(&mut self, session: Sample, when: Millis) {
@@ -359,6 +379,7 @@ impl Play {
         }
         let effects = self.engine.drain_effects();
         self.absorb(effects, false);
+        self.answer();
         self.invariants();
     }
 
@@ -450,6 +471,7 @@ impl Play {
             .clone();
         if matches!(action, Action::BubbleClosed { .. }) {
             self.shown = None;
+            self.forget_card();
         }
         self.engine.action(&action, self.at);
     }
@@ -498,6 +520,9 @@ impl Play {
 
     fn restore(&mut self) {
         let saved = saved(&self.engine);
+        let last = self.engine.last_replies();
+        self.absorb(last, true);
+        self.forget_card();
         self.at = self.at + Millis::from_f64(self.random.next() * 4.0 * 3_600_000.0);
         self.engine = new_engine(json!({}));
         self.shown = None;
@@ -552,14 +577,18 @@ fn phrase_key(line: &str) -> bool {
 }
 
 fn play(seed: u32, steps: usize) -> (u32, Millis, Stats) {
-    let mut play = Play::new(seed);
+    let play = run(Play::new(seed), steps);
+    (play.random.0, play.at, play.engine.stats())
+}
+
+fn run(mut play: Play, steps: usize) -> Play {
     for _ in 0..steps {
         play.step();
     }
     let forgotten = settings(json!({})).forgotten_ms;
     play.advance(play.at + Millis(2 * forgotten.0));
     play.invariants();
-    (play.random.0, play.at, play.engine.stats())
+    play
 }
 
 #[test]

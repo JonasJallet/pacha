@@ -115,6 +115,8 @@ pub struct HookEvent {
     pub request: Option<Request>,
     #[serde(skip)]
     pub relative_path: bool,
+    #[serde(skip)]
+    pub from_agent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -431,6 +433,7 @@ fn blank_event(session_id: SessionId) -> HookEvent {
         request_id: None,
         request: None,
         relative_path: false,
+        from_agent: false,
     }
 }
 
@@ -448,6 +451,7 @@ fn salvage(source: &str) -> Option<Hook> {
         tool: own("tool_name", 80),
         error: own("error", 60),
         request_id: filled(field(&units, head, "pacha_request", 64)),
+        from_agent: own("agent_id", 80).is_some_and(|agent| !agent.is_empty()),
         partial: true,
         ..blank_event(session_id)
     }))
@@ -565,5 +569,6 @@ pub fn parse_hook(source: &str) -> Option<Hook> {
         request_id: filled(text(data.get("pacha_request"), 64)),
         request,
         relative_path: names_a_relative_path(input, string(data.get("cwd")).unwrap_or_default()),
+        from_agent: string(data.get("agent_id")).is_some_and(|agent| !agent.is_empty()),
     }))
 }

@@ -67,9 +67,11 @@ When the hook does not wait, or stops waiting:
 - When 300 events are waiting to be read, it leaves none, only the file `overflow`.
 - It writes nothing when the exchange folder is refused (see [below](#what-the-cat-does-not-protect-from)).
 
-The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. That happens when the session moves on (answer given where it runs) or ends, when another request of the same session arrives, when the card is marked seen, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision, removes its event if nobody read it and, if a cat runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request.
+The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. For a request of the session itself, that happens when the session moves on (answer given where it runs) or ends, when it asks again, when the card is marked seen, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision, removes its event if nobody read it and, if a cat runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request.
 
-Of two requests of one session, only the last one has a card: the other one is asked in the terminal. Its session stays unseen once the card is answered (`another_waits`), so the badge still counts it, until the session changes state or is marked seen. The other one does not count when its hook has already left: it is taken as answered in the terminal. This is not saved in `state.json`.
+A request of an agent (its event has an `agent_id`) is held apart (`of_agents`, `crates/pacha-core/src/engine/agents.rs`), because several can come at once and nothing is asked in the terminal while their hooks wait. Each has its card, one at a time, in the order they came. Neither the end of the turn, nor a new message, nor what Claude Code writes of the session gives it back: only its own end does, or “Seen”, which gives back all those of the session, the end of the session, quiet mode, `requestWaitMs` and the stop of the cat. When its hook is gone, because the agent was stopped, its card leaves at the next event of the session. While one waits, the board and the badge show the session as waiting, since the first one, unless the session waits itself.
+
+Of two requests of the session itself, which only come when a hook outlives its question, only the last one has a card: the other one is asked in the terminal. Its session stays unseen once the card is answered (`another_waits`), so the badge still counts it, until the session changes state or is marked seen. The other one does not count when its hook has already left: it is taken as answered in the terminal. This is not saved in `state.json`.
 
 The exception is a request whose hook looks gone when the cat reads it: it gets neither a card nor `gone`. If that hook is alive all the same, for example in a container that shares the folder, nobody tells it, and it can wait up to 590 s. An answer that could not be written leaves its hook waiting in the same way.
 
@@ -261,7 +263,7 @@ The tests of the workspace, by crate:
 
 | Crate | Tests | What they hold |
 | :-- | --: | :-- |
-| `pacha-core` | 1,583 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,550) and beside the code (33). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
+| `pacha-core` | 1,611 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,578) and beside the code (33). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
 | `pacha` | 356 | The window without a screen, the commands, the texts, the ball (336), and the hook as a real process, in `crates/pacha/tests/hook.rs` (20). |
 | `pacha-desk` | 188 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
 | `pacha-puppet` | 48 | The drawing against the mock-up's values, the coats, the flags, the icons. |

@@ -6,8 +6,8 @@ pub(super) use phrases::attention;
 
 use super::{
     Bubble, BubbleClose, BubbleKind, Command, Effect, Engine, Entry, EnvironmentChange, Notice,
-    NoticeData, NoticeKind, Shown, announced, attention_key, find, find_mut, is_attention_key,
-    is_decided_key, waits,
+    NoticeData, NoticeKind, Shown, announced, attention_key, find, find_mut, is_agent_key,
+    is_attention_key, is_decided_key, waits,
 };
 use crate::ids::SessionId;
 use crate::js::utf16_len;
@@ -87,13 +87,10 @@ impl Engine {
             self.release_all();
         }
         if was_discreet != self.env.discreet
-            && let Some(shown) = self.shown.as_ref().filter(|shown| shown.decision)
+            && let Some((key, id)) = self.shown_card()
         {
-            let id = shown.session_id.clone();
             self.hide(at);
-            if let Some(id) = id {
-                self.requeue_card(&id, at);
-            }
+            self.requeue_card(key, &id, at);
         }
         if was_quiet && !self.env.quiet {
             for notice in &mut self.notices {
@@ -106,13 +103,20 @@ impl Engine {
         self.evaluate(at);
     }
 
-    pub(super) fn requeue_card(&mut self, id: &SessionId, at: Millis) {
-        if find(&self.sessions, id).is_some_and(|session| session.request.is_some()) {
-            let data = NoticeData {
-                session_id: Some(id.clone()),
-                ..NoticeData::default()
-            };
-            self.add_notice(attention_key(id), NoticeKind::Permission, at, at, data);
+    pub(super) fn shown_or_queued(&self, key: &str) -> bool {
+        self.shown.as_ref().is_some_and(|shown| shown.key == key)
+            || self.notices.iter().any(|notice| notice.key == key)
+    }
+
+    pub(super) fn shown_card(&self) -> Option<(String, SessionId)> {
+        let shown = self.shown.as_ref().filter(|shown| shown.decision)?;
+        Some((shown.key.clone(), shown.session_id.clone()?))
+    }
+
+    pub(super) fn requeue_card(&mut self, key: String, id: &SessionId, at: Millis) {
+        let held = find(&self.sessions, id).and_then(|session| session.held_under(&key));
+        if held.is_some() {
+            self.add_card(key, id, at, at);
         }
     }
 
@@ -141,6 +145,7 @@ impl Engine {
         }
         self.notices.retain(|notice| {
             is_attention_key(&notice.key)
+                || is_agent_key(&notice.key)
                 || notice.created_at > at
                 || matches!(
                     notice.kind,
@@ -168,7 +173,7 @@ impl Engine {
         if is_attention_key(&shown.key)
             && let Some(id) = shown.session_id.clone()
         {
-            self.mark_seen(&id, at);
+            self.see(&id, at);
         }
     }
 
@@ -192,13 +197,12 @@ impl Engine {
         let hook_behind = self.notices.iter().any(|notice| {
             notice.due_at <= at
                 && notice.key != shown.key
-                && is_attention_key(&notice.key)
                 && notice.priority <= shown.priority
                 && notice
                     .session_id
                     .as_ref()
                     .and_then(|id| find(&self.sessions, id))
-                    .is_some_and(|session| session.request.is_some())
+                    .is_some_and(|session| session.held_under(&notice.key).is_some())
         });
         if hook_behind {
             shown.hovered = false;
@@ -220,11 +224,12 @@ impl Engine {
     }
 
     pub(super) fn hide_session(&mut self, id: &SessionId, at: Millis) {
-        if self
-            .shown
-            .as_ref()
-            .is_some_and(|shown| shown.session_id.as_ref() == Some(id))
-        {
+        let session = find(&self.sessions, id);
+        if self.shown.as_ref().is_some_and(|shown| {
+            shown.session_id.as_ref() == Some(id)
+                && !(is_agent_key(&shown.key)
+                    && session.is_some_and(|session| session.held_under(&shown.key).is_some()))
+        }) {
             self.hide(at);
         }
     }
@@ -343,7 +348,7 @@ impl Engine {
         if self
             .notices
             .iter()
-            .any(|notice| notice.key == key && attention(notice.kind))
+            .any(|notice| notice.key == key && attention(notice.kind) && !is_agent_key(key))
         {
             self.remind_later(key, at);
         } else {

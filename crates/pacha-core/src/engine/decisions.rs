@@ -1,7 +1,7 @@
 use super::bubbles::Content;
 use super::{
-    Bubble, DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeData, NoticeKind, ReplyBody,
-    Verdict, attention_key, decided_key, find, find_mut,
+    Bubble, DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeKind, ReplyBody, Verdict,
+    agent_key, attention_key, decided_key, find, find_mut, waits,
 };
 use crate::card::{FOLDER_ROOM, QUESTION_ROOM, path_text, unread};
 use crate::ids::{RequestId, SessionId};
@@ -33,6 +33,25 @@ pub fn folder_has_only_the_cut_mark(shown: &str) -> bool {
     })
 }
 
+pub(super) fn held_request(event: &HookEvent, request_id: &RequestId, at: Millis) -> HeldRequest {
+    let request = event
+        .request
+        .clone()
+        .unwrap_or_else(|| unread(event.tool.as_deref()));
+    HeldRequest {
+        id: request_id.clone(),
+        kind: request.kind,
+        tool: event.tool.clone().unwrap_or_default(),
+        cwd: event.cwd.clone(),
+        relative_path: event.relative_path,
+        lines: request.lines,
+        questions: request.questions,
+        truncated: request.truncated,
+        text_at: request.text_at,
+        since: at,
+    }
+}
+
 impl Engine {
     pub(super) fn hold(&mut self, event: &HookEvent, request_id: &RequestId, at: Millis) {
         let id = &event.session_id;
@@ -46,39 +65,13 @@ impl Engine {
             self.hand_back(request_id);
             return;
         }
-        let request = event
-            .request
-            .clone()
-            .unwrap_or_else(|| unread(event.tool.as_deref()));
-        let settle = self.settings.settle_ms;
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
         };
-        session.request = Some(HeldRequest {
-            id: request_id.clone(),
-            kind: request.kind,
-            tool: event.tool.clone().unwrap_or_default(),
-            cwd: event.cwd.clone(),
-            relative_path: event.relative_path,
-            lines: request.lines,
-            questions: request.questions,
-            truncated: request.truncated,
-            text_at: request.text_at.clone(),
-            since: at,
-        });
+        session.request = Some(held_request(event, request_id, at));
         session.seen = false;
         self.hide_session(id, at);
-        let data = NoticeData {
-            session_id: Some(id.clone()),
-            ..NoticeData::default()
-        };
-        self.add_notice(
-            attention_key(id),
-            NoticeKind::Permission,
-            at + settle,
-            at,
-            data,
-        );
+        self.add_card(attention_key(id), id, at + self.settings.settle_ms, at);
     }
 
     pub(crate) fn held(&self, id: &SessionId) -> Option<&RequestId> {
@@ -92,6 +85,12 @@ impl Engine {
     }
 
     pub(super) fn end(&mut self, id: &SessionId, request_id: Option<&RequestId>, at: Millis) {
+        if let Some(request_id) = request_id
+            && self.leave_agent(id, request_id).is_some()
+        {
+            self.hide_key(&agent_key(request_id), at);
+            return;
+        }
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
         };
@@ -114,14 +113,16 @@ impl Engine {
         if matches!(request.kind, RequestKind::Question | RequestKind::Plan) {
             return;
         }
+        let own = find(&self.sessions, &id).is_some_and(|session| session.asked_itself(request_id));
         let (body, phrase, mood) = match value {
-            Verdict::Allow if self.another_waits(&id) => {
+            Verdict::Allow if own && self.another_waits(&id) => {
                 (ReplyBody::Allow, "decided.allowed", Mood::Happy)
             }
             Verdict::Allow => (ReplyBody::Allow, "decided.allow", Mood::Happy),
             Verdict::Deny => (ReplyBody::Deny, "decided.deny", Mood::Calm),
         };
-        self.conclude(&id, body, phrase, &[], mood, at);
+        let said = self.phrase(phrase, &[]);
+        self.conclude(&id, request_id, body, said, mood, at);
     }
 
     pub(super) fn answer(&mut self, request_id: &RequestId, label: &str, at: Millis) {
@@ -139,8 +140,8 @@ impl Engine {
             return;
         };
         let body = ReplyBody::Answer { label: label.sent };
-        let vars = [("answer", label.shown.as_str())];
-        self.conclude(&id, body, "answered", &vars, Mood::Happy, at);
+        let said = self.phrase("answered", &[("answer", label.shown.as_str())]);
+        self.conclude(&id, request_id, body, said, Mood::Happy, at);
     }
 
     pub fn undelivered(&mut self, bubble: Bubble, at: Millis) -> Bubble {
@@ -155,6 +156,7 @@ impl Engine {
             .session_id
             .as_ref()
             .and_then(|id| find_mut(&mut self.sessions, id))
+            && waits(session.state)
         {
             session.seen = false;
         }
@@ -166,9 +168,9 @@ impl Engine {
         }
     }
 
-    pub(super) fn decision(&mut self, id: &SessionId) -> Option<(String, DecisionCard)> {
+    pub(super) fn decision(&mut self, id: &SessionId, key: &str) -> Option<(String, DecisionCard)> {
         let session = find(&self.sessions, id)?;
-        let request = session.request.as_ref()?;
+        let request = session.held_under(key)?;
         if request.kind == RequestKind::Plan {
             return None;
         }
@@ -226,9 +228,8 @@ impl Engine {
     fn holder(&self, request_id: &RequestId) -> Option<(SessionId, &HeldRequest)> {
         self.sessions.iter().find_map(|candidate| {
             candidate
-                .request
-                .as_ref()
-                .filter(|request| request.id == *request_id)
+                .held()
+                .find(|request| request.id == *request_id)
                 .map(|request| (candidate.id.clone(), request))
         })
     }
@@ -240,26 +241,27 @@ impl Engine {
     fn conclude(
         &mut self,
         id: &SessionId,
+        request_id: &RequestId,
         body: ReplyBody,
-        phrase: &str,
-        vars: &[(&str, &str)],
+        said: String,
         mood: Mood,
         at: Millis,
     ) {
-        let Some(session) = find_mut(&mut self.sessions, id) else {
-            return;
-        };
-        let Some(request) = session.request.take() else {
-            return;
-        };
-        let another_waits = session.another_waits;
-        session.seen = !another_waits;
+        let mut another_waits = false;
+        if self.leave_agent(id, request_id).is_none() {
+            let Some(session) = find_mut(&mut self.sessions, id) else {
+                return;
+            };
+            session.request = None;
+            another_waits = session.another_waits;
+            session.seen = !another_waits;
+            self.drop_notice(&attention_key(id));
+        }
         self.effects.push(Effect::Reply {
-            request_id: request.id,
+            request_id: request_id.clone(),
             body,
         });
-        self.drop_notice(&attention_key(id));
-        let mut lines = vec![self.phrase(phrase, vars)];
+        let mut lines = vec![said];
         let content = if another_waits {
             lines.push(self.phrase("decided.another", &[]));
             Content::decided(id, lines, Mood::Waiting, LOOK_THERE_MS)
@@ -267,14 +269,8 @@ impl Engine {
             let duration = self.settings.decision_result_ms.max(Millis(1));
             Content::decided(id, lines, mood, duration)
         };
-        let covered = self
-            .shown
-            .as_ref()
-            .filter(|shown| shown.decision)
-            .and_then(|shown| shown.session_id.clone())
-            .filter(|other| other != id);
-        if let Some(other) = covered {
-            self.requeue_card(&other, at);
+        if let Some((covered, other)) = self.shown_card() {
+            self.requeue_card(covered, &other, at);
         }
         self.show(
             &decided_key(id),

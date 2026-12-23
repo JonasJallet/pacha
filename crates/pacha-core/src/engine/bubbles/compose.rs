@@ -1,7 +1,7 @@
 use super::phrases::{mood_of, reminders};
 use crate::engine::{
     BubbleKind, Choice, DecisionCard, Engine, Entry, Mood, Notice, NoticeKind, SessionState,
-    announced, attention_mood, find,
+    announced, attention_mood, find, is_agent_key,
 };
 use crate::ids::SessionId;
 use crate::time::{Millis, format_duration};
@@ -96,10 +96,11 @@ impl Engine {
         at: Millis,
     ) -> Option<Content> {
         let session = find(&self.sessions, id)?;
-        if announced(session.state) != Some(notice.kind) || session.seen {
+        let of_agent = is_agent_key(&notice.key);
+        if !of_agent && (announced(session.state) != Some(notice.kind) || session.seen) {
             return None;
         }
-        let requested = session.request.as_ref().map(|request| request.since);
+        let requested = session.held_under(&notice.key).map(|request| request.since);
         if notice.kind == NoticeKind::Permission && notice.stage >= 1 && !session.wait_confirmed {
             self.log(Entry::Skipped {
                 at,
@@ -111,7 +112,7 @@ impl Engine {
         }
         if notice.kind == NoticeKind::Permission
             && let Some(since) = requested
-            && let Some((line, decision)) = self.decision(id)
+            && let Some((line, decision)) = self.decision(id, &notice.key)
         {
             return Some(Content {
                 stage: notice.stage,

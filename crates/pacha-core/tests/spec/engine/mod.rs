@@ -1,3 +1,4 @@
+mod agents;
 mod answers;
 mod bubbles;
 mod card_text;
@@ -115,6 +116,7 @@ pub(crate) fn hook(session_id: &str, event: &str) -> HookEvent {
         request_id: None,
         request: None,
         relative_path: false,
+        from_agent: false,
     }
 }
 

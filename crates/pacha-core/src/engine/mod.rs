@@ -1,3 +1,4 @@
+mod agents;
 mod bubbles;
 mod decisions;
 mod model;
@@ -25,7 +26,8 @@ use crate::text::Format;
 use crate::time::Millis;
 use bubbles::attention;
 use model::{
-    attention_key, context_key, decided_key, is_attention_key, is_decided_key, suspended_key,
+    agent_key, attention_key, context_key, decided_key, is_agent_key, is_attention_key,
+    is_decided_key, suspended_key,
 };
 use std::collections::BTreeMap;
 
@@ -258,6 +260,7 @@ impl Engine {
                 self.drop_notice(&attention_key(&id));
                 self.hide_session(&id, at);
             }
+            self.close_late_agents(&id, at);
         }
         if forgotten
             && !self.env.quiet

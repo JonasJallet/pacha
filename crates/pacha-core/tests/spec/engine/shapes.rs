@@ -278,6 +278,7 @@ fn the_state_is_written_with_the_keys_of_javascript() {
             since: T0,
         }),
         another_waits: true,
+        of_agents: Vec::new(),
     };
     let at = 1_800_000_000_000_i64;
     check(

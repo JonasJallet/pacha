@@ -203,6 +203,7 @@ impl<H: Host> Conductor<H> {
                     hook.request_id.take_if(|id| self.unattended(id));
                     self.end_if_unattended(&hook.session_id, at);
                 }
+                self.end_unattended_agents(&hook.session_id, at);
                 if let Some(engine) = self.engine.as_mut() {
                     engine.hook_event(&hook, at);
                 }
@@ -220,6 +221,18 @@ impl<H: Host> Conductor<H> {
             && let Some(engine) = self.engine.as_mut()
         {
             engine.end_unattended(session_id, &held, at);
+        }
+    }
+
+    fn end_unattended_agents(&mut self, session_id: &SessionId, at: Millis) {
+        let engine = self.engine.as_ref();
+        let held = engine.map_or_else(Vec::new, |engine| engine.held_for_agents(session_id));
+        for request_id in held {
+            if self.unattended(&request_id)
+                && let Some(engine) = self.engine.as_mut()
+            {
+                engine.end_unattended(session_id, &request_id, at);
+            }
         }
     }
 

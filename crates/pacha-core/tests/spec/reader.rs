@@ -387,6 +387,28 @@ fn an_event_without_pacha_request_has_no_request_id() {
 }
 
 #[test]
+fn a_request_says_whether_an_agent_asks() {
+    let asks = |field: Value| {
+        let mut fields = json!({
+            "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+            "tool_input": {"command": "ls", "agent_id": "inside"}
+        });
+        fields["agent_id"] = field;
+        event_of(&hook(fields)).from_agent
+    };
+    assert!(asks(json!("a1b2")));
+    for none in [
+        json!(""),
+        json!(null),
+        json!(5),
+        json!(true),
+        json!({"id": "a"}),
+    ] {
+        assert!(!asks(none.clone()), "{none}");
+    }
+}
+
+#[test]
 fn a_request_end_event_keeps_its_request_id() {
     let event = event_of(&hook(
         json!({"hook_event_name": "RequestEnd", "pacha_request": "r1-2"}),

@@ -1,7 +1,7 @@
 use super::sessions::folder_name;
 use super::{
     Badge, BadgeTone, Engine, Mood, Pose, QuotaLine, QuotaReading, QuotaView, Session, SessionLine,
-    SessionState, View, attention_mood, waits,
+    SessionState, View, attention_mood,
 };
 use crate::js::round_half_up;
 use crate::text::{fill, visible_again};
@@ -55,7 +55,7 @@ impl Engine {
             {
                 consider(session.since + settings.stale_ms);
             }
-            if let Some(request) = &session.request {
+            for request in session.held() {
                 consider(request.since + settings.request_wait_ms);
             }
             if let Some(due) = session.forgets_at(settings)
@@ -77,12 +77,13 @@ impl Engine {
         let mut shown_max = 0;
         let mut failed_only = true;
         for session in &self.sessions {
-            let attention = waits(session.state) && !session.seen && !session.uncertain;
-            let finished = session.state == SessionState::Done && !session.seen;
+            let face = session.face();
+            let attention = face.calls();
+            let finished = face.state == SessionState::Done && !face.seen;
             if attention {
                 urgent += 1;
-                shown_max = shown_max.max(session.shown);
-                if session.state != SessionState::Failed {
+                shown_max = shown_max.max(face.shown);
+                if face.state != SessionState::Failed {
                     failed_only = false;
                 }
             } else if finished {
@@ -92,7 +93,7 @@ impl Engine {
                 0
             } else if finished {
                 1
-            } else if session.state == SessionState::Busy {
+            } else if face.state == SessionState::Busy {
                 2
             } else {
                 3
@@ -150,6 +151,7 @@ impl Engine {
 
     fn line(&self, session: &Session, rank: u8, at: Millis) -> SessionLine {
         let folder = folder_name(session);
+        let face = session.face();
         SessionLine {
             id: session.id.clone(),
             pid: session.pid,
@@ -160,14 +162,14 @@ impl Engine {
                 self.nicknames.get(&session.id).cloned()
             },
             folder,
-            state: session.state,
+            state: face.state,
             label: self.label(session),
-            since: session.since,
-            since_text: format_duration(at - session.since, &self.format),
-            seen: session.seen,
+            since: face.since,
+            since_text: format_duration(at - face.since, &self.format),
+            seen: face.seen,
             tracked: session.tracked,
             suspended: session.suspended,
-            uncertain: session.uncertain,
+            uncertain: face.uncertain,
             detail: if self.env.discreet {
                 String::new()
             } else {
@@ -180,15 +182,16 @@ impl Engine {
     }
 
     fn label(&self, session: &Session) -> String {
-        let state = session.state.name();
+        let face = session.face();
+        let state = face.state.name();
         let mut label = self.phrases.label(state).unwrap_or(state).to_owned();
-        if session.state == SessionState::Busy
+        if face.state == SessionState::Busy
             && session.background > 0
             && let Some(template) = self.phrases.label("busyBackground")
         {
             label = fill(template, &[("n", &session.background.to_string())]);
         }
-        if session.uncertain {
+        if face.uncertain {
             label = self.phrases.label("uncertain").map_or(label, str::to_owned);
         }
         if session.suspended {

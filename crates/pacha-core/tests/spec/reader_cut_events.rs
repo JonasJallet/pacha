@@ -80,6 +80,20 @@ fn a_cut_event_keeps_the_name_of_its_tool() {
 }
 
 #[test]
+fn a_cut_event_still_says_that_an_agent_asks() {
+    let agent = |field: &str| cut(field).from_agent;
+    assert!(agent(r#""agent_id":"a1b2""#));
+    for none in [
+        r#""agent_id":"""#,
+        r#""agent_id":5"#,
+        r#""tool_input":{"agent_id":"a1b2"}"#,
+        r#""tool_name":"Bash""#,
+    ] {
+        assert!(!agent(none), "{none}");
+    }
+}
+
+#[test]
 fn only_the_tag_at_the_head_of_a_cut_event_is_read() {
     let head = r#"{"pacha_request":"r1","session_id":"s1","x":""#;
     assert_eq!(event_of(head).request_id, Some("r1".into()));

@@ -1,3 +1,4 @@
+use super::states::Change;
 use super::{Engine, Entry, Session, SessionState, attention_key, find_mut, waits};
 use crate::card::on_one_line;
 use crate::ids::{Nickname, SessionId};
@@ -81,6 +82,14 @@ impl Engine {
     }
 
     pub(super) fn mark_seen(&mut self, id: &SessionId, at: Millis) {
+        if self.release_agents(id) {
+            let back = Change::because("given back to the terminal");
+            self.set_state(id, SessionState::Permission, at, back);
+        }
+        self.see(id, at);
+    }
+
+    pub(super) fn see(&mut self, id: &SessionId, at: Millis) {
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
         };
