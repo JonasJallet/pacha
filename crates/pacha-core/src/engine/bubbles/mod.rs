@@ -113,6 +113,12 @@ impl Engine {
         Some((shown.key.clone(), shown.session_id.clone()?))
     }
 
+    pub(super) fn shows_without_card(&self, id: &SessionId) -> bool {
+        self.shown.as_ref().is_some_and(|shown| {
+            shown.session_id.as_ref() == Some(id) && is_attention_key(&shown.key) && !shown.decision
+        })
+    }
+
     pub(super) fn requeue_card(&mut self, key: String, id: &SessionId, at: Millis) {
         let held = find(&self.sessions, id).and_then(|session| session.held_under(&key));
         if held.is_some() {

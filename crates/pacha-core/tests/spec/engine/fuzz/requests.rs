@@ -1,8 +1,12 @@
 use super::{Lcg, Play, run};
-use crate::engine::decisions::decide;
-use pacha_core::engine::Verdict;
+use crate::engine::agents::{cards, next_card, of_agent, status, turn_over};
+use crate::engine::cards::request_end;
+use crate::engine::decisions::{ask, decide};
+use crate::engine::{A, B, T0, advance, bubbles, command, hook, new_engine, replies};
+use pacha_core::engine::{Effect, Verdict};
 use pacha_core::reader::HookEvent;
 use pacha_core::time::Millis;
+use serde_json::json;
 use std::collections::BTreeSet;
 
 pub(super) struct Requests {
@@ -90,4 +94,76 @@ fn whatever_happens_every_request_is_answered_once() {
         answered > asked / 20,
         "{answered} cards answered of {asked}"
     );
+}
+
+#[test]
+fn every_request_is_answered_once_and_the_last_ones_get_their_card() {
+    let mut seed: u32 = 7;
+    let mut draw = |count: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) % count
+    };
+    for round in 0..200 {
+        let mut engine = new_engine(json!({}));
+        let mut at = T0;
+        let mut asked = Vec::new();
+        let mut ended = Vec::new();
+        let mut told = Vec::new();
+        let mut read = Vec::new();
+        for step in 0..40 {
+            at = at + Millis(i64::from(draw(3000)));
+            let id = format!("r{step}");
+            match draw(12) {
+                0..=3 => {
+                    engine.hook_event(&of_agent(A, &id), at);
+                    asked.push(id);
+                }
+                4 => {
+                    engine.hook_event(&of_agent(B, &id), at);
+                    asked.push(id);
+                }
+                5 => {
+                    engine.hook_event(&ask(A, &id, command(), "Bash"), at);
+                    asked.push(id);
+                }
+                6 => engine.hook_event(&turn_over(draw(3)), at),
+                7 => engine.registry_record(&status("busy", at), at),
+                8 => engine.registry_record(&status("waiting", at), at),
+                9 if !asked.is_empty() => {
+                    let index = draw(u32::try_from(asked.len()).unwrap());
+                    let id = asked[usize::try_from(index).unwrap()].clone();
+                    engine.hook_event(&request_end(A, Some(&id)), at);
+                    ended.push(id);
+                }
+                10 => engine.hook_event(&hook(A, "UserPromptSubmit"), at),
+                _ => {
+                    let id = asked.last().cloned().unwrap_or_default();
+                    engine.action(&decide(&id, Verdict::Allow), at);
+                }
+            }
+            let effects = advance(&mut engine, at);
+            told.extend(replies(&effects));
+            read.extend(cards(&bubbles(&effects)));
+        }
+        for _ in 0..60 {
+            at = at + next_card();
+            let effects = advance(&mut engine, at);
+            read.extend(cards(&bubbles(&effects)));
+            let id = read.last().cloned().unwrap_or_default();
+            engine.action(&decide(&id, Verdict::Deny), at);
+            told.extend(replies(&effects));
+            told.extend(replies(&engine.drain_effects()));
+        }
+        assert_eq!(engine.last_replies(), [], "round {round}: one never came");
+        for id in &asked {
+            let count = told
+                .iter()
+                .filter(|effect| {
+                    matches!(effect, Effect::Reply { request_id, .. } if *request_id == **id)
+                })
+                .count();
+            let expected = if ended.contains(id) { 0..=1 } else { 1..=1 };
+            assert!(expected.contains(&count), "round {round}, {id}: {count}");
+        }
+    }
 }

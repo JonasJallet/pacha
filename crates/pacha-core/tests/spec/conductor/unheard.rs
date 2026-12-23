@@ -11,6 +11,8 @@ use pacha_core::reader::{ProcStat, ProcState};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
 
+mod agents;
+
 const LOST: &str = "Ta réponse n'est pas arrivée à Claude. Regarde dans le terminal.";
 const DONE: &str = "Validé · Claude continue";
 
@@ -553,59 +555,4 @@ fn a_lost_answer_told_in_the_words_of_the_user_hides_nothing() {
     gone(&mut brain, 41);
     act(&mut brain, allow("r41-1"));
     assert_eq!(last_bubble(&mut brain).lines, ["Perdu‹U+202E›"]);
-}
-
-fn of_agent(id: &str, command: &str) -> String {
-    let fields = json!({
-        "tool_name": "Bash", "tool_input": {"command": command}, "agent_id": "a1b2",
-        "pacha_request": id
-    });
-    hook(A, "PermissionRequest", fields)
-}
-
-fn card(bubble: &Bubble) -> Option<&str> {
-    let decision = bubble.decision.as_ref()?;
-    Some(decision.request_id.as_str())
-}
-
-#[test]
-fn two_agents_are_answered_one_after_the_other_through_an_end_of_turn() {
-    let mut brain = boot(|_| {});
-    drop_event(&mut brain, "1.json", &of_agent("r41-1", "make one"));
-    drop_event(&mut brain, "2.json", &of_agent("r42-1", "make two"));
-    let tasks = json!([
-        {"type": "subagent", "status": "running"}, {"type": "subagent", "status": "running"}
-    ]);
-    let over = hook(A, "Stop", json!({"background_tasks": tasks}));
-    drop_event(&mut brain, "3.json", &over);
-    advance(&mut brain, 5000);
-    assert_eq!(card(&last_bubble(&mut brain)), Some("r41-1"));
-    assert_eq!(replies(&brain), []);
-    act(&mut brain, allow("r41-1"));
-    assert_eq!(last_bubble(&mut brain).lines, [DONE]);
-    advance(&mut brain, 5000);
-    assert_eq!(card(&last_bubble(&mut brain)), Some("r42-1"));
-    act(&mut brain, decide("r42-1", Verdict::Allow));
-    let allowed = |id| written(id, r#"{"decision":"allow"}"#);
-    assert_eq!(replies(&brain), [allowed("r41-1"), allowed("r42-1")]);
-}
-
-#[test]
-fn an_agent_that_was_stopped_leaves_its_place_at_the_next_event() {
-    let mut brain = boot(|_| {});
-    drop_event(&mut brain, "1.json", &of_agent("r41-1", "make one"));
-    drop_event(&mut brain, "2.json", &of_agent("r42-1", "make two"));
-    advance(&mut brain, 2000);
-    let shown = last_bubble(&mut brain);
-    assert_eq!(card(&shown), Some("r41-1"));
-    gone(&mut brain, 41);
-    drop_event(
-        &mut brain,
-        "3.json",
-        &hook(A, "UserPromptSubmit", json!({})),
-    );
-    let hidden = Output::HideBubble(shown.id);
-    assert_eq!(count(&outputs(&mut brain), &hidden), 1);
-    advance(&mut brain, 2000);
-    assert_eq!(card(&last_bubble(&mut brain)), Some("r42-1"));
 }

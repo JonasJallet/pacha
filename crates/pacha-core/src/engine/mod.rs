@@ -85,6 +85,7 @@ pub struct Engine {
     quota_back_wanted: bool,
     quota_back_done_for: Option<Millis>,
     ended: Vec<(SessionId, Millis)>,
+    answered: Option<(SessionId, HeldRequest)>,
     shown: Option<Shown>,
     hidden_at: Option<Millis>,
     last_forgotten_at: Option<Millis>,
@@ -123,6 +124,7 @@ impl Engine {
             quota_back_wanted: false,
             quota_back_done_for: None,
             ended: Vec::new(),
+            answered: None,
             shown: None,
             hidden_at: None,
             last_forgotten_at: None,
@@ -155,6 +157,9 @@ impl Engine {
 
     pub fn action(&mut self, action: &Action, at: Millis) {
         match action {
+            Action::Seen { session_id } if self.shows_without_card(session_id) => {
+                self.see(session_id, at);
+            }
             Action::Seen { session_id } => self.mark_seen(session_id, at),
             Action::SeenAll => {
                 for id in self.ids() {

@@ -57,6 +57,13 @@ enum Origin {
     Config,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fate {
+    Heard,
+    Unheard,
+    Unwritten,
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each flag records a separate fact about the conductor"
@@ -446,18 +453,23 @@ impl<H: Host> Conductor<H> {
         let Some(engine) = self.engine.as_mut() else {
             return;
         };
-        let mut lost = false;
+        let mut fate = Fate::Heard;
         for effect in engine.drain_effects() {
             match effect {
                 Effect::Reply { request_id, body } if body != ReplyBody::Gone => {
-                    lost = !self.sent(&request_id, &body);
+                    fate = self.send(&request_id, &body);
                 }
-                Effect::Bubble(bubble) if lost => {
-                    lost = false;
+                Effect::Bubble(bubble) if fate != Fate::Heard => {
                     let told = match self.engine.as_mut() {
-                        Some(engine) => engine.undelivered(bubble, now),
+                        Some(engine) => {
+                            if fate == Fate::Unwritten {
+                                engine.ask_again(now);
+                            }
+                            engine.undelivered(bubble, now)
+                        }
                         None => bubble,
                     };
+                    fate = Fate::Heard;
                     stage.show_bubble(told, now);
                 }
                 effect => self.apply(stage, effect, now),
@@ -536,15 +548,15 @@ impl<H: Host> Conductor<H> {
         matches!(found, Ok(Some(info)) if info.state == ProcState::Missing)
     }
 
-    fn sent(&mut self, request_id: &RequestId, body: &ReplyBody) -> bool {
+    fn send(&mut self, request_id: &RequestId, body: &ReplyBody) -> Fate {
         if self.unattended(request_id) {
-            return false;
+            return Fate::Unheard;
         }
         let Err(error) = self.host.reply(&self.paths.runtime, request_id, body) else {
-            return true;
+            return Fate::Heard;
         };
         self.later.push(REPLY_ERROR, Step::Failed(error));
-        false
+        Fate::Unwritten
     }
 
     fn reply(&mut self, request_id: &RequestId, body: &ReplyBody) {
@@ -569,6 +581,7 @@ impl<H: Host> Conductor<H> {
                 if !self.alive {
                     return;
                 }
+                self.end_unattended_agents(now);
                 if let Some(engine) = self.engine.as_mut() {
                     engine.tick(now);
                     self.pump(stage, now);

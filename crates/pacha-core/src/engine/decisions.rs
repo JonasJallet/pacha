@@ -248,7 +248,10 @@ impl Engine {
         at: Millis,
     ) {
         let mut another_waits = false;
-        if self.leave_agent(id, request_id).is_none() {
+        self.answered = self
+            .leave_agent(id, request_id)
+            .map(|request| (id.clone(), request));
+        if self.answered.is_none() {
             let Some(session) = find_mut(&mut self.sessions, id) else {
                 return;
             };

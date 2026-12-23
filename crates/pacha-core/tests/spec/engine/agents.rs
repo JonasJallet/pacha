@@ -18,21 +18,21 @@ type Happens = fn(&mut Engine, Millis);
 
 const NONE: [&str; 0] = [];
 
-fn of_agent(session_id: &str, request_id: &str) -> HookEvent {
+pub(super) fn of_agent(session_id: &str, request_id: &str) -> HookEvent {
     HookEvent {
         from_agent: true,
         ..ask(session_id, request_id, command(), "Bash")
     }
 }
 
-fn turn_over(agents: u32) -> HookEvent {
+pub(super) fn turn_over(agents: u32) -> HookEvent {
     HookEvent {
         background_agents: agents,
         ..stop(A, "Agents launched.")
     }
 }
 
-fn status(name: &str, at: Millis) -> RegistryEntry {
+pub(super) fn status(name: &str, at: Millis) -> RegistryEntry {
     RegistryEntry {
         status: Some(name.to_owned()),
         waiting_for: (name == "waiting").then(|| "permission prompt".to_owned()),
@@ -41,12 +41,12 @@ fn status(name: &str, at: Millis) -> RegistryEntry {
     }
 }
 
-fn next_card() -> Millis {
+pub(super) fn next_card() -> Millis {
     let settings = settings(json!({}));
     settings.decision_result_ms + settings.gap_ms + Millis(100)
 }
 
-fn cards(shown: &[Bubble]) -> Vec<String> {
+pub(super) fn cards(shown: &[Bubble]) -> Vec<String> {
     shown
         .iter()
         .filter_map(|bubble| Some(bubble.decision.as_ref()?.request_id.to_string()))
@@ -429,78 +429,6 @@ fn what_cannot_have_a_card_is_left_to_the_terminal_at_once() {
 }
 
 #[test]
-fn every_request_of_an_agent_is_shown_or_queued_then_answered_once() {
-    let mut seed: u32 = 7;
-    let mut draw = |count: u32| {
-        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (seed >> 16) % count
-    };
-    for round in 0..200 {
-        let mut engine = new_engine(json!({}));
-        let mut at = T0;
-        let mut asked = Vec::new();
-        let mut ended = Vec::new();
-        let mut told = Vec::new();
-        let mut read = Vec::new();
-        for step in 0..40 {
-            at = at + Millis(i64::from(draw(3000)));
-            let id = format!("r{step}");
-            match draw(12) {
-                0..=3 => {
-                    engine.hook_event(&of_agent(A, &id), at);
-                    asked.push(id);
-                }
-                4 => {
-                    engine.hook_event(&of_agent(B, &id), at);
-                    asked.push(id);
-                }
-                5 => {
-                    engine.hook_event(&ask(A, &id, command(), "Bash"), at);
-                    asked.push(id);
-                }
-                6 => engine.hook_event(&turn_over(draw(3)), at),
-                7 => engine.registry_record(&status("busy", at), at),
-                8 => engine.registry_record(&status("waiting", at), at),
-                9 if !asked.is_empty() => {
-                    let index = draw(u32::try_from(asked.len()).unwrap());
-                    let id = asked[usize::try_from(index).unwrap()].clone();
-                    engine.hook_event(&request_end(A, Some(&id)), at);
-                    ended.push(id);
-                }
-                10 => engine.hook_event(&hook(A, "UserPromptSubmit"), at),
-                _ => {
-                    let id = asked.last().cloned().unwrap_or_default();
-                    engine.action(&decide(&id, Verdict::Allow), at);
-                }
-            }
-            let effects = advance(&mut engine, at);
-            told.extend(replies(&effects));
-            read.extend(cards(&bubbles(&effects)));
-        }
-        for _ in 0..60 {
-            at = at + next_card();
-            let effects = advance(&mut engine, at);
-            read.extend(cards(&bubbles(&effects)));
-            let id = read.last().cloned().unwrap_or_default();
-            engine.action(&decide(&id, Verdict::Deny), at);
-            told.extend(replies(&effects));
-            told.extend(replies(&engine.drain_effects()));
-        }
-        assert_eq!(engine.last_replies(), [], "round {round}: one never came");
-        for id in &asked {
-            let count = told
-                .iter()
-                .filter(|effect| {
-                    matches!(effect, Effect::Reply { request_id, .. } if *request_id == **id)
-                })
-                .count();
-            let expected = if ended.contains(id) { 0..=1 } else { 1..=1 };
-            assert!(expected.contains(&count), "round {round}, {id}: {count}");
-        }
-    }
-}
-
-#[test]
 fn a_card_that_the_window_closes_gives_the_request_back() {
     let mut engine = new_engine(json!({}));
     let card = waiting(&mut engine, &["r1", "r2"]);
@@ -603,7 +531,7 @@ fn the_wait_of_the_session_comes_before_the_one_of_its_agent() {
         request_id: None,
         ..ask(A, "own", command(), "Bash")
     };
-    let cases: [(&str, Happens, Millis, Mood); 4] = [
+    let cases: [(&str, Happens, Millis, Mood); 5] = [
         ("it waits", |_, _| {}, T0, Mood::Waiting),
         (
             "it waits and was reminded",
@@ -622,6 +550,12 @@ fn the_wait_of_the_session_comes_before_the_one_of_its_agent() {
                 let session_id = A.into();
                 engine.action(&Action::Seen { session_id }, at - Millis(1));
             },
+            at,
+            Mood::Waiting,
+        ),
+        (
+            "it stopped on an error",
+            |engine, at| engine.hook_event(&failure(A, Some("overloaded")), at - Millis(1)),
             at,
             Mood::Waiting,
         ),
@@ -650,5 +584,60 @@ fn the_wait_of_the_session_comes_before_the_one_of_its_agent() {
         assert_eq!((line.seen, line.uncertain), (false, false), "{name}");
         assert_eq!(engine.view(at).mood, mood, "{name}");
         assert_eq!(badge(&engine, at), ONE, "{name}");
+    }
+}
+
+#[test]
+fn seen_on_a_bubble_without_a_card_gives_no_request_back() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&ask(A, "p", plan(), "ExitPlanMode"), T0);
+    assert_eq!(cards(&bubbles(&advance(&mut engine, shown_at()))), NONE);
+    let at = shown_at() + Millis(100);
+    engine.hook_event(&of_agent(A, "r1"), at);
+    let session_id = A.into();
+    engine.action(&Action::Seen { session_id }, at + Millis(1000));
+    let effects = advance(&mut engine, at + Millis(1000) + next_card());
+    assert_eq!(replies(&effects), [reply("p", ReplyBody::Gone)]);
+    assert_eq!(cards(&bubbles(&effects)), ["r1"]);
+
+    engine.action(&Action::SeenAll, at + Millis(9000));
+    let told = replies(&engine.drain_effects());
+    assert_eq!(told, [reply("r1", ReplyBody::Gone)]);
+}
+
+#[test]
+fn seen_beside_anything_else_gives_the_requests_of_the_session_back() {
+    let cases: [(&str, Happens, &[&str]); 3] = [
+        (
+            "the card of the session itself",
+            |engine, at| engine.hook_event(&ask(A, "own", command(), "Bash"), at),
+            &["r1", "own"],
+        ),
+        (
+            "a bubble without a card of another session",
+            |engine, at| engine.hook_event(&ask(B, "p", plan(), "ExitPlanMode"), at),
+            &["r1"],
+        ),
+        (
+            "what became of an answer",
+            |engine, at| {
+                engine.hook_event(&of_agent(A, "r0"), at);
+                advance(engine, at + Millis(1000));
+                engine.action(&decide("r0", Verdict::Allow), at + Millis(1000));
+            },
+            &["r1"],
+        ),
+    ];
+    for (name, before, gone) in cases {
+        let mut engine = new_engine(json!({}));
+        before(&mut engine, T0);
+        engine.hook_event(&of_agent(A, "r1"), T0 + Millis(1001));
+        advance(&mut engine, T0 + Millis(1002));
+        assert!(engine.bubble_shown(), "{name}");
+        let session_id = A.into();
+        engine.action(&Action::Seen { session_id }, T0 + Millis(1003));
+        let told = replies(&engine.drain_effects());
+        let gone: Vec<Effect> = gone.iter().map(|id| reply(id, ReplyBody::Gone)).collect();
+        assert_eq!(told, gone, "{name}");
     }
 }

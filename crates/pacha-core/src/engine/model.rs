@@ -204,7 +204,7 @@ impl Session {
             shown: self.shown,
         };
         match self.of_agents.first() {
-            Some(request) if !own.calls() => Face {
+            Some(request) if !own.calls() || own.state == SessionState::Failed => Face {
                 state: SessionState::Permission,
                 since: request.since,
                 seen: false,

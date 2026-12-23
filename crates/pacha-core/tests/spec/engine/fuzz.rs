@@ -233,6 +233,10 @@ impl Play {
             );
         }
         let view = engine.view(at);
+        assert!(
+            self.open() == 0 || view.badge.is_some(),
+            "a request waits without a badge (seed {seed})"
+        );
         if self.env.discreet {
             for line in &view.sessions {
                 assert!(

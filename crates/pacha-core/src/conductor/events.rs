@@ -5,7 +5,7 @@ use super::later::{
 };
 use super::{Conductor, JSON, Origin, Timer};
 use crate::brain::{self, Stage};
-use crate::engine::{Action, Command};
+use crate::engine::{Action, Command, Engine};
 use crate::host::{Change, ChangeKind, Entry, Host, HostError};
 use crate::ids::SessionId;
 use crate::js;
@@ -203,7 +203,7 @@ impl<H: Host> Conductor<H> {
                     hook.request_id.take_if(|id| self.unattended(id));
                     self.end_if_unattended(&hook.session_id, at);
                 }
-                self.end_unattended_agents(&hook.session_id, at);
+                self.end_unattended_agents(at);
                 if let Some(engine) = self.engine.as_mut() {
                     engine.hook_event(&hook, at);
                 }
@@ -224,14 +224,14 @@ impl<H: Host> Conductor<H> {
         }
     }
 
-    fn end_unattended_agents(&mut self, session_id: &SessionId, at: Millis) {
+    pub(super) fn end_unattended_agents(&mut self, at: Millis) {
         let engine = self.engine.as_ref();
-        let held = engine.map_or_else(Vec::new, |engine| engine.held_for_agents(session_id));
-        for request_id in held {
+        let held = engine.map_or_else(Vec::new, Engine::held_for_agents);
+        for (session_id, request_id) in held {
             if self.unattended(&request_id)
                 && let Some(engine) = self.engine.as_mut()
             {
-                engine.end_unattended(session_id, &request_id, at);
+                engine.end_unattended(&session_id, &request_id, at);
             }
         }
     }

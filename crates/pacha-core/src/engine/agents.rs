@@ -77,8 +77,27 @@ impl Engine {
         }
     }
 
-    pub(crate) fn held_for_agents(&self, id: &SessionId) -> Vec<RequestId> {
-        find(&self.sessions, id).map_or_else(Vec::new, requests_of_agents)
+    pub(crate) fn held_for_agents(&self) -> Vec<(SessionId, RequestId)> {
+        let sessions = self.sessions.iter();
+        let held = sessions.flat_map(|session| {
+            let requests = session.of_agents.iter();
+            requests.map(|request| (session.id.clone(), request.id.clone()))
+        });
+        held.collect()
+    }
+
+    pub(crate) fn ask_again(&mut self, at: Millis) {
+        let Some((id, request)) = self.answered.take() else {
+            return;
+        };
+        let Some(session) = find_mut(&mut self.sessions, &id) else {
+            return;
+        };
+        let key = agent_key(&request.id);
+        let since = request.since;
+        session.of_agents.push(request);
+        session.of_agents.sort_by_key(|request| request.since);
+        self.add_card(key, &id, at, since);
     }
 }
 

@@ -169,7 +169,10 @@ impl<H: Host> Conductor<H> {
                 let hops = BOOT_REGISTRY_DONE - BOOT_REGISTRY_LISTED;
                 self.later.push(hops, Step::RegistryDone { pruned });
             }
-            Batch::Flush => self.pump(stage, now),
+            Batch::Flush => {
+                self.end_unattended_agents(now);
+                self.pump(stage, now);
+            }
         }
     }
 
