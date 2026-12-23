@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-LICENCE_FILE = re.compile(r'^(licen[cs]e|copying|notice|unlicense|copyright|ofl|ufl)|licen[cs]e\.(txt|md)$', re.IGNORECASE)
+LICENCE_FILE = re.compile(r'^(?!.*\.rs$)(licen[cs]e|copying|notice|unlicense|copyright|ofl|ufl)|licen[cs]e\.(txt|md)$', re.IGNORECASE)
 FONT = re.compile(r'\.(ttf|otf)$', re.IGNORECASE)
 APACHE = Path('/usr/share/common-licenses/Apache-2.0')
 MIT = '''MIT License
