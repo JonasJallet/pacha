@@ -1,10 +1,11 @@
 use super::window::{drop_event, replies};
 use super::{
     A, B, BOOT, Boot, PATHS, act, advance, boot, boot_with, bubbles, count, deliver, hook, kinds,
-    last_board, outputs, process, running, session_of,
+    last_board, outputs, process, record, running, session_of,
 };
 use pacha_core::brain::{Action, Brain, Output};
 use pacha_core::engine::{Badge, BadgeTone, Bubble, BubbleKind, Mood, Verdict};
+use pacha_core::host::ChangeKind;
 use pacha_core::memory::{Memory, Operation, T0};
 use pacha_core::reader::{ProcStat, ProcState};
 use pacha_core::time::Millis;
@@ -350,19 +351,29 @@ fn the_cat_still_calls_after_a_lost_answer() {
     }
 }
 
+fn busy_again(brain: &mut Brain<Memory>) {
+    let after_the_request = json!({"status": "busy", "statusUpdatedAt": T0.0 + 4000});
+    let written = record(A, 101, after_the_request);
+    let world = brain.host_mut();
+    world.put(&format!("{}/101.json", PATHS.registry), &written);
+    world.emit(&PATHS.registry, "101.json", ChangeKind::Written);
+    deliver(brain);
+}
+
 #[test]
 fn a_lost_answer_brings_nothing_back_once_the_user_or_the_session_has_moved_on() {
-    let moves: [(&str, Move, _); 4] = [
+    let moves: [(&str, Move, _); 5] = [
         (
             "ended",
             |brain| drop_event(brain, "2.json", &hook(A, "SessionEnd", json!({}))),
             CALM,
         ),
         (
-            "answered in the terminal",
+            "a new prompt",
             |brain| drop_event(brain, "2.json", &hook(A, "UserPromptSubmit", json!({}))),
             CALM,
         ),
+        ("answered in the terminal", busy_again, CALM),
         (
             "seen",
             |brain| {
