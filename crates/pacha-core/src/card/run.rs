@@ -15,7 +15,18 @@ const NAMES_OF_SCRIPTS: [&str; 7] = [
     ".zprofile",
 ];
 const RUNS_A_FILE: &str = "#!";
-const RUN: [&str; 6] = ["command", "cmd", "script", "code", "args", "tool_input"];
+const RUN: [&str; 10] = [
+    "command",
+    "commands",
+    "cmd",
+    "script",
+    "code",
+    "args",
+    "keys",
+    "shell",
+    "stdin",
+    "tool_input",
+];
 const OPENED: [&str; 6] = ["url", "uri", "path", "paths", "file_path", "notebook_path"];
 const KNOWN_TOOLS: [&str; 10] = [
     "Bash",
@@ -30,14 +41,22 @@ const KNOWN_TOOLS: [&str; 10] = [
     "NotebookEdit",
 ];
 
-fn is_the_path_of_a_script(path: &str) -> bool {
-    let path = path.to_ascii_lowercase();
-    let mut folders: Vec<&str> = path.split(['/', '\\']).collect();
-    let name = folders.pop().unwrap_or_default();
+fn leads_to_a_script(path: &str, separators: &[char]) -> bool {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split(separators) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    let name = parts.pop().unwrap_or_default();
     let names = name
         .split(':')
         .map(|name| name.trim_end_matches([' ', '.']));
-    let mut inside = folders
+    let mut inside = parts
         .iter()
         .skip_while(|name| name.strip_suffix(".git").is_none());
     let is_a_hook = inside.any(|name| *name == "hooks");
@@ -45,6 +64,11 @@ fn is_the_path_of_a_script(path: &str) -> bool {
         NAMES_OF_SCRIPTS.contains(&name) || SCRIPTS.iter().any(|end| name.ends_with(end))
     };
     is_a_hook || names.into_iter().any(is_named_so)
+}
+
+fn is_the_path_of_a_script(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    leads_to_a_script(&path, &['/']) || leads_to_a_script(&path, &['/', '\\'])
 }
 
 pub(super) fn rule_of_a_file<'a>(
