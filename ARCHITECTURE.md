@@ -19,18 +19,20 @@ How the program is cut, and the way an event takes through it. Building, tests a
 A crate depends only on those below it. `pacha-puppet` depends on no other crate of the workspace.
 
 - **`crates/pacha-core/`** decides everything: sessions, bubbles, quota, the cat's moves, the games, the settings. It reads neither the clock, nor a file, nor the environment: the time comes with each call, the rest through the `Host` trait (`host.rs`). Its `clippy.toml` refuses those calls. The languages (`languages.rs`) are embedded when it is compiled.
-- **`crates/pacha-desk/`** is the system. `Desk` (`desk.rs`) implements `Host`: files, folders, watches, processes, the clock. `Cat` (`cat.rs`) runs the brain. It also holds the connection to Claude Code (`setup/`), the requests and their answers (`request.rs`) and the sounds (`sound.rs`). It draws nothing.
+- **`crates/pacha-desk/`** is the system. `Desk` (`desk.rs`) implements `Host`: files, folders, watches, processes, the time zone. `Cat` (`cat.rs`) runs the brain and gives it the time. It also holds the connection to Claude Code (`setup/`), the requests and their answers (`request.rs`) and the sounds (`sound.rs`). It draws nothing.
 - **`crates/pacha-puppet/`** draws: the parts (`skin.rs`), their movements (`anim.rs`), the painting (`paint.rs`), the coats (`coat.rs`), the flags (`flags.rs`). It knows nothing of sessions or windows.
-- **`crates/pacha/`** is the program: the commands (`cli.rs`), the hook (`hook.rs`), the status line (`statusline.rs`) and the window (`stage/`). The window decides nothing: it shows what the brain says and reports what the user does.
+- **`crates/pacha/`** is the program: the commands (`cli.rs`), the hook (`hook.rs`), the status line (`statusline.rs`) and the window (`stage/`). The window decides nothing about the sessions: it shows what the brain says and reports what the user does. It keeps its own screen matters: how the cat falls, when the board closes by itself, the half second before a card takes a press.
 
 Inside the core: `brain` is the way in, `conductor` starts, rereads the disk and counts failures, `engine` holds the sessions and the bubbles, `director` moves the cat, `reader` reads what Claude Code leaves, `card` writes what a permission asks for, `js` keeps JavaScript's rules for numbers, text and JSON (0.9 was written in it), `memory` is a `Host` in memory for the tests.
+
+The same word can name two things, and the module says which: `Action` (brain, engine), `Pose` (engine, director), `Entry` (`host.rs`, engine), `Later` (conductor, director), `Stage` (brain, window).
 
 ## From an event to the screen
 
 1. Claude Code runs `pacha hook`. `hook.rs` writes the event as a file in `events/`, in the runtime folder ([below](#what-stays-on-disk)).
 2. `watch.rs` sees the file and wakes the window: `Stage::step` calls `Cat::pump`.
 3. `pump` gives the brain one `Input::Changed` per change, then `Input::Timer` as long as a deadline is due.
-4. `Brain::handle` hands the change to the conductor. It reads the file through `Host`, removes it, and `reader` turns it into a typed event for the engine.
+4. `Brain::handle` hands the change to the conductor. It reads the file through `Host`, `reader` turns it into a typed event, then the file is removed and the engine gets the event.
 5. The engine decides, the director follows with the cat's moves. The result waits as `Output`s: views (a bubble, the board's content, the settings) and commands for the cat.
 6. `Stage::step` applies them, the views first, and the window draws.
 
@@ -38,7 +40,7 @@ The way back: a click becomes an `Action`, `Cat::action` passes it to the brain,
 
 ## One frame of the window
 
-`Stage::step` runs first: the brain (`Cat::pump`), then every view, then every command, then the voice and the time of the next wake-up. Then `frame_ui` draws: the window's place, the games, the outline that takes clicks, the pointer and the panel, the cat, its badge, the laser's dot. When nothing moves, the window sleeps until the mouse, a change on disk or the brain's next deadline wakes it.
+`Stage::step` runs first: the brain (`Cat::pump`), then every view, then every command, then the voice and the time of the next wake-up. Then `frame_ui` draws: the window's place, the games, the outline that takes clicks, the pointer and the panel, the cat, its badge, the laser's dot. When nothing moves, the window sleeps until the mouse, a change on disk, the brain's next deadline or one of its own timers wakes it.
 
 | `crates/pacha/src/stage/` | What it does |
 | :-- | :-- |
@@ -65,7 +67,7 @@ The workspace refuses it. The exceptions are the system modules, `platform/unix.
 `DeskError`, `PuppetError` and the program's `Failure` are types, each in the `error.rs` of its crate. An error becomes text in two places:
 
 - the program, when it shows it: a command, the trace, the note under “Launch at login”,
-- the desk, when it answers the brain: a `HostError` is a message. The brain counts them and keeps the last one in `health.json`, where `pacha status` reads it. When connecting to Claude Code fails, the bubble says why.
+- the desk, when it answers the brain: a `HostError` is a message. The brain counts them and keeps the last one in `health.json`, where `pacha status` reads it. When connecting to Claude Code fails, the bubble says why. What goes wrong while watching the folders, the desk writes in its own log, on the error output.
 
 At the 5th error the cat says that it is not feeling well, at the 25th it stops. `every_message_of_the_desk_is_kept`, `every_message_of_the_drawings_is_kept` and `every_message_of_the_program_is_kept` hold the messages.
 
@@ -73,9 +75,9 @@ At the 5th error the cat says that it is not feeling well, at the 25th it stops.
 
 | Folder (Linux) | Content |
 | :-- | :-- |
-| runtime: `$XDG_RUNTIME_DIR/pacha`, else `~/.cache/pacha` | `events/`, `status/`, `requests/`, `state.json`, `health.json` |
-| settings: `~/.config/pacha` | `prefs.json`, `settings.json`, `language-<code>.json` |
-| state: `~/.local/state/pacha` | `names.json`, `pacha.lock`, `sounds/` |
+| runtime: `$XDG_RUNTIME_DIR/pacha`, else `~/.cache/pacha` | `events/`, `status/`, `requests/`, `state.json`, `health.json`, `overflow` |
+| settings: `$XDG_CONFIG_HOME/pacha`, else `~/.config/pacha` | `prefs.json`, `settings.json`, `language-<code>.json`, `stop`, `claude-dir`, `statusline-original` |
+| state: `$XDG_STATE_HOME/pacha`, else `~/.local/state/pacha` | `names.json`, `pacha.lock`, `starting`, `sounds/` |
 
 Three sets of frozen files hold what must not move:
 

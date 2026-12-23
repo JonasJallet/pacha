@@ -4,7 +4,7 @@ What the [README](README.md) does not say: building, how it is made, the sounds,
 
 ## Building it yourself
 
-You need Rust (`rustup`). Here it lives in `~/.cargo`, without touching the shell profile files.
+You need Rust (`rustup`). The scripts look for `cargo` in `~/.cargo/bin` (`CARGO` names another one), and `tools/check-targets.sh` looks for `rustup` there too (`RUSTUP`).
 
 ```bash
 tools/cargo-capped.sh build --release -p pacha    # cargo under a memory cap (3 GiB), one build at a time
@@ -50,7 +50,7 @@ Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook 
 
 1. `pacha hook --wait` tags the event with a request id (`pacha_request`), drops it in `events/` as usual, then waits up to 590 s for `requests/<id>.json` in the runtime folder. `PACHA_REQUEST_WAIT_MS` shortens the wait for the tests.
 2. The brain keeps the request with its session and shows a decision bubble.
-3. A click becomes a reply that the host writes to that file, and `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`).
+3. After a click, `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`).
 
 When the hook does not wait, or stops waiting:
 
@@ -93,9 +93,12 @@ Adding a language, with a two-letter code (here `de`):
    - `LANGUAGE_FILES` in `conductor/mod.rs`, and its size,
    - the line of `brain/mod.rs` that takes `LANGUAGE_FILES` apart (one more `_`),
    - in `conductor/language.rs`: a test `de_same_keys_and_same_variables_as_french`, the codes listed in `same_keys_and_variables_as_french`, the names listed in `each_language_has_a_file_with_its_name_written_in_that_language`, and the `de_DE` case of `the_system_one_if_pacha_speaks_it_otherwise_english`, which expects English.
-5. The names listed in `languages_in_their_order_with_their_own_name`, `crates/pacha/src/texts.rs`. The tests of the window go through `ALL` by themselves.
+5. Three tests of `crates/pacha/src`, the others need no change:
+   - the names listed in `languages_in_their_order_with_their_own_name`, `texts.rs`,
+   - the controls of the settings page listed in `every_view_keeps_its_place_and_its_height`, `stage/tests/panel.rs`: one more flag,
+   - the number of pictures in `the_page_loads_its_pictures_once`, `stage/tests/page.rs`.
 6. The window draws with egui's own fonts, plus one Japanese system font: a script that neither covers needs work in `crates/pacha/src/fonts.rs`.
-7. Outside the program: the desktop entries of `tools/package-deb.sh` (`Comment[de]`, `GenericName[de]`), and the README, which names the languages and counts the flags.
+7. Outside the program: the desktop entries of `tools/package-deb.sh` (`Comment[de]`, `GenericName[de]`), the README, which names the languages and counts the flags, and the check of `tests/shell/native-settings.js` that names the three flags: it still passes, without looking at the new one.
 
 ## Sounds
 
@@ -124,9 +127,9 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 | Yarn game, juggling or nibbling on the spot | 5.1 to 5.4 % | 5.2 to 5.5 % |
 | Yarn game, its nap | 0.7 to 0.9 % | 0.6 to 0.8 % |
 
-- **How**: each layer of each part of the cat is painted once, at twice the screen size, then at each frame the graphics card assembles them (one quad per layer). The processor only computes where the 19 parts go: 0.1 to 0.4 ms per frame, against 3 to 4.4 ms when it repainted the whole vector drawing (before 2026-12-01: laser 17 %, petting 13 %, idle 2 to 3 %). The cat's silhouette (what receives clicks) is only repainted at the end of a movement, or twice a second during a movement outside the game.
+- **How**: each layer of each part of the cat is painted once, at twice the screen size, then at each frame the graphics card assembles them (one quad per layer). The processor only computes where the 19 parts go: 0.1 to 0.4 ms per frame. The cat's silhouette (what receives clicks) is only repainted at the end of a movement, or twice a second during a movement outside the game.
 - **Several screens**: nothing more for Pacha, GNOME composes a bigger window during the laser and carrying.
-- **The yarn game** (measured on 2026-12-04 and 2026-12-05, release build, against the laser in the same runs): while the cat runs after the ball, each move of its window makes it draw again at the compositor's pace, so it costs about what the laser costs, even though the windows are small. On the spot, the ball's window stays still and the ball is three layers painted once and turned by the graphics card: juggling 5.4 % + 5.4 % (8 % + 7.8 to 7.9 % when the window followed the ball, measured back to back twice on 2026-12-05), nibbling 5.1 % + 5.2 to 5.5 % (5.5 to 5.7 % + 5.7 to 5.9 % before). Asleep against its ball, it costs what the sleeping cat costs: a forgotten game ends there after about 3 minutes.
+- **The yarn game** (measured on 2026-12-04 and 2026-12-05, release build, against the laser in the same runs): while the cat runs after the ball, each move of its window makes it draw again at the compositor's pace, so it costs about what the laser costs, even though the windows are small. On the spot, the ball's window stays still and the ball is three layers painted once and turned by the graphics card: juggling 5.4 % + 5.4 %, nibbling 5.1 % + 5.2 to 5.5 %. Asleep against its ball, it costs what the sleeping cat costs: a forgotten game ends there after about 3 minutes.
 - **Memory**: 27 MB of its own (1 MB of it for the layers), stable after a game and a carry.
 - **Size**: a package of about 3 MB, 9 MB installed (253 KB of it sounds). **Building** the release build: 1 min 30 s and 2.2 GiB the first time, 40 s to 1 min afterwards.
 - `{"life": "calm"}` spaces out idle movements, `{"life": "frozen"}` removes them.
@@ -136,7 +139,7 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 - Several screens: Linux only, side by side, only a screen scale of 1 has been tried.
 - On Linux, the program goes through X11 (XWayland in a Wayland session): that is where a window chooses its place and stays in front of the others.
 - The end of a permission wait is read from Claude Code's registry, which is not documented.
-- The permission request and the notification have not been observed on a real session, reading them follows the documentation. Sessions from VS Code and from the desktop app have not been checked on a real session yet.
+- On a real Claude Code session, a hook has answered a permission and a question, but it was a test hook, not the cat. Reading the notification follows the documentation. Sessions from VS Code and from the desktop app have not been checked on a real session yet.
 - Discreet mode is switched by hand.
 - On Windows and macOS, during a yarn game, the cat's whole window rectangle takes clicks, not only the cat.
 
@@ -180,8 +183,8 @@ The tests of the workspace, by crate:
 | Crate | Tests | What they hold |
 | :-- | --: | :-- |
 | `pacha-core` | 1,414 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,383) and beside the code (31). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
-| `pacha` | 260 | The window without a screen, the commands, the texts, the ball (241), and the hook as a real process, in `crates/pacha/tests/hook.rs` (19). |
-| `pacha-desk` | 156 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
+| `pacha` | 266 | The window without a screen, the commands, the texts, the ball (247), and the hook as a real process, in `crates/pacha/tests/hook.rs` (19). |
+| `pacha-desk` | 157 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
 | `pacha-puppet` | 48 | The drawing against the mock-up's values, the coats, the flags, the icons. |
 
 `tests/shell/run.sh` starts a second GNOME Shell, apart from your session (separate bus, settings and folders), capped at 900 MB and in time (`PACHA_TEST_TIMEOUT`, 90 s by default), one at a time. `--screens=…` gives it several virtual screens, `PACHA_TEST_KEEP=1` keeps its working folder. There the cat has a fake sound player that writes the sounds down instead of playing them, and its startup files are only written into the bench's temporary folders: your real settings are never touched.
@@ -203,7 +206,7 @@ In the files and logs:
 
 ### What the brain's caller does
 
-The window and the system are the caller's: `pacha-desk` implements `Host` and runs the loop, the window carries out the `Output`s. `Brain::start` takes the host and the time, `handle` one `Input`, `poll_output` gives back what to do, `next_deadline` says when to call again, `probe` reports the brain's state and `stop` ends it. The brain has no clock and no thread: the time comes with every call.
+`Brain::start` takes the host and the time, `handle` one `Input`, `poll_output` gives back what to do, `next_deadline` says when to call again, `probe` reports the brain's state and `stop` ends it. The brain has no clock and no thread: the time comes with every call.
 
 What the types make impossible, and who translates it:
 
