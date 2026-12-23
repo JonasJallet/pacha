@@ -75,7 +75,10 @@ fn stop_file(paths: &Paths) -> PathBuf {
 
 fn has_left(paths: &Paths, within: Duration) -> bool {
     let asked = Instant::now();
-    while paths.running() {
+    let Some(leaving) = paths.cat() else {
+        return true;
+    };
+    while paths.cat() == Some(leaving) {
         if asked.elapsed() >= within {
             return false;
         }
@@ -373,6 +376,33 @@ mod tests {
                     It stops as soon as it can.";
         assert_eq!(ask_to_stop(&paths, A_WHILE), Err(told.into()));
         assert!(stop.exists(), "the cat can still read it");
+    }
+
+    #[test]
+    fn a_wait_ends_with_the_cat_that_was_there_whoever_comes_next() {
+        let home = Home::new("next");
+        let paths = home.paths();
+        let stop = paths.config.join("stop");
+        let launched = home.0.join("launched");
+        let boots = format!(": > '{}'", launched.display());
+        let replaced = |cat: std::fs::File| {
+            let paths = home.paths();
+            std::thread::spawn(move || {
+                std::thread::sleep(A_WHILE);
+                drop(cat);
+                paths.take().unwrap()
+            })
+        };
+
+        let next = replaced(paths.take().unwrap());
+        assert_eq!(ask_to_stop(&paths, LEAVES_WITHIN), Ok(STOPPED));
+        let next = replaced(next.join().unwrap());
+        assert!(stop.exists());
+        let told = restart(&paths, &mut stand_in(&boots, &paths), LEAVES_WITHIN);
+        assert_eq!(told, Ok("The cat is already running."));
+        assert!(!launched.exists(), "nothing is launched beside it");
+        assert!(!stop.exists());
+        let _cat = next.join().unwrap();
     }
 
     #[test]
