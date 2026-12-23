@@ -4,7 +4,7 @@ What the [README](README.md) does not say: building, how it is made, the sounds,
 
 ## Building it yourself
 
-You need Rust (`rustup`). The scripts look for `cargo` in `~/.cargo/bin` (`CARGO` names another one), and `tools/check-targets.sh` looks for `rustup` there too (`RUSTUP`).
+You need Rust (`rustup`). The scripts look for `cargo` in `~/.cargo/bin` (`CARGO` names another one), and `tools/check-targets.sh` looks for `rustup` there too (`RUSTUP`). You also need a C linker, and the package needs Pillow and `gjs` to draw its icon: `sudo apt install build-essential python3-pil gjs gir1.2-gdkpixbuf-2.0 librsvg2-common`. `tools/package-deb.sh` names what is missing before it builds.
 
 ```bash
 tools/cargo-capped.sh build --release -p pacha    # cargo under a memory cap (3 GiB), one build at a time

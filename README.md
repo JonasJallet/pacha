@@ -38,7 +38,7 @@ You can pet it, play laser with it, let it play with a ball of yarn, and pick it
 
 ## Install
 
-On Ubuntu or Debian, a package, like any other application. You build it from this repository (you need [Rust](https://rustup.rs)):
+On Ubuntu or Debian, a package, like any other application. You build it from this repository (you need [Rust](https://rustup.rs), then `sudo apt install build-essential python3-pil gjs gir1.2-gdkpixbuf-2.0 librsvg2-common`):
 
 ```bash
 tools/package-deb.sh                              # the package: dist/pacha_<version>_amd64.deb

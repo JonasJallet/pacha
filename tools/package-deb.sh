@@ -9,6 +9,16 @@ architecture=$(dpkg --print-architecture)
 out="${PACHA_PACKAGE_OUT:-$here/dist}"
 
 binary="${PACHA_BINARY:-}"
+missing=()
+[[ -n $binary ]] || command -v cc > /dev/null || missing+=(build-essential)
+python3 -I -c 'import PIL.Image' 2> /dev/null || missing+=(python3-pil)
+reads_svg='imports.gi.GdkPixbuf.Pixbuf.get_formats().some(format => format.get_mime_types().includes("image/svg+xml"))'
+gjs -c "if (!$reads_svg) throw new Error()" 2> /dev/null || missing+=(gjs gir1.2-gdkpixbuf-2.0 librsvg2-common)
+(( ${#missing[@]} == 0 )) || {
+    echo "The package cannot be built yet. Install what is missing: sudo apt install ${missing[*]}" >&2
+    exit 1
+}
+
 if [[ -z $binary ]]; then
     target="$here/target/package"
     CARGO_TARGET_DIR="$target" RUSTFLAGS="--remap-path-prefix=$HOME=/build" CFLAGS="-ffile-prefix-map=$HOME=/build" \

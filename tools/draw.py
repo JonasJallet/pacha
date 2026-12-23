@@ -503,7 +503,9 @@ def to_png(svg, target, width, background=None):
     command = ['gjs', '-m', os.path.join(HERE, 'svg2png.js'), temporary, target, str(width)]
     if background:
         command.append(background)
-    subprocess.run(command, check=True, capture_output=True)
+    drawn = subprocess.run(command, capture_output=True, text=True)
+    if drawn.returncode != 0:
+        sys.exit(f'gjs could not draw {target}.\n{drawn.stderr.strip()}')
     os.remove(temporary)
 
 
