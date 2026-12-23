@@ -9,6 +9,7 @@ const SLASHES: [char; 2] = ['/', '\\'];
 const USER_END: char = '@';
 const FULL_STOP: char = '。';
 const DOTS: [char; 4] = ['.', FULL_STOP, '．', '｡'];
+const DOT_IN_HEXADECIMAL: &str = "%2e";
 
 fn is_blank(c: char) -> bool {
     is_ascii_blank(c) || c == '\r' || is_rare_blank(c)
@@ -109,6 +110,10 @@ fn names_a_site(before: &str) -> bool {
     })
 }
 
+fn holds_a_dot(part: &str) -> bool {
+    part.contains(DOTS) || part.to_ascii_lowercase().contains(DOT_IN_HEXADECIMAL)
+}
+
 pub(super) struct Part {
     pub(super) place: Range<usize>,
     pub(super) is_a_host: bool,
@@ -133,8 +138,10 @@ pub(super) fn parts(text: &str, after_one_slash: bool) -> Vec<Part> {
         let stop = stop.unwrap_or(rest.len());
         read_to = start + stop;
         let mut add = |from: usize, to: usize, is_a_host: bool| {
-            let place = start + from..start + to;
-            parts.push(Part { place, is_a_host });
+            if is_a_host || rest.get(from..to).is_some_and(holds_a_dot) {
+                let place = start + from..start + to;
+                parts.push(Part { place, is_a_host });
+            }
         };
         let mut end = host_at_the_start(rest);
         add(0, end, true);

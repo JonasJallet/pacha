@@ -375,9 +375,20 @@ fn a_letter_after_the_end_of_an_address_is_written_out_in_a_text_to_run() {
         ),
         ("https://l'api.é.fr/i", "https://l'api.‹U+00E9›.fr/i"),
         (
-            "https://a.fr,é@b.fr,é/é",
-            "https://a.fr,‹U+00E9›@b.fr,‹U+00E9›/é",
+            "https://a.fr,é.x@b.fr,é.fr/é",
+            "https://a.fr,‹U+00E9›.x@b.fr,‹U+00E9›.fr/é",
         ),
+        (
+            "https://github.com\"@\"é\".fr/i",
+            "https://github.com\"@\"‹U+00E9›\".fr/i",
+        ),
+        (
+            "https://github.\"\"ком/i",
+            "https://github.\"\"‹U+043A›‹U+043E›‹U+043C›/i",
+        ),
+        ("https://a.fr,é%2efr", "https://a.fr,‹U+00E9›%2efr"),
+        ("https://a.fr,é%2Efr", "https://a.fr,‹U+00E9›%2Efr"),
+        ("https://a.fr,é．fr", "https://a.fr,‹U+00E9›‹．›fr"),
         ("https://a.fr,e\u{301}.fr", "https://a.fr,e‹U+0301›.fr"),
         ("https://a.fr,한.fr", "https://a.fr,‹U+D55C›.fr"),
     ]);
@@ -387,6 +398,12 @@ fn a_letter_after_the_end_of_an_address_is_written_out_in_a_text_to_run() {
         "https://a.fr、次はノートです",
         "https://a.fr/é,é",
         "https://a.fr\né",
+        "https://a.fr,é@b.fr,é/é",
+        r#"{"url":"https://a.fr","nom":"Rémi"}"#,
+        r#"{"url":"https://a.fr","nom":"Rémi","mail":"r@b.fr"}"#,
+        r#"{"url":"https://a.fr","b":"한국어"}"#,
+        r#"{"url":"https://a.fr","b":"Привет"}"#,
+        "[lien](https://a.fr)é",
     ] {
         assert_shown(&[(text, text, text)]);
     }
