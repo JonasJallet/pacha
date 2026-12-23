@@ -120,6 +120,7 @@ fn asked(
             kind,
             tool: "Bash".into(),
             name: "shop".into(),
+            folder: None,
             lines: (0..lines).map(line).collect(),
             choices,
             masked,

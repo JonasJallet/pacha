@@ -23,6 +23,7 @@ fn command(lines: Vec<Line>) -> DecisionCard {
         kind: RequestKind::Command,
         tool: "Bash".into(),
         name: "shop".into(),
+        folder: None,
         lines,
         choices: None,
         masked: false,
