@@ -97,6 +97,19 @@ fn a_line_break_in_the_name_of_a_folder_is_written_out() {
 }
 
 #[test]
+fn a_joined_emoji_keeps_its_code_in_the_name_of_a_folder() {
+    for hides in [false, true] {
+        let mut engine = new_engine(json!({}));
+        engine.set_environment(&discreet(hides), T0);
+        let cwd = "/home/x/Dev/👨\u{200d}💻 API";
+        engine.registry_record(&derived(A, 11, Some(cwd), "x-11"), T0);
+        let line = session(&engine, A, T0).unwrap();
+        assert_eq!(line.name, "👨‹U+200D›💻 API", "{hides}");
+        assert_eq!(line.folder, "👨‹U+200D›💻 API", "{hides}");
+    }
+}
+
+#[test]
 fn the_last_name_and_folder_said_replace_the_ones_before() {
     let mut engine = new_engine(json!({}));
     for (title, folder) in [("Rewrite", "one"), ("Shop", "shop")] {

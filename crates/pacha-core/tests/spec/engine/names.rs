@@ -2,7 +2,7 @@ use super::{
     A, B, T0, advance, bubbles, discreet, hook, kinds, new_engine, permission, record, session,
     settings,
 };
-use pacha_core::engine::{BubbleKind, Effect};
+use pacha_core::engine::{BubbleKind, Effect, Engine};
 use pacha_core::ids::{Nickname, SessionId};
 use pacha_core::reader::{HookEvent, RegistryEntry, last_ai_title};
 use serde_json::json;
@@ -156,6 +156,61 @@ fn a_nickname_is_cut_only_when_writing_it_out_makes_it_too_long() {
             Some(&*nickname)
         );
     }
+}
+
+#[test]
+fn a_joined_emoji_is_drawn_in_every_name_that_was_given() {
+    let letters = |count: usize| "a".repeat(count);
+    let cases = [
+        ("👨\u{200d}💻 API".to_owned(), "👨💻 API".to_owned()),
+        (
+            "❤\u{fe0f}\u{200d}🔥 API".to_owned(),
+            "❤\u{fe0f}🔥 API".to_owned(),
+        ),
+        (
+            format!("👨\u{200d}💻{}", letters(28)),
+            format!("👨💻{}", letters(28)),
+        ),
+        ("a\u{200d}b".to_owned(), "a‹U+200D›b".to_owned()),
+        ("👨\u{200d}rm".to_owned(), "👨‹U+200D›rm".to_owned()),
+    ];
+    for (given, shown) in cases {
+        let named = |name_source: Option<&str>, title: Option<&str>| {
+            let mut engine = new_engine(json!({}));
+            let entry = RegistryEntry {
+                name: Some(given.clone()),
+                name_source: name_source.map(str::to_owned),
+                ..private(A, 101)
+            };
+            engine.registry_record(&entry, T0);
+            let titled = HookEvent {
+                title: title.map(str::to_owned),
+                cwd: Some(PRIVATE_CWD.to_owned()),
+                ..hook(A, "SessionStart")
+            };
+            engine.hook_event(&titled, T0);
+            engine
+        };
+        let name = |engine: &Engine| session(engine, A, T0).unwrap().name;
+        assert_eq!(name(&named(Some("user"), None)), shown, "given");
+        assert_eq!(name(&named(None, Some(&given))), shown, "title");
+        let mut read = named(None, None);
+        read.session_title(&A.into(), &given, T0);
+        assert_eq!(name(&read), shown, "journal");
+        let mut renamed = named(None, None);
+        renamed.set_nickname(&A.into(), Nickname::read(&given));
+        assert_eq!(name(&renamed), shown, "nickname");
+        let raw = session(&renamed, A, T0).unwrap().nickname;
+        assert_eq!(raw.as_ref().map(Nickname::as_str), Some(&*given));
+    }
+}
+
+#[test]
+fn a_nickname_of_joined_emoji_is_shown_whole() {
+    let mut engine = new_engine(json!({}));
+    engine.registry_record(&private(A, 101), T0);
+    engine.set_nickname(&A.into(), Nickname::read(&"👨\u{200d}💻".repeat(10)));
+    assert_eq!(session(&engine, A, T0).unwrap().name, "👨💻".repeat(10));
 }
 
 #[test]

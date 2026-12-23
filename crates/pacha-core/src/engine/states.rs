@@ -5,7 +5,7 @@ use super::{
 use crate::ids::{RequestId, SessionId};
 use crate::js::present;
 use crate::reader::{HookEvent, ProcStat, ProcState, RegistryEntry};
-use crate::text::{final_question, last_sentence, one_line, visible};
+use crate::text::{button_text, final_question, last_sentence, one_line, visible};
 use crate::time::Millis;
 
 const ENDED_KEPT: Millis = Millis(60_000);
@@ -432,9 +432,9 @@ impl Engine {
                 session.background = event.background_tasks;
             }
             let (state, detail) = if question.is_empty() {
-                (SessionState::Done, last_sentence(message))
+                (SessionState::Done, button_text(&last_sentence(message)))
             } else {
-                (SessionState::Question, question)
+                (SessionState::Question, button_text(&question))
             };
             self.set_state(
                 id,

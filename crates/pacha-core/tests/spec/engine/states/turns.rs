@@ -49,6 +49,38 @@ fn an_end_of_turn_that_ends_with_a_question_becomes_a_question() {
 }
 
 #[test]
+fn a_joined_emoji_is_drawn_in_the_last_sentence_of_claude() {
+    for (message, state, shown) in [
+        (
+            "Fait. Relu par 👨\u{200d}💻.",
+            SessionState::Done,
+            "Relu par 👨💻.",
+        ),
+        (
+            "Fait. On appelle 👨\u{200d}💻 ?",
+            SessionState::Question,
+            "On appelle 👨💻 ?",
+        ),
+        ("a\u{200d}b.", SessionState::Done, "a‹U+200D›b."),
+        ("a\u{200d}b ?", SessionState::Question, "a‹U+200D›b ?"),
+        (
+            "- Un\n*\u{fe0f}\u{20e3} Deux ?",
+            SessionState::Question,
+            "* Deux ?",
+        ),
+    ] {
+        let mut engine = new_engine(json!({}));
+        let event = HookEvent {
+            last_message: Some(message.to_owned()),
+            ..hook(A, "Stop")
+        };
+        engine.hook_event(&event, T0);
+        let line = session(&engine, A, T0).unwrap();
+        assert_eq!((line.state, &*line.detail), (state, shown), "{message}");
+    }
+}
+
+#[test]
 fn an_end_of_turn_with_background_tasks_keeps_their_number() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(

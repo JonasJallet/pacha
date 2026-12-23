@@ -5,9 +5,11 @@ use super::{
 };
 use crate::reader::line;
 use pacha_core::engine::{Action, Bubble, DecisionCard, Effect, Engine, ReplyBody, Verdict};
-use pacha_core::reader::{HookEvent, Line, RegistryEntry, Request, RequestKind, Tone};
+use pacha_core::reader::{
+    Hook, HookEvent, Line, RegistryEntry, Request, RequestKind, Tone, parse_hook,
+};
 use pacha_core::time::Millis;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn request(kind: RequestKind, lines: Vec<Line>) -> Request {
     Request {
@@ -408,6 +410,77 @@ fn the_end_of_a_long_folder_never_starts_with_a_mark_without_its_symbol() {
         let folder = shown_card(&mut engine).unwrap().folder;
         assert_eq!(folder, Some(format!("{starts}…{end}")), "{before}");
     }
+}
+
+#[test]
+fn a_joined_emoji_keeps_its_code_in_everything_a_card_asks() {
+    let joined = "👨\u{200d}💻";
+    let written = "👨‹U+200D›💻";
+    let card_of = |tool: &str, input: Value| {
+        let source = json!({
+            "session_id": A, "hook_event_name": "PermissionRequest", "cwd": format!("/{joined}"),
+            "tool_name": tool, "tool_input": input, "pacha_request": "r1",
+        });
+        let Some(Hook::Event(event)) = parse_hook(&source.to_string()) else {
+            return None;
+        };
+        let mut engine = new_engine(json!({}));
+        engine.hook_event(&event, T0);
+        let shown = bubbles(&advance(&mut engine, shown_at())).pop()?;
+        let card = shown.decision?;
+        let lines: Vec<String> = card.lines.into_iter().map(|line| line.text).collect();
+        Some((shown.lines, card.tool, card.folder, lines))
+    };
+    let folder = Some(format!("/{written}"));
+    let (_, _, shown, lines) = card_of("Bash", json!({"command": joined})).unwrap();
+    assert_eq!((shown, lines), (folder.clone(), vec![written.to_owned()]));
+    let (said, tool, shown, lines) = card_of(joined, json!({"a": joined})).unwrap();
+    assert_eq!(said, [format!("Je peux utiliser {written} ?")]);
+    assert_eq!((tool.as_str(), shown), (written, folder));
+    assert_eq!(lines, [format!("a: {written}")]);
+    let write = json!({"file_path": format!("/{joined}"), "content": joined});
+    let (_, _, _, lines) = card_of("Write", write).unwrap();
+    assert_eq!(lines, [format!("/{written}"), written.to_owned()]);
+    let options = json!([{"label": "Oui"}, {"label": "Non"}]);
+    let asked = json!({"questions": [{"question": format!("{joined} ?"), "options": options}]});
+    let (said, ..) = card_of("AskUserQuestion", asked).unwrap();
+    assert_eq!(said, [format!("{written} ?")]);
+}
+
+#[test]
+fn a_joined_emoji_keeps_its_code_in_the_detail_of_a_tool_and_in_a_notification() {
+    let raw = "echo 👨\u{200d}💻";
+    let written = "echo 👨‹U+200D›💻";
+    let source = json!({
+        "session_id": A, "hook_event_name": "PermissionRequest",
+        "tool_name": "Bash", "tool_input": {"command": raw},
+    });
+    let Some(Hook::Event(read)) = parse_hook(&source.to_string()) else {
+        panic!("not an event");
+    };
+    assert_eq!(read.tool_detail, written);
+    let made = HookEvent {
+        tool_detail: raw.to_owned(),
+        ..read.clone()
+    };
+    for event in [read, made] {
+        let mut engine = new_engine(json!({}));
+        engine.hook_event(&event, T0);
+        let shown = bubbles(&advance(&mut engine, shown_at())).remove(0);
+        assert_eq!(shown.decision, None);
+        assert_eq!(
+            shown.lines.last().unwrap(),
+            &format!("« Bash : {written} »")
+        );
+    }
+    let told = HookEvent {
+        notification_type: Some("agent_needs_input".to_owned()),
+        message: Some("👨\u{200d}💻".to_owned()),
+        ..hook(A, "Notification")
+    };
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&told, T0);
+    assert_eq!(session(&engine, A, T0).unwrap().detail, "👨‹U+200D›💻");
 }
 
 #[test]

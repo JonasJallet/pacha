@@ -1,7 +1,7 @@
 use super::{Engine, Entry, Session, SessionState, attention_key, find_mut, waits};
 use crate::card::on_one_line;
 use crate::ids::{Nickname, SessionId};
-use crate::text::{folder_of, one_line, truncate, visible};
+use crate::text::{button_text, folder_of, one_line, truncate, visible};
 use crate::time::Millis;
 
 const NAME_MAX: usize = 32;
@@ -33,20 +33,20 @@ impl Engine {
             return truncate(&visible(&plain), NAME_MAX);
         }
         if let Some(nickname) = self.nicknames.get(&session.id) {
-            let shown = visible(nickname.as_str());
-            return if shown == nickname.as_str() {
+            let joined = button_text(nickname.as_str());
+            let shown = visible(&joined);
+            return if shown == joined {
                 shown
             } else {
                 truncate(&shown, NAME_MAX)
             };
         }
-        let shown = session
+        let given = session
             .given_name
             .as_deref()
             .or(session.title.as_deref())
-            .or(session.ai_title.as_deref())
-            .unwrap_or(&plain);
-        truncate(&visible(shown), NAME_MAX)
+            .or(session.ai_title.as_deref());
+        truncate(&visible(&given.map_or(plain, button_text)), NAME_MAX)
     }
 
     pub fn set_nickname(&mut self, session_id: &SessionId, nickname: Option<Nickname>) {
