@@ -25,6 +25,35 @@ fn a_long_question_is_written_whole_on_the_card() {
 }
 
 #[test]
+fn a_long_question_is_shown_as_the_same_text_in_a_short_one() {
+    for (asked, shown) in [
+        (
+            "https://github.com\u{2044}cli\u{2044}cli@v2.example/install",
+            "https://github.com‹U+2044›cli‹U+2044›cli@v2.example/install",
+        ),
+        ("‹U+0041›", "‹U+2039›U+0041›"),
+        ("p\u{430}ypal \u{202e}", "p‹U+0430›ypal ‹U+202E›"),
+        ("L’outil – déjà prêt", "L’outil – déjà prêt"),
+    ] {
+        let asks = |question: &str| {
+            card(
+                "AskUserQuestion",
+                &json!({"questions": [{"question": question}]}),
+            )
+        };
+        assert_eq!(
+            asks(&format!("{asked}.")).questions[0].question,
+            format!("{shown}.")
+        );
+        let end = "x".repeat(241);
+        assert_eq!(
+            asks(&format!("{asked}\n{end}")).lines,
+            [line(shown, Tone::Plain), line(&end, Tone::Plain)]
+        );
+    }
+}
+
+#[test]
 fn a_question_of_many_lines_leaves_room_for_its_answers_and_its_fields() {
     let long = "x".repeat(300);
     let request = card(

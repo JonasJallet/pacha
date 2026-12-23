@@ -147,7 +147,7 @@ pub(super) fn describe_question(card: &mut Card, data: &Value, said: &[&str]) ->
             options.extend(others);
         }
         whole = (js::utf16_len(&question.question) > QUESTION_ROOM)
-            .then(|| loose_text(inner(Some(entry), "question")));
+            .then(|| visible(&loose_text(inner(Some(entry), "question"))));
     }
     let given = card.within(given);
     let mut fields: Vec<Field> = given

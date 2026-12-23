@@ -299,6 +299,8 @@ fn a_bash_request_says_every_way_out_of_the_sandbox_before_its_command() {
             (json!(null), "null"),
             (json!(""), r#""""#),
             (json!("false"), r#""false""#),
+            (json!("false\u{a0}\u{202e}"), r#""false‹U+00A0›‹U+202E›""#),
+            (json!("False ‹U+0041›"), r#""False ‹U+2039›U+0041‹U+203A›""#),
             (json!("a\nb"), "a‹U+000A›b"),
         ] {
             let input = json!({"description": "d", "command": "npm test", way: value});

@@ -135,7 +135,7 @@ fn value_text(value: &Value) -> String {
 fn sandbox_text(value: &Value) -> String {
     let reads_false = |text: &str| js::head(js::trim(text), 5).eq_ignore_ascii_case("false");
     if value.as_str().is_some_and(reads_false) {
-        js::stringify(value)
+        exact(&js::stringify(value))
     } else {
         on_one_line(&exact(&value_text(value)))
     }
