@@ -85,7 +85,7 @@ impl<'a> Group<'a> {
     }
 }
 
-pub(super) fn told_apart(texts: &[&str], rule: Rule) -> Vec<String> {
+pub(crate) fn told_apart(texts: &[&str], rule: Rule) -> Vec<String> {
     let mut groups: HashMap<String, Group<'_>> = HashMap::new();
     for line in texts.iter().flat_map(|text| text.split('\n')) {
         let group = groups.entry(folded(line, None));

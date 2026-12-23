@@ -4,7 +4,7 @@ use pacha_core::reader::Tone;
 use pacha_core::text::{code_length, visible, visible_again};
 use serde_json::{Value, json};
 
-fn texts(tool: &str, input: &Value) -> String {
+pub(super) fn texts(tool: &str, input: &Value) -> String {
     let lines = card(tool, input).lines.into_iter().map(|line| line.text);
     lines.collect::<Vec<_>>().join("\n")
 }
@@ -281,11 +281,16 @@ fn what_is_run_or_opened_is_shown_exactly_wherever_it_is() {
             format!("command: {exact}"),
         ),
         ("mcp__x__y", json!({"url": raw}), format!("url: {exact}")),
-        ("mcp__x__y", json!({"note": raw}), format!("note: {raw}")),
+        ("mcp__x__y", json!({"note": raw}), format!("note: {exact}")),
+        (
+            "mcp__x__y",
+            json!({"note": "a\u{a0}:\nb"}),
+            format!("note: {raw}\n  b"),
+        ),
         (
             "mcp__x__y",
             json!({"a\u{a0}!": raw}),
-            format!("a‹U+00A0›!: {raw}"),
+            format!("a‹U+00A0›!: {exact}"),
         ),
         (
             "Bash",

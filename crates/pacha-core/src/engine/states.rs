@@ -5,7 +5,7 @@ use super::{
 use crate::ids::{RequestId, SessionId};
 use crate::js::present;
 use crate::reader::{HookEvent, ProcStat, ProcState, RegistryEntry};
-use crate::text::{button_text, exact, final_question, last_sentence, one_line, visible};
+use crate::text::{button_text, exact_name, final_question, last_sentence, one_line, visible};
 use crate::time::Millis;
 
 const ENDED_KEPT: Millis = Millis(60_000);
@@ -336,7 +336,7 @@ impl Engine {
         let id = &event.session_id;
         let mut parts = Vec::new();
         if let Some(tool) = present(event.tool.as_deref()) {
-            parts.push(exact(tool));
+            parts.push(exact_name(tool));
         }
         if !event.tool_detail.is_empty() {
             parts.push(event.tool_detail.clone());

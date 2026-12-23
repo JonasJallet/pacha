@@ -5,11 +5,11 @@ mod signs;
 mod twins;
 
 pub use alike::code_length;
+pub(crate) use alike::{Rule, written};
+pub(crate) use twins::told_apart;
 
 use crate::js;
-use alike::{Rule, written};
 use serde_json::Value;
-use twins::told_apart;
 
 const EMOJI_MARK: char = '\u{fe0f}';
 const JOINER: char = '\u{200d}';
@@ -164,10 +164,6 @@ pub fn exact(text: &str) -> String {
 
 pub fn exact_name(text: &str) -> String {
     written(text, Rule::Name)
-}
-
-pub(crate) fn visible_halves(texts: &[&str]) -> Vec<String> {
-    told_apart(texts, Rule::Read)
 }
 
 pub(crate) fn end_of(text: &str, units: usize) -> &str {

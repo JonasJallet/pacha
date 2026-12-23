@@ -1,4 +1,5 @@
 mod questions;
+mod run;
 
 pub use questions::buttons_fit;
 
@@ -8,9 +9,10 @@ use crate::reader::{
     is_object_or_array, string,
 };
 use crate::text::{
-    exact, exact_name, truncate, visible, visible_again, visible_halves, written_out,
+    Rule, exact, exact_name, told_apart, truncate, visible_again, written, written_out,
 };
 use questions::describe_question;
+use run::{is_another_tool, rule_of_a_cell, rule_of_a_field, rule_of_a_file, rule_of_a_value};
 use serde_json::{Map, Value, json};
 use std::ops::Range;
 
@@ -144,6 +146,7 @@ struct Given<'a> {
     value: &'a Value,
     own: bool,
     rank: Option<usize>,
+    rule: Rule,
 }
 
 impl Given<'_> {
@@ -164,12 +167,7 @@ struct Field {
 impl Field {
     fn new(given: &Given<'_>, tone: Tone) -> Field {
         let name = &given.name;
-        let value = value_text(given.value);
-        let value = if FIELDS_ALWAYS_KEPT.contains(&given.name.as_str()) {
-            exact(&value)
-        } else {
-            visible(&value)
-        };
+        let value = written(&value_text(given.value), given.rule);
         Field {
             text: format!("{name}: {value}"),
             tone,
@@ -202,6 +200,7 @@ fn named<'a>(
             ),
             value,
             own: known.contains(&key.as_str()),
+            rule: rule_of_a_field(&key),
             rank: known
                 .iter()
                 .chain(&FIELDS_ALWAYS_KEPT)
@@ -216,6 +215,7 @@ fn plain(name: String, value: &Value) -> Given<'_> {
         value,
         own: false,
         rank: None,
+        rule: Rule::Read,
     }
 }
 
@@ -252,14 +252,14 @@ struct Half {
     tone: Tone,
 }
 
-fn halves_of(edit: &Value, known: &[&str]) -> Vec<Half> {
+fn halves_of(edit: &Value, known: &[&str], rule: Rule) -> Vec<Half> {
     let given: Vec<_> = HALVES
         .into_iter()
         .filter(|(key, ..)| known.contains(key))
         .filter_map(|half| text_in(edit, half.0).map(|text| (half, text)))
         .collect();
     let texts: Vec<&str> = given.iter().map(|(_, text)| *text).collect();
-    let halves = given.iter().zip(visible_halves(&texts));
+    let halves = given.iter().zip(told_apart(&texts, rule));
     halves
         .map(|(((key, sign, tone), _), text)| Half {
             key,
@@ -462,7 +462,10 @@ fn describe_edit(card: &mut Card, data: &Value, known: &[&str], said: &[&str]) {
     let edits = inner(Some(data), "edits")
         .and_then(Value::as_array)
         .filter(|edits| known.contains(&"edits") && !edits.is_empty());
-    let mut halves = halves_of(data, known);
+    let every_edit = edits.into_iter().flatten().chain([data]);
+    let texts = every_edit.flat_map(|edit| HALVES.iter().filter_map(|half| text_in(edit, half.0)));
+    let rule = rule_of_a_file(path.map(|(_, path)| path), texts);
+    let mut halves = halves_of(data, known, rule);
     let mut skip = said.to_vec();
     skip.extend(path.map(|(key, _)| key));
     skip.extend(halves.iter().map(|half| half.key));
@@ -471,7 +474,7 @@ fn describe_edit(card: &mut Card, data: &Value, known: &[&str], said: &[&str]) {
     for (index, edit) in edits.into_iter().flatten().enumerate() {
         let name = format!("edits.{index}");
         if edit.as_object().is_some_and(|edit| !edit.is_empty()) {
-            let own = halves_of(edit, &FIELDS_OF_ONE_EDIT);
+            let own = halves_of(edit, &FIELDS_OF_ONE_EDIT, rule);
             let skip: Vec<&str> = own.iter().map(|half| half.key).collect();
             fields.extend(named(
                 edit,
@@ -487,6 +490,7 @@ fn describe_edit(card: &mut Card, data: &Value, known: &[&str], said: &[&str]) {
                 value: edit,
                 own: true,
                 rank: None,
+                rule: Rule::Read,
             });
         }
     }
@@ -509,13 +513,28 @@ fn describe_write(card: &mut Card, data: &Value, known: &[&str], said: &[&str]) 
     card.path(path, before.len() + body + after.len());
     card.fields(&before, body + after.len());
     if let Some(content) = content {
-        card.body(&visible(content), after.len());
+        let rule = rule_of_a_file(path.map(|(_, path)| path), [content].into_iter());
+        card.body(&written(content, rule), after.len());
     }
     card.fields(&after, 0);
 }
 
-fn describe_other(card: &mut Card, data: &Value, known: &[&str], said: &[&str], tone: Tone) {
-    let given = card.within(named(data, "", known, said, &[]));
+fn describe_other(
+    card: &mut Card,
+    data: &Value,
+    known: &[&str],
+    said: &[&str],
+    tone: Tone,
+    other: bool,
+) {
+    let mut given = card.within(named(data, "", known, said, &[]));
+    for given in given.iter_mut().filter(|given| given.rule == Rule::Read) {
+        if given.is_a_text() {
+            given.rule = rule_of_a_cell(data);
+        } else if other {
+            given.rule = rule_of_a_value(given.value);
+        }
+    }
     let (first, others): (Vec<_>, Vec<_>) =
         given.into_iter().partition(|given| given.rank.is_some());
     let first = by_rank(first);
@@ -598,14 +617,21 @@ pub(crate) fn describe_request(
     } else if matches!(tool, Some("Edit" | "MultiEdit")) {
         describe_edit(&mut card, data, known, &said);
         if card.lines.is_empty() {
-            describe_other(&mut card, data, &[], &said, Tone::Muted);
+            describe_other(&mut card, data, &[], &said, Tone::Muted, false);
         }
         RequestKind::Edit
     } else if tool == Some("Write") {
         describe_write(&mut card, data, known, &said);
         RequestKind::Write
     } else {
-        describe_other(&mut card, data, known, &said, Tone::Plain);
+        describe_other(
+            &mut card,
+            data,
+            known,
+            &said,
+            Tone::Plain,
+            is_another_tool(tool),
+        );
         RequestKind::Other
     };
     Request {

@@ -2,7 +2,7 @@ use crate::card::describe_request;
 pub use crate::card::{FLAG_ROOM, FOLDER_ROOM, QUESTION_ROOM, buttons_fit};
 use crate::ids::{RequestId, SessionId};
 use crate::js;
-use crate::text::{end_of, exact, folder_of, is_windows_path, one_line, truncate};
+use crate::text::{end_of, exact, exact_name, folder_of, is_windows_path, one_line, truncate};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::ops::Range;
@@ -468,14 +468,16 @@ pub(crate) fn is_object_or_array(value: &Value) -> bool {
 fn describe_tool(input: Option<&Value>) -> String {
     let first = |keys: &[&str]| keys.iter().find_map(|key| string(inner(input, key)));
     if let Some(command) = first(&["command"]) {
-        return command.to_owned();
+        return exact(command);
     }
     if let Some(path) = first(&["file_path", "path", "notebook_path"]) {
-        return folder_of(path);
+        return folder_of(&exact_name(path));
     }
-    first(&["url", "pattern", "query", "description", "prompt"])
-        .unwrap_or_default()
-        .to_owned()
+    if let Some(address) = first(&["url"]) {
+        return exact_name(address);
+    }
+    let text = first(&["pattern", "query", "description", "prompt"]);
+    exact(text.unwrap_or_default())
 }
 
 fn leads_from_anywhere(path: &str, folder: &str) -> bool {
@@ -552,7 +554,7 @@ pub fn parse_hook(source: &str) -> Option<Hook> {
         notification_type: text(data.get("notification_type"), 60),
         message: text(data.get("message"), MAX_FIELD),
         tool: marked_text(data.get("tool_name"), 80),
-        tool_detail: js::head(&one_line(&exact(&describe_tool(input))), MAX_FIELD).to_owned(),
+        tool_detail: js::head(&one_line(&describe_tool(input)), MAX_FIELD).to_owned(),
         last_message: string(data.get("last_assistant_message"))
             .map(|message| end_of(message, MAX_MESSAGE).to_owned()),
         background_tasks,

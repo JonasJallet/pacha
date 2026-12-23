@@ -15,7 +15,7 @@ const CODE_OF_A_TAB: &str = "‹U+0009›";
 const IDEOGRAPHIC_BLANK: char = '\u{3000}';
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Rule {
+pub(crate) enum Rule {
     Read,
     Again,
     Exact,
@@ -274,7 +274,7 @@ fn is_plain(piece: &str) -> bool {
         .all(|byte| matches!(byte, b' '..=b'~' | b'\n'))
 }
 
-pub(super) fn written(text: &str, rule: Rule) -> String {
+pub(crate) fn written(text: &str, rule: Rule) -> String {
     written_apart(text, rule, |_, _| false)
 }
 

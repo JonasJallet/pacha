@@ -142,3 +142,18 @@ fn the_last_name_and_folder_said_replace_the_ones_before() {
     assert_eq!(read.derived_name.as_deref(), Some("two-12"));
     assert_eq!(read.given_name.as_deref(), Some("Second"));
 }
+
+#[test]
+fn the_name_of_a_folder_is_judged_with_the_path_it_comes_from() {
+    let shown = "‹U+0441›‹U+043E›‹U+0440›‹U+0443›";
+    for (cwd, shown) in [
+        ("/home/x/\u{441}\u{43e}\u{440}\u{443}", shown),
+        ("/home/x/a\tb", "a‹U+0009›b"),
+        ("/home/x/l’outil", "l‹’›outil"),
+    ] {
+        let mut engine = new_engine(json!({}));
+        engine.registry_record(&derived(A, 11, Some(cwd), "x-11"), T0);
+        let alone = session(&engine, A, T0).unwrap();
+        assert_eq!([alone.name.as_str(), alone.folder.as_str()], [shown; 2]);
+    }
+}

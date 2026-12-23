@@ -7,7 +7,7 @@ use crate::card::{FOLDER_ROOM, QUESTION_ROOM, path_text, unread};
 use crate::ids::{RequestId, SessionId};
 use crate::js;
 use crate::reader::{HookEvent, RequestKind, buttons_fit};
-use crate::text::{end_of, exact, one_line, truncate, visible};
+use crate::text::{end_of, exact_name, one_line, truncate, visible};
 use crate::time::Millis;
 
 const TOOL_MAX: usize = 80;
@@ -160,7 +160,7 @@ impl Engine {
             return None;
         }
         let name = self.name(session);
-        let tool = truncate(&one_line(&exact(&request.tool)), TOOL_MAX);
+        let tool = truncate(&one_line(&exact_name(&request.tool)), TOOL_MAX);
         if request.kind == RequestKind::Question {
             let [only] = request.questions.as_slice() else {
                 return None;

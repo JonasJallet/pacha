@@ -1,22 +1,28 @@
 use super::{Engine, Entry, Session, SessionState, attention_key, find_mut, waits};
 use crate::card::on_one_line;
 use crate::ids::{Nickname, SessionId};
-use crate::text::{button_text, exact, folder_of, one_line, truncate, visible};
+use crate::text::{button_text, exact_name, folder_of, one_line, truncate, visible};
 use crate::time::Millis;
 
 const NAME_MAX: usize = 32;
 
+pub(super) fn folder_name(session: &Session) -> String {
+    let path = session.cwd.as_deref().unwrap_or_default();
+    on_one_line(&folder_of(&exact_name(path)))
+}
+
 impl Engine {
     pub(super) fn name(&self, session: &Session) -> String {
-        let own = folder_of(session.cwd.as_deref().unwrap_or_default());
+        let own = folder_name(session);
         let folder = if own.is_empty() {
             "session".to_owned()
         } else {
             own
         };
-        let twin = self.sessions.iter().any(|other| {
-            other.id != session.id && folder_of(other.cwd.as_deref().unwrap_or_default()) == folder
-        });
+        let twin = self
+            .sessions
+            .iter()
+            .any(|other| other.id != session.id && folder_name(other) == folder);
         let number = session
             .derived_name
             .as_deref()
@@ -25,10 +31,10 @@ impl Engine {
             .filter(|digits| {
                 !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
             });
-        let plain = on_one_line(&exact(&match number {
+        let plain = match number {
             Some(number) if twin => format!("{folder} {number}"),
             _ => folder,
-        }));
+        };
         if self.env.discreet {
             return truncate(&plain, NAME_MAX);
         }
