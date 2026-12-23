@@ -59,6 +59,7 @@ impl Engine {
             kind: request.kind,
             tool: event.tool.clone().unwrap_or_default(),
             cwd: event.cwd.clone(),
+            relative_path: event.relative_path,
             lines: request.lines,
             questions: request.questions,
             truncated: request.truncated,
@@ -185,7 +186,8 @@ impl Engine {
             RequestKind::Write => "ask.write",
             RequestKind::Question | RequestKind::Plan | RequestKind::Other => "ask.other",
         };
-        let runs_somewhere = matches!(request.kind, RequestKind::Command | RequestKind::Other);
+        let runs_somewhere = request.relative_path
+            || matches!(request.kind, RequestKind::Command | RequestKind::Other);
         let bare = request.lines.is_empty();
         let folder = js::present(request.cwd.as_deref())
             .filter(|_| runs_somewhere && !(self.env.discreet && bare))

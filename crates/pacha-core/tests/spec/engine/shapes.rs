@@ -269,6 +269,7 @@ fn the_state_is_written_with_the_keys_of_javascript() {
             kind: RequestKind::Other,
             tool: String::new(),
             cwd: None,
+            relative_path: false,
             lines: Vec::new(),
             questions: Vec::new(),
             truncated: false,

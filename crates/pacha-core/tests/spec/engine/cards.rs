@@ -562,3 +562,73 @@ fn a_card_with_nothing_to_hide_is_not_masked() {
         }
     }
 }
+
+fn folder_of_the_card(tool: &str, input: &Value) -> Result<Option<String>, &'static str> {
+    let payload = json!({
+        "pacha_request": "r1", "session_id": A, "hook_event_name": "PermissionRequest",
+        "cwd": "/home/x/Dev/test", "tool_name": tool, "tool_input": input,
+    });
+    let Some(Hook::Event(event)) = parse_hook(&payload.to_string()) else {
+        return Err("no event");
+    };
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&event, T0);
+    shown_card(&mut engine)
+        .map(|card| card.folder)
+        .ok_or("no card")
+}
+
+#[test]
+fn a_file_named_from_the_folder_is_shown_with_the_folder() {
+    let folder = Ok(Some("/home/x/Dev/test".to_owned()));
+    for path in [
+        "src/main.rs",
+        "./notes.txt",
+        "../notes.txt",
+        "notes.txt",
+        "C:notes.txt",
+        "\\notes.txt",
+        " /etc/hosts",
+    ] {
+        for (tool, input) in [
+            (
+                "Edit",
+                json!({"file_path": path, "old_string": "a", "new_string": "b"}),
+            ),
+            ("MultiEdit", json!({"file_path": path, "edits": []})),
+            ("Write", json!({"file_path": path, "content": "a"})),
+            (
+                "NotebookEdit",
+                json!({"notebook_path": path, "new_source": "a"}),
+            ),
+            ("Edit", json!({"notebook_path": path})),
+            ("Write", json!({"path": path})),
+        ] {
+            assert_eq!(folder_of_the_card(tool, &input), folder, "{tool} {path}");
+        }
+    }
+}
+
+#[test]
+fn a_whole_path_or_no_path_leaves_the_folder_of_a_file_unsaid() {
+    for input in [
+        json!({"file_path": "/etc/hosts"}),
+        json!({"file_path": "~/notes.txt"}),
+        json!({"file_path": "C:\\notes.txt"}),
+        json!({"file_path": "c:/notes.txt"}),
+        json!({"file_path": "\\\\server\\share\\notes.txt"}),
+        json!({"file_path": ""}),
+        json!({"content": "a"}),
+    ] {
+        for tool in ["Edit", "Write"] {
+            assert_eq!(folder_of_the_card(tool, &input), Ok(None), "{tool} {input}");
+        }
+    }
+}
+
+#[test]
+fn a_notebook_named_by_a_whole_path_keeps_its_folder() {
+    let input = json!({"notebook_path": "/home/x/a.ipynb", "new_source": "a"});
+    let folder = folder_of_the_card("NotebookEdit", &input);
+    assert_eq!(folder, Ok(Some("/home/x/Dev/test".to_owned())));
+}

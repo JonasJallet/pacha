@@ -198,6 +198,8 @@ pub struct HeldRequest {
     pub tool: String,
     #[serde(skip)]
     pub cwd: Option<String>,
+    #[serde(skip)]
+    pub relative_path: bool,
     pub lines: Vec<Line>,
     pub questions: Vec<Question>,
     pub truncated: bool,
