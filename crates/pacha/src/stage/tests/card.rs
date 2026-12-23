@@ -2,8 +2,9 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use pacha_core::brain::Output;
-use pacha_core::engine;
-use pacha_core::reader::{Label, Line, Tone};
+use pacha_core::reader::{Label, Line, RequestKind, Tone};
+use pacha_core::{engine, languages};
+use serde_json::Value;
 
 use super::live::{Live, after_its_time};
 use super::panel::{after_a_click, does, open, shown};
@@ -415,6 +416,42 @@ fn a_card_is_rewritten_once_with_what_its_fonts_draw() {
     live.later(0.1);
     let bubble = live.stage.bubble.as_ref().unwrap();
     assert!(!bubble.written, "a sentence of the cat has no card");
+}
+
+#[test]
+fn the_sentence_names_the_tool_as_the_card_does() {
+    let mut live = Live::new();
+    let mut asked = 0;
+    for language in languages::ALL {
+        let file: Value = serde_json::from_str(language.file).unwrap();
+        let tones = ["polite", "sober"].map(|tone| file["phrases"][tone]["ask.other"].clone());
+        let phrases = tones.iter().flat_map(|texts| texts.as_array().unwrap());
+        for phrase in phrases.map(|text| text.as_str().unwrap()) {
+            for (tool, written) in [
+                ("mcp__x__re\u{335}ad", "mcp__x__re‹U+0335›ad"),
+                ("e\u{335} e\u{335}", "e‹U+0335› e‹U+0335›"),
+                ("を", "‹U+3092›"),
+                ("い", "‹U+3044›"),
+                ("use", "use"),
+            ] {
+                asked += 1;
+                let mut asks = engine::Bubble {
+                    id: asked,
+                    ..card(1)
+                };
+                asks.lines = vec![phrase.replace("{tool}", tool)];
+                let decision = asks.decision.as_mut().unwrap();
+                decision.kind = RequestKind::Other;
+                decision.tool = tool.into();
+                live.show(Output::ShowBubble(asks));
+                live.later(0.1);
+                let bubble = live.stage.bubble.as_ref().unwrap();
+                assert_eq!(bubble.lines, [phrase.replace("{tool}", written)]);
+                assert_eq!(bubble.decision.as_ref().unwrap().tool, written);
+            }
+        }
+    }
+    assert_eq!(asked, 30);
 }
 
 #[test]

@@ -213,15 +213,17 @@ impl Stage {
         for line in &mut decision.lines {
             line.text = card.written(&line.text);
         }
-        decision.tool = around.written(&decision.tool);
+        let tool = around.written(&decision.tool);
+        for line in &mut bubble.lines {
+            *line = match decision.kind {
+                RequestKind::Question => around.written(line),
+                _ => line.replacen(&decision.tool, &tool, 1),
+            };
+        }
+        decision.tool = tool;
         decision.name = around.written(&decision.name);
         if let Some(folder) = &mut decision.folder {
             *folder = around.written(folder);
-        }
-        if decision.kind == RequestKind::Question {
-            for line in &mut bubble.lines {
-                *line = around.written(line);
-            }
         }
         let labels = decision.choices.clone();
         for label in &mut decision.choices {
