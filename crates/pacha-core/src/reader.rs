@@ -5,6 +5,7 @@ use crate::js;
 use crate::text::{end_of, exact, folder_of, one_line, truncate};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::ops::Range;
 
 const MAX_TITLE_REPEATS: usize = 400;
 const QUOTE: u16 = 0x22;
@@ -123,7 +124,7 @@ pub struct Request {
     pub questions: Vec<Question>,
     pub truncated: bool,
     #[serde(skip)]
-    pub fields_at: Option<usize>,
+    pub text_at: Option<Range<usize>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

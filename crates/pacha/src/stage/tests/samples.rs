@@ -125,7 +125,7 @@ fn asked(
             choices,
             masked,
             truncated: false,
-            fields_at: None,
+            text_at: None,
         }),
         ..bubble(7)
     }

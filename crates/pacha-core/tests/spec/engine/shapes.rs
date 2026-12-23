@@ -29,7 +29,7 @@ pub(super) fn card() -> DecisionCard {
         choices: Some(vec![label("Oui"), label("Non")]),
         masked: true,
         truncated: false,
-        fields_at: None,
+        text_at: None,
     }
 }
 
@@ -274,7 +274,7 @@ fn the_state_is_written_with_the_keys_of_javascript() {
             lines: Vec::new(),
             questions: Vec::new(),
             truncated: false,
-            fields_at: None,
+            text_at: None,
             since: T0,
         }),
     };

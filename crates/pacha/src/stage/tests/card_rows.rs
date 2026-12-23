@@ -41,9 +41,11 @@ pub(super) fn text_of(
 
 pub(super) fn is_seen(shapes: &[egui::Shape], line: &str) -> bool {
     let frame = frame_of(shapes);
-    let inside = frame.shrink(1.0).x_range();
+    let inside = frame.shrink(1.0);
+    let is_a_band =
+        |rect: egui::Rect| rect.x_range() == inside.x_range() && rect.y_range() != inside.y_range();
     let bands = shapes.iter().filter_map(|shape| match shape {
-        egui::Shape::Rect(rect) if rect.rect.x_range() == inside => Some(rect.rect.top()),
+        egui::Shape::Rect(rect) if is_a_band(rect.rect) => Some(rect.rect.top()),
         _ => None,
     });
     let end = bands.fold(frame.bottom(), f32::min);

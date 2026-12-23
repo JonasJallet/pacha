@@ -30,7 +30,7 @@ fn command(lines: Vec<Line>) -> DecisionCard {
         choices: None,
         masked: false,
         truncated: false,
-        fields_at: None,
+        text_at: None,
     }
 }
 

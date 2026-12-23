@@ -163,7 +163,7 @@ fn a_request_without_its_details_shows_a_card_of_the_other_kind() {
             choices: None,
             masked: false,
             truncated: true,
-            fields_at: None,
+            text_at: None,
         })
     );
 }
@@ -444,7 +444,7 @@ fn a_question_card_keeps_its_kind_and_tool_and_its_lines() {
             choices: Some(vec![label("Oui"), label("Non")]),
             masked: false,
             truncated: true,
-            fields_at: None,
+            text_at: None,
         })
     );
 }

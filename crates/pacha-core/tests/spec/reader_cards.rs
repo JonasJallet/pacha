@@ -427,7 +427,7 @@ fn a_question_that_is_cut_says_so_and_a_plan_shows_nothing() {
                 lines,
                 questions: vec![],
                 truncated,
-                fields_at: None,
+                text_at: None,
             }
         );
     }

@@ -5,6 +5,7 @@ use crate::reader::{Line, Question, RequestKind};
 use crate::settings::Settings;
 use crate::time::Millis;
 use serde::{Serialize, Serializer};
+use std::ops::Range;
 
 use super::output::BubbleKind;
 
@@ -204,7 +205,7 @@ pub struct HeldRequest {
     pub questions: Vec<Question>,
     pub truncated: bool,
     #[serde(skip)]
-    pub fields_at: Option<usize>,
+    pub text_at: Option<Range<usize>>,
     pub since: Millis,
 }
 

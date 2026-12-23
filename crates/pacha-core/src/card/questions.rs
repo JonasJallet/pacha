@@ -157,6 +157,6 @@ pub(super) fn describe_question(card: &mut Card, data: &Value, said: &[&str]) ->
     if let Some(text) = &whole {
         card.body(text, answers.len());
     }
-    card.last_fields(&answers, whole.is_some());
+    card.fields(&answers, 0);
     questions
 }

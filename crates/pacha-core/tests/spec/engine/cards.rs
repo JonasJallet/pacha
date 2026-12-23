@@ -19,7 +19,7 @@ fn request(kind: RequestKind, lines: Vec<Line>) -> Request {
         lines,
         questions: Vec::new(),
         truncated: false,
-        fields_at: None,
+        text_at: None,
     }
 }
 
@@ -35,7 +35,7 @@ fn card(kind: RequestKind, tool: &str, lines: Vec<Line>) -> DecisionCard {
         choices: None,
         masked: false,
         truncated: false,
-        fields_at: None,
+        text_at: None,
     }
 }
 

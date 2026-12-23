@@ -245,7 +245,7 @@ impl Stage {
                 let text = card.written(&asked);
                 let tone = Tone::Plain;
                 lines.insert(flags, Line { text, tone });
-                decision.fields_at = Some(flags + 1);
+                decision.text_at = Some(flags..flags + 1);
             }
         }
         decision.tool = tool;
@@ -263,10 +263,6 @@ impl Stage {
         }
         if buttons_fit(&labels) && !buttons_fit(&decision.choices) {
             decision.choices.clear();
-            let is_the_question = |line: &Line| line.tone == Tone::Plain;
-            if decision.lines.iter().any(is_the_question) {
-                decision.fields_at.get_or_insert(decision.lines.len());
-            }
             decision.lines.extend(labels.iter().map(|label| Line {
                 text: card.written(&label.shown),
                 tone: Tone::Muted,

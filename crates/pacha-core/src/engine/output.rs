@@ -6,6 +6,7 @@ use crate::reader::{Label, Line, RequestKind};
 use crate::time::Millis;
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
+use std::ops::Range;
 
 use super::model::{NoticeKind, SessionState};
 
@@ -162,7 +163,7 @@ pub struct DecisionCard {
     pub masked: bool,
     pub truncated: bool,
     #[serde(skip)]
-    pub fields_at: Option<usize>,
+    pub text_at: Option<Range<usize>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
