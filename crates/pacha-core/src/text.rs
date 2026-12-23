@@ -45,7 +45,7 @@ fn is_hidden(c: char) -> bool {
             | '\u{3164}'
             | '\u{fb1d}'..='\u{fe0f}'
             | '\u{fe70}'..='\u{feff}'
-            | '\u{ffa0}'
+            | '\u{ff9e}'..='\u{ffa0}'
             | '\u{fff0}'..='\u{fff8}'
             | '\u{10800}'..='\u{10fff}'
             | '\u{1d173}'..='\u{1d17a}'
@@ -105,7 +105,8 @@ fn ends_with(text: &str, kind: fn(char) -> bool) -> bool {
 
 fn belongs_after(text: &str, mark: char) -> bool {
     (marks_a_symbol(mark) && ends_with(text, is_symbol))
-        || (matches!(mark, '\u{3099}'..='\u{309a}') && ends_with(text, is_kana))
+        || (matches!(mark, '\u{3099}'..='\u{309a}' | '\u{ff9e}'..='\u{ff9f}')
+            && ends_with(text, is_kana))
 }
 
 pub(crate) fn button_text(text: &str) -> String {

@@ -319,18 +319,18 @@ fn control_and_bidi_characters_are_escaped_and_their_neighbours_are_not() {
     assert_each_shown(cases);
 }
 
+fn command_shown(command: &str) -> Vec<String> {
+    let request = request_of(&hook(json!({
+        "hook_event_name": "PermissionRequest",
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+    })));
+    request.lines.into_iter().map(|entry| entry.text).collect()
+}
+
 fn assert_each_shown(cases: &[(char, &str)]) {
     for (letter, shown) in cases {
-        let request = request_of(&hook(json!({
-            "hook_event_name": "PermissionRequest",
-            "tool_name": "Bash",
-            "tool_input": {"command": format!("a{letter}b")},
-        })));
-        let texts: Vec<&str> = request
-            .lines
-            .iter()
-            .map(|entry| entry.text.as_str())
-            .collect();
+        let texts = command_shown(&format!("a{letter}b"));
         assert_eq!(texts, [*shown], "U+{:04x}", u32::from(*letter));
     }
 }
@@ -414,7 +414,9 @@ fn a_character_without_width_is_written_out() {
         ('\u{3163}', "a\u{3163}b"),
         ('\u{3164}', "a‹U+3164›b"),
         ('\u{3165}', "a\u{3165}b"),
-        ('\u{ff9f}', "a\u{ff9f}b"),
+        ('\u{ff9d}', "a\u{ff9d}b"),
+        ('\u{ff9e}', "a‹U+FF9E›b"),
+        ('\u{ff9f}', "a‹U+FF9F›b"),
         ('\u{ffa0}', "a‹U+FFA0›b"),
         ('\u{ffa1}', "a\u{ffa1}b"),
         ('\u{ffef}', "a\u{ffef}b"),
@@ -433,6 +435,8 @@ fn a_character_without_width_is_written_out() {
         ('\u{e0fff}', "a‹U+E0FFF›b"),
         ('\u{e1000}', "a\u{e1000}b"),
     ]);
+    assert_eq!(command_shown("ﾊ\u{ff9f}"), ["ﾊ\u{ff9f}"]);
+    assert_eq!(command_shown("ﾊ\u{ffa0}"), ["ﾊ‹U+FFA0›"]);
 }
 
 #[test]

@@ -28,7 +28,7 @@ fn a_voicing_mark_stays_only_right_after_a_kana() {
         ('\u{31f0}', '\u{31ff}'),
         ('\u{ff66}', '\u{ff9d}'),
     ] {
-        for mark in ['\u{3099}', '\u{309a}'] {
+        for mark in ['\u{3099}', '\u{309a}', '\u{ff9e}', '\u{ff9f}'] {
             let kept = |letter: char| {
                 let text = format!("{letter}{mark}");
                 visible(&text) == text
@@ -46,6 +46,11 @@ fn a_voicing_mark_stays_only_right_after_a_kana() {
         ("か\u{3099}\u{3099}", "か\u{3099}‹U+3099›"),
         ("get1\u{3099}.example", "get1‹U+3099›.example"),
         ("漢\u{309a}", "漢‹U+309A›"),
+        ("get1\u{ff9e}.example", "get1‹U+FF9E›.example"),
+        ("ｶ\u{ff9e}ﾊ\u{ff9f}", "ｶ\u{ff9e}ﾊ\u{ff9f}"),
+        ("ｶ\u{ff9e}\u{ff9e}", "ｶ\u{ff9e}‹U+FF9E›"),
+        ("か\u{3099}\u{ff9e}", "か\u{3099}‹U+FF9E›"),
+        ("漢\u{ff9f}", "漢‹U+FF9F›"),
         ("か\u{fe0f}", "か‹U+FE0F›"),
         ("か\u{1f3fb}", "か‹U+1F3FB›"),
         ("👍\u{3099}", "👍‹U+3099›"),
