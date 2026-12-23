@@ -1,4 +1,4 @@
-use pacha_core::text::visible;
+use pacha_core::text::{visible, visible_again};
 
 #[test]
 fn a_skin_tone_is_always_written_out() {
@@ -65,12 +65,12 @@ fn a_text_cut_anywhere_is_written_out_the_same_way_twice() {
     let text =
         "a\u{1f3fb}👍\u{1f3fb}\u{1f3fc}⚠\u{fe0f}\u{1f3fd}\u{fe0f}か\u{3099}\u{3099}1\u{20e3}";
     let once = visible(text);
-    assert_eq!(visible(&once), once);
+    assert_eq!(visible_again(&once), once);
     for whole in [text, &once] {
         for (cut, _) in whole.char_indices() {
             for part in [&whole[..cut], &whole[cut..]] {
                 let once = visible(part);
-                assert_eq!(visible(&once), once, "{part:?}");
+                assert_eq!(visible_again(&once), once, "{part:?}");
             }
         }
     }

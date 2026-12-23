@@ -10,6 +10,7 @@ mod js;
 mod look_alikes;
 mod marks;
 mod named;
+mod read_rule;
 mod reader;
 mod reader_card_attacks;
 mod reader_card_fields;

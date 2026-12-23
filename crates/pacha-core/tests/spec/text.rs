@@ -1,7 +1,7 @@
 use pacha_core::js;
 use pacha_core::text::{
     Format, fill, final_question, folder_of, last_sentence, one_line, truncate, visible,
-    written_out,
+    visible_again, written_out,
 };
 use pacha_core::time::{Millis, format_clock, format_duration};
 use serde_json::json;
@@ -576,7 +576,7 @@ fn a_text_already_written_out_does_not_change() {
     ] {
         let once = visible(text);
         assert_eq!(once, shown);
-        assert_eq!(visible(&once), once);
+        assert_eq!(visible_again(&once), once);
     }
 }
 

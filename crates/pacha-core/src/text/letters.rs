@@ -32,6 +32,10 @@ pub(super) fn is_mark(c: char) -> bool {
     matches!(c, '\u{300}'..='\u{36f}')
 }
 
+pub(super) fn is_armenian(c: char) -> bool {
+    matches!(c, '\u{531}'..='\u{556}' | '\u{561}'..='\u{587}')
+}
+
 fn has_a_case(c: char) -> bool {
     c.is_alphabetic() && (c.is_lowercase() || c.is_uppercase())
 }
@@ -73,7 +77,7 @@ pub(super) fn letter_of_the_card(c: char) -> Option<char> {
         '\u{421}' => 'C',
         '\u{395}' | '\u{415}' => 'E',
         '\u{397}' | '\u{41d}' => 'H',
-        '\u{399}' | '\u{406}' | '\u{4c0}' => 'I',
+        '\u{399}' | '\u{406}' | '\u{4c0}' | '\u{4cf}' => 'I',
         '\u{408}' => 'J',
         '\u{39a}' | '\u{41a}' | '\u{212a}' => 'K',
         '\u{53c}' => 'L',
@@ -92,7 +96,7 @@ pub(super) fn letter_of_the_card(c: char) -> Option<char> {
         '\u{430}' => 'a',
         '\u{441}' => 'c',
         '\u{435}' => 'e',
-        '\u{581}' => 'g',
+        '\u{261}' | '\u{581}' => 'g',
         '\u{4bb}' | '\u{570}' => 'h',
         '\u{456}' => 'i',
         '\u{458}' => 'j',
@@ -117,7 +121,7 @@ pub(super) fn letter_of_the_card(c: char) -> Option<char> {
         '\u{451}' => 'ë',
         '\u{3af}' => 'í',
         '\u{3ca}' | '\u{457}' => 'ï',
-        '\u{3cc}' => 'ó',
+        '\u{3cc}' | '\u{1f79}' => 'ó',
         '\u{4e7}' => 'ö',
         '\u{4ef}' | '\u{4f1}' => 'ÿ',
         '\u{4d0}' => 'Ă',
@@ -134,13 +138,11 @@ fn letter_close_to(c: char) -> Option<char> {
         '\u{4de}' => '3',
         '\u{10dc}' => '6',
         '\u{472}' => 'B',
-        '\u{4cf}' => 'I',
         '\u{544}' => 'U',
         '\u{3a5}' => 'Y',
         '\u{4d9}' | '\u{4db}' => 'a',
         '\u{184}' | '\u{10ee}' => 'b',
         '\u{53a}' | '\u{56a}' | '\u{10eb}' => 'd',
-        '\u{261}' => 'g',
         '\u{131}' | '\u{3b9}' => 'i',
         '\u{1f30}' | '\u{1f31}' => 'l',
         '\u{448}' | '\u{561}' | '\u{57f}' => 'm',
@@ -155,7 +157,6 @@ fn letter_close_to(c: char) -> Option<char> {
         '\u{3aa}' => 'Ï',
         '\u{1f77}' => 'í',
         '\u{1f78}' => 'ò',
-        '\u{1f79}' => 'ó',
         '\u{3cb}' => 'ü',
         '\u{45e}' => 'ÿ',
         '\u{1fb9}' => 'Ā',

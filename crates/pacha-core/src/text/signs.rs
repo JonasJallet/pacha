@@ -1,4 +1,13 @@
+use super::alike::{is_ascii_blank, is_rare_blank};
 use super::is_symbol;
+
+pub(super) fn is_private_use(c: char) -> bool {
+    matches!(c, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..='\u{10ffff}')
+}
+
+pub(super) fn opens(c: char) -> bool {
+    is_ascii_blank(c) || is_rare_blank(c) || matches!(c, '(' | '[' | '"' | '„' | '“' | '«' | '»')
+}
 
 fn is_picture(c: char) -> bool {
     matches!(
@@ -126,7 +135,7 @@ pub(super) fn sign_drawn_like(c: char) -> Option<char> {
     Some(match c {
         '\u{1c3}' => '!',
         '\u{201a}' => ',',
-        '\u{2012}' => '-',
+        '\u{2012}' | '\u{208b}' => '-',
         '\u{2024}' => '.',
         '\u{2215}' => '/',
         '\u{f800}' => '0',
@@ -165,7 +174,7 @@ fn sign_close_to(c: char) -> Option<char> {
         | '\u{58a}'
         | '\u{2010}'..='\u{2011}'
         | '\u{2013}'..='\u{2015}'
-        | '\u{208b}'..='\u{208c}'
+        | '\u{208c}'
         | '\u{2212}'
         | '\u{2219}'
         | '\u{223d}'

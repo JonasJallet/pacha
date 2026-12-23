@@ -2,10 +2,10 @@ use std::ops::Range;
 
 use super::address::hosts;
 use super::letters::{
-    is_japanese, is_kanji, is_latin, is_letter, is_mark, letter_like, letter_of_the_card,
-    stroke_stays,
+    is_armenian, is_japanese, is_kanji, is_latin, is_letter, is_mark, letter_like,
+    letter_of_the_card, stroke_stays,
 };
-use super::signs::{goes_between_marks, is_common, sign_drawn_like};
+use super::signs::{goes_between_marks, is_common, is_private_use, opens, sign_drawn_like};
 use super::{belongs_after, is_hidden, is_kana, is_skin_tone, marks_a_symbol, written_out};
 
 const CODE: &str = "‹U+";
@@ -100,28 +100,42 @@ fn words(piece: &str) -> Vec<Word> {
     words
 }
 
+fn ties(c: char) -> bool {
+    let sign = sign_drawn_like(c).unwrap_or(c);
+    matches!(sign, '.' | '/' | ':' | '@' | '_' | '-')
+        || sign.is_ascii_digit()
+        || is_hidden(c)
+        || is_mark(c)
+}
+
+fn is_an_ending(piece: &str, before: Option<&Word>, word: &Word) -> bool {
+    let after_a_hyphen = before
+        .is_some_and(|before| before.has_latin && piece.get(before.end..word.start) == Some("-"));
+    let rest = piece.get(word.end..).unwrap_or_default();
+    after_a_hyphen && word.letters <= 2 && !rest.contains(char::is_alphanumeric)
+}
+
 fn suspects(piece: &str, rule: Rule) -> Vec<Suspect> {
     let words = words(piece);
-    let beside_latin = words.iter().any(|word| word.has_latin);
-    let tied = |one: Option<&Word>, other: Option<&Word>| {
-        one.zip(other).is_some_and(|(one, other)| {
-            (one.has_latin || other.has_latin) && piece.get(one.end..other.start) == Some("-")
-        })
+    let tied = |one: &Word, other: &Word| {
+        let between = piece.get(one.end..other.start).unwrap_or_default();
+        rule.is_exact() || between.chars().all(ties)
     };
-    let is_mixed = |index: usize, word: &Word| {
-        let before = index.checked_sub(1).and_then(|before| words.get(before));
-        let is_an_ending = tied(before, Some(word)) || tied(Some(word), words.get(index + 1));
-        let stays = is_an_ending && !rule.is_exact();
-        word.has_latin || (word.is_alike && beside_latin && !stays)
-    };
-    let mixed = words.iter().enumerate();
-    mixed
-        .filter(|(index, word)| is_mixed(*index, word))
-        .map(|(_, word)| Suspect {
-            place: word.start..word.end,
-            whole: rule.is_exact() || (word.is_alike && word.letters > 1),
-        })
-        .collect()
+    let mut found = Vec::new();
+    for group in words.chunk_by(tied) {
+        let beside_latin = group.iter().any(|word| word.has_latin);
+        for (index, word) in group.iter().enumerate() {
+            let before = index.checked_sub(1).and_then(|before| group.get(before));
+            let stays = !rule.is_exact() && is_an_ending(piece, before, word);
+            if word.has_latin || (word.is_alike && beside_latin && !stays) {
+                found.push(Suspect {
+                    place: word.start..word.end,
+                    whole: rule.is_exact() || (word.is_alike && word.letters > 1),
+                });
+            }
+        }
+    }
+    found
 }
 
 fn narrow_blank_stays(before: Option<char>, after: Option<char>) -> bool {
@@ -146,6 +160,7 @@ struct Place {
     c: char,
     before: Option<char>,
     after: Option<char>,
+    opens_a_code: bool,
     in_a_host: bool,
     after_a_letter: bool,
     suspect: Option<bool>,
@@ -176,7 +191,17 @@ impl Place {
             IDEOGRAPHIC_BLANK => wide_blanks,
             _ if is_rare_blank(c) => narrow_blank_stays(self.before, self.after),
             _ if is_hidden(c) => !is_skin_tone(c) && belongs_after(out, c),
-            _ => sign_drawn_like(c).is_none() && !self.misleads(),
+            'ｰ' => stroke_stays(c, self.before, self.after),
+            '\u{55d}' => self.before.is_some_and(is_armenian),
+            '\u{201a}' => {
+                self.before.is_none_or(opens) && self.after.is_some_and(char::is_alphabetic)
+            }
+            _ => {
+                !self.opens_a_code
+                    && !is_private_use(c)
+                    && sign_drawn_like(c).is_none()
+                    && !self.misleads()
+            }
         }
     }
 
@@ -296,6 +321,8 @@ pub(super) fn written_apart(text: &str, rule: Rule, apart: impl Fn(usize, char) 
                 c,
                 before,
                 after,
+                opens_a_code: rule != Rule::Again
+                    && piece.get(at..).is_some_and(|rest| rest.starts_with(CODE)),
                 in_a_host: hosts.peek().is_some_and(|host| host.start <= place),
                 after_a_letter,
                 suspect: suspects

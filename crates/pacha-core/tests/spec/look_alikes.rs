@@ -172,6 +172,8 @@ fn a_dash_a_quote_or_a_line_stands_out_in_a_text_to_run_only() {
             "‹│›   ‹├──› src\n‹└──› README.md",
         ),
         ("https:\u{2044}\u{2044}a", "https:‹U+2044›‹U+2044›a"),
+    ]);
+    assert_written_out(&[
         ("./x \u{ff70}\u{ff70}n", "./x ‹U+FF70›‹U+FF70›n"),
         ("ｻ\u{ff70}\u{ff70}", "ｻ\u{ff70}‹U+FF70›"),
     ]);
@@ -231,9 +233,7 @@ fn a_letter_that_only_misleads_in_a_text_to_run_stays_in_a_text_to_read() {
         ("\u{3bd}_max = c/λ", "‹U+03BD›_max = c/λ"),
         ("\u{3c7}_max", "‹U+03C7›_max"),
         ("Docker-\u{430}", "Docker-‹U+0430›"),
-        ("\u{445}-docs", "‹U+0445›-docs"),
         ("g\u{131}thub.com", "g‹U+0131›thub.com"),
-        ("\u{261}it", "‹U+0261›it"),
         ("curl \u{3c1}aypal.example", "curl ‹U+03C1›aypal.example"),
         ("2\u{3c0}r", "2‹U+03C0›r"),
         ("\u{3c3}_max", "‹U+03C3›_max"),
@@ -243,7 +243,7 @@ fn a_letter_that_only_misleads_in_a_text_to_run_stays_in_a_text_to_read() {
         (
             "a-\u{430}.\u{445}",
             "a-‹U+0430›.‹U+0445›",
-            "a-\u{430}.‹U+0445›",
+            "a-‹U+0430›.‹U+0445›",
         ),
         ("a--\u{445}", "a--‹U+0445›", "a--‹U+0445›"),
         ("a.\u{445}-б", "a.‹U+0445›-б", "a.‹U+0445›-б"),
