@@ -436,18 +436,25 @@ fn a_full_exchange_is_noted_without_following_a_link() {
 #[test]
 fn a_status_line_that_calls_the_cat_back_runs_once() {
     let home = Home::new();
+    let _lock = home.hold();
     let config = home.paths().config;
     let count = home.0.join("count");
+    let id = "aaaaaaaa-0000-4000-8000-000000000001";
     let script = format!(
-        "echo x >> '{count}'; [ $(wc -l < '{count}') -lt 5 ] && '{exe}' statusline; true",
+        "echo x >> '{count}'; [ $(wc -l < '{count}') -lt 5 ] && echo '{less}' | '{exe}' statusline; true",
         count = count.display(),
+        less = json!({"session_id": id}),
         exe = env!("CARGO_BIN_EXE_pacha"),
     );
+    let kept = home.runtime().join("status");
+    std::fs::create_dir_all(&kept).unwrap();
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(config.join("statusline-original"), script).unwrap();
-    let status = json!({"session_id": "aaaaaaaa-0000-4000-8000-000000000001"});
+    let status = json!({"session_id": id, "context_window": {"used_percentage": 42}});
     output(home.run(&["statusline"], 0, &status));
     assert_eq!(std::fs::read_to_string(&count).unwrap(), "x\n");
+    let kept = std::fs::read_to_string(kept.join(format!("{id}.json"))).unwrap();
+    assert_eq!(kept, status.to_string());
 }
 
 #[cfg(unix)]

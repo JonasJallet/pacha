@@ -39,7 +39,7 @@ Usage: pacha [COMMAND]
   start             lifts the stop and starts the cat again
   hook, statusline  called by Claude Code, not by hand";
 
-const INNER_BAR: &str = "PACHA_STATUSLINE";
+const OUTER_SESSION: &str = "PACHA_STATUSLINE";
 
 fn setup_for(paths: &Paths, exe: PathBuf) -> Setup {
     Setup {
@@ -152,23 +152,32 @@ pub(crate) fn uninstall(paths: &Paths) -> i32 {
 }
 
 fn still_called(settings: &str, target: &Path, home: &Path) -> bool {
-    let plain = |text: &str| text.replace(r"\\", r"\").replace('\\', "/");
+    let plain = |text: &str| {
+        let pieces = text.split(['/', '\\']).filter(|piece| !piece.is_empty());
+        pieces.collect::<Vec<_>>().join("/")
+    };
+    let goes_on = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.');
+    let settings = plain(settings);
     let inside = target.strip_prefix(home).unwrap_or(target);
-    plain(settings).contains(&plain(&inside.to_string_lossy()))
+    let program = plain(&inside.to_string_lossy());
+    settings.match_indices(&program).any(|(at, found)| {
+        let after = settings.get(at + found.len()..).unwrap_or_default();
+        !after.starts_with(goes_on)
+    })
 }
 
-fn keep_status(paths: &Paths, input: &str) {
-    let Ok(status) = serde_json::from_str::<Value>(input) else {
-        return;
-    };
-    let id = status
-        .get("session_id")
-        .and_then(Value::as_str)
-        .filter(|id| SessionId::from(*id).names_a_file());
-    if let Some(id) = id
-        && paths.refused().is_none()
-        && (paths.volatile || paths.running())
-    {
+fn session_of(input: &str) -> Option<String> {
+    let status = serde_json::from_str::<Value>(input).ok()?;
+    let id = status.get("session_id")?.as_str()?;
+    SessionId::from(id).names_a_file().then(|| id.to_string())
+}
+
+fn called_back(outer: Option<&str>, session: Option<&str>) -> bool {
+    outer.is_some_and(|outer| session.is_none_or(|session| session == outer))
+}
+
+fn keep_status(paths: &Paths, id: &str, input: &str) {
+    if paths.refused().is_none() && (paths.volatile || paths.running()) {
         let file = paths.runtime.join("status").join(format!("{id}.json"));
         let _ = write_text(&file.to_string_lossy(), input);
     }
@@ -177,9 +186,13 @@ fn keep_status(paths: &Paths, input: &str) {
 pub(crate) fn statusline(paths: &Paths) -> i32 {
     let mut input = String::new();
     let _ = std::io::stdin().take(1_048_576).read_to_string(&mut input);
-    keep_status(paths, &input);
-    if std::env::var_os(INNER_BAR).is_some() {
+    let session = session_of(&input);
+    let outer = std::env::var_os(OUTER_SESSION).map(|id| id.to_string_lossy().into_owned());
+    if called_back(outer.as_deref(), session.as_deref()) {
         return 0;
+    }
+    if let Some(id) = &session {
+        keep_status(paths, id, &input);
     }
     let Ok(original) = std::fs::read_to_string(paths.config.join("statusline-original")) else {
         return 0;
@@ -192,7 +205,7 @@ pub(crate) fn statusline(paths: &Paths) -> i32 {
         ("/bin/sh", "-c")
     };
     let Ok(mut child) = hidden(Command::new(shell.0).arg(shell.1).arg(&original))
-        .env(INNER_BAR, "1")
+        .env(OUTER_SESSION, session.unwrap_or_default())
         .stdin(Stdio::piped())
         .spawn()
     else {
@@ -585,6 +598,31 @@ mod tests {
     }
 
     #[test]
+    fn only_a_call_from_the_script_of_the_same_session_is_an_inner_one() {
+        for (outer, session, inner) in [
+            (None, Some("a"), false),
+            (Some("a"), Some("a"), true),
+            (Some("a"), None, true),
+            (Some("a"), Some("b"), false),
+            (Some(""), None, true),
+            (Some(""), Some("b"), false),
+        ] {
+            assert_eq!(called_back(outer, session), inner, "{outer:?} {session:?}");
+        }
+    }
+
+    #[test]
+    fn only_an_identifier_that_names_a_file_is_a_session() {
+        let id = "aaaaaaaa-0000-4000-8000-000000000001";
+        let session = |id: Value| session_of(&json!({"session_id": id}).to_string());
+        assert_eq!(session(json!(id)).as_deref(), Some(id));
+        for id in [json!("../../escape"), json!(5), json!(null)] {
+            assert_eq!(session(id.clone()), None, "{id}");
+        }
+        assert_eq!(session_of(""), None);
+    }
+
+    #[test]
     fn a_program_written_with_a_tilde_is_still_called() {
         let home = Path::new("/home/x");
         let target = home.join(".local/share/pacha/pacha");
@@ -592,6 +630,17 @@ mod tests {
             ("'/home/x/.local/share/pacha/pacha' statusline", true),
             ("~/.local/share/pacha/pacha statusline | sed s/a/b/", true),
             ("$HOME/.local/share/pacha/pacha statusline", true),
+            ("~/.local/share//pacha/pacha statusline", true),
+            ("\"$HOME/.local/share/pacha/pacha\" statusline", true),
+            ("~/.local/share/pacha/pacha-notify.sh", false),
+            ("~/.local/share/pacha/pacha_old statusline", false),
+            ("~/.local/share/pacha/pacha.old statusline", false),
+            ("~/.local/share/pacha/pachas statusline", false),
+            ("~/.local/share/pacha/pacha2 statusline", false),
+            (
+                "~/.local/share/pacha/pacha-notify.sh; ~/.local/share/pacha/pacha statusline",
+                true,
+            ),
             ("/usr/bin/pacha statusline", false),
             ("", false),
         ] {
@@ -600,11 +649,14 @@ mod tests {
         }
         assert!(!still_called("", &target, home));
         let windows = r"C:\Users\x\AppData\Local\pacha\pacha.exe";
-        let settings = json!({"command": windows, "args": ["hook"]}).to_string();
-        assert!(still_called(
-            &settings,
-            Path::new(windows),
-            Path::new(r"C:\Users\x")
-        ));
+        let doubled = format!("{} hook | tee log", windows.replace('\\', r"\\"));
+        for command in [windows, &doubled] {
+            let settings = json!({"command": command}).to_string();
+            let home = Path::new(r"C:\Users\x");
+            assert!(
+                still_called(&settings, Path::new(windows), home),
+                "{command}"
+            );
+        }
     }
 }
