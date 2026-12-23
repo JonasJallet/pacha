@@ -325,8 +325,12 @@ fn the_paths() {
     paths.state.clone_from(&file);
     assert_eq!(told(paths.take()), format!("{}: {EXISTS}", file.display()));
     paths.state = scratch.0.join("state");
-    std::fs::create_dir_all(paths.state.join("pacha.lock")).unwrap();
-    assert_eq!(told(paths.take()), A_FOLDER);
+    let lock = paths.state.join("pacha.lock");
+    std::fs::create_dir_all(&lock).unwrap();
+    assert_eq!(
+        told(paths.take()),
+        format!("{}: {A_FOLDER}", lock.display())
+    );
     paths.state = scratch.0.join("other");
     let _cat = paths.take().unwrap();
     assert_eq!(

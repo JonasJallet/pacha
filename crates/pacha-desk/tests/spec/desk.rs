@@ -1,5 +1,6 @@
 #![expect(clippy::panic, reason = "a failed step fails the test")]
 
+use std::fs::TryLockError;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,7 +12,7 @@ use pacha_core::time::Millis;
 use pacha_desk::clock;
 use pacha_desk::desk::Desk;
 use pacha_desk::files::{retrying, write_text};
-use pacha_desk::lock::told_apart;
+use pacha_desk::lock::{held, insist, told_apart};
 use pacha_desk::paths::Paths;
 use serde_json::Value;
 
@@ -162,6 +163,38 @@ fn a_running_cat_is_recognized_by_its_lock() {
         patiently(|| (!paths.running()).then_some(())).is_some(),
         "the lock let go: the cat has stopped"
     );
+}
+
+type Attempt = fn() -> Result<(), TryLockError>;
+
+#[test]
+fn a_lock_that_does_not_work_is_not_a_running_cat() {
+    let [free, busy, broken]: [Attempt; 3] = [
+        || Ok(()),
+        || Err(TryLockError::WouldBlock),
+        || Err(TryLockError::Error(std::io::Error::other("no locks here"))),
+    ];
+    for (attempt, cat) in [(free, false), (busy, true), (broken, false)] {
+        assert_eq!(held(&attempt()), cat, "{:?}", attempt());
+    }
+    let running = "the cat is already running (only one at a time)";
+    let named = "/state/pacha.lock: no locks here";
+    let cases: [(&[Attempt], &str, usize); 5] = [
+        (&[free], "taken", 1),
+        (&[busy, free], "taken", 2),
+        (&[broken], named, 1),
+        (&[busy, broken], named, 2),
+        (&[busy; 11], running, 11),
+    ];
+    for (answers, expected, tries) in cases {
+        let mut asked = 0;
+        let taken = insist(Path::new("/state/pacha.lock"), || {
+            asked += 1;
+            answers[asked - 1]()
+        });
+        let told = taken.map_or_else(|error| error.to_string(), |()| "taken".to_owned());
+        assert_eq!((told.as_str(), asked), (expected, tries));
+    }
 }
 
 #[test]

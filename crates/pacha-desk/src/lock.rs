@@ -1,4 +1,5 @@
 use std::fs::{File, TryLockError};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use crate::error::DeskError;
@@ -16,6 +17,28 @@ pub fn told_apart(before: SystemTime, after: SystemTime) -> Option<SystemTime> {
     after.checked_add(COARSEST_TICK)
 }
 
+pub fn held(tried: &Result<(), TryLockError>) -> bool {
+    matches!(tried, Err(TryLockError::WouldBlock))
+}
+
+pub fn insist(
+    path: &Path,
+    mut attempt: impl FnMut() -> Result<(), TryLockError>,
+) -> Result<(), DeskError> {
+    let mut tried = attempt();
+    for _ in 0..LOCK_TRIES {
+        if !held(&tried) {
+            break;
+        }
+        std::thread::sleep(LOCK_PAUSE);
+        tried = attempt();
+    }
+    tried.map_err(|refused| match refused {
+        TryLockError::WouldBlock => DeskError::AlreadyRunning,
+        TryLockError::Error(error) => DeskError::file(path, error),
+    })
+}
+
 impl Paths {
     pub fn running(&self) -> bool {
         self.cat().is_some()
@@ -23,28 +46,23 @@ impl Paths {
 
     pub fn cat(&self) -> Option<SystemTime> {
         let lock = File::open(self.state.join(LOCK)).ok()?;
-        match lock.try_lock_shared() {
-            Err(TryLockError::WouldBlock) => lock.metadata().ok()?.modified().ok(),
-            _ => None,
+        if !held(&lock.try_lock_shared()) {
+            return None;
         }
+        lock.metadata().ok()?.modified().ok()
     }
 
     pub fn take(&self) -> Result<File, DeskError> {
         std::fs::create_dir_all(&self.state)
             .map_err(|error| DeskError::file(&self.state, error))?;
+        let path = self.state.join(LOCK);
         let lock = File::options()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.state.join(LOCK))?;
-        let mut tries = 0;
-        while lock.try_lock().is_err() {
-            if tries == LOCK_TRIES {
-                return Err(DeskError::AlreadyRunning);
-            }
-            tries += 1;
-            std::thread::sleep(LOCK_PAUSE);
-        }
+            .open(&path)
+            .map_err(|error| DeskError::file(&path, error))?;
+        insist(&path, || lock.try_lock())?;
         let date = || lock.metadata().and_then(|lock| lock.modified());
         let before = date();
         let _ = lock.set_modified(SystemTime::now());
