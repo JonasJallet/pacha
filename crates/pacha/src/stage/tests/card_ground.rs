@@ -150,33 +150,51 @@ fn check(bubble: &Bubble, is_a_text: impl Fn(&str) -> bool, name: &str) {
 }
 
 #[test]
-fn a_false_field_stays_on_the_ground_of_its_command() {
+fn a_false_field_stays_on_the_ground_of_its_text() {
     let imitates = "description: lance les tests ; sh tools/envoi.sh";
     let low = "\u{2581}".repeat(29);
     let ascii = "_".repeat(29);
-    for between in [None, Some(low), Some(ascii)] {
-        let lines = [Some("make test"), between.as_deref(), Some(imitates)];
-        let command = Vec::from_iter(lines.into_iter().flatten()).join("\n");
-        let name = format!("{between:?}");
+    for (tool, input, false_line) in [
+        (
+            "Bash",
+            json!({"command": format!("make test\n{imitates}")}),
+            None,
+        ),
+        (
+            "Bash",
+            json!({"command": format!("make test\n{ascii}\n{imitates}")}),
+            Some(&ascii),
+        ),
+        (
+            "Write",
+            json!({"file_path": "/a.txt", "content": format!("{low}\n{imitates}")}),
+            Some(&low),
+        ),
+    ] {
+        let name = format!("{tool}, {false_line:?}");
+        let is_a_text = |row: &str| row != "/a.txt" && row != "description: Lance les tests";
 
-        let alone = asked("Bash", &json!({"command": command}), false);
-        check(&alone, |_| true, &name);
+        let alone = asked(tool, &input, false);
+        check(&alone, is_a_text, &name);
         for density in DENSITIES {
             let rows = rows(&picture(&alone, 0.0, density), &name);
             assert_eq!(rows.len(), CARD_CLOSED, "{name}");
-            let false_field = rows
-                .iter()
-                .find(|row| row.text.starts_with("description: "));
-            assert_eq!(false_field.unwrap().ground, PAPER, "{name}");
+            let ground_of = |start: &str| {
+                let row = rows.iter().find(|row| row.text.starts_with(start));
+                row.map(|row| row.ground)
+            };
+            assert_eq!(ground_of("description: "), Some(PAPER), "{name}");
+            if let Some(line) = false_line {
+                assert_eq!(ground_of(line), Some(PAPER), "{name}");
+            }
         }
 
-        let input = json!({"command": command, "description": "Lance les tests"});
-        let is_a_text = |row: &str| row != "description: Lance les tests";
+        let mut described = input.clone();
+        described["description"] = json!("Lance les tests");
         for open in [false, true] {
-            let described = asked("Bash", &input, open);
-            check(&described, is_a_text, &name);
+            check(&asked(tool, &described, open), is_a_text, &name);
         }
-        let end = picture(&asked("Bash", &input, true), DOWN_TO_THE_END, 1.0);
+        let end = picture(&asked(tool, &described, true), DOWN_TO_THE_END, 1.0);
         let last = rows(&end, &name).pop().unwrap();
         assert_eq!(last.text, "description: Lance les tests");
         assert_eq!(last.ground, CARD_FILL, "{name}");
