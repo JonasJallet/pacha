@@ -3,6 +3,7 @@ mod conductor;
 mod depth;
 mod director;
 mod engine;
+mod exact_rule;
 mod host;
 mod ids;
 mod js;

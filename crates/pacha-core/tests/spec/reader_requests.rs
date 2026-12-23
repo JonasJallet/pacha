@@ -347,8 +347,21 @@ fn content_shown(content: &str) -> Vec<String> {
 
 fn assert_each_shown(cases: &[(char, &str)]) {
     for (letter, shown) in cases {
-        let texts = command_shown(&format!("a{letter}b"));
-        assert_eq!(texts, [*shown], "U+{:04x}", u32::from(*letter));
+        let text = format!("a{letter}b");
+        assert_eq!(
+            content_shown(&text),
+            [*shown],
+            "U+{:04x}",
+            u32::from(*letter)
+        );
+        if shown.contains("‹U+") {
+            assert_eq!(
+                command_shown(&text),
+                [*shown],
+                "U+{:04x}",
+                u32::from(*letter)
+            );
+        }
     }
 }
 
@@ -404,7 +417,6 @@ fn a_character_without_width_is_written_out() {
         ('\u{200b}', "a‹U+200B›b"),
         ('\u{200d}', "a‹U+200D›b"),
         ('\u{200f}', "a‹U+200F›b"),
-        ('\u{2010}', "a‹U+2010›b"),
         ('\u{2060}', "a‹U+2060›b"),
         ('\u{2068}', "a‹U+2068›b"),
         ('\u{206f}', "a‹U+206F›b"),

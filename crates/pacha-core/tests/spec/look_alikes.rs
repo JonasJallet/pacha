@@ -1,7 +1,7 @@
 use super::reader::{event_of, hook, line};
 use super::reader_cards::card;
 use pacha_core::reader::Tone;
-use pacha_core::text::{code_length, visible};
+use pacha_core::text::{code_length, visible, visible_again};
 use serde_json::{Value, json};
 
 fn texts(tool: &str, input: &Value) -> String {
@@ -9,7 +9,7 @@ fn texts(tool: &str, input: &Value) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
-fn in_a_command(text: &str) -> String {
+pub(super) fn in_a_command(text: &str) -> String {
     texts("Bash", &json!({"command": text}))
 }
 
@@ -18,23 +18,23 @@ fn in_a_file(text: &str) -> String {
     shown.replacen("/a\n", "", 1)
 }
 
-fn assert_shown(cases: &[(&str, &str, &str)]) {
+pub(super) fn assert_shown(cases: &[(&str, &str, &str)]) {
     for (text, exact, read) in cases {
         assert_eq!(in_a_command(text), *exact, "in a command: {text:?}");
         assert_eq!(in_a_file(text), *read, "in a file: {text:?}");
         assert_eq!(visible(text), *read, "at once: {text:?}");
         for shown in [exact, read] {
-            assert_eq!(visible(shown), *shown, "twice: {text:?}");
+            assert_eq!(visible_again(shown), *shown, "twice: {text:?}");
         }
     }
 }
 
-fn assert_written_out(cases: &[(&str, &str)]) {
+pub(super) fn assert_written_out(cases: &[(&str, &str)]) {
     let both = cases.iter().map(|(text, shown)| (*text, *shown, *shown));
     assert_shown(&both.collect::<Vec<_>>());
 }
 
-fn assert_exact_only(cases: &[(&str, &str)]) {
+pub(super) fn assert_exact_only(cases: &[(&str, &str)]) {
     let both = cases.iter().map(|(text, shown)| (*text, *shown, *text));
     assert_shown(&both.collect::<Vec<_>>());
 }
@@ -89,7 +89,7 @@ fn a_blank_stays_in_a_text_to_read_where_french_and_japanese_put_it() {
         ("漢\u{3000}字", "漢‹U+3000›字"),
         ("か\u{3000}a", "か‹U+3000›a"),
         ("1\u{3000}章", "1‹U+3000›章"),
-        ("（注）\u{3000}a", "（注）‹U+3000›a"),
+        ("（注）\u{3000}a", "‹（›注‹）›‹U+3000›a"),
         ("はい。\u{3000}\nx", "はい。‹U+3000›\nx"),
         ("\u{3000}\u{3000}日本", "‹U+3000›‹U+3000›日本"),
         ("\u{3000}Rustは速い", "‹U+3000›Rustは速い"),
@@ -137,51 +137,46 @@ fn a_sign_drawn_like_an_ascii_one_is_always_written_out() {
 }
 
 #[test]
-fn a_dash_a_quote_or_a_line_is_written_out_in_a_text_to_run_only() {
+fn a_dash_a_quote_or_a_line_stands_out_in_a_text_to_run_only() {
     assert_exact_only(&[
         (
             "./deploy.sh \u{2013}\u{2013}dry-run",
-            "./deploy.sh ‹U+2013›‹U+2013›dry-run",
+            "./deploy.sh ‹\u{2013}\u{2013}›dry-run",
         ),
-        ("./deploy.sh \u{2010}n", "./deploy.sh ‹U+2010›n"),
-        ("./deploy.sh \u{2011}n", "./deploy.sh ‹U+2011›n"),
-        ("./deploy.sh \u{2212}n", "./deploy.sh ‹U+2212›n"),
-        ("./deploy.sh \u{2014}n", "./deploy.sh ‹U+2014›n"),
-        ("ls rapport\u{2013}2020", "ls rapport‹U+2013›2020"),
-        ("cat \u{2013}", "cat ‹U+2013›"),
-        ("a \u{2013}\u{2013} b", "a ‹U+2013›‹U+2013› b"),
+        ("./deploy.sh \u{2010}n", "./deploy.sh ‹\u{2010}›n"),
+        ("./deploy.sh \u{2011}n", "./deploy.sh ‹\u{2011}›n"),
+        ("./deploy.sh \u{2212}n", "./deploy.sh ‹\u{2212}›n"),
+        ("./deploy.sh \u{2014}n", "./deploy.sh ‹\u{2014}›n"),
+        ("ls rapport\u{2013}2020", "ls rapport‹\u{2013}›2020"),
+        ("cat \u{2013}", "cat ‹\u{2013}›"),
+        ("Paris \u{2013} Lyon", "Paris ‹\u{2013}› Lyon"),
         (
             "echo l\u{2019}a ; sh x ; echo b\u{2019}c",
-            "echo l‹U+2019›a ; sh x ; echo b‹U+2019›c",
+            "echo l‹\u{2019}›a ; sh x ; echo b‹\u{2019}›c",
         ),
         (
-            "git commit -m \"L\u{2019}outil \u{2013} corrigé\"",
-            "git commit -m \"L‹U+2019›outil \u{2013} corrigé\"",
+            "echo \u{2018}a ; b\u{2019}",
+            "echo ‹\u{2018}›a ; b‹\u{2019}›",
         ),
-        ("echo \u{2018}a ; b\u{2019}", "echo ‹U+2018›a ; b‹U+2019›"),
-        ("echo \u{201c}a ; b\u{201d}", "echo ‹U+201C›a ; b‹U+201D›"),
+        (
+            "echo \u{201c}a ; b\u{201d}",
+            "echo ‹\u{201c}›a ; b‹\u{201d}›",
+        ),
         ("echo \u{2bc}a ; b\u{2bc}", "echo ‹U+02BC›a ; b‹U+02BC›"),
         (
             "cd x \u{2502}\u{2502} exit 1",
-            "cd x ‹U+2502›‹U+2502› exit 1",
+            "cd x ‹\u{2502}\u{2502}› exit 1",
         ),
-        ("a \u{2502} b", "a ‹U+2502› b"),
         (
             "│   ├── src\n└── README.md",
-            "‹U+2502›   ├‹U+2500›‹U+2500› src\n└‹U+2500›‹U+2500› README.md",
+            "‹│›   ‹├──› src\n‹└──› README.md",
         ),
         ("https:\u{2044}\u{2044}a", "https:‹U+2044›‹U+2044›a"),
         ("./x \u{ff70}\u{ff70}n", "./x ‹U+FF70›‹U+FF70›n"),
         ("ｻ\u{ff70}\u{ff70}", "ｻ\u{ff70}‹U+FF70›"),
     ]);
-    for text in [
-        "Paris \u{2013} Lyon",
-        "a\n\u{2014} b",
-        "ｻ\u{ff70}ﾀ\u{ff70}",
-        "a → b",
-    ] {
-        assert_shown(&[(text, text, text)]);
-    }
+    let text = "ｻ\u{ff70}ﾀ\u{ff70}";
+    assert_shown(&[(text, text, text)]);
 }
 
 #[test]
@@ -200,6 +195,11 @@ fn a_letter_drawn_like_a_latin_one_is_written_out_beside_latin_letters() {
         ("a\u{202e}\u{445}", "a‹U+202E›‹U+0445›"),
         ("docs\u{2024}\u{445}", "docs‹U+2024›‹U+0445›"),
         ("docs.\u{445}\u{301}", "docs.‹U+0445›\u{301}"),
+        (
+            "\u{441}\u{443}\u{43f}/file.txt",
+            "‹U+0441›‹U+0443›‹U+043F›/file.txt",
+        ),
+        ("\u{131}\u{445}.example", "‹U+0131›‹U+0445›.example"),
     ]);
 }
 
@@ -217,7 +217,6 @@ fn a_letter_drawn_like_a_latin_one_stays_in_a_word_of_its_own_alphabet() {
         "Σx² + π + σ",
         "суп на столе, борщ.txt",
         "Українська мова і Rust",
-        "‹U+0041›\u{445}",
         "docs/\u{43e}\u{301}б.txt",
     ];
     for text in whole {
@@ -235,16 +234,9 @@ fn a_letter_that_only_misleads_in_a_text_to_run_stays_in_a_text_to_read() {
         ("\u{445}-docs", "‹U+0445›-docs"),
         ("g\u{131}thub.com", "g‹U+0131›thub.com"),
         ("\u{261}it", "‹U+0261›it"),
-        (
-            "curl https://\u{3c1}aypal.example",
-            "curl https://‹U+03C1›aypal.example",
-        ),
+        ("curl \u{3c1}aypal.example", "curl ‹U+03C1›aypal.example"),
         ("2\u{3c0}r", "2‹U+03C0›r"),
         ("\u{3c3}_max", "‹U+03C3›_max"),
-        (
-            "\u{441}\u{443}\u{43f}/file.txt",
-            "‹U+0441›‹U+0443›‹U+043F›/file.txt",
-        ),
     ]);
     assert_shown(&[
         ("sınıf", "s‹U+0131›n‹U+0131›f", "sınıf"),

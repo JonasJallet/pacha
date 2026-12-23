@@ -410,7 +410,7 @@ fn a_path_shows_the_blanks_at_the_edges_of_its_names() {
         ("  ", "‹U+0020›‹U+0020›"),
         (" \t\n/a", "‹U+0020›‹U+0009›‹U+000A›/a"),
         ("\u{3000}/a b ", "‹U+3000›/a b‹U+0020›"),
-        ("/a  b/c\t d", "/a  b/c   d"),
+        ("/a  b/c\t d", "/a  b/c‹U+0009› d"),
         (
             "/ a/b  /\u{a0}/c",
             "/‹U+0020›a/b‹U+0020›‹U+0020›/‹U+00A0›/c",
@@ -521,7 +521,7 @@ fn a_path_cannot_read_like_a_field() {
             "mode‹U+003A› 0644/../../../home/x/.bashrc",
         ),
         ("host:", "host‹U+003A›"),
-        ("a:\tb", "a‹U+003A›  b"),
+        ("a:\tb", "a‹U+003A›‹U+0009›b"),
         ("a:\nb", "a‹U+003A›‹U+000A›b"),
         ("a:\u{a0}b", "a‹U+003A›‹U+00A0›b"),
         ("a: b:: c", "a‹U+003A› b:‹U+003A› c"),

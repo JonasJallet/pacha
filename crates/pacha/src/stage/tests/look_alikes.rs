@@ -157,7 +157,8 @@ fn beyond_ascii() -> impl Iterator<Item = char> {
 }
 
 fn stays(show: fn(&str) -> String, c: char) -> bool {
-    show(&format!("a{c}b")).contains(c)
+    let text = format!("a{c}b");
+    show(&text) == text
 }
 
 fn font_sets() -> Vec<egui::FontDefinitions> {

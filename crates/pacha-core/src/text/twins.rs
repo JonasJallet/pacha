@@ -1,8 +1,8 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 
-use super::alike::{Rule, is_rare_blank, letter_like, sign_like};
-use super::written_out;
+use super::alike::{Rule, is_rare_blank, written, written_apart};
+use super::letters::letter_like;
+use super::signs::sign_like;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -22,7 +22,7 @@ fn read_as(c: char) -> Option<(Kind, char)> {
         return Some((Kind::Blank, ' '));
     }
     let sign = sign_like(c).map(|sign| (Kind::Sign, sign));
-    sign.or_else(|| letter_like(c, Rule::Exact).map(|letter| (Kind::Letter, letter)))
+    sign.or_else(|| letter_like(c).map(|letter| (Kind::Letter, letter)))
 }
 
 fn folded(line: &str, kept: Option<Kind>) -> String {
@@ -42,22 +42,16 @@ fn folded(line: &str, kept: Option<Kind>) -> String {
     out
 }
 
-fn written_apart(line: &str, apart: &[Kind]) -> String {
+fn told(line: &str, rule: Rule, apart: &[Kind]) -> String {
     let end = line.trim_end_matches(is_blank).len();
-    let mut out = String::with_capacity(line.len());
-    for (at, c) in line.char_indices() {
+    written_apart(line, rule, |at, c| {
         let kind = if c == ' ' {
             (at >= end).then_some(Kind::Blank)
         } else {
             read_as(c).map(|(kind, _)| kind)
         };
-        if kind.is_some_and(|kind| apart.contains(&kind)) {
-            out.push_str(&written_out(c));
-        } else {
-            out.push(c);
-        }
-    }
-    out
+        kind.is_some_and(|kind| apart.contains(&kind))
+    })
 }
 
 struct Group<'a> {
@@ -91,22 +85,22 @@ impl<'a> Group<'a> {
     }
 }
 
-pub(crate) fn told_apart<'a>(texts: &[&'a str]) -> Vec<Cow<'a, str>> {
-    let mut groups: HashMap<String, Group<'a>> = HashMap::new();
+pub(super) fn told_apart(texts: &[&str], rule: Rule) -> Vec<String> {
+    let mut groups: HashMap<String, Group<'_>> = HashMap::new();
     for line in texts.iter().flat_map(|text| text.split('\n')) {
         let group = groups.entry(folded(line, None));
         group.or_insert_with(|| Group::new(line)).compare(line);
     }
     groups.retain(|_, group| !group.apart.is_empty());
     if groups.is_empty() {
-        return texts.iter().map(|text| Cow::Borrowed(*text)).collect();
+        return texts.iter().map(|text| written(text, rule)).collect();
     }
-    let shown = |line: &'a str| match groups.get(&folded(line, None)) {
-        Some(group) => Cow::Owned(written_apart(line, &group.apart)),
-        None => Cow::Borrowed(line),
+    let shown = |line: &str| match groups.get(&folded(line, None)) {
+        Some(group) => told(line, rule, &group.apart),
+        None => written(line, rule),
     };
     let texts = texts.iter().map(|text| text.split('\n').map(shown));
     texts
-        .map(|lines| Cow::Owned(lines.collect::<Vec<_>>().join("\n")))
+        .map(|lines| lines.collect::<Vec<_>>().join("\n"))
         .collect()
 }

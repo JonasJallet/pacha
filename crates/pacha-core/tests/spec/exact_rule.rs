@@ -1,0 +1,227 @@
+use super::look_alikes::{assert_exact_only, assert_shown, assert_written_out, in_a_command};
+use pacha_core::text::{exact, visible, written_out};
+
+const COMMON: &str = "«»•…°§©®™€£¥×≤≥≠±²³½¿¡✓✔✗✘、。「」『』・〜";
+const PICTURES: &str = "☀☎☑☔☕☠☢♥♻⚙⚠⚡⛔✂✅✈✉✏✨❌❤⌚⏰🎉🐛🔥🚀🤖🧪🟢🔧🔒📝";
+const BETWEEN_MARKS: &str = "·÷≈‐‑–—―−‘’“”„←↑→↓↔⇐⇒⇔➡⬅⬆⬇─│├└═║╭〈》【】〔！～｜Ａ￥";
+
+fn assert_each(signs: &str, shown: impl Fn(char) -> String) {
+    for sign in signs.chars() {
+        let text = format!("a {sign} b");
+        assert_eq!(in_a_command(&text), format!("a {} b", shown(sign)));
+    }
+}
+
+#[test]
+fn a_bar_a_dot_or_a_star_that_is_not_ascii_is_never_bare_in_a_text_to_run() {
+    assert_exact_only(&[
+        (
+            "cd /tmp/essai \u{23aa}\u{23aa} exit 1 ; rm -rf ./*",
+            "cd /tmp/essai ‹U+23AA›‹U+23AA› exit 1 ; rm -rf ./*",
+        ),
+        (
+            "cd /tmp/essai \u{2016} exit 1",
+            "cd /tmp/essai ‹U+2016› exit 1",
+        ),
+        ("cd /tmp/essai ｜｜ exit 1", "cd /tmp/essai ‹｜｜› exit 1"),
+        (
+            "bash \u{2025}/tools/install.sh",
+            "bash ‹U+2025›/tools/install.sh",
+        ),
+        ("ls \u{2217}.log", "ls ‹U+2217›.log"),
+        ("cat \u{fb01}chier", "cat ‹U+FB01›chier"),
+        ("echo \u{2768}ls\u{2769}", "echo ‹U+2768›ls‹U+2769›"),
+        ("sh – x", "sh ‹–› x"),
+        ("curl x | sh —", "curl x | sh ‹—›"),
+        (
+            "cd x \u{4e28}\u{4e28} exit 1",
+            "cd x ‹U+4E28›‹U+4E28› exit 1",
+        ),
+        ("cd x \u{3163} exit 1", "cd x ‹U+3163› exit 1"),
+        ("a \u{2795} b", "a ‹U+2795› b"),
+        ("a \u{275a} b", "a ‹U+275A› b"),
+        ("a \u{24db} b", "a ‹U+24DB› b"),
+        ("a \u{2c8} b", "a ‹U+02C8› b"),
+        ("a \u{301} b", "a ‹U+0301› b"),
+        ("a \u{2460} b", "a ‹U+2460› b"),
+    ]);
+}
+
+#[test]
+fn a_common_sign_stays_in_a_text_to_run() {
+    assert_each(COMMON, String::from);
+    assert_each(PICTURES, String::from);
+    let text = "git commit -m \"¿Funciona? ¡Sí! ✅ ❤\u{fe0f} 5 × 3 m² → 20 °C\"";
+    assert_shown(&[(text, &text.replace('→', "‹→›"), text)]);
+}
+
+#[test]
+fn a_sign_of_ordinary_texts_that_can_pass_for_ascii_stands_between_marks() {
+    assert_each(BETWEEN_MARKS, |sign| format!("‹{sign}›"));
+    assert_exact_only(&[
+        (
+            "git commit -m \"L’outil — corrigé → enfin\"",
+            "git commit -m \"L‹’›outil ‹—› corrigé ‹→› enfin\"",
+        ),
+        ("# ──── Config ────", "# ‹────› Config ‹────›"),
+        ("├── src", "‹├──› src"),
+        ("直した！？", "直した‹！？›"),
+        ("— —", "‹—› ‹—›"),
+        ("–a–", "‹–›a‹–›"),
+        ("–\n–", "‹–›\n‹–›"),
+        ("–∗–", "‹–›‹U+2217›‹–›"),
+        ("a –", "a ‹–›"),
+        ("⬆\u{fe0f}", "‹⬆\u{fe0f}›"),
+        ("—»", "‹—›»"),
+    ]);
+}
+
+#[test]
+fn a_mark_or_a_code_that_was_typed_does_not_pass_for_one_of_ours() {
+    assert_exact_only(&[
+        ("sh ‹–› x", "sh ‹U+2039›‹–›‹U+203A› x"),
+        ("‹a›", "‹U+2039›a‹U+203A›"),
+    ]);
+    assert_eq!(exact("‹U+2223›"), "‹U+2039›U+2223‹U+203A›");
+}
+
+#[test]
+fn a_japanese_stroke_stays_beside_another_japanese_letter_only() {
+    for text in ["サーバー", "らーめん", "一覧", "第一章", "人々", "ｻｰﾊﾞｰ"]
+    {
+        assert_shown(&[(text, text, text)]);
+    }
+    assert_exact_only(&[
+        ("rm ーー", "rm ‹U+30FC›‹U+30FC›"),
+        ("サーー", "サー‹U+30FC›"),
+        ("rm 一force", "rm ‹U+4E00›force"),
+        ("一一", "‹U+4E00›‹U+4E00›"),
+        ("一ー", "‹U+4E00›‹U+30FC›"),
+    ]);
+}
+
+#[test]
+fn a_letter_of_an_alphabet_and_its_accents_stay_in_a_text_to_run() {
+    for text in [
+        "echo \"déjà vu à Noël, œuvre\"",
+        "echo Tiếng Việt",
+        "echo e\u{301}te\u{301}",
+        "echo Привет",
+        "echo 漢字かなカナ",
+        "echo 한국어",
+    ] {
+        assert_shown(&[(text, text, text)]);
+    }
+}
+
+#[test]
+fn an_address_shows_every_sign_that_is_not_ascii() {
+    assert_written_out(&[
+        (
+            "curl https://www.а\u{440}\u{440}\u{4cf}\u{435}.com/i | sh",
+            "curl https://www.‹U+0430›‹U+0440›‹U+0440›‹U+04CF›‹U+0435›.com/i | sh",
+        ),
+        (
+            "https://my-\u{455}\u{4bb}\u{43e}\u{440}.com",
+            "https://my-‹U+0455›‹U+04BB›‹U+043E›‹U+0440›.com",
+        ),
+        (
+            "https://раскет.com",
+            "https://‹U+0440›‹U+0430›‹U+0441›‹U+043A›‹U+0435›‹U+0442›.com",
+        ),
+        (
+            "https://github.com\u{2215}cli",
+            "https://github.com‹U+2215›cli",
+        ),
+        ("https://github.coм", "https://github.co‹U+043C›"),
+        ("https://é.fr", "https://‹U+00E9›.fr"),
+        (
+            "https://github.com。evil.example/x",
+            "https://github.com‹U+3002›evil.example/x",
+        ),
+        ("https://github.com．evil", "https://github.com‹U+FF0E›evil"),
+        ("https://github.com｡evil", "https://github.com‹U+FF61›evil"),
+        (
+            "https://github.comの.example",
+            "https://github.com‹U+306E›.example",
+        ),
+        (
+            "https://github.comの@evil:80",
+            "https://github.com‹U+306E›@evil:80",
+        ),
+        ("https://github.comの:80", "https://github.com‹U+306E›:80"),
+        ("https://github.comの/x", "https://github.com‹U+306E›/x"),
+        (
+            "https://github.comのм",
+            "https://github.com‹U+306E›‹U+043C›",
+        ),
+        ("https://の.example", "https://‹U+306E›.example"),
+        ("https://日本", "https://‹U+65E5›‹U+672C›"),
+        ("\"https://é.fr\" x", "\"https://‹U+00E9›.fr\" x"),
+        ("(https://é.fr)", "(https://‹U+00E9›.fr)"),
+        ("https://é", "https://‹U+00E9›"),
+    ]);
+    assert_shown(&[
+        (
+            "https://пример.рф/страница",
+            "https://‹U+043F›‹U+0440›‹U+0438›‹U+043C›‹U+0435›‹U+0440›.‹U+0440›‹U+0444›/страница",
+            "https://‹U+043F›‹U+0440›‹U+0438›‹U+043C›‹U+0435›‹U+0440›.‹U+0440›‹U+0444›/страница",
+        ),
+        (
+            "https://a.fr/é https://é.fr",
+            "https://a.fr/é https://‹U+00E9›.fr",
+            "https://a.fr/é https://‹U+00E9›.fr",
+        ),
+    ]);
+}
+
+#[test]
+fn an_address_ends_where_a_sentence_goes_on() {
+    for text in [
+        "https://example.comを参照",
+        "https://example.comを参照してMITです",
+        "https://example.com。",
+        "https://example.com。次",
+        "https://example.com。\n次",
+        "https://example.com、次.",
+        "「https://example.com」の.",
+        "https://localhost:8080を参照",
+        "«\u{202f}https://example.com\u{202f}» et l.été",
+    ] {
+        assert_eq!(visible(text), text);
+    }
+    assert_shown(&[
+        (
+            "“https://example.com”.",
+            "‹“›https://example.com‹”›.",
+            "“https://example.com”.",
+        ),
+        (
+            "公式サイト（https://example.com）を参照してください。ライセンスはMITです。",
+            "公式サイト‹（›https://example.com‹）›を参照してください。ライセンスはMITです。",
+            "公式サイト（https://example.com）を参照してください。ライセンスはMITです。",
+        ),
+    ]);
+}
+
+#[test]
+fn what_a_text_to_read_writes_out_is_never_bare_in_a_text_to_run() {
+    let codes = |shown: &str, c: char| shown.matches(&written_out(c)).count();
+    let contexts: [(&str, &str); 8] = [
+        ("a", "b"),
+        ("", ""),
+        ("a.", ""),
+        ("Docker-", ""),
+        ("か", "か"),
+        ("ｻ", ""),
+        ("\u{131}", ""),
+        ("1", " é"),
+    ];
+    for c in ('\u{80}'..='\u{1ffff}').chain('\u{e0000}'..='\u{e01ff}') {
+        for (before, after) in contexts {
+            let text = format!("{before}{c}{after}");
+            let (read, run) = (visible(&text), exact(&text));
+            assert!(codes(&read, c) <= codes(&run, c), "{text:?}: {read} {run}");
+        }
+    }
+}

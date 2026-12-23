@@ -4,7 +4,7 @@ use super::{
 };
 use crate::card::on_one_line;
 use crate::js::round_half_up;
-use crate::text::{exact, fill, folder_of, visible};
+use crate::text::{exact, fill, folder_of, visible_again};
 use crate::time::{Millis, format_duration};
 
 impl Engine {
@@ -159,7 +159,7 @@ impl Engine {
             } else {
                 self.nicknames.get(&session.id).cloned()
             },
-            folder: exact(&on_one_line(&folder)),
+            folder: on_one_line(&exact(&folder)),
             state: session.state,
             label: self.label(session),
             since: session.since,
@@ -171,7 +171,7 @@ impl Engine {
             detail: if self.env.discreet {
                 String::new()
             } else {
-                visible(&session.detail)
+                visible_again(&session.detail)
             },
             background: session.background,
             context_pct: session.context_pct.map(round_half_up),

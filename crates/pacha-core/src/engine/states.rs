@@ -432,10 +432,11 @@ impl Engine {
                 session.background = event.background_tasks;
             }
             let (state, detail) = if question.is_empty() {
-                (SessionState::Done, button_text(&last_sentence(message)))
+                (SessionState::Done, last_sentence(message))
             } else {
-                (SessionState::Question, button_text(&question))
+                (SessionState::Question, question)
             };
+            let detail = visible(&button_text(&detail));
             self.set_state(
                 id,
                 state,

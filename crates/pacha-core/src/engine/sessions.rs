@@ -25,12 +25,12 @@ impl Engine {
             .filter(|digits| {
                 !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
             });
-        let plain = exact(&on_one_line(&match number {
+        let plain = on_one_line(&exact(&match number {
             Some(number) if twin => format!("{folder} {number}"),
             _ => folder,
         }));
         if self.env.discreet {
-            return truncate(&visible(&plain), NAME_MAX);
+            return truncate(&plain, NAME_MAX);
         }
         if let Some(nickname) = self.nicknames.get(&session.id) {
             let joined = button_text(nickname.as_str());
@@ -46,7 +46,10 @@ impl Engine {
             .as_deref()
             .or(session.title.as_deref())
             .or(session.ai_title.as_deref());
-        truncate(&visible(&given.map_or(plain, button_text)), NAME_MAX)
+        truncate(
+            &given.map_or(plain, |given| visible(&button_text(given))),
+            NAME_MAX,
+        )
     }
 
     pub fn set_nickname(&mut self, session_id: &SessionId, nickname: Option<Nickname>) {

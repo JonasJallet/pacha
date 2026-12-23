@@ -4,7 +4,7 @@ use pacha_core::text::visible;
 fn a_skin_tone_is_always_written_out() {
     for (text, shown) in [
         ("get1\u{1f3fb}.example", "get1‹U+1F3FB›.example"),
-        ("https://👍\u{1f3fb}.ws", "https://👍‹U+1F3FB›.ws"),
+        ("https://👍\u{1f3fb}.ws", "https://‹U+1F44D›‹U+1F3FB›.ws"),
         ("a\u{1f3fa}\u{1f3fb}", "a\u{1f3fa}‹U+1F3FB›"),
         ("a\u{1f3ff}\u{1f400}", "a‹U+1F3FF›\u{1f400}"),
         ("\u{1f3fd}", "‹U+1F3FD›"),

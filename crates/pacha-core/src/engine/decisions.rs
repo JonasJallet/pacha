@@ -14,7 +14,7 @@ const TOOL_MAX: usize = 80;
 const LOST_MS: Millis = Millis(10_000);
 
 fn folder_shown(cwd: &str) -> String {
-    let whole = visible(&path_text(cwd));
+    let whole = path_text(cwd);
     let (first, last) = FOLDER_ROOM;
     if js::utf16_len(&whole) <= first + 1 + last {
         return whole;

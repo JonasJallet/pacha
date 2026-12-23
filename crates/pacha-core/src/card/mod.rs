@@ -7,10 +7,11 @@ use crate::reader::{
     FIELDS_ALWAYS_KEPT, Line, Request, RequestKind, SANDBOX, Tone, WAYS_OUT_OF_THE_SANDBOX, inner,
     is_object_or_array, string,
 };
-use crate::text::{exact, told_apart, truncate, visible, written_out};
+use crate::text::{
+    exact, exact_name, truncate, visible, visible_again, visible_halves, written_out,
+};
 use questions::describe_question;
 use serde_json::{Map, Value, json};
-use std::borrow::Cow;
 use std::ops::Range;
 
 const MAX_LINES: usize = 2000;
@@ -75,7 +76,11 @@ fn unlike_a_field(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text.chars().peekable();
     while let Some(c) = rest.next() {
-        if c == ':' && rest.peek().is_none_or(|next| js::is_space(*next)) {
+        if c == ':'
+            && rest
+                .peek()
+                .is_none_or(|next| js::is_space(*next) || *next == '‹')
+        {
             out.push_str(&written_out(c));
         } else {
             out.push(c);
@@ -85,9 +90,9 @@ fn unlike_a_field(text: &str) -> String {
 }
 
 pub(crate) fn path_text(path: &str) -> String {
-    let pieces = unlike_a_field(path);
-    let pieces = pieces.split_inclusive(SEPARATORS).map(component_text);
-    exact(&pieces.collect::<String>())
+    let shown = unlike_a_field(&exact_name(path));
+    let pieces = shown.split_inclusive(SEPARATORS);
+    pieces.map(component_text).collect()
 }
 
 fn known_fields(tool: Option<&str>, data: &Value) -> &'static [&'static str] {
@@ -130,7 +135,7 @@ fn sandbox_text(value: &Value) -> String {
     if value.as_str().is_some_and(reads_false) {
         js::stringify(value)
     } else {
-        on_one_line(&value_text(value))
+        on_one_line(&exact(&value_text(value)))
     }
 }
 
@@ -158,12 +163,12 @@ struct Field {
 
 impl Field {
     fn new(given: &Given<'_>, tone: Tone) -> Field {
-        let name = exact(&name_text(&given.name));
+        let name = &given.name;
         let value = value_text(given.value);
         let value = if FIELDS_ALWAYS_KEPT.contains(&given.name.as_str()) {
             exact(&value)
         } else {
-            value
+            visible(&value)
         };
         Field {
             text: format!("{name}: {value}"),
@@ -172,7 +177,7 @@ impl Field {
     }
 
     fn is_short(&self) -> bool {
-        !self.text.contains('\n') && js::utf16_len(&visible(&self.text)) <= SHORT
+        !self.text.contains('\n') && js::utf16_len(&self.text) <= SHORT
     }
 }
 
@@ -191,7 +196,10 @@ fn named<'a>(
             !silent && !skip.contains(&key.as_str())
         })
         .map(|(key, value)| Given {
-            name: format!("{prefix}{}", key.replace(':', &colon)),
+            name: format!(
+                "{prefix}{}",
+                name_text(&exact_name(&key)).replace(':', &colon)
+            ),
             value,
             own: known.contains(&key.as_str()),
             rank: known
@@ -237,21 +245,21 @@ fn around_the_text(given: Vec<Given<'_>>) -> (Vec<Field>, Vec<Field>) {
     (before.iter().map(field).collect(), after)
 }
 
-struct Half<'a> {
+struct Half {
     key: &'static str,
-    text: Cow<'a, str>,
+    text: String,
     sign: &'static str,
     tone: Tone,
 }
 
-fn halves_of<'a>(edit: &'a Value, known: &[&str]) -> Vec<Half<'a>> {
+fn halves_of(edit: &Value, known: &[&str]) -> Vec<Half> {
     let given: Vec<_> = HALVES
         .into_iter()
         .filter(|(key, ..)| known.contains(key))
         .filter_map(|half| text_in(edit, half.0).map(|text| (half, text)))
         .collect();
     let texts: Vec<&str> = given.iter().map(|(_, text)| *text).collect();
-    let halves = given.iter().zip(told_apart(&texts));
+    let halves = given.iter().zip(visible_halves(&texts));
     halves
         .map(|(((key, sign, tone), _), text)| Half {
             key,
@@ -309,7 +317,7 @@ impl Card {
             && let Some(piece) = pieces.next()
         {
             let margin = if kept == 0 { first } else { others };
-            let shown = format!("{margin}{}", visible(piece));
+            let shown = format!("{margin}{}", visible_again(piece));
             kept += 1;
             let goes_on = pieces.peek().is_some();
             let stops = goes_on && kept == room;
@@ -377,7 +385,7 @@ impl Card {
         self.text_since(start);
     }
 
-    fn halves(&mut self, halves: &[Half<'_>], later: usize) {
+    fn halves(&mut self, halves: &[Half], later: usize) {
         let start = self.lines.len();
         let room = self.room().saturating_sub(later);
         let count = |tone| halves.iter().filter(|half| half.tone == tone).count();
@@ -418,7 +426,7 @@ impl Card {
             else {
                 continue;
             };
-            let text = exact(&format!("{way}: {}", sandbox_text(value)));
+            let text = format!("{way}: {}", sandbox_text(value));
             self.lines.push(Line {
                 text: truncate(&text, FLAG_ROOM),
                 tone: Tone::Removed,
@@ -501,7 +509,7 @@ fn describe_write(card: &mut Card, data: &Value, known: &[&str], said: &[&str]) 
     card.path(path, before.len() + body + after.len());
     card.fields(&before, body + after.len());
     if let Some(content) = content {
-        card.body(content, after.len());
+        card.body(&visible(content), after.len());
     }
     card.fields(&after, 0);
 }

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::js;
 use crate::reader::{Label, Question, Tone, inner, is_object_or_array, is_true};
-use crate::text::{button_text, is_symbol, marks_a_symbol, one_line, truncate, visible};
+use crate::text::{button_text, exact, is_symbol, marks_a_symbol, one_line, truncate, visible};
 use serde_json::Value;
 
 const MAX_LABEL: usize = 80;
@@ -86,21 +86,23 @@ fn option_fields(option: &Value, index: usize, buttons: bool) -> (Option<Field>,
     };
     let name = one_line(&visible(&label.sent));
     let description = inner(Some(option), "description");
-    let alone = if description.is_some() {
-        name.clone()
-    } else {
-        unlike_a_field(&name)
+    let alone = |name: &str| {
+        if description.is_some() {
+            name.to_owned()
+        } else {
+            unlike_a_field(name)
+        }
     };
     let meaning = description
-        .map(|description| one_line(&visible(&format!("{name}: {}", value_text(description)))))
-        .or_else(|| (!buttons || label.shown != name).then(|| alone.clone()));
+        .map(|description| one_line(&format!("{name}: {}", visible(&value_text(description)))))
+        .or_else(|| (!buttons || label.shown != name).then(|| alone(&name)));
     let answer = meaning.map(|text| Field {
         text,
         tone: Tone::Muted,
     });
     let others = named(
         option,
-        &format!("{alone}."),
+        &format!("{}.", alone(&one_line(&exact(&label.sent)))),
         &[],
         &["label", "description"],
         &[],

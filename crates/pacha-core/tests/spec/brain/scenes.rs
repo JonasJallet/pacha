@@ -302,7 +302,7 @@ fn malformed_text_from_outside_does_not_silence_the_cat() {
         scene.world().logs()
     );
     assert!(
-        last["lines"].to_string().contains("echo \u{FFFD} end"),
+        last["lines"].to_string().contains("echo ‹U+FFFD› end"),
         "{}",
         last["lines"]
     );
