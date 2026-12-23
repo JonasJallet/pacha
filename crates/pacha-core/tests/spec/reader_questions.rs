@@ -369,3 +369,28 @@ fn a_label_that_its_button_shortens_is_written_without_a_description_too() {
         assert_eq!(lines(json!({"label": sent})), wanted, "{sent:?}");
     }
 }
+
+#[test]
+fn the_other_fields_of_an_answer_never_read_like_its_neighbour() {
+    for (option, wanted) in [
+        (
+            json!({"label": "Non: rien", "x": 1}),
+            vec!["Non‹U+003A› rien.x: 1"],
+        ),
+        (
+            json!({"label": "Non: 👍\u{1f3fb}", "x": 1}),
+            vec!["Non‹U+003A› 👍‹U+1F3FB›", "Non‹U+003A› 👍‹U+1F3FB›.x: 1"],
+        ),
+        (json!({"label": "Non:", "x": 1}), vec!["Non‹U+003A›.x: 1"]),
+        (json!({"label": "a:b", "x": 1}), vec!["a:b.x: 1"]),
+        (
+            json!({"label": "Non: rien", "description": "d", "x": 1}),
+            vec!["Non: rien: d", "Non: rien.x: 1"],
+        ),
+    ] {
+        let asked = json!({"question": "?", "options": [option, {"label": "Oui"}]});
+        let lines = card("AskUserQuestion", &json!({"questions": [asked]})).lines;
+        let texts: Vec<String> = lines.into_iter().map(|line| line.text).collect();
+        assert_eq!(texts, wanted, "{option}");
+    }
+}

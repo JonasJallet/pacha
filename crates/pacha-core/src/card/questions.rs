@@ -82,16 +82,22 @@ fn option_fields(option: &Value, index: usize, buttons: bool) -> (Option<Field>,
         return (None, vec![Field::new(&whole, Tone::Muted)]);
     };
     let name = one_line(&visible(&label.sent));
-    let meaning = inner(Some(option), "description")
+    let description = inner(Some(option), "description");
+    let alone = if description.is_some() {
+        name.clone()
+    } else {
+        unlike_a_field(&name)
+    };
+    let meaning = description
         .map(|description| one_line(&visible(&format!("{name}: {}", value_text(description)))))
-        .or_else(|| (!buttons || label.shown != name).then(|| unlike_a_field(&name)));
+        .or_else(|| (!buttons || label.shown != name).then(|| alone.clone()));
     let answer = meaning.map(|text| Field {
         text,
         tone: Tone::Muted,
     });
     let others = named(
         option,
-        &format!("{name}."),
+        &format!("{alone}."),
         &[],
         &["label", "description"],
         &[],
