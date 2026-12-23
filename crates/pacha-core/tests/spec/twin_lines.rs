@@ -98,6 +98,7 @@ fn a_line_with_no_other_reading_stays_as_it_is() {
         ("\ta ", "\ta \n\tb ", vec!["-   a ", "+   a ", "+   b "]),
         ("l’a", "l’a – b", vec!["- l’a", "+ l’a – b"]),
         ("  a", "    a", vec!["-   a", "+     a"]),
+        ("\t字", "    字", vec!["-   字", "+     字"]),
         ("a b", "a  b", vec!["- a b", "+ a  b"]),
     ] {
         assert_eq!(halves(old, new), shown, "{old:?} into {new:?}");

@@ -87,8 +87,15 @@ fn a_mark_or_a_code_that_was_typed_does_not_pass_for_one_of_ours() {
 
 #[test]
 fn a_japanese_stroke_stays_beside_another_japanese_letter_only() {
-    for text in ["サーバー", "らーめん", "一覧", "第一章", "人々", "ｻｰﾊﾞｰ"]
-    {
+    for text in [
+        "サーバー",
+        "らーめん",
+        "一覧",
+        "統一",
+        "第一章",
+        "人々",
+        "ｻｰﾊﾞｰ",
+    ] {
         assert_shown(&[(text, text, text)]);
     }
     assert_exact_only(&[
@@ -153,6 +160,7 @@ fn an_address_shows_every_sign_that_is_not_ascii() {
         ),
         ("https://github.comの:80", "https://github.com‹U+306E›:80"),
         ("https://github.comの/x", "https://github.com‹U+306E›/x"),
+        ("https://github.comの.", "https://github.com‹U+306E›."),
         (
             "https://github.comのм",
             "https://github.com‹U+306E›‹U+043C›",
@@ -175,6 +183,20 @@ fn an_address_shows_every_sign_that_is_not_ascii() {
             "https://a.fr/é https://‹U+00E9›.fr",
         ),
     ]);
+}
+
+#[test]
+fn an_address_ends_at_a_blank_a_quote_or_a_bracket() {
+    let ends = " \t\n\r\u{a0}\u{202f}\u{3000}\"'`)]>},）」』】〉》、，";
+    for end in ends.chars() {
+        let shown = visible(&format!("https://é.fr{end}é"));
+        assert!(shown.starts_with("https://‹U+00E9›.fr"), "{shown}");
+        assert!(shown.ends_with('é'), "{shown}");
+    }
+    for inside in "?#;:!([=&“（！：".chars() {
+        let shown = visible(&format!("https://a.fr{inside}é.x"));
+        assert!(shown.ends_with("‹U+00E9›.x"), "{shown}");
+    }
 }
 
 #[test]

@@ -296,7 +296,6 @@ pub(super) fn written_apart(text: &str, rule: Rule, apart: impl Fn(usize, char) 
         let mut places = piece.char_indices();
         let is_told_apart = places.any(|(at, c)| apart(start + at, c));
         if is_plain(piece) && !is_told_apart {
-            page.close();
             page.out.push_str(piece);
             start += piece.len();
             continue;
