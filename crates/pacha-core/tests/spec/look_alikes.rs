@@ -75,8 +75,8 @@ fn a_blank_that_is_not_a_space_is_written_out_where_it_misleads() {
 #[test]
 fn a_blank_stays_in_a_text_to_read_where_french_and_japanese_put_it() {
     assert_exact_only(&[
-        ("«\u{a0}a", "«‹U+00A0›a"),
-        ("a\u{202f}»", "a‹U+202F›»"),
+        ("«\u{a0}a", "‹«›‹U+00A0›a"),
+        ("a\u{202f}»", "a‹U+202F›‹»›"),
         ("a\u{a0}:", "a‹U+00A0›:"),
         ("a\u{202f};", "a‹U+202F›;"),
         ("a\u{202f}!", "a‹U+202F›!"),

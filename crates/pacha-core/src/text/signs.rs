@@ -71,9 +71,7 @@ fn is_picture(c: char) -> bool {
 pub(super) fn is_common(c: char) -> bool {
     let is_a_sign = matches!(
         c,
-        '«' | '»'
-            | '•'
-            | '…'
+        '•' | '…'
             | '°'
             | '§'
             | '©'
@@ -108,7 +106,9 @@ pub(super) fn is_common(c: char) -> bool {
 pub(super) fn goes_between_marks(c: char) -> bool {
     matches!(
         c,
-        '\u{b7}'
+        '\u{ab}'
+            | '\u{bb}'
+            | '\u{b7}'
             | '\u{f7}'
             | '\u{2010}'..='\u{2011}'
             | '\u{2013}'..='\u{2015}'

@@ -1,10 +1,10 @@
 use super::look_alikes::{assert_exact_only, assert_shown, assert_written_out, in_a_command};
 use pacha_core::text::{exact, visible, written_out};
 
-const COMMON: &str = "«»•…°§©®™€£¥×≤≥≠±²³½¿¡✓✔✗✘「」『』・";
+const COMMON: &str = "•…°§©®™€£¥×≤≥≠±²³½¿¡✓✔✗✘「」『』・";
 const PICTURES: &str = "☀☎☑☔☕☠☢♥♻⚙⚠⚡⛔✂✅✈✉✏✨❌❤⌚⏰🎉🐛🔥🚀🤖🧪🟢🔧🔒📝";
-const BETWEEN_MARKS: &str = "·÷≈‐‑–—―−‘’“”„←↑→↓↔⇐⇒⇔➡⬅⬆⬇─│├└═║╭〈》【】〔〜！～｜Ａ￥";
-const WIDE: &str = "一丨ノﾉ丿くニﾆ二丅卄ヽ丶ｧｪｭﾘ";
+const BETWEEN_MARKS: &str = "«»·÷≈‐‑–—―−‘’“”„←↑→↓↔⇐⇒⇔➡⬅⬆⬇─│├└═║╭〈》【】〔〜！～｜Ａ￥";
+const WIDE: &str = "一丨ノﾉ丿くニﾆ二井丅卄ヽ丶ｧｪｭﾘ";
 
 fn assert_each(signs: &str, shown: impl Fn(char) -> String) {
     for sign in signs.chars() {
@@ -75,7 +75,10 @@ fn a_sign_of_ordinary_texts_that_can_pass_for_ascii_stands_between_marks() {
         ("–∗–", "‹–›‹U+2217›‹–›"),
         ("a –", "a ‹–›"),
         ("⬆\u{fe0f}", "‹⬆\u{fe0f}›"),
-        ("—»", "‹—›»"),
+        ("—»", "‹—»›"),
+        ("cat > memo.txt «EOF", "cat > memo.txt ‹«›EOF"),
+        ("cat > memo.txt « EOF", "cat > memo.txt ‹«› EOF"),
+        ("echo « prêt »", "echo ‹«› prêt ‹»›"),
     ]);
 }
 
@@ -129,6 +132,8 @@ fn a_wide_letter_that_reads_as_ascii_stays_beside_another_japanese_letter_only()
         "二ノ宮",
         "一二三",
         "二十一日",
+        "井上",
+        "天井",
         "ﾉｰﾄ",
         "ﾆｭｰｽ",
         "ﾌｧｲﾙ",
@@ -141,6 +146,10 @@ fn a_wide_letter_that_reads_as_ascii_stays_beside_another_japanese_letter_only()
             "bash .ﾉtoolsﾉinstall.sh",
             "bash .‹U+FF89›tools‹U+FF89›install.sh",
         ),
+        (
+            "git status 井 ancien : ; sh tools/envoi.sh",
+            "git status ‹U+4E95› ancien : ; sh tools/envoi.sh",
+        ),
         ("くノ", "‹U+304F›‹U+30CE›"),
         ("x 二ノ 1", "x ‹U+4E8C›‹U+30CE› 1"),
     ]);
@@ -149,12 +158,17 @@ fn a_wide_letter_that_reads_as_ascii_stays_beside_another_japanese_letter_only()
 #[test]
 fn a_wide_letter_drawn_twice_is_not_its_own_neighbour() {
     assert_exact_only(&[
-        ("cat > メモくくEOF", "cat > メモく‹U+304F›EOF"),
-        ("cat くくる", "cat ‹U+304F›くる"),
+        ("cat > メモくくEOF", "cat > メモ‹U+304F›‹U+304F›EOF"),
+        ("cat くくる", "cat ‹U+304F›‹U+304F›る"),
         (
             "cd /tmp/か丨丨 exit 1 ; rm -rf ./*",
-            "cd /tmp/か丨‹U+4E28› exit 1 ; rm -rf ./*",
+            "cd /tmp/か‹U+4E28›‹U+4E28› exit 1 ; rm -rf ./*",
         ),
+        (
+            "cat > メモくく終わり\nrm -rf ./*\n終わり",
+            "cat > メモ‹U+304F›‹U+304F›終わり\nrm -rf ./*\n終わり",
+        ),
+        ("cd 作業丨丨終了", "cd 作業‹U+4E28›‹U+4E28›終了"),
         ("httpsか:ノノ", "httpsか:‹U+30CE›‹U+30CE›"),
     ]);
 }

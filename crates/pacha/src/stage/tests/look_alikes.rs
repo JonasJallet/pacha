@@ -373,7 +373,7 @@ const BOTH: [egui::FontFamily; 2] = [egui::FontFamily::Monospace, egui::FontFami
 fn no_sign_that_stays_in_a_text_to_run_is_near_an_ascii_sign_or_two_of_them() {
     let ascii = Vec::from_iter('!'..='~');
     let signs = Vec::from_iter(beyond_ascii().filter(|c| is_sign(*c) && stays(exact, *c)));
-    assert!(signs.contains(&'«') && signs.contains(&'「') && signs.contains(&'🚀'));
+    assert!(signs.contains(&'€') && signs.contains(&'「') && signs.contains(&'🚀'));
     let others = Others {
         letters: &ascii,
         pairs: true,

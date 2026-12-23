@@ -76,6 +76,7 @@ fn reads_as_ascii(c: char) -> bool {
                 | '丿'
                 | '丶'
                 | '二'
+                | '井'
                 | '丅'
                 | '卄'
                 | 'く'
@@ -91,18 +92,11 @@ fn reads_as_ascii(c: char) -> bool {
         )
 }
 
-fn touches_japanese(c: char, near: impl Iterator<Item = char>) -> bool {
-    let mut last = c;
-    for next in near.take(AS_FAR_AS) {
-        if !reads_as_ascii(next) {
-            return is_japanese_letter(next) || is_a_voice_mark(next);
-        }
-        if next == last {
-            return false;
-        }
-        last = next;
-    }
-    false
+fn touches_japanese(near: impl Iterator<Item = char>) -> bool {
+    let mut others = near.take(AS_FAR_AS).skip_while(|c| reads_as_ascii(*c));
+    others
+        .next()
+        .is_some_and(|c| is_japanese_letter(c) || is_a_voice_mark(c))
 }
 
 pub(super) fn wide_letter_stays(c: char, before: &str, after: &str) -> bool {
@@ -116,9 +110,10 @@ pub(super) fn wide_letter_stays(c: char, before: &str, after: &str) -> bool {
         let is_ascii = |c: char| c.is_ascii_alphanumeric();
         !left.is_some_and(is_ascii) && !right.is_some_and(is_ascii)
     } else {
+        let is_doubled = left == Some(c) || right == Some(c);
         !reads_as_ascii(c)
-            || touches_japanese(c, before.chars().rev())
-            || touches_japanese(c, after.chars())
+            || (!is_doubled
+                && (touches_japanese(before.chars().rev()) || touches_japanese(after.chars())))
     }
 }
 
