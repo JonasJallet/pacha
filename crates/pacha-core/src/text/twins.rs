@@ -31,6 +31,11 @@ fn read_as(c: char) -> Option<(Kind, char, Option<char>)> {
         .or_else(|| sign_like(c).map(sign))
         .or_else(|| letter_like(c).map(letter))
         .or_else(|| letter_of_another_number(c).map(letter))
+        .or_else(|| {
+            let (inside, accents) = letter_and_accents(c);
+            let read = (!accents.is_empty()).then(|| read_as(inside)).flatten();
+            read.map(|(kind, ..)| (kind, c, None))
+        })
 }
 
 fn kind_of(c: char) -> Option<Kind> {
@@ -55,7 +60,8 @@ struct Folded {
 
 fn put_apart(out: &mut String, c: char) {
     let (letter, accents) = letter_and_accents(c);
-    out.push(one_bar(letter));
+    let read = read_as(letter).map_or(letter, |(_, one, _)| one);
+    out.push(one_bar(read));
     out.extend(accents);
 }
 
