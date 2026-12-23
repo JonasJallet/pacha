@@ -8,6 +8,8 @@ use serde_json::Value;
 
 const MAX_LABEL: usize = 80;
 const BUTTON: usize = 14;
+const TWO_EM_DASH: char = '\u{2e3a}';
+const THREE_EM_DASH: char = '\u{2e3b}';
 
 fn loose_text(value: Option<&Value>) -> String {
     match value {
@@ -31,12 +33,12 @@ fn wide(letter: char) -> bool {
 }
 
 fn columns(letter: char) -> usize {
-    if marks_a_symbol(letter) {
-        0
-    } else if wide(letter) || is_symbol(letter) {
-        2
-    } else {
-        1
+    match letter {
+        TWO_EM_DASH => 4,
+        THREE_EM_DASH => 6,
+        _ if marks_a_symbol(letter) => 0,
+        _ if wide(letter) || is_symbol(letter) => 2,
+        _ => 1,
     }
 }
 

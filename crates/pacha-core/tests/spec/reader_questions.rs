@@ -255,6 +255,11 @@ fn three_short_labels_at_most_have_buttons() {
         (vec!["🆗 abcdefghijkl", "Non"], false),
         (vec!["\u{1f100} abcdefghijkl", "Non"], false),
         (vec!["🇿 abcdefghijkl", "Non"], false),
+        (vec!["\u{2e3b}\u{2e3b}ab", "Non"], true),
+        (vec!["\u{2e3b}\u{2e3b}abc", "Non"], false),
+        (vec!["\u{2e3a}\u{2e3a}\u{2e3a}ab", "Non"], true),
+        (vec!["\u{2e3a}\u{2e3a}\u{2e3a}abc", "Non"], false),
+        (vec!["ᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪ", "Non"], true),
     ] {
         assert_eq!(buttons_fit(&labels(&list)), fits, "{list:?}");
     }
