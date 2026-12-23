@@ -462,10 +462,8 @@ impl<H: Host> Conductor<H> {
                 Effect::Bubble(bubble) if fate != Fate::Heard => {
                     let told = match self.engine.as_mut() {
                         Some(engine) => {
-                            if fate == Fate::Unwritten {
-                                engine.ask_again(now);
-                            }
-                            engine.undelivered(bubble, now)
+                            let again = fate == Fate::Unwritten && engine.ask_again(now);
+                            engine.undelivered(bubble, again, now)
                         }
                         None => bubble,
                     };

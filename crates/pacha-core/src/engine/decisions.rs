@@ -144,7 +144,7 @@ impl Engine {
         self.conclude(&id, request_id, body, said, Mood::Happy, at);
     }
 
-    pub fn undelivered(&mut self, bubble: Bubble, at: Millis) -> Bubble {
+    pub fn undelivered(&mut self, bubble: Bubble, asked_again: bool, at: Millis) -> Bubble {
         let hide_at = Some(at + LOOK_THERE_MS);
         if let Some(shown) = &mut self.shown
             && shown.id == bubble.id
@@ -160,8 +160,13 @@ impl Engine {
         {
             session.seen = false;
         }
+        let said = if asked_again {
+            "decided.unsent"
+        } else {
+            "decided.lost"
+        };
         Bubble {
-            lines: vec![visible(&self.phrase("decided.lost", &[]))],
+            lines: vec![visible(&self.phrase(said, &[]))],
             mood: Mood::Error,
             hide_at,
             ..bubble

@@ -405,7 +405,7 @@ fn a_bubble_undelivered_after_its_time_leaves_the_card_shown_since() {
     let next = at + defaults.decision_result_ms + defaults.gap_ms;
     let seen = bubbles(&advance(&mut engine, next));
     assert_eq!(request_ids(&seen), [None, Some("r2")]);
-    let told = engine.undelivered(seen[0].clone(), next);
+    let told = engine.undelivered(seen[0].clone(), false, next);
     assert_eq!((told.id, told.mood), (seen[0].id, Mood::Error));
     let after = advance(&mut engine, next + Millis(60_000));
     assert_eq!(hidden(&after), Vec::<u64>::new());

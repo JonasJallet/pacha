@@ -499,7 +499,7 @@ fn an_answer_that_comes_too_late_for_an_agent_leaves_its_session_as_it_was() {
     advance(&mut engine, at);
     engine.action(&decide("r1", Verdict::Allow), at);
     let told = bubbles(&engine.drain_effects());
-    engine.undelivered(told[0].clone(), at);
+    engine.undelivered(told[0].clone(), false, at);
     let line = session(&engine, A, at).unwrap();
     assert_eq!((line.state, line.seen), (SessionState::Idle, true));
 }

@@ -51,6 +51,9 @@
       "decided.lost": [
         "Your answer did not reach Claude. Look at the terminal."
       ],
+      "decided.unsent": [
+        "Your answer was not sent. I will ask you again."
+      ],
       "answered": [
         "“{answer}” sent to Claude"
       ],
@@ -176,6 +179,9 @@
       ],
       "decided.lost": [
         "Your answer did not reach Claude. Look at the terminal."
+      ],
+      "decided.unsent": [
+        "Your answer was not sent. I will ask you again."
       ],
       "answered": [
         "“{answer}” sent to Claude"

@@ -51,6 +51,9 @@
       "decided.lost": [
         "Ta réponse n'est pas arrivée à Claude. Regarde dans le terminal."
       ],
+      "decided.unsent": [
+        "Ta réponse n'est pas partie. Je te repose la question."
+      ],
       "answered": [
         "« {answer} » envoyé à Claude"
       ],
@@ -176,6 +179,9 @@
       ],
       "decided.lost": [
         "Ta réponse n'est pas arrivée à Claude. Regarde dans le terminal."
+      ],
+      "decided.unsent": [
+        "Ta réponse n'est pas partie. Je te repose la question."
       ],
       "answered": [
         "« {answer} » envoyé à Claude"

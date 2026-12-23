@@ -86,18 +86,19 @@ impl Engine {
         held.collect()
     }
 
-    pub(crate) fn ask_again(&mut self, at: Millis) {
+    pub(crate) fn ask_again(&mut self, at: Millis) -> bool {
         let Some((id, request)) = self.answered.take() else {
-            return;
+            return false;
         };
         let Some(session) = find_mut(&mut self.sessions, &id) else {
-            return;
+            return false;
         };
         let key = agent_key(&request.id);
         let since = request.since;
         session.of_agents.push(request);
         session.of_agents.sort_by_key(|request| request.since);
         self.add_card(key, &id, at, since);
+        true
     }
 }
 

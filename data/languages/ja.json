@@ -51,6 +51,9 @@
       "decided.lost": [
         "回答が Claude に届きませんでした。ターミナルを確認してください。"
       ],
+      "decided.unsent": [
+        "回答を送れませんでした。もう一度お聞きします。"
+      ],
       "answered": [
         "「{answer}」を Claude に送りました"
       ],
@@ -176,6 +179,9 @@
       ],
       "decided.lost": [
         "回答が Claude に届きませんでした。ターミナルを確認してください。"
+      ],
+      "decided.unsent": [
+        "回答を送れませんでした。もう一度お聞きします。"
       ],
       "answered": [
         "「{answer}」を Claude に送りました"

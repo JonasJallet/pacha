@@ -1,7 +1,8 @@
 use super::{CALLING, DONE, LOST, allow, decide, face, gone, last_bubble, request, written};
 use crate::conductor::window::{drop_event, replies};
 use crate::conductor::{
-    A, B, PATHS, act, advance, boot, bubbles, count, deliver, hook, last_board, outputs, record,
+    A, B, BOOT, Boot, PATHS, act, advance, boot, boot_with, bubbles, count, deliver, hook,
+    last_board, outputs, record,
 };
 use pacha_core::brain::{Brain, Output};
 use pacha_core::engine::{Bubble, Verdict};
@@ -64,6 +65,8 @@ fn an_agent_that_was_stopped_leaves_its_place_at_the_next_event() {
     advance(&mut brain, 2000);
     assert_eq!(card(&last_bubble(&mut brain)), Some("r42-1"));
 }
+
+const UNSENT: &str = "Ta réponse n'est pas partie. Je te repose la question.";
 
 fn cards(brain: &mut Brain<Memory>) -> Vec<String> {
     let seen = outputs(brain);
@@ -143,7 +146,7 @@ fn an_answer_that_could_not_be_written_brings_the_card_of_an_agent_back() {
     act(&mut brain, allow("r41-1"));
     let seen = outputs(&mut brain);
     let told = bubbles(&seen).last().map(|told| told.lines.clone());
-    assert_eq!(told, Some(vec![LOST.to_owned()]));
+    assert_eq!(told, Some(vec![UNSENT.to_owned()]));
     assert_eq!(face(&seen), CALLING);
     assert_eq!(waits_since(&seen), since);
     brain.host_mut().heal();
@@ -170,4 +173,28 @@ fn an_answer_to_a_stopped_agent_brings_nothing_back() {
     advance(&mut brain, 60_000);
     assert_eq!(cards(&mut brain), [""; 0]);
     assert_eq!(replies(&brain), []);
+}
+
+#[test]
+fn an_answer_that_did_not_leave_is_told_in_every_language_and_tone() {
+    let english = "Your answer was not sent. I will ask you again.";
+    let japanese = "回答を送れませんでした。もう一度お聞きします。";
+    for (language, line) in [("fr", UNSENT), ("en", english), ("ja", japanese)] {
+        for tone in ["polite", "sober"] {
+            let options = Boot {
+                start_language: Some(language),
+                ..BOOT
+            };
+            let prepare = |world: &mut Memory| {
+                world.put(&PATHS.user_settings, &json!({"tone": tone}).to_string());
+            };
+            let mut brain = boot_with(prepare, options);
+            drop_event(&mut brain, "1.json", &of_agent("r41-1", "make one"));
+            advance(&mut brain, 2000);
+            let requests = format!("{}/requests/", PATHS.runtime);
+            brain.host_mut().fail(Operation::Reply, &requests);
+            act(&mut brain, allow("r41-1"));
+            assert_eq!(last_bubble(&mut brain).lines, [line], "{language} {tone}");
+        }
+    }
 }
