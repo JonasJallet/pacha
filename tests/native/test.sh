@@ -233,8 +233,8 @@ check "when stopped, the gestures say so" '[[ $code -eq 1 && $out == *"is stoppe
 out=$("$cat" 2>&1); code=$?
 check "when stopped, the cat does not open and says so" '[[ $code -eq 0 && $out == *"is stopped"* ]]'
 out=$("$cat" start 2>&1); code=$?
-check "\"start\" removes the stop file and starts the cat" \
-    '[[ $code -eq 0 && ! -e $XDG_CONFIG_HOME/pacha/stop && $out == *"started again"* ]]'
+check "\"start\" removes the stop file and says that a cat without a display stopped" \
+    '[[ $code -eq 1 && ! -e $XDG_CONFIG_HOME/pacha/stop && $out == *"stopped as soon as it started"* ]]'
 
 nosound="$work/no-sound"; mkdir -p "$nosound"
 for tool in sh env cat; do ln -sf "$(command -v $tool)" "$nosound/$tool"; done
