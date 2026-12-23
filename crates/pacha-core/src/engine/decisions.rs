@@ -129,6 +129,13 @@ impl Engine {
             shown.hide_at = hide_at;
             shown.closes_at = hide_at;
         }
+        if let Some(session) = bubble
+            .session_id
+            .as_ref()
+            .and_then(|id| find_mut(&mut self.sessions, id))
+        {
+            session.seen = false;
+        }
         Bubble {
             lines: vec![visible(&self.phrase("decided.lost", &[]))],
             mood: Mood::Error,
@@ -223,7 +230,8 @@ impl Engine {
         });
         self.drop_notice(&attention_key(id));
         let line = self.phrase(phrase, vars);
-        let content = Content::decided(id, line, mood, self.settings.decision_result_ms);
+        let duration = self.settings.decision_result_ms.max(Millis(1));
+        let content = Content::decided(id, line, mood, duration);
         let covered = self
             .shown
             .as_ref()

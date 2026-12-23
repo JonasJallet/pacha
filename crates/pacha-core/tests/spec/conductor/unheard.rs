@@ -1,10 +1,10 @@
 use super::window::{drop_event, replies};
 use super::{
     A, B, BOOT, Boot, PATHS, act, advance, boot, boot_with, bubbles, count, deliver, hook, kinds,
-    outputs, process, running,
+    last_board, outputs, process, running, session_of,
 };
 use pacha_core::brain::{Action, Brain, Output};
-use pacha_core::engine::{Bubble, BubbleKind, Mood, Verdict};
+use pacha_core::engine::{Badge, BadgeTone, Bubble, BubbleKind, Mood, Verdict};
 use pacha_core::memory::{Memory, Operation, T0};
 use pacha_core::reader::{ProcStat, ProcState};
 use pacha_core::time::Millis;
@@ -12,6 +12,9 @@ use serde_json::{Value, json};
 
 const LOST: &str = "Ta réponse n'est pas arrivée à Claude. Regarde dans le terminal.";
 const DONE: &str = "Validé · Claude continue";
+
+type Move = fn(&mut Brain<Memory>);
+type Face = Option<(Option<Badge>, Mood)>;
 
 fn request(session: &str, id: &str) -> String {
     let fields = json!({
@@ -264,6 +267,8 @@ fn a_lost_answer_says_nothing_of_the_other_one() {
             .flat_map(|bubble| bubble.lines.iter().map(String::as_str))
             .collect();
         assert_eq!(said, lines, "{dead}");
+        let unseen = |id| session_of(&seen, id).is_some_and(|line| !line.seen);
+        assert_eq!([unseen(A), unseen(B)], [dead == 41, dead == 42], "{dead}");
     }
 }
 
@@ -288,20 +293,103 @@ fn a_lost_answer_keeps_its_ten_seconds_before_the_next_card() {
 }
 
 #[test]
-fn a_card_shown_at_once_after_a_lost_answer_is_left_as_it_is() {
-    let mut brain = two_cards(&json!({"decisionResultMs": 0, "gapMs": 0}));
-    gone(&mut brain, 41);
-    act(&mut brain, allow("r41-1"));
-    let seen = outputs(&mut brain);
-    assert_eq!(kinds(&seen), ["decided", "permission"]);
-    let card = bubbles(&seen)[1].clone();
-    assert_eq!(card.decision.expect("a card").request_id, "r42-1");
-    advance(&mut brain, 60_000);
-    assert_eq!(
-        count(&outputs(&mut brain), &Output::HideBubble(card.id)),
-        0,
-        "it keeps its own time"
-    );
+fn a_lost_answer_is_read_even_when_answers_take_no_time() {
+    for (left, line, time) in [(true, LOST, 10_000), (false, DONE, 1)] {
+        let mut brain = two_cards(&json!({"decisionResultMs": 0, "gapMs": 0}));
+        if left {
+            gone(&mut brain, 41);
+        }
+        act(&mut brain, allow("r41-1"));
+        let seen = outputs(&mut brain);
+        assert_eq!(kinds(&seen), ["decided"], "{line}");
+        let told = bubbles(&seen)[0];
+        assert_eq!(told.lines, [line]);
+        let hidden = Output::HideBubble(told.id);
+        assert_eq!(count(&seen, &hidden), 0, "{line}");
+        advance(&mut brain, time - 1);
+        assert_eq!(count(&outputs(&mut brain), &hidden), 0, "{line}");
+        advance(&mut brain, 1);
+        let seen = outputs(&mut brain);
+        assert_eq!(count(&seen, &hidden), 1, "{line}");
+        let next = bubbles(&seen)[0];
+        let card = next.decision.as_ref().expect("the next card");
+        assert_eq!(card.request_id, "r42-1", "{line}");
+        advance(&mut brain, 60_000);
+        let hidden = Output::HideBubble(next.id);
+        assert_eq!(count(&outputs(&mut brain), &hidden), 0, "{line}");
+    }
+}
+
+fn face(seen: &[Output]) -> Face {
+    last_board(seen).map(|board| (board.view.badge, board.view.mood))
+}
+
+const CALM: Face = Some((None, Mood::Calm));
+const CALLING: Face = Some((
+    Some(Badge {
+        count: 1,
+        tone: BadgeTone::Urgent,
+    }),
+    Mood::Waiting,
+));
+
+#[test]
+fn the_cat_still_calls_after_a_lost_answer() {
+    for (left, after) in [(true, CALLING), (false, CALM)] {
+        let mut brain = boot(|_| {});
+        asked(&mut brain, "r41-1");
+        if left {
+            gone(&mut brain, 41);
+        }
+        act(&mut brain, allow("r41-1"));
+        assert_eq!(face(&outputs(&mut brain)), after, "{left}");
+        advance(&mut brain, 60_000);
+        let seen = outputs(&mut brain);
+        assert_eq!(face(&seen), after, "a minute later: {left}");
+        assert_eq!(kinds(&seen), Vec::<&str>::new(), "{left}");
+    }
+}
+
+#[test]
+fn a_lost_answer_brings_nothing_back_once_the_user_or_the_session_has_moved_on() {
+    let moves: [(&str, Move, _); 4] = [
+        (
+            "ended",
+            |brain| drop_event(brain, "2.json", &hook(A, "SessionEnd", json!({}))),
+            CALM,
+        ),
+        (
+            "answered in the terminal",
+            |brain| drop_event(brain, "2.json", &hook(A, "UserPromptSubmit", json!({}))),
+            CALM,
+        ),
+        (
+            "seen",
+            |brain| {
+                let session_id = A.into();
+                act(brain, Action::Seen { session_id });
+            },
+            CALM,
+        ),
+        (
+            "quiet",
+            |brain| act(brain, Action::Quiet { value: true }),
+            CALLING,
+        ),
+    ];
+    for (name, moved, after) in moves {
+        let mut brain = boot(|_| {});
+        asked(&mut brain, "r41-1");
+        gone(&mut brain, 41);
+        act(&mut brain, allow("r41-1"));
+        advance(&mut brain, 3000);
+        outputs(&mut brain);
+        moved(&mut brain);
+        advance(&mut brain, 60_000);
+        let seen = outputs(&mut brain);
+        assert_eq!(face(&seen), after, "{name}");
+        assert_eq!(kinds(&seen), Vec::<&str>::new(), "{name}");
+    }
 }
 
 #[test]
@@ -327,7 +415,7 @@ fn a_request_handed_back_takes_no_bubble_of_another_one() {
 #[test]
 fn a_lost_answer_is_told_in_every_language_and_tone() {
     let english = "Your answer did not reach Claude. Look at the terminal.";
-    let japanese = "回答がClaudeに届きませんでした。ターミナルを確認してください。";
+    let japanese = "回答が Claude に届きませんでした。ターミナルを確認してください。";
     for (language, line) in [("fr", LOST), ("en", english), ("ja", japanese)] {
         for tone in ["polite", "sober"] {
             let options = Boot {

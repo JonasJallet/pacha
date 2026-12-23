@@ -8,7 +8,7 @@ use super::{
 };
 use crate::reader::label;
 use pacha_core::engine::{
-    Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange,
+    Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange, Mood,
     ReplyBody, Verdict,
 };
 use pacha_core::reader::{HookEvent, Line, ProcState, Question, Request, RequestKind, Tone};
@@ -390,6 +390,23 @@ fn a_decision_bubble_is_not_replaced_by_another_notice() {
         );
         assert!(!hidden(&effects).contains(&shown[0].id));
     }
+}
+
+#[test]
+fn a_bubble_undelivered_after_its_time_leaves_the_card_shown_since() {
+    let defaults = settings(json!({}));
+    let engine = new_engine(json!({}));
+    let (mut engine, _) = shown_request(A, "r1", command(), "Bash", engine);
+    engine.hook_event(&ask(B, "r2", command(), "Bash"), shown_at());
+    let at = shown_at() + Millis(2000);
+    engine.action(&decide("r1", Verdict::Allow), at);
+    let next = at + defaults.decision_result_ms + defaults.gap_ms;
+    let seen = bubbles(&advance(&mut engine, next));
+    assert_eq!(request_ids(&seen), [None, Some("r2")]);
+    let told = engine.undelivered(seen[0].clone(), next);
+    assert_eq!((told.id, told.mood), (seen[0].id, Mood::Error));
+    let after = advance(&mut engine, next + Millis(60_000));
+    assert_eq!(hidden(&after), Vec::<u64>::new());
 }
 
 #[test]
