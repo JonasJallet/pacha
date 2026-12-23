@@ -371,7 +371,7 @@ fn nothing_is_hidden(ctx: &egui::Context, known: bool) {
     ] {
         let hidden = on_a_screen(ctx, |ctx| {
             let mut hidden = hidden(ctx, &font);
-            if known {
+            if known && hidden.is_empty() {
                 hidden.append(&mut badly_placed(ctx, &font));
             }
             hidden
