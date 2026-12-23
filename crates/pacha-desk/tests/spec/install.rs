@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::path::Path;
 use std::path::PathBuf;
 
 use pacha_desk::setup::{EVENTS, install, is_ours, write_back};
@@ -251,6 +253,35 @@ fn permissions_and_symlink_are_kept() {
 
 #[cfg(unix)]
 #[test]
+fn a_chain_of_links_to_nothing_yet_is_followed_to_its_end() {
+    let home = Home::new();
+    let path = home.setup().settings;
+    let dotfiles = home.0.join("dotfiles");
+    std::fs::create_dir(&dotfiles).unwrap();
+    std::os::unix::fs::symlink("../dotfiles/link", &path).unwrap();
+    std::os::unix::fs::symlink("real.json", dotfiles.join("link")).unwrap();
+    install(&home.setup(), false).unwrap();
+    for link in [&path, &dotfiles.join("link")] {
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    }
+    assert!(dotfiles.join("real.json").is_file());
+    assert_eq!(ours(&home.read(), "Stop"), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_that_loop_are_an_error_of_the_file() {
+    let home = Home::new();
+    let path = home.setup().settings;
+    let other = home.0.join(".claude/other");
+    std::os::unix::fs::symlink("other", &path).unwrap();
+    std::os::unix::fs::symlink("settings.json", &other).unwrap();
+    let error = install(&home.setup(), false).unwrap_err().to_string();
+    assert!(error.starts_with(&path.display().to_string()), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
 fn settings_that_are_a_link_to_nothing_yet_are_created_where_it_leads() {
     let home = Home::new();
     let path = home.setup().settings;
@@ -342,26 +373,91 @@ fn in_claude_folder(home: &Home) -> Vec<PathBuf> {
     found
 }
 
+#[expect(clippy::unwrap_used, reason = "a failed step fails the test")]
+fn waiting_process(stdin: std::process::Stdio) -> std::process::Child {
+    std::process::Command::new(if cfg!(windows) { "cmd" } else { "cat" })
+        .stdin(stdin)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+#[expect(clippy::unwrap_used, reason = "a failed step fails the test")]
+fn dead_writer() -> u32 {
+    let mut child = waiting_process(std::process::Stdio::null());
+    child.wait().unwrap();
+    child.id()
+}
+
 #[test]
-fn a_second_writer_leaves_the_file_of_the_first_alone() {
+fn a_second_writer_leaves_the_file_of_a_living_one_alone() {
     let home = Home::new();
     home.write(EXISTING);
     let path = home.setup().settings;
-    let mut others = vec![
+    let mut living = waiting_process(std::process::Stdio::piped());
+    let other = temporary(&home, living.id());
+    std::fs::write(&other, "half written").unwrap();
+    write_back(&path, EXISTING, &json!({"a": 1})).unwrap();
+    living.kill().unwrap();
+    living.wait().unwrap();
+    assert_eq!(home.read(), json!({"a": 1}));
+    assert_eq!(std::fs::read_to_string(&other).unwrap(), "half written");
+    assert_eq!(in_claude_folder(&home), [path, other]);
+}
+
+#[test]
+fn what_dead_writers_left_is_removed_and_nothing_else() {
+    let home = Home::new();
+    home.write(EXISTING);
+    let path = home.setup().settings;
+    let dead = dead_writer();
+    for left in [
         home.0.join(".claude/settings.json.pacha-tmp"),
-        temporary(&home, std::process::id().wrapping_add(1)),
-    ];
-    for other in &others {
-        std::fs::write(other, "half written").unwrap();
+        temporary(&home, dead),
+    ] {
+        std::fs::write(left, "a copy of the settings").unwrap();
+    }
+    let mut kept: Vec<PathBuf> = [
+        "settings.json..pacha-tmp".to_owned(),
+        format!("settings.json.x{dead}.pacha-tmp"),
+        format!("settings.json.+{dead}.pacha-tmp"),
+        format!("settings.json.{dead}.tmp"),
+        format!("other.json.{dead}.pacha-tmp"),
+    ]
+    .iter()
+    .map(|name| home.0.join(".claude").join(name))
+    .collect();
+    for other in &kept {
+        std::fs::write(other, "not ours").unwrap();
     }
     write_back(&path, EXISTING, &json!({"a": 1})).unwrap();
+    kept.push(path);
+    kept.sort();
+    assert_eq!(in_claude_folder(&home), kept);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_left_by_a_dead_writer_is_removed_and_not_followed() {
+    let home = Home::new();
+    home.write(EXISTING);
+    let path = home.setup().settings;
+    let victim = home.0.join("victim");
+    std::fs::write(&victim, "kept").unwrap();
+    std::os::unix::fs::symlink(&victim, temporary(&home, dead_writer())).unwrap();
+    write_back(&path, EXISTING, &json!({"a": 1})).unwrap();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
+    assert_eq!(in_claude_folder(&home), [path]);
+}
+
+#[test]
+fn what_cannot_be_removed_does_not_stop_the_writing() {
+    let home = Home::new();
+    home.write(EXISTING);
+    let path = home.setup().settings;
+    std::fs::create_dir(temporary(&home, dead_writer())).unwrap();
+    write_back(&path, EXISTING, &json!({"a": 1})).unwrap();
     assert_eq!(home.read(), json!({"a": 1}));
-    for other in &others {
-        assert_eq!(std::fs::read_to_string(other).unwrap(), "half written");
-    }
-    others.push(path);
-    others.sort();
-    assert_eq!(in_claude_folder(&home), others);
 }
 
 #[cfg(unix)]
@@ -380,9 +476,28 @@ fn a_link_at_the_temporary_name_is_not_written_through() {
 }
 
 #[cfg(unix)]
+const NO_ROOM: &str = "PACHA_TEST_NO_ROOM";
+
+#[cfg(unix)]
+#[expect(clippy::unwrap_used, reason = "a failed step fails the test")]
+fn run_without_room(test: &str, path: &Path) {
+    let child = std::process::Command::new("sh")
+        .args(["-c", "trap '' XFSZ; ulimit -f 0; exec \"$@\"", "sh"])
+        .arg(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("install::{test}")])
+        .env(NO_ROOM, path)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&child.stdout);
+    assert!(
+        child.status.success() && said.contains("1 passed"),
+        "{said}"
+    );
+}
+
+#[cfg(unix)]
 #[test]
 fn nothing_is_left_when_the_new_settings_cannot_be_written() {
-    const NO_ROOM: &str = "PACHA_TEST_NO_ROOM";
     if let Some(path) = std::env::var_os(NO_ROOM) {
         let error = write_back(&PathBuf::from(path), EXISTING, &json!({"a": 1})).unwrap_err();
         assert!(error.to_string().contains("os error"), "{error}");
@@ -391,22 +506,32 @@ fn nothing_is_left_when_the_new_settings_cannot_be_written() {
     let home = Home::new();
     home.write(EXISTING);
     let path = home.setup().settings;
-    let child = std::process::Command::new("sh")
-        .args(["-c", "trap '' XFSZ; ulimit -f 0; exec \"$@\"", "sh"])
-        .arg(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "install::nothing_is_left_when_the_new_settings_cannot_be_written",
-        ])
-        .env(NO_ROOM, &path)
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&child.stdout);
-    assert!(
-        child.status.success() && said.contains("1 passed"),
-        "{said}"
+    run_without_room(
+        "nothing_is_left_when_the_new_settings_cannot_be_written",
+        &path,
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), EXISTING);
+    assert_eq!(in_claude_folder(&home), [path]);
+}
+
+#[cfg(unix)]
+#[test]
+fn settings_that_could_not_be_written_whole_are_not_left() {
+    let home = Home::new();
+    if let Some(path) = std::env::var_os(NO_ROOM) {
+        let mut setup = home.setup();
+        setup.settings = PathBuf::from(path);
+        let error = install(&setup, false).unwrap_err();
+        assert!(error.to_string().contains("os error"), "{error}");
+        return;
+    }
+    let path = home.setup().settings;
+    std::os::unix::fs::symlink("../elsewhere.json", &path).unwrap();
+    run_without_room(
+        "settings_that_could_not_be_written_whole_are_not_left",
+        &path,
+    );
+    assert!(!home.0.join("elsewhere.json").exists());
     assert_eq!(in_claude_folder(&home), [path]);
 }
 

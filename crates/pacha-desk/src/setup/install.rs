@@ -2,6 +2,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use pacha_core::reader::{ProcStat, ProcState};
 use serde_json::{Map, Value};
 
 use super::program::{packaged, place_program};
@@ -11,6 +12,10 @@ use super::wiring::{
 use crate::error::DeskError;
 use crate::files::write_text;
 use crate::json;
+use crate::process::process_info;
+
+const TEMPORARY: &str = ".pacha-tmp";
+const LINKS: usize = 40;
 
 fn read(path: &Path) -> Result<String, DeskError> {
     let text = std::fs::read_to_string(path).map_err(|error| DeskError::file(path, error))?;
@@ -31,14 +36,50 @@ fn parse(raw: &str) -> Result<Map<String, Value>, DeskError> {
     }
 }
 
+fn dead(look: Option<ProcStat>) -> bool {
+    look.is_some_and(|found| found.state == ProcState::Missing)
+}
+
+fn left_by_a_dead_writer(name: &str, settings: &str) -> bool {
+    let Some(writer) = name
+        .strip_prefix(settings)
+        .and_then(|rest| rest.strip_suffix(TEMPORARY))
+    else {
+        return false;
+    };
+    writer.is_empty()
+        || writer
+            .strip_prefix('.')
+            .filter(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|number| number.parse().ok())
+            .is_some_and(|pid| dead(process_info(pid)))
+}
+
+fn sweep(real: &Path) {
+    let file = real.file_name().and_then(|file| file.to_str());
+    let Some((folder, settings)) = real.parent().zip(file) else {
+        return;
+    };
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        if name
+            .to_str()
+            .is_some_and(|name| left_by_a_dead_writer(name, settings))
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(), DeskError> {
     let real = std::fs::canonicalize(path).map_err(|error| DeskError::file(path, error))?;
     if read(&real)? != raw_before {
         return Err(DeskError::Moved);
     }
+    sweep(&real);
     let text = serde_json::to_string_pretty(settings)? + "\n";
     let temporary = PathBuf::from(format!(
-        "{}.{}.pacha-tmp",
+        "{}.{}{TEMPORARY}",
         real.display(),
         std::process::id()
     ));
@@ -249,21 +290,36 @@ fn keep_original(setup: &Setup, original: &str) -> Result<(), DeskError> {
     write_text(&setup.original_file().to_string_lossy(), original)
 }
 
+fn end_of_links(path: &Path) -> std::io::Result<PathBuf> {
+    let mut target = path.to_path_buf();
+    for _ in 0..=LINKS {
+        let Ok(to) = std::fs::read_link(&target) else {
+            return Ok(target);
+        };
+        target = target
+            .parent()
+            .map_or_else(|| to.clone(), |folder| folder.join(&to));
+    }
+    Err(std::io::Error::other("too many links"))
+}
+
 fn create(path: &Path, settings: &Value) -> Result<(), DeskError> {
     let text = serde_json::to_string_pretty(settings)? + "\n";
-    let target = std::fs::read_link(path)
-        .ok()
-        .zip(path.parent())
-        .map_or_else(|| path.to_path_buf(), |(to, folder)| folder.join(to));
-    std::fs::OpenOptions::new()
+    let target = end_of_links(path).map_err(|error| DeskError::file(path, error))?;
+    let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(target)
-        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .open(&target)
         .map_err(|error| match error.kind() {
             std::io::ErrorKind::AlreadyExists => DeskError::Moved,
             _ => DeskError::file(path, error),
-        })
+        })?;
+    let written = file.write_all(text.as_bytes());
+    drop(file);
+    written.map_err(|error| {
+        let _ = std::fs::remove_file(&target);
+        DeskError::file(path, error)
+    })
 }
 
 pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, DeskError> {
@@ -438,6 +494,21 @@ pub fn uninstall(setup: &Setup) -> Result<Vec<String>, DeskError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_writer_seen_to_be_gone_counts_as_dead() {
+        let seen = |state| {
+            Some(ProcStat {
+                state,
+                start_time: String::new(),
+                ppid: None,
+            })
+        };
+        assert!(dead(seen(ProcState::Missing)));
+        assert!(!dead(seen(ProcState::Running)));
+        assert!(!dead(seen(ProcState::Stopped)));
+        assert!(!dead(None));
+    }
 
     #[test]
     fn settings_that_appeared_in_the_meantime_are_not_replaced() {
