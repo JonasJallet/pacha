@@ -17,6 +17,7 @@ pub(crate) const SHORT: usize = 240;
 const SANDBOX_ROOM: usize = 58;
 const CUT_HERE: &str = " …";
 const BEFORE_CUT: usize = MAX_LINE - 2;
+const SEPARATORS: [char; 2] = ['/', '\\'];
 const PATHS: [&str; 3] = ["file_path", "notebook_path", "path"];
 const FIELDS_OF_ONE_EDIT: [&str; 3] = ["old_string", "new_string", "replace_all"];
 const HALVES: [(&str, &str, Tone); 2] = [
@@ -43,7 +44,7 @@ fn text_in<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
     string(inner(Some(data), key)).filter(|text| !text.is_empty())
 }
 
-fn on_one_line(text: &str) -> String {
+pub(crate) fn on_one_line(text: &str) -> String {
     text.replace('\n', &written_out('\n'))
 }
 
@@ -57,6 +58,12 @@ fn name_text(name: &str) -> String {
     format!("{margin}{}", on_one_line(rest))
 }
 
+fn component_text(piece: &str) -> String {
+    let name = piece.trim_end_matches(|c| js::is_space(c) || SEPARATORS.contains(&c));
+    let edge = piece.get(name.len()..).unwrap_or_default();
+    name_text(name) + &name_text(edge)
+}
+
 pub(crate) fn path_text(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     let mut rest = path.chars().peekable();
@@ -67,7 +74,9 @@ pub(crate) fn path_text(path: &str) -> String {
             out.push(c);
         }
     }
-    name_text(&out)
+    out.split_inclusive(SEPARATORS)
+        .map(component_text)
+        .collect()
 }
 
 fn known_fields(tool: Option<&str>, data: &Value) -> &'static [&'static str] {

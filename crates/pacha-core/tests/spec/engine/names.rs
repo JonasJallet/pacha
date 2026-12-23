@@ -129,6 +129,36 @@ fn a_nickname_of_emoji_is_shown_whole() {
 }
 
 #[test]
+fn a_nickname_is_cut_only_when_writing_it_out_makes_it_too_long() {
+    let letters = |count: usize| "a".repeat(count);
+    for (nickname, shown) in [
+        (letters(32), letters(32)),
+        (
+            format!("\u{202e}{}", letters(24)),
+            format!("‹U+202E›{}", letters(24)),
+        ),
+        (
+            format!("\u{202e}{}", letters(25)),
+            format!("‹U+202E›{}…", letters(23)),
+        ),
+        (
+            "\u{202e}".repeat(32),
+            "‹U+202E›‹U+202E›‹U+202E›‹U+202E…".to_owned(),
+        ),
+    ] {
+        let mut engine = new_engine(json!({}));
+        engine.registry_record(&private(A, 101), T0);
+        engine.set_nickname(&A.into(), Nickname::read(&nickname));
+        let line = session(&engine, A, T0).unwrap();
+        assert_eq!(line.name, shown);
+        assert_eq!(
+            line.nickname.as_ref().map(Nickname::as_str),
+            Some(&*nickname)
+        );
+    }
+}
+
+#[test]
 fn an_empty_nickname_gives_back_the_name_from_claude() {
     let mut engine = new_engine(json!({}));
     engine.registry_record(&private(A, 101), T0);

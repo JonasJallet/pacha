@@ -1,4 +1,5 @@
 use super::{Engine, Entry, Session, SessionState, attention_key, find_mut, waits};
+use crate::card::on_one_line;
 use crate::ids::{Nickname, SessionId};
 use crate::text::{folder_of, one_line, truncate, visible};
 use crate::time::Millis;
@@ -24,15 +25,20 @@ impl Engine {
             .filter(|digits| {
                 !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
             });
-        let plain = match number {
+        let plain = on_one_line(&match number {
             Some(number) if twin => format!("{folder} {number}"),
             _ => folder,
-        };
+        });
         if self.env.discreet {
             return truncate(&visible(&plain), NAME_MAX);
         }
         if let Some(nickname) = self.nicknames.get(&session.id) {
-            return visible(nickname.as_str());
+            let shown = visible(nickname.as_str());
+            return if shown == nickname.as_str() {
+                shown
+            } else {
+                truncate(&shown, NAME_MAX)
+            };
         }
         let shown = session
             .given_name

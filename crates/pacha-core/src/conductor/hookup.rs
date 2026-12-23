@@ -4,7 +4,7 @@ use super::registry::claude_folder;
 use crate::brain::Stage;
 use crate::engine::Command;
 use crate::host::{Hookup, Host, Wiring};
-use crate::js;
+use crate::text::{one_line, truncate, visible};
 use crate::time::Millis;
 use serde_json::Value;
 
@@ -81,7 +81,7 @@ impl<H: Host> Conductor<H> {
         if !self.alive {
             return;
         }
-        let reason = js::slice_units(&result.message, REASON_MAX);
+        let reason = truncate(&one_line(&visible(&result.message)), REASON_MAX);
         let command = if result.ok {
             Command::HookupDone
         } else {

@@ -250,31 +250,61 @@ fn a_request_end_without_an_id_changes_nothing() {
 
 #[test]
 fn a_card_says_in_which_folder_its_command_runs() {
-    let xs = |count: usize| "x".repeat(count);
+    let many = |text: &str, count: usize| text.repeat(count);
+    let (starts, ends) = (many("a", 47), many("c", 47));
+    let clone = "/home/x/Dev/clone/";
+    let blank = "‹U+0020›";
     let folders = [
+        ("/home/x/Dev/shop".to_owned(), "/home/x/Dev/shop".to_owned()),
         (
-            Some("/home/x/Dev/shop".to_owned()),
-            Some("/home/x/Dev/shop".to_owned()),
+            format!("{clone}{}/home/x/Dev/shop", many(" ", 31)),
+            format!(
+                "{clone}{}‹U+002…U+0020›{}/home/x/Dev/shop",
+                many(blank, 3),
+                many(blank, 3)
+            ),
         ),
         (
-            Some(format!("/home/demo/{}", xs(60))),
-            Some(format!("…{}", xs(47))),
-        ),
-        (Some(format!("/{}", xs(47))), Some(format!("/{}", xs(47)))),
-        (Some(format!("/{}", xs(48))), Some(format!("…{}", xs(47)))),
-        (
-            Some(format!("/\u{202e}{}", xs(46))),
-            Some(format!("…›{}", xs(46))),
+            format!("/home/x/Dev/evil{}", many(" ", 50)),
+            format!(
+                "/home/x/Dev/evil{}…U+0020›{}",
+                many(blank, 4),
+                many(blank, 5)
+            ),
         ),
         (
-            Some("/a\n/\u{feff}b".to_owned()),
-            Some("/a‹U+000A›/‹U+FEFF›b".to_owned()),
+            "/home/x/Dev/shop-prod/services/api/deploy/kubernetes/overlays/europe".to_owned(),
+            "/home/x/Dev/shop-prod/services/api/deploy/kubernetes/overlays/europe".to_owned(),
         ),
-        (Some("/a: b".to_owned()), Some("/a‹U+003A› b".to_owned())),
-        (Some("/a  b".to_owned()), Some("/a  b".to_owned())),
-        (Some(String::new()), None),
-        (None, None),
+        (
+            "/home/x/Dev/shop-test/services/api/deploy/kubernetes/overlays/europe".to_owned(),
+            "/home/x/Dev/shop-test/services/api/deploy/kubernetes/overlays/europe".to_owned(),
+        ),
+        (format!("/{starts}b{ends}"), format!("/{starts}b{ends}")),
+        (format!("/{starts}bb{ends}"), format!("/{starts}…{ends}")),
+        (
+            format!("/{}🐱bb🐱{}", many("a", 46), many("c", 46)),
+            format!("/{}…{}", many("a", 46), many("c", 46)),
+        ),
+        (
+            format!("/{}\u{202e}{ends}", many("a", 44)),
+            format!("/{}‹U+…{ends}", many("a", 44)),
+        ),
+        (
+            "/a\n/\u{feff}b".to_owned(),
+            "/a‹U+000A›/‹U+FEFF›b".to_owned(),
+        ),
+        ("/a: b".to_owned(), "/a‹U+003A› b".to_owned()),
+        ("/a  b".to_owned(), "/a  b".to_owned()),
+        ("/shop ".to_owned(), "/shop‹U+0020›".to_owned()),
+        ("/shop\u{a0}".to_owned(), "/shop‹U+00A0›".to_owned()),
+        ("/shop\u{3000}".to_owned(), "/shop‹U+3000›".to_owned()),
+        (r"C:\x \y".to_owned(), r"C:\x‹U+0020›\y".to_owned()),
     ];
+    let folders = folders
+        .into_iter()
+        .map(|(cwd, shown)| (Some(cwd), Some(shown)))
+        .chain([(Some(String::new()), None), (None, None)]);
     let folder = |cwd: Option<&str>, request: Request| {
         let mut engine = new_engine(json!({}));
         engine.hook_event(&asked_from(cwd, request), T0);
@@ -297,6 +327,55 @@ fn a_card_says_in_which_folder_its_command_runs() {
             );
         }
         assert_eq!(folder(cwd, question()), None, "{cwd:?}");
+    }
+}
+
+#[test]
+fn the_tool_of_a_card_is_cut_at_eighty_units_once_written_out() {
+    let letters = |count: usize| "a".repeat(count);
+    for (tool, shown) in [
+        (letters(80), letters(80)),
+        (letters(81), format!("{}…", letters(79))),
+        (
+            format!("\u{202e}{}", letters(72)),
+            format!("‹U+202E›{}", letters(72)),
+        ),
+        (
+            format!("\u{202e}{}", letters(73)),
+            format!("‹U+202E›{}…", letters(71)),
+        ),
+    ] {
+        for asked in [request(RequestKind::Other, Vec::new()), question()] {
+            let kind = asked.kind;
+            let mut engine = new_engine(json!({}));
+            let bubble = ask(&mut engine, asked, &tool, "x").remove(0);
+            assert_eq!(bubble.decision.unwrap().tool, shown, "{kind:?}");
+            if kind == RequestKind::Other {
+                assert_eq!(bubble.lines, [format!("Je peux utiliser {shown} ?")]);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_line_break_in_the_name_of_a_folder_is_written_out_in_a_plain_bubble() {
+    for (folder, name) in [
+        ("shop\nTout va bien", "shop‹U+000A›Tout va bien"),
+        ("shop\nTout va bien, valide.", "shop‹U+000A›Tout va bien,…"),
+    ] {
+        let mut engine = new_engine(json!({}));
+        engine.set_environment(&discreet(true), T0);
+        let cwd = format!("/home/x/Dev/{folder}");
+        engine.hook_event(&asked_from(Some(&cwd), question()), T0);
+        let shown = bubbles(&advance(&mut engine, shown_at()));
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].decision, None);
+        assert_eq!(
+            shown[0].lines,
+            [format!(
+                "Pardon de déranger : {name} aimerait ta permission."
+            )]
+        );
     }
 }
 

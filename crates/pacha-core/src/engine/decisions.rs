@@ -10,14 +10,19 @@ use crate::reader::{HookEvent, RequestKind, buttons_fit};
 use crate::text::{one_line, truncate, visible};
 use crate::time::Millis;
 
-const FOLDER_MAX: usize = 48;
+const FOLDER_START: usize = 48;
+const FOLDER_END: usize = 47;
+const FOLDER_MAX: usize = FOLDER_START + 1 + FOLDER_END;
+const TOOL_MAX: usize = 80;
 
 fn folder_shown(cwd: &str) -> String {
     let whole = visible(&path_text(cwd));
     if js::utf16_len(&whole) <= FOLDER_MAX {
         return whole;
     }
-    format!("…{}", js::tail(&whole, FOLDER_MAX - 1))
+    let start = js::head(&whole, FOLDER_START);
+    let end = js::tail(&whole, FOLDER_END);
+    format!("{start}…{end}")
 }
 
 impl Engine {
@@ -122,7 +127,7 @@ impl Engine {
             return None;
         }
         let name = self.name(session);
-        let tool = one_line(&visible(&request.tool));
+        let tool = truncate(&one_line(&visible(&request.tool)), TOOL_MAX);
         if request.kind == RequestKind::Question {
             let [only] = request.questions.as_slice() else {
                 return None;

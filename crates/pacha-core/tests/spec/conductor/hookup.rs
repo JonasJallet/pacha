@@ -147,6 +147,41 @@ fn a_refused_hookup_says_why() {
 }
 
 #[test]
+fn the_reason_of_a_refused_hookup_is_cut_at_two_hundred_units_once_written_out() {
+    let letters = |count: usize| "a".repeat(count);
+    let hidden = |count: usize| "\u{202e}".repeat(count);
+    let written = |count: usize| "‹U+202E›".repeat(count);
+    for (message, reason) in [
+        (letters(200), letters(200)),
+        (letters(201), format!("{}…", letters(199))),
+        (
+            format!("{}{}", letters(24), hidden(22)),
+            format!("{}{}", letters(24), written(22)),
+        ),
+        (
+            format!("{}{}", letters(25), hidden(22)),
+            format!("{}{}‹U+202…", letters(25), written(21)),
+        ),
+        ("a\u{feff}b\n  c".to_owned(), "a‹U+FEFF›b c".to_owned()),
+    ] {
+        let mut brain = boot(|world| {
+            unhooked(world);
+            world.set_hookup(Ok(Hookup { ok: false, message }));
+        });
+        advance(&mut brain, 2000);
+        act(&mut brain, Action::Hookup);
+        advance(&mut brain, 2000);
+        let seen = outputs(&mut brain);
+        let said = bubbles(&seen).last().copied().expect("a bubble");
+        assert_eq!(
+            said.lines[0],
+            format!("Je n’ai pas pu me brancher : {reason}")
+        );
+        brain.stop(brain.host().time());
+    }
+}
+
+#[test]
 fn already_hooked_up_or_without_claude_code_no_question() {
     for (status, hooked) in [(Wiring::Hooked, Some(true)), (Wiring::Absent, None)] {
         let mut brain = boot(|world| world.set_wiring(Ok(status)));

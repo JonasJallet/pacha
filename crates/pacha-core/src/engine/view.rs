@@ -2,6 +2,7 @@ use super::{
     Badge, BadgeTone, Engine, Mood, Pose, QuotaLine, QuotaReading, QuotaView, Session, SessionLine,
     SessionState, View, attention_mood, waits,
 };
+use crate::card::on_one_line;
 use crate::js::round_half_up;
 use crate::text::{fill, folder_of, visible};
 use crate::time::{Millis, format_duration};
@@ -148,6 +149,7 @@ impl Engine {
     }
 
     fn line(&self, session: &Session, rank: u8, at: Millis) -> SessionLine {
+        let folder = folder_of(session.cwd.as_deref().unwrap_or_default());
         SessionLine {
             id: session.id.clone(),
             pid: session.pid,
@@ -157,7 +159,7 @@ impl Engine {
             } else {
                 self.nicknames.get(&session.id).cloned()
             },
-            folder: visible(&folder_of(session.cwd.as_deref().unwrap_or_default())),
+            folder: visible(&on_one_line(&folder)),
             state: session.state,
             label: self.label(session),
             since: session.since,

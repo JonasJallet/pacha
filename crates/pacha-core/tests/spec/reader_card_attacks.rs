@@ -404,12 +404,21 @@ fn a_field_shown_first_leaves_a_line_to_each_of_the_others() {
 }
 
 #[test]
-fn a_path_shows_the_blanks_it_starts_with() {
+fn a_path_shows_the_blanks_at_the_edges_of_its_names() {
     for (path, shown) in [
         ("\u{a0}", "‹U+00A0›"),
         ("  ", "‹U+0020›‹U+0020›"),
         (" \t\n/a", "‹U+0020›‹U+0009›‹U+000A›/a"),
-        ("\u{3000}/a b ", "‹U+3000›/a b "),
+        ("\u{3000}/a b ", "‹U+3000›/a b‹U+0020›"),
+        ("/a  b/c\t d", "/a  b/c   d"),
+        (
+            "/ a/b  /\u{a0}/c",
+            "/‹U+0020›a/b‹U+0020›‹U+0020›/‹U+00A0›/c",
+        ),
+        ("/a\t/\u{3000}b\u{feff}", "/a‹U+0009›/‹U+3000›b‹U+FEFF›"),
+        ("/a: /b", "/a‹U+003A›‹U+0020›/b"),
+        (r"C:\x \ y", r"C:\x‹U+0020›\‹U+0020›y"),
+        ("//", "//"),
         (r"C:\a: b", r"C:\a‹U+003A› b"),
     ] {
         for tool in ["Edit", "Write"] {

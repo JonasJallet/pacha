@@ -82,6 +82,21 @@ fn two_sessions_of_one_folder_keep_their_numbers_in_discreet_mode() {
 }
 
 #[test]
+fn a_line_break_in_the_name_of_a_folder_is_written_out() {
+    let cwd = "/home/x/Dev/shop\nvalide ";
+    for hides in [false, true] {
+        let mut engine = new_engine(json!({}));
+        engine.set_environment(&discreet(hides), T0);
+        engine.registry_record(&derived(A, 11, Some(cwd), "x-11"), T0);
+        let alone = session(&engine, A, T0).unwrap();
+        assert_eq!(alone.name, "shop‹U+000A›valide ", "{hides}");
+        assert_eq!(alone.folder, "shop‹U+000A›valide ", "{hides}");
+        engine.registry_record(&derived(B, 22, Some(cwd), "x-22"), T0);
+        assert_eq!(name(&engine, A), "shop‹U+000A›valide  11", "{hides}");
+    }
+}
+
+#[test]
 fn the_last_name_and_folder_said_replace_the_ones_before() {
     let mut engine = new_engine(json!({}));
     for (title, folder) in [("Rewrite", "one"), ("Shop", "shop")] {
