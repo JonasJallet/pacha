@@ -1,8 +1,8 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::texts::Texts;
@@ -117,6 +117,7 @@ pub(super) struct Live {
     pub(super) cursor: egui::CursorIcon,
     pub(super) keyboard_asked: bool,
     pub(super) next: Duration,
+    asked: Arc<Mutex<Vec<Duration>>>,
     at: f64,
     folder: Folder,
 }
@@ -159,10 +160,14 @@ impl Live {
             cursor: egui::CursorIcon::Default,
             keyboard_asked: false,
             next: Duration::MAX,
+            asked: Arc::default(),
             at: 0.0,
             folder,
         };
         live.ctx.set_embed_viewports(false);
+        let asked = live.asked.clone();
+        live.ctx
+            .set_repaint_observer(move |request| asked.lock().unwrap().push(request.delay));
         live.stage.texts = Texts::new("fr");
         live.stage.startup = Startup {
             home: live.folder.0.clone(),
@@ -357,6 +362,12 @@ impl Live {
 
     pub(super) fn step(&mut self) {
         self.stage.step(&self.ctx);
+    }
+
+    pub(super) fn asked_by_a_step(&mut self) -> Vec<Duration> {
+        self.asked.lock().unwrap().clear();
+        self.step();
+        std::mem::take(&mut *self.asked.lock().unwrap())
     }
 
     pub(super) fn wake(&mut self) {

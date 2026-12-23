@@ -493,7 +493,8 @@ mod tests {
         std::fs::rename(&paths.runtime, root.join("elsewhere")).unwrap();
         std::os::unix::fs::symlink(root.join("elsewhere"), &paths.runtime).unwrap();
         let told = format!(
-            "  exchange folder:      refused, no event gets through ({}: not a folder of this user)",
+            "  exchange folder:      refused, no event gets through \
+             ({}: not a folder of this user)",
             paths.runtime.display()
         );
         assert_eq!(exchange(&paths), Some(told));

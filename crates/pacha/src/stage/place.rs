@@ -134,7 +134,20 @@ impl Stage {
             .unwrap_or_else(|| monitors_of_winit(window));
         let announced = self.read_work_areas(&monitors, scale, now);
         let found = less_the_reserved_edges(monitors, scale, &announced);
-        self.keep_screens(&found);
+        let Some((key, found, fraction)) = self.choose_screen(&found, size, scale) else {
+            return;
+        };
+        self.put_window(window, size, scale, found, fraction);
+        self.placed_for = Some(key);
+    }
+
+    pub(super) fn choose_screen<'a>(
+        &mut self,
+        found: &'a [Found],
+        size: winit::dpi::PhysicalSize<u32>,
+        scale: f64,
+    ) -> Option<(String, &'a Found, Option<f32>)> {
+        self.keep_screens(found);
         let key = format!(
             "{}x{} {:?} {:?} {}",
             size.width,
@@ -144,20 +157,15 @@ impl Stage {
             (scale * 1000.0) as i64
         );
         if self.placed_for.as_deref() == Some(key.as_str()) {
-            return;
+            return None;
         }
-        let Some((area, fraction)) = home_area(&self.areas, self.home.as_ref()) else {
-            return;
-        };
-        let Some(found) = found.iter().find(|known| known.area.name == area.name) else {
-            return;
-        };
+        let (area, fraction) = home_area(&self.areas, self.home.as_ref())?;
+        let found = found.iter().find(|known| known.area.name == area.name)?;
         let screen = work_screen(found.origin, found.size, found.insets, scale);
         self.screen_name = Some(area.name.clone());
         self.screen = Some(screen);
         self.stop_games_of_other_screens();
-        self.put_window(window, size, scale, found, fraction);
-        self.placed_for = Some(key);
+        Some((key, found, fraction))
     }
 
     fn read_work_areas(

@@ -125,9 +125,14 @@ pub(super) fn key(key: egui::Key) -> Vec<egui::Event> {
     }]
 }
 
-fn open_field(language: &str, state: &Board, renaming: &mut Option<Renaming>) -> Vec<Frame> {
+fn open_row(
+    language: &str,
+    state: &Board,
+    name: &str,
+    renaming: &mut Option<Renaming>,
+) -> Vec<Frame> {
     let first = drive(language, state, renaming, Vec::new());
-    let row = at(&first[0], "row shop");
+    let row = at(&first[0], &format!("row {name}"));
     let hovered = drive(
         language,
         state,
@@ -136,7 +141,7 @@ fn open_field(language: &str, state: &Board, renaming: &mut Option<Renaming>) ->
     );
     let pencil = at(
         &hovered[1],
-        &format!("{} shop", Texts::new(language).get("table.rename")),
+        &format!("{} {name}", Texts::new(language).get("table.rename")),
     );
     drive(
         language,
@@ -149,6 +154,10 @@ fn open_field(language: &str, state: &Board, renaming: &mut Option<Renaming>) ->
             Vec::new(),
         ],
     )
+}
+
+fn open_field(language: &str, state: &Board, renaming: &mut Option<Renaming>) -> Vec<Frame> {
+    open_row(language, state, "shop", renaming)
 }
 
 fn renames(frames: &[Frame]) -> Vec<Action> {
@@ -530,25 +539,7 @@ fn a_renamed_session_offers_its_nickname_to_edit() {
     };
     let state = board_of(vec![renamed_row, busy()]);
     let mut renaming = None;
-    let first = drive("fr", &state, &mut renaming, Vec::new());
-    let row = at(&first[0], "row Boutique");
-    let hovered = drive(
-        "fr",
-        &state,
-        &mut renaming,
-        vec![vec![egui::Event::PointerMoved(row)]],
-    );
-    let pencil = at(&hovered[1], "Renommer Boutique");
-    drive(
-        "fr",
-        &state,
-        &mut renaming,
-        vec![
-            vec![egui::Event::PointerMoved(row)],
-            press(egui::PointerButton::Primary, pencil, true),
-            press(egui::PointerButton::Primary, pencil, false),
-        ],
-    );
+    open_row("fr", &state, "Boutique", &mut renaming);
     assert_eq!(
         renaming.as_ref().map(|open| open.draft.as_str()),
         Some("Boutique")
@@ -613,25 +604,7 @@ fn no_other_pencil_shows_while_a_name_is_typed() {
 fn a_cut_claude_name_is_offered_without_its_ellipsis() {
     let state = board_of(vec![done("Corriger la connexion du…")]);
     let mut renaming = None;
-    let first = drive("fr", &state, &mut renaming, Vec::new());
-    let row = at(&first[0], "row Corriger la connexion du…");
-    let hovered = drive(
-        "fr",
-        &state,
-        &mut renaming,
-        vec![vec![egui::Event::PointerMoved(row)]],
-    );
-    let pencil = at(&hovered[1], "Renommer Corriger la connexion du…");
-    drive(
-        "fr",
-        &state,
-        &mut renaming,
-        vec![
-            vec![egui::Event::PointerMoved(row)],
-            press(egui::PointerButton::Primary, pencil, true),
-            press(egui::PointerButton::Primary, pencil, false),
-        ],
-    );
+    open_row("fr", &state, "Corriger la connexion du…", &mut renaming);
     assert_eq!(
         renaming.as_ref().map(|open| open.draft.as_str()),
         Some("Corriger la connexion du")

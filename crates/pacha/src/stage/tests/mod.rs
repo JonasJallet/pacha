@@ -11,10 +11,12 @@ mod motion;
 mod obeys;
 mod page;
 mod panel;
+mod place;
 mod prefs;
 mod renaming;
 mod samples;
 mod settings;
+mod step;
 mod window;
 
 use eframe::egui;

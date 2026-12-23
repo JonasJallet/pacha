@@ -147,7 +147,7 @@ fn a_leap_follows_a_parabola() {
     assert!(leap.gliding(10.5) && !leap.gliding(11.0));
 }
 
-fn take(live: &mut Live) -> egui::Pos2 {
+pub(super) fn take(live: &mut Live) -> egui::Pos2 {
     live.frame(0.5, Vec::new(), Vec::new());
     let spot = live.on_cat();
     let hand = live.corner() + spot.to_vec2();
