@@ -45,6 +45,7 @@ pub(super) struct Decision {
 
 pub(super) const CARD_CLOSED: usize = 3;
 pub(super) const CARD_OPEN: usize = 8;
+pub(super) const CARD_MOST: usize = 16;
 pub(super) const ARM_SECONDS: f64 = 0.5;
 pub(super) const CARD_FILL: egui::Color32 = egui::Color32::from_rgb(0xf4, 0xed, 0xe7);
 pub(super) const CARD_EDGE: egui::Color32 = egui::Color32::from_rgb(0xe6, 0xda, 0xd1);
@@ -62,15 +63,41 @@ pub(super) fn decision(card: DecisionCard) -> Decision {
     }
 }
 
-pub(super) fn card_view(rows: usize, open: bool) -> (usize, bool) {
-    (
-        rows.min(if open { CARD_OPEN } else { CARD_CLOSED }),
-        rows > CARD_CLOSED,
-    )
+fn card_limit(open: bool, red: usize) -> usize {
+    let (least, after) = if open {
+        (CARD_OPEN, 8)
+    } else {
+        (CARD_CLOSED, 2)
+    };
+    least.max(red + after).min(CARD_MOST)
 }
 
-pub(super) fn card_scrolls(rows: usize, open: bool) -> bool {
-    rows > if open { CARD_OPEN } else { CARD_CLOSED }
+pub(super) fn card_view(rows: usize, open: bool, red: usize) -> (usize, bool) {
+    let closed = card_limit(false, red);
+    let more = rows > closed && closed < card_limit(true, red);
+    (rows.min(card_limit(open, red)), more)
+}
+
+pub(super) fn card_scrolls(rows: usize, open: bool, red: usize) -> bool {
+    rows > card_limit(open, red)
+}
+
+pub(super) fn red_lines(decision: &Decision, hidden: bool) -> usize {
+    if hidden || decision.kind != RequestKind::Command {
+        return 0;
+    }
+    let is_red = |line: &&Line| line.tone == Tone::Removed;
+    decision.lines.iter().take_while(is_red).count()
+}
+
+fn red_rows(galley: &egui::Galley, lines: usize) -> usize {
+    let mut left = lines;
+    let is_red = |row: &&egui::epaint::text::PlacedRow| {
+        let red = left > 0;
+        left -= usize::from(red && row.ends_with_newline);
+        red
+    };
+    galley.rows.iter().take_while(is_red).count()
 }
 
 pub(super) fn more_below(content: f32, offset: f32, height: f32) -> bool {
@@ -144,10 +171,12 @@ pub(super) fn card(
 ) {
     let hidden = decision.masked && !bubble.revealed;
     let inner = ui.available_width() - 2.0 * 10.0 - 2.0;
-    let (galley, scrolls) = lay_out(ui, card_text(decision, hidden), inner, bubble.open);
+    let red = red_lines(decision, hidden);
+    let job = card_text(decision, hidden);
+    let (galley, scrolls, red) = lay_out(ui, job, inner, bubble.open, red);
     let rows = galley.rows.len();
     let row = galley.size().y / rows.max(1) as f32;
-    let (visible, long) = card_view(rows, bubble.open);
+    let (visible, long) = card_view(rows, bubble.open, red);
     let shown = egui::Frame::new()
         .fill(CARD_FILL)
         .stroke(egui::Stroke::new(1.0, CARD_EDGE))
@@ -165,7 +194,7 @@ pub(super) fn card(
             room: (content - height).max(0.0),
         });
     }
-    if long && !bubble.open && !hidden && more_below(content, offset, height) {
+    if scrolls && more_below(content, offset, height) {
         fade_the_end(ui, shown.response.rect.shrink(1.0));
     }
     if decision.truncated && !hidden {
@@ -212,16 +241,19 @@ fn lay_out(
     mut job: egui::text::LayoutJob,
     inner: f32,
     open: bool,
-) -> (Arc<egui::Galley>, bool) {
+    red_lines: usize,
+) -> (Arc<egui::Galley>, bool, usize) {
     job.wrap.max_width = inner;
     job.wrap.break_anywhere = true;
     let mut galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job.clone()));
-    let scrolls = card_scrolls(galley.rows.len(), open);
+    let mut red = red_rows(&galley, red_lines);
+    let scrolls = card_scrolls(galley.rows.len(), open, red);
     if scrolls {
         job.wrap.max_width = inner - 12.0;
         galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
+        red = red_rows(&galley, red_lines);
     }
-    (galley, scrolls)
+    (galley, scrolls, red)
 }
 
 fn show_text(

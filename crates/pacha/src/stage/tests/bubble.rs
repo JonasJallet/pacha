@@ -31,14 +31,14 @@ fn command(lines: Vec<Line>) -> DecisionCard {
     }
 }
 
-fn line(text: &str, tone: Tone) -> Line {
+pub(super) fn line(text: &str, tone: Tone) -> Line {
     Line {
         text: text.into(),
         tone,
     }
 }
 
-fn decision_bubble(lines: usize, open: bool) -> Bubble {
+pub(super) fn decision_bubble(lines: usize, open: bool) -> Bubble {
     let text = |index| format!("line {index} of a rather long command that wraps");
     let card = (0..lines).map(|index| line(&text(index), Tone::Plain));
     Bubble {
@@ -56,7 +56,7 @@ fn decision_bubble(lines: usize, open: bool) -> Bubble {
     }
 }
 
-fn drawn(bubble: &Bubble) -> (Vec<String>, f32) {
+pub(super) fn drawn(bubble: &Bubble) -> (Vec<String>, f32) {
     let texts = Texts::new("fr");
     let ctx = egui::Context::default();
     let mut labels = Vec::new();
@@ -118,11 +118,11 @@ fn the_seen_pills_carry_the_check() {
 
 #[test]
 fn the_card_shows_three_rows_then_eight_when_open() {
-    assert_eq!(card_view(2, false), (2, false));
-    assert_eq!(card_view(3, false), (3, false));
-    assert_eq!(card_view(9, false), (3, true));
-    assert_eq!(card_view(9, true), (8, true));
-    assert_eq!(card_view(5, true), (5, true));
+    assert_eq!(card_view(2, false, 0), (2, false));
+    assert_eq!(card_view(3, false, 0), (3, false));
+    assert_eq!(card_view(9, false, 0), (3, true));
+    assert_eq!(card_view(9, true, 0), (8, true));
+    assert_eq!(card_view(5, true, 0), (5, true));
 }
 
 #[test]
@@ -517,11 +517,11 @@ fn the_first_line_of_a_bubble_stands_out() {
 
 #[test]
 fn a_card_scrolls_as_soon_as_it_holds_more_than_it_shows() {
-    assert!(!card_scrolls(CARD_CLOSED, false));
-    assert!(card_scrolls(CARD_CLOSED + 1, false));
-    assert!(card_scrolls(CARD_OPEN, false));
-    assert!(!card_scrolls(CARD_OPEN, true));
-    assert!(card_scrolls(CARD_OPEN + 1, true));
+    assert!(!card_scrolls(CARD_CLOSED, false, 0));
+    assert!(card_scrolls(CARD_CLOSED + 1, false, 0));
+    assert!(card_scrolls(CARD_OPEN, false, 0));
+    assert!(!card_scrolls(CARD_OPEN, true, 0));
+    assert!(card_scrolls(CARD_OPEN + 1, true, 0));
 }
 
 fn wheeled(bubble: &Bubble, delta: f32) -> Option<CardScroll> {
