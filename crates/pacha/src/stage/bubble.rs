@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::texts::Texts;
 use eframe::egui;
+use eframe::egui::emath::GuiRounding;
 use pacha_core::brain::Action;
 use pacha_core::engine::{self, Choice, ChoiceAction, DecisionCard, Verdict};
 use pacha_core::ids::{RequestId, SessionId};
@@ -51,6 +52,7 @@ pub(super) const FOLDER_SIZE: f32 = 11.5;
 pub(super) const CARD_CLOSED: usize = 3;
 pub(super) const CARD_OPEN: usize = 8;
 pub(super) const CARD_MOST: usize = 16;
+pub(super) const CARD_EDGE_ROOM: f32 = 7.0;
 pub(super) const ARM_SECONDS: f64 = 0.5;
 pub(super) const CARD_FILL: egui::Color32 = egui::Color32::from_rgb(0xf4, 0xed, 0xe7);
 pub(super) const CARD_EDGE: egui::Color32 = egui::Color32::from_rgb(0xe6, 0xda, 0xd1);
@@ -195,7 +197,7 @@ pub(super) fn card(
         .fill(CARD_FILL)
         .stroke(egui::Stroke::new(1.0, CARD_EDGE))
         .corner_radius(8)
-        .inner_margin(egui::Margin::symmetric(5, 7))
+        .inner_margin(egui::Margin::symmetric(5, 0))
         .show(ui, |ui| {
             ui.set_width(inner);
             show_text(ui, bubble.id, &galley, visible as f32 * row, scrolls)
@@ -301,6 +303,12 @@ fn show_folder(ui: &mut egui::Ui, folder: &str) {
     mark_what_goes_on(ui, label.rect.min, &galley);
 }
 
+fn top_of_the_nearest_row(galley: &egui::Galley, offset: f32) -> f32 {
+    let tops = galley.rows.iter().map(|row| row.pos.y);
+    tops.min_by(|one, other| (one - offset).abs().total_cmp(&(other - offset).abs()))
+        .unwrap_or_default()
+}
+
 fn show_text(
     ui: &mut egui::Ui,
     id: u64,
@@ -309,9 +317,15 @@ fn show_text(
     scrolls: bool,
 ) -> (f32, f32, f32) {
     ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
+    let place = ui.available_rect_before_wrap();
+    let first_row = place.min + egui::vec2(0.0, CARD_EDGE_ROOM);
+    let rows = egui::Rect::from_min_size(first_row, egui::vec2(place.width(), height));
+    let rooms = egui::vec2(0.0, 2.0 * CARD_EDGE_ROOM);
+    let first_row = first_row.round_to_pixels(ui.pixels_per_point());
     let area = egui::ScrollArea::vertical()
         .id_salt(("card", id))
-        .max_height(height)
+        .max_height(height + rooms.y)
+        .scroll_bar_rect(rows)
         .min_scrolled_height(0.0)
         .auto_shrink([false, true])
         .scroll_source(if scrolls {
@@ -324,9 +338,11 @@ fn show_text(
         } else {
             egui::scroll_area::ScrollBarVisibility::AlwaysHidden
         })
-        .show(ui, |ui| {
-            let label = ui.add(egui::Label::new(galley.clone()).selectable(false));
-            mark_what_goes_on(ui, label.rect.min, galley);
+        .show_viewport(ui, |ui, seen| {
+            ui.allocate_exact_size(galley.size() + rooms, egui::Sense::hover());
+            let from = first_row - egui::vec2(0.0, top_of_the_nearest_row(galley, seen.top()));
+            ui.painter().galley(from, galley.clone(), INK);
+            mark_what_goes_on(ui, from, galley);
         });
     (
         area.state.clamped_offset().y,

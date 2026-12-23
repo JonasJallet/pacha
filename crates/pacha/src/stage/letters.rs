@@ -3,10 +3,14 @@ use std::collections::{HashMap, HashSet};
 use eframe::egui;
 use pacha_core::text::{is_symbol, written_out};
 
+use super::bubble::CARD_EDGE_ROOM;
+
 const EMOJI_MARK: char = '\u{fe0f}';
 const LETTER: char = 'a';
 const WIDE_LETTER: char = '漢';
 const BLANKS: [char; 3] = ['\u{a0}', '\u{202f}', '\u{3000}'];
+const DRAWN_APART: [char; 4] = ['ʼ', 'ˉ', 'ℓ', 'ℵ'];
+const SECOND_NUMBERS: [char; 4] = ['\u{340}', '\u{341}', '\u{343}', '\u{344}'];
 const NEVER_DRAWN: char = '\u{1ab0}';
 const MOST_MARKS: usize = 4;
 const MOST_GROUPS: usize = 2_000;
@@ -56,11 +60,15 @@ impl Letters<'_> {
             .fonts_mut(|fonts| fonts.layout_no_wrap(text, self.font.clone(), egui::Color32::BLACK));
         let glyphs = galley.rows.iter().flat_map(|row| &row.glyphs);
         glyphs
+            .filter(|glyph| {
+                let middle = glyph.pos.y + glyph.uv_rect.offset.y + glyph.uv_rect.size.y / 2.0;
+                let painted = glyph.uv_rect.min != glyph.uv_rect.max;
+                glyph.advance_width > 0.0 || (painted && middle > -CARD_EDGE_ROOM)
+            })
             .map(|glyph| {
                 let place = (glyph.uv_rect.min, glyph.uv_rect.max, glyph.advance_width);
                 (glyph.chr, place)
             })
-            .filter(|(_, (min, max, advance))| min != max || *advance > 0.0)
             .collect()
     }
 
@@ -109,6 +117,8 @@ impl Letters<'_> {
             return group.chars().next_back().is_some_and(is_symbol);
         }
         group.starts_with(char::is_alphabetic)
+            && !group.starts_with(DRAWN_APART)
+            && !SECOND_NUMBERS.contains(&mark)
             && !group.contains(mark)
             && group.chars().count() <= MOST_MARKS
             && self.leaves_a_trace(group, mark)

@@ -1,12 +1,13 @@
 use crate::texts::Texts;
 use eframe::egui;
+use eframe::egui::epaint::ClippedShape;
 use pacha_core::brain::Action;
 use pacha_core::engine::{Choice, ChoiceAction, DecisionCard};
 use pacha_core::reader::{Hook, Label, Line, RequestKind, Tone, parse_hook};
 use serde_json::json;
 
 use super::samples::{board_of, bubble, label, message};
-use super::{Written, press, shapes_of, texts_in, waiting, written};
+use super::{Written, press, shapes_of, texts_in, waiting, without_clips, written};
 use crate::stage::board::{TableView, table};
 use crate::stage::bubble::{
     Bubble, CARD_CLOSED, CARD_OPEN, accepts, allow_enabled, armed, card_scrolls, card_view,
@@ -528,6 +529,14 @@ pub(super) fn after_the_wheel(
     bubble: &Bubble,
     delta: f32,
 ) -> (Option<CardScroll>, Vec<egui::Shape>) {
+    let (scroll, clipped) = clipped_after_the_wheel(bubble, delta);
+    (scroll, without_clips(clipped))
+}
+
+pub(super) fn clipped_after_the_wheel(
+    bubble: &Bubble,
+    delta: f32,
+) -> (Option<CardScroll>, Vec<ClippedShape>) {
     let texts = Texts::new("fr");
     let ctx = egui::Context::default();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
@@ -557,8 +566,7 @@ pub(super) fn after_the_wheel(
         output.textures_delta.clear();
         shapes = output.shapes;
     }
-    let shapes = shapes.into_iter().map(|clipped| clipped.shape);
-    (scroll, shapes.collect())
+    (scroll, shapes)
 }
 
 fn wheeled(bubble: &Bubble, delta: f32) -> Option<CardScroll> {

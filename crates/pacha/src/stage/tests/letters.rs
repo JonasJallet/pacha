@@ -1,9 +1,11 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use pacha_core::text::visible;
 
+use super::card_accents::ACCENTS;
+use crate::stage::bubble::CARD_EDGE_ROOM;
 use crate::stage::letters::Letters;
 
 fn on_a_screen<T>(ctx: &egui::Context, read: impl Fn(&egui::Context) -> T) -> T {
@@ -32,6 +34,10 @@ fn both(text: &str) -> [String; 2] {
 fn with_japanese() -> Option<(egui::Context, PathBuf)> {
     let ctx = egui::Context::default();
     crate::fonts::install(&ctx).map(|path| (ctx, path))
+}
+
+fn is_noto(path: &Path) -> bool {
+    path.ends_with("NotoSansCJK-Regular.ttc")
 }
 
 fn everywhere(text: &str) -> Vec<[String; 2]> {
@@ -204,6 +210,58 @@ fn a_mark_drawn_only_after_some_letters_is_written_out() {
 }
 
 #[test]
+fn a_mark_after_a_letter_drawn_apart_is_written_out() {
+    for letter in ['ʼ', 'ˉ', 'ℓ', 'ℵ'] {
+        for mark in ['\u{300}', '\u{311}', '\u{17b7}', '\u{dd9}'] {
+            let shown = format!("x{letter}‹U+{:04X}›x", u32::from(mark));
+            for read in everywhere(&format!("x{letter}{mark}x")) {
+                assert_eq!(read, alike(&shown), "{letter} {mark:?}");
+            }
+        }
+    }
+    for (text, shown) in [
+        ("Ａℵ\u{dd9}", "Ａℵ‹U+0DD9›"),
+        ("ƀʼ\u{311}\u{17b7}x", "ƀʼ‹U+0311›‹U+17B7›x"),
+    ] {
+        assert_eq!(both(text)[0], shown);
+    }
+}
+
+#[test]
+fn a_mark_that_is_another_one_under_a_second_number_is_written_out() {
+    for (mark, code) in [
+        ('\u{340}', "‹U+0340›"),
+        ('\u{341}', "‹U+0341›"),
+        ('\u{343}', "‹U+0343›"),
+        ('\u{344}', "‹U+0344›"),
+    ] {
+        for letter in ['a', 'e', 'α', 'ι'] {
+            for read in everywhere(&format!("{letter}{mark}")) {
+                assert_eq!(read, alike(&format!("{letter}{code}")), "{letter}");
+            }
+        }
+        if let Some((ctx, _)) = with_japanese().filter(|(_, path)| is_noto(path)) {
+            let shown = format!("か\u{300}{code}");
+            assert_eq!(both_with(&ctx, &format!("か\u{300}{mark}")), alike(&shown));
+        }
+    }
+}
+
+#[test]
+fn a_mark_too_high_for_the_card_is_written_out() {
+    for (text, shown) in [
+        (ACCENTS, ACCENTS),
+        (
+            "A\u{300}\u{301}\u{303}\u{309}",
+            "A\u{300}\u{301}\u{303}‹U+0309›",
+        ),
+        ("TIE\u{302}\u{301}NG", "TIE\u{302}\u{301}NG"),
+    ] {
+        assert_eq!(both(text)[0], shown);
+    }
+}
+
+#[test]
 fn a_blank_at_the_end_of_a_line_is_written_out() {
     for (text, shown) in [
         ("deploy.sh\u{a0}", "deploy.sh‹U+00A0›"),
@@ -225,7 +283,7 @@ fn a_blank_at_the_end_of_a_line_is_written_out() {
 
 const SIGNS: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@[\\]^_`{|}~\
     \u{a0}«»‹›…–—·•°²½§€£×÷‘’“”→←\u{26a0}\u{2705}🇫、。「」〜０！";
-const LETTERS: &str = "acnoABßøıŋªʒʼˆαώΩᾳбйяաևაẁℓ\u{2126}Ⓜﬁａ🅰かハー々ｶㇰㄅㄱ漢豈〇Ⅳᄀ가각";
+const LETTERS: &str = "acnogÉẾABßøıŋªʒʼˆαώΩᾳбйяաևაẁℓ\u{2126}Ⓜﬁａ🅰かハー々ｶㇰㄅㄱ漢豈〇Ⅳᄀ가각";
 
 fn drawing(ctx: &egui::Context, font: &egui::FontId, text: &str) -> Vec<(char, [u16; 4], f32)> {
     let ink = egui::Color32::BLACK;
@@ -251,6 +309,41 @@ fn marks(ctx: &egui::Context, font: &egui::FontId) -> Vec<char> {
     all.into_iter().filter(|c| !own(c)).collect()
 }
 
+fn is_badly_placed(ctx: &egui::Context, font: &egui::FontId, text: &str) -> bool {
+    let ink = egui::Color32::BLACK;
+    let galley = ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text.into(), font.clone(), ink));
+    let row = &galley.rows[0];
+    let room = -CARD_EDGE_ROOM..=row.size.y + CARD_EDGE_ROOM;
+    let mut places = HashSet::new();
+    let painted = row.glyphs.iter().filter(|glyph| glyph.uv_rect.size.y > 0.0);
+    painted.into_iter().any(|glyph| {
+        let place = glyph.pos + glyph.uv_rect.offset;
+        let seen = room.contains(&(place.y + glyph.uv_rect.size.y / 2.0));
+        let same = (place.x.to_bits(), place.y.to_bits(), glyph.uv_rect.min);
+        !seen || !places.insert(same)
+    })
+}
+
+fn badly_placed(ctx: &egui::Context, font: &egui::FontId) -> Vec<String> {
+    let marks = marks(ctx, font);
+    let after = |base: char| {
+        let mut letters = Letters::new(ctx, font.clone());
+        let mut kept = |text: &String| visible(text) == *text && letters.written(text) == *text;
+        let mut ones = Vec::from_iter(marks.iter().map(|mark| format!("{base}{mark}")));
+        ones.retain(&mut kept);
+        let two = |one: &String| {
+            let seconds = ones.iter().filter_map(|other| other.chars().last());
+            Vec::from_iter(seconds.map(|mark| format!("{one}{mark}")))
+        };
+        let mut twos = Vec::from_iter(ones.iter().flat_map(two));
+        twos.retain(&mut kept);
+        twos.append(&mut ones);
+        twos.retain(|text| is_badly_placed(ctx, font, text));
+        twos
+    };
+    LETTERS.chars().flat_map(after).collect()
+}
+
 fn hidden(ctx: &egui::Context, font: &egui::FontId) -> Vec<String> {
     let marks = marks(ctx, font);
     assert!(marks.len() > 1_500, "{} marks", marks.len());
@@ -271,12 +364,18 @@ fn hidden(ctx: &egui::Context, font: &egui::FontId) -> Vec<String> {
         .collect()
 }
 
-fn nothing_is_hidden(ctx: &egui::Context) {
+fn nothing_is_hidden(ctx: &egui::Context, known: bool) {
     for font in [
         egui::FontId::monospace(13.0),
         egui::FontId::proportional(13.0),
     ] {
-        let hidden = on_a_screen(ctx, |ctx| hidden(ctx, &font));
+        let hidden = on_a_screen(ctx, |ctx| {
+            let mut hidden = hidden(ctx, &font);
+            if known {
+                hidden.append(&mut badly_placed(ctx, &font));
+            }
+            hidden
+        });
         let few = &hidden[..hidden.len().min(5)];
         assert!(hidden.is_empty(), "{} in {font:?}: {few:?}", hidden.len());
     }
@@ -284,13 +383,13 @@ fn nothing_is_hidden(ctx: &egui::Context) {
 
 #[test]
 fn no_mark_is_hidden_in_a_text() {
-    nothing_is_hidden(&egui::Context::default());
+    nothing_is_hidden(&egui::Context::default(), true);
 }
 
 #[test]
 fn no_mark_is_hidden_in_a_text_with_a_japanese_font() {
-    if let Some((ctx, _)) = with_japanese() {
-        nothing_is_hidden(&ctx);
+    if let Some((ctx, path)) = with_japanese() {
+        nothing_is_hidden(&ctx, is_noto(&path));
     }
 }
 
@@ -314,7 +413,7 @@ fn a_japanese_text_is_left_alone_when_a_font_draws_it() {
     let text = "漢字\u{3000}か\u{3099}は\u{309a}ｶ\u{ff9e}";
     if let Some((ctx, path)) = with_japanese() {
         assert_eq!(both_with(&ctx, text), alike(text));
-        if path.ends_with("NotoSansCJK-Regular.ttc") {
+        if is_noto(&path) {
             assert_eq!(both_with(&ctx, "漢\u{323}"), alike("漢‹U+0323›"));
         }
     }

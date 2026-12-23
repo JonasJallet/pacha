@@ -1,6 +1,7 @@
 mod board;
 mod bubble;
 mod card;
+mod card_accents;
 mod card_cuts;
 mod card_rows;
 mod cat;
@@ -23,6 +24,7 @@ mod step;
 mod window;
 
 use eframe::egui;
+use eframe::egui::epaint::ClippedShape;
 use eframe::egui::epaint::text::ByteRangeExt;
 use pacha_core::engine::{SessionLine, SessionState};
 
@@ -84,9 +86,20 @@ fn texts_in(shapes: &[egui::Shape]) -> Vec<Written> {
     read
 }
 
+fn without_clips(clipped: Vec<ClippedShape>) -> Vec<egui::Shape> {
+    clipped.into_iter().map(|clipped| clipped.shape).collect()
+}
+
 fn shapes_of(
-    mut run: impl FnMut(&mut egui::Ui, &PanelIcons) -> Vec<(String, egui::Rect)>,
+    run: impl FnMut(&mut egui::Ui, &PanelIcons) -> Vec<(String, egui::Rect)>,
 ) -> (Vec<(String, egui::Rect)>, Vec<egui::Shape>, PanelIcons) {
+    let (controls, clipped, icons) = clipped_shapes_of(run);
+    (controls, without_clips(clipped), icons)
+}
+
+fn clipped_shapes_of(
+    mut run: impl FnMut(&mut egui::Ui, &PanelIcons) -> Vec<(String, egui::Rect)>,
+) -> (Vec<(String, egui::Rect)>, Vec<ClippedShape>, PanelIcons) {
     let ctx = egui::Context::default();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let mut controls = Vec::new();
@@ -94,13 +107,5 @@ fn shapes_of(
         controls = run(ui, &icons);
     });
     output.textures_delta.clear();
-    (
-        controls,
-        output
-            .shapes
-            .into_iter()
-            .map(|clipped| clipped.shape)
-            .collect(),
-        icons,
-    )
+    (controls, output.shapes, icons)
 }
