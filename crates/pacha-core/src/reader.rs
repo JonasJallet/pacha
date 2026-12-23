@@ -2,7 +2,7 @@ use crate::card::describe_request;
 pub use crate::card::{FLAG_ROOM, FOLDER_ROOM, QUESTION_ROOM, buttons_fit};
 use crate::ids::{RequestId, SessionId};
 use crate::js;
-use crate::text::{end_of, exact, folder_of, one_line, truncate};
+use crate::text::{end_of, exact, folder_of, is_windows_path, one_line, truncate};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::ops::Range;
@@ -476,14 +476,6 @@ fn describe_tool(input: Option<&Value>) -> String {
     first(&["url", "pattern", "query", "description", "prompt"])
         .unwrap_or_default()
         .to_owned()
-}
-
-fn is_windows_path(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    let drive = bytes.first().is_some_and(u8::is_ascii_alphabetic)
-        && bytes.get(1) == Some(&b':')
-        && matches!(bytes.get(2), Some(b'\\' | b'/'));
-    drive || path.starts_with("\\\\")
 }
 
 fn leads_from_anywhere(path: &str, folder: &str) -> bool {

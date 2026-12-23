@@ -462,7 +462,7 @@ pub fn final_question(text: &str) -> String {
     }
 }
 
-fn starts_windows_path(path: &str) -> bool {
+pub(crate) fn is_windows_path(path: &str) -> bool {
     let bytes = path.as_bytes();
     let drive = bytes.first().is_some_and(u8::is_ascii_alphabetic)
         && bytes.get(1) == Some(&b':')
@@ -471,7 +471,7 @@ fn starts_windows_path(path: &str) -> bool {
 }
 
 pub fn folder_of(path: &str) -> String {
-    let separator: &[char] = if starts_windows_path(path) {
+    let separator: &[char] = if is_windows_path(path) {
         &['\\', '/']
     } else {
         &['/']
