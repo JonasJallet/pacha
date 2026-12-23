@@ -166,6 +166,43 @@ fn a_new_exchange_folder_open_to_anyone_is_named_the_first_time() {
 }
 
 #[test]
+fn a_state_folder_that_cannot_be_written_is_named_before_the_start() {
+    let apart = apart();
+    let state = &apart.paths.state;
+    let inside = || {
+        let files = std::fs::read_dir(state).unwrap();
+        Vec::from_iter(files.map(|file| file.unwrap().file_name()))
+    };
+    assert_eq!(told(apart.paths.unwritable()), None);
+    assert_eq!(apart.made(), [""; 0], "a missing folder is not made");
+
+    std::fs::create_dir(state).unwrap();
+    let expected = format!("{}: {DENIED}", state.join("pacha.lock").display());
+    for mode in [0o500, 0o600] {
+        set_mode(state, mode);
+        let found = told(apart.paths.unwritable());
+        set_mode(state, 0o700);
+        assert_eq!(found.as_deref(), Some(expected.as_str()), "{mode:o}");
+        assert_eq!(inside(), [""; 0], "{mode:o}");
+    }
+
+    assert_eq!(told(apart.paths.unwritable()), None);
+    assert_eq!(
+        inside(),
+        ["pacha.lock"],
+        "the lock of the cat, nothing else"
+    );
+    let cat = apart.paths.take().unwrap();
+    assert_eq!(told(apart.paths.unwritable()), None, "a cat that runs");
+    drop(cat);
+    set_mode(state, 0o500);
+    let found = told(apart.paths.unwritable());
+    let taken = apart.paths.take().is_ok();
+    set_mode(state, 0o700);
+    assert_eq!((found, taken), (None, true), "a lock left by another start");
+}
+
+#[test]
 fn a_start_that_failed_is_explained_by_its_lock_or_by_a_folder() {
     let apart = apart();
     assert_eq!(told(apart.paths.failing()), None);

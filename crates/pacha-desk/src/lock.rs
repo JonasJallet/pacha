@@ -52,17 +52,28 @@ impl Paths {
         lock.metadata().ok()?.modified().ok()
     }
 
-    pub fn take(&self) -> Result<File, DeskError> {
-        std::fs::create_dir_all(&self.state)
-            .map_err(|error| DeskError::file(&self.state, error))?;
+    fn lock(&self) -> Result<File, DeskError> {
         let path = self.state.join(LOCK);
-        let lock = File::options()
+        File::options()
             .create(true)
             .truncate(false)
             .write(true)
             .open(&path)
-            .map_err(|error| DeskError::file(&path, error))?;
-        insist(&path, || lock.try_lock())?;
+            .map_err(|error| DeskError::file(&path, error))
+    }
+
+    pub fn unwritable(&self) -> Option<DeskError> {
+        if !self.state.is_dir() {
+            return None;
+        }
+        self.lock().err()
+    }
+
+    pub fn take(&self) -> Result<File, DeskError> {
+        std::fs::create_dir_all(&self.state)
+            .map_err(|error| DeskError::file(&self.state, error))?;
+        let lock = self.lock()?;
+        insist(&self.state.join(LOCK), || lock.try_lock())?;
         let date = || lock.metadata().and_then(|lock| lock.modified());
         let before = date();
         let _ = lock.set_modified(SystemTime::now());

@@ -16,9 +16,12 @@ pub(crate) fn hindrance(paths: &Paths) -> Option<String> {
             "The exchange folder is refused, the cat cannot start ({error})."
         ));
     }
-    let error = paths.unmakeable()?;
+    let (what, error) = match paths.unmakeable() {
+        Some(error) => ("A folder cannot be made", error),
+        None => ("A file cannot be written", paths.unwritable()?),
+    };
     Some(format!(
-        "A folder cannot be made, the cat cannot start ({}).",
+        "{what}, the cat cannot start ({}).",
         shown(&error.to_string())
     ))
 }
@@ -163,6 +166,29 @@ mod tests {
             paths.runtime.display()
         );
         assert_eq!(hindrance(&paths), Some(expected));
+    }
+
+    #[test]
+    fn a_state_folder_that_cannot_be_written_is_told_before_the_start() {
+        let home = Home::new("unwritable");
+        let paths = home.paths();
+        let launched = home.0.join("launched");
+        let mut program = Command::new("touch");
+        program.arg(&launched);
+        std::fs::create_dir_all(&paths.state).unwrap();
+        close(&paths.state, 0o500);
+        let told = hindrance(&paths);
+        let answer = restart(&paths, &mut program);
+        close(&paths.state, 0o700);
+        let expected = format!(
+            "A file cannot be written, the cat cannot start \
+             ({}: Permission denied (os error 13)).",
+            paths.state.join("pacha.lock").display()
+        );
+        assert_eq!(told.as_ref(), Some(&expected));
+        assert_eq!(answer, Err(expected));
+        assert!(!launched.exists(), "nothing is launched");
+        assert_eq!(hindrance(&paths), None);
     }
 
     #[test]
