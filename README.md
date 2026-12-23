@@ -51,7 +51,7 @@ That's it. Pacha is in your applications menu, and it starts with your session. 
 - **Starting with the session** is set up for everyone by the package (`/etc/xdg/autostart`). The checkbox in Settings turns it off for you alone (a `~/.config/autostart/pacha.desktop` that masks it), ticking it again restores the default.
 - **Uninstall**, in this order: first `pacha uninstall`, which removes the cat from Claude Code's settings and restores your original status line, then `sudo apt remove pacha`. In the other order, Claude Code would keep calling a program that is gone, and your status line would stay empty. Your settings from before the connection are also kept next to them: `~/.claude/settings.json.before-pacha-*`.
 
-The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (the cat's head), the autostart entry, its licence, the sound credits and the licences of everything built into the program (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. 3.3 MB, 8.8 MB once installed.
+The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (the cat's head), the autostart entry, its licence, the sound credits and the licences of everything built into the program (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. About 3 MB, 9 MB once installed.
 
 ## What it shows
 
@@ -73,7 +73,7 @@ It does not lie back down as soon as the work stops: it waits for twenty quiet s
 
 Bubbles cover: permission, question, stop on error, end of turn, quota, context (with the `/compact` tip at 95 %), suspended session, forgotten sessions. Each one is said only once: no reminders, the badge counts what is still waiting. When you come back after being away, there is no summary: each session still waiting gets its bubble, once. One bubble at a time, a permission goes ahead of the rest. They stay for the chosen time (“Auto close”, 10 s by default).
 
-**You can answer from the bubble.** A permission shows what Claude wants to do (the command, or the file and its change, whole: the card scrolls, “Show all” makes it taller, and a line says so when a text is too long to show whole) with “Allow” and “Deny”; a question asked in Claude Code's menu shows its answers. You can still answer where the session runs: the first answer wins, and the bubble goes away if you answer there. A bubble with answer buttons stays until you answer or click “Seen”, several requests come one after the other. “Seen” hands the question back to Claude Code, which asks it where the session runs. Left unanswered for about ten minutes, the bubble goes away too. On a bubble with answer buttons, a click begun in the first half second is ignored, “Seen” included, and the keyboard never answers. “Deny” stops Claude, which waits for your instructions. This needs the connection made by version 0.7.0: the cat offers to update it at each start until it is done. When the last session waiting for you has been seen, it says nothing more.
+**You can answer from the bubble.** A permission shows what Claude wants to do (the command, or the file and its change, whole: the card scrolls, “Show all” makes it taller, and a line says so when a text is too long to show whole) with “Allow” and “Deny”; a question asked in Claude Code's menu shows its answers. You can still answer where the session runs: the first answer wins, and the bubble goes away if you answer there. A bubble with answer buttons stays until you answer or click “Seen”, several requests come one after the other. “Seen” hands the question back to Claude Code, which asks it where the session runs. Left unanswered for about ten minutes, the bubble goes away too. On a bubble with answer buttons, a click begun in the first half second after it shows, or shows again, is ignored, “Seen” included, and the keyboard never answers. “Deny” stops Claude, which waits for your instructions. This needs the connection made by version 0.7.0: the cat offers to update it at each start until it is done. When the last session waiting for you has been seen, it says nothing more.
 
 **Sessions carry the title Claude Code gives them** (“Merge the two migrations”), read from the end of the session's log. Without a title yet, the name of their folder, with a number if two sessions share the folder. In discreet mode, the folder only.
 
@@ -144,7 +144,7 @@ The cat sees sessions in three ways:
 
 ```
 Claude Code ── event ───────▶ hook ─────────────────▶ …/pacha/events/   ┐
-Claude Code ── status line ─▶ wrapper ──────────────▶ …/pacha/status/   ├─▶ crates/pacha-core/ ──▶ the cat
+Claude Code ── status line ─▶ wrapper ──────────────▶ …/pacha/status/   ├─▶ pacha-desk reads ─▶ pacha-core decides ─▶ the cat
 Claude Code ── registry ────▶ ~/.claude/sessions/                        ┘
 ```
 
@@ -157,7 +157,8 @@ What the cat never does by itself: block or slow down a session, answer or appro
 
 ## Going further
 
-Building Pacha, how it is made, its sounds, what it costs, its limits, its tests and its checks: [DEVELOPMENT.md](DEVELOPMENT.md).
+- How the program is cut, and the way an event takes to the cat: [ARCHITECTURE.md](ARCHITECTURE.md).
+- Building Pacha, its rules, its sounds, what it costs, its limits, its tests and its checks: [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Licence
 
