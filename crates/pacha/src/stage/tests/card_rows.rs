@@ -13,7 +13,7 @@ use super::{shapes_of, texts_in, written};
 use crate::stage::bubble::{
     Bubble, CARD_CLOSED, CARD_FILL, CARD_MOST, CARD_OPEN, card_view, read_bubble, red_lines, speech,
 };
-use crate::stage::widgets::{MUTED, SOFT};
+use crate::stage::widgets::MUTED;
 use crate::texts::Texts;
 
 const FRAME: f32 = 14.0;
@@ -61,7 +61,7 @@ pub(super) fn is_seen(shapes: &[egui::Shape], line: &str) -> bool {
     })
 }
 
-fn frame_of(shapes: &[egui::Shape]) -> egui::Rect {
+pub(super) fn frame_of(shapes: &[egui::Shape]) -> egui::Rect {
     let frame = shapes.iter().find_map(|shape| match shape {
         egui::Shape::Rect(rect) if rect.fill == CARD_FILL => Some(rect.rect),
         _ => None,
@@ -89,7 +89,7 @@ fn offers_the_rest(bubble: &Bubble) -> bool {
         .any(|label| label == "Tout voir" || label == "Réduire")
 }
 
-fn with_lines(lines: &[(String, Tone)], open: bool) -> Bubble {
+pub(super) fn with_lines(lines: &[(String, Tone)], open: bool) -> Bubble {
     let mut bubble = decision_bubble(0, open);
     let lines = lines.iter().map(|(text, tone)| line(text, *tone));
     bubble.decision.as_mut().unwrap().lines = lines.collect();
@@ -213,14 +213,14 @@ fn the_red_rows_count_for_a_tool_that_can_run_something() {
     assert_eq!(red_lines(bubble.decision.as_ref().unwrap(), false), 1);
 }
 
-fn fades(shapes: &[egui::Shape]) -> bool {
+pub(super) fn fades(shapes: &[egui::Shape]) -> bool {
     shapes.iter().any(|shape| {
         matches!(shape, egui::Shape::Rect(rect)
             if rect.fill == CARD_FILL && rect.corner_radius.sw == 7 && rect.corner_radius.nw == 0)
     })
 }
 
-fn signs_of_more(shapes: &[egui::Shape]) -> usize {
+pub(super) fn signs_of_more(shapes: &[egui::Shape]) -> usize {
     let mut last = frame_of(shapes).shrink(1.0);
     last.min.y = last.bottom() - 6.0;
     let is_a_sign = |shape: &&egui::Shape| {
@@ -283,62 +283,6 @@ fn start_of(row: &egui::epaint::text::PlacedRow) -> Option<f32> {
     let mut glyphs = row.glyphs.iter();
     let first = glyphs.find(|glyph| !glyph.chr.is_whitespace())?;
     Some(row.pos.x + first.pos.x)
-}
-
-fn goes_on(galley: &egui::Galley) -> Vec<bool> {
-    let ends = galley.rows.iter().map(|row| row.ends_with_newline);
-    let after = std::iter::once(false).chain(ends.map(|end| !end));
-    after.take(galley.rows.len()).collect()
-}
-
-fn soft(shapes: &[egui::Shape]) -> Vec<egui::Rect> {
-    let rects = shapes.iter().filter_map(|shape| match shape {
-        egui::Shape::Rect(rect) if rect.fill == SOFT => Some(rect.rect),
-        _ => None,
-    });
-    rects.collect()
-}
-
-fn lines_at_the_left(shapes: &[egui::Shape], start: &str) -> Vec<bool> {
-    let (from, galley) = text_of(shapes, start).expect(start);
-    let marks = soft(shapes);
-    let has_one = |row: &egui::epaint::text::PlacedRow| {
-        let row = row.rect().translate(from.to_vec2());
-        let step = egui::Rect::from_x_y_ranges(from.x..=from.x + 10.0, row.y_range());
-        let own = |mark: &&egui::Rect| step.expand(0.6).contains_rect(**mark);
-        let own = Vec::from_iter(marks.iter().filter(own));
-        assert!(own.len() < 2, "{start}: {own:?}");
-        own.iter().any(|mark| {
-            let whole = (mark.height() - row.height()).abs() < 1.1;
-            let thin = (mark.width() - 2.0).abs() < 0.1;
-            whole && thin && mark.right() + 2.0 < from.x + 10.0
-        })
-    };
-    galley.rows.iter().map(has_one).collect()
-}
-
-#[test]
-fn a_row_that_goes_on_has_a_line_at_its_left() {
-    let comment = "npm test # run the whole suite and clean the old cache with";
-    let lines = [comment, " rm -rf ~/Dev/shop"];
-    let lines = lines.map(|text| (text.to_owned(), Tone::Plain));
-    let drawn = shapes(&with_lines(&lines, false));
-    assert_eq!(lines_at_the_left(&drawn, comment), [false, true, false]);
-    assert_eq!(soft(&drawn).len(), 1);
-
-    let folder = format!("/home/{}", "projects/".repeat(10));
-    let mut bubble = decision_bubble(12, true);
-    bubble.decision.as_mut().unwrap().folder = Some(folder.clone());
-    let drawn = shapes(&bubble);
-    for start in [&folder, "line 0"] {
-        let (_, galley) = text_of(&drawn, start).unwrap();
-        let wanted = goes_on(&galley);
-        assert!(wanted.contains(&true), "{start}");
-        assert_eq!(lines_at_the_left(&drawn, start), wanted, "{start}");
-    }
-
-    let masked = shapes(&read_bubble(masked_card()));
-    assert_eq!(lines_at_the_left(&masked, "••"), [false]);
 }
 
 #[test]

@@ -3,6 +3,7 @@ mod bubble;
 mod card;
 mod card_accents;
 mod card_cuts;
+mod card_marks;
 mod card_rows;
 mod cat;
 mod games;

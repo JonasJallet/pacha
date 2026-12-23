@@ -111,8 +111,8 @@ fn red_rows(galley: &egui::Galley, lines: usize) -> usize {
     galley.rows.iter().take_while(is_red).count()
 }
 
-pub(super) fn more_below(content: f32, offset: f32, height: f32) -> bool {
-    content - offset - height > 1.0
+pub(super) fn more_below(content: f32, top: f32, height: f32) -> bool {
+    content - top - height > 1.0
 }
 
 pub(super) fn armed(since: Option<f64>, now: f64) -> bool {
@@ -202,7 +202,7 @@ pub(super) fn card(
             ui.set_width(inner);
             show_text(ui, bubble.id, &galley, visible as f32 * row, scrolls)
         });
-    let (offset, content, height) = shown.inner;
+    let (offset, top, content, height) = shown.inner;
     if scrolls {
         outcome.card_scroll = Some(CardScroll {
             area: shown.response.rect,
@@ -210,7 +210,7 @@ pub(super) fn card(
             room: (content - height).max(0.0),
         });
     }
-    if scrolls && more_below(content, offset, height) {
+    if scrolls && more_below(content, top, height) {
         fade_the_end(ui, shown.response.rect.shrink(1.0));
     }
     let toggles = card_toggles(bubble, decision, texts, long && !hidden);
@@ -280,15 +280,17 @@ fn step_in(galley: &mut Arc<egui::Galley>) {
     }
 }
 
-fn mark_what_goes_on(ui: &egui::Ui, from: egui::Pos2, galley: &egui::Galley) {
+fn mark_what_goes_on(painter: &egui::Painter, from: egui::Pos2, galley: &egui::Galley) {
     for pair in galley.rows.windows(2) {
         let [before, row] = pair else { continue };
         if before.ends_with_newline {
             continue;
         }
         let place = row.rect().translate(from.to_vec2());
-        let line = egui::Rect::from_x_y_ranges(from.x + 4.0..=from.x + 6.0, place.y_range());
-        ui.painter().rect_filled(line, 0.0, SOFT);
+        let line = egui::Rect::from_x_y_ranges(from.x - 4.0..=from.x - 2.0, place.y_range());
+        if line.intersects(painter.clip_rect()) {
+            painter.rect_filled(line, 0.0, SOFT);
+        }
     }
 }
 
@@ -300,7 +302,7 @@ fn show_folder(ui: &mut egui::Ui, folder: &str) {
     let mut galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
     step_in(&mut galley);
     let label = ui.add(egui::Label::new(galley.clone()).selectable(false));
-    mark_what_goes_on(ui, label.rect.min, &galley);
+    mark_what_goes_on(ui.painter(), label.rect.min, &galley);
 }
 
 fn top_of_the_nearest_row(galley: &egui::Galley, offset: f32) -> f32 {
@@ -315,7 +317,7 @@ fn show_text(
     galley: &Arc<egui::Galley>,
     height: f32,
     scrolls: bool,
-) -> (f32, f32, f32) {
+) -> (f32, f32, f32, f32) {
     ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
     let place = ui.available_rect_before_wrap();
     let first_row = place.min + egui::vec2(0.0, CARD_EDGE_ROOM);
@@ -340,12 +342,20 @@ fn show_text(
         })
         .show_viewport(ui, |ui, seen| {
             ui.allocate_exact_size(galley.size() + rooms, egui::Sense::hover());
-            let from = first_row - egui::vec2(0.0, top_of_the_nearest_row(galley, seen.top()));
-            ui.painter().galley(from, galley.clone(), INK);
-            mark_what_goes_on(ui, from, galley);
+            let top = top_of_the_nearest_row(galley, seen.top());
+            let from = first_row - egui::vec2(0.0, top);
+            let (margin, letters) = ui.clip_rect().split_left_right_at_x(from.x - 2.0);
+            let painter = ui.painter();
+            painter
+                .with_clip_rect(letters)
+                .galley(from, galley.clone(), INK);
+            let margin = margin.shrink2(egui::vec2(0.0, CARD_EDGE_ROOM / 2.0));
+            mark_what_goes_on(&painter.with_clip_rect(margin), from, galley);
+            top
         });
     (
         area.state.clamped_offset().y,
+        area.inner,
         area.content_size.y,
         area.inner_rect.height(),
     )

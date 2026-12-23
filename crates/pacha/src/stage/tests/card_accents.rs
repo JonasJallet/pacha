@@ -3,8 +3,9 @@ use eframe::egui::epaint::ClippedShape;
 use pacha_core::reader::{RequestKind, Tone};
 
 use super::bubble::{clipped_after_the_wheel, decision_bubble, line};
-use super::clipped_shapes_of;
+use super::card_rows::{fades, signs_of_more};
 use super::samples::label;
+use super::{clipped_shapes_of, without_clips};
 use crate::stage::bubble::{Bubble, CARD_CLOSED, CARD_OPEN, speech};
 use crate::stage::widgets::{PAPER, SOFT};
 use crate::texts::Texts;
@@ -78,10 +79,37 @@ fn a_card_shows_whole_rows_with_all_their_accents() {
 }
 
 #[test]
+fn nothing_covers_the_last_row_once_it_is_in_its_place() {
+    for (open, shown) in [(false, CARD_CLOSED), (true, CARD_OPEN)] {
+        let end = 15.0 * (12 - shown) as f32;
+        for (before, goes_on) in [
+            (0.0, false),
+            (3.0, false),
+            (7.0, false),
+            (8.0, true),
+            (15.0, true),
+        ] {
+            let name = format!("open {open}, {before} before the end");
+            let (scroll, shapes) = clipped_after_the_wheel(&with_accents(12, open), before - end);
+            let offset = scroll.unwrap().offset;
+            assert!((offset - (end - before)).abs() < 0.1, "{name}: {offset}");
+            let (_, rows) = whole_rows(&shapes);
+            let last = rows.last().map(|(index, _)| *index);
+            assert_eq!(last == Some(11), !goes_on, "{name}: {last:?}");
+            let shapes = without_clips(shapes);
+            let told = (fades(&shapes), signs_of_more(&shapes));
+            assert_eq!(told, (goes_on, usize::from(goes_on)), "{name}");
+        }
+    }
+}
+
+#[test]
 fn the_room_for_the_accents_moves_nothing_around_them() {
     let mut bubble = with_accents(12, true);
     let long = line(&"x".repeat(200), Tone::Plain);
-    bubble.decision.as_mut().unwrap().lines.insert(0, long);
+    let lines = &mut bubble.decision.as_mut().unwrap().lines;
+    lines.insert(0, long.clone());
+    lines.push(long);
     for down in [0.0, 100_000.0] {
         let (scroll, shapes) = clipped_after_the_wheel(&bubble, -down);
         let frame = scroll.unwrap().area;
