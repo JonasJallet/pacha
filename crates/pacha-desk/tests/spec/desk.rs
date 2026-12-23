@@ -404,6 +404,20 @@ fn files_are_read_written_and_listed() {
     assert_eq!(desk.list(&scratch.path("nowhere")).unwrap(), []);
 }
 
+#[cfg(unix)]
+#[test]
+fn the_desk_makes_a_private_folder() {
+    let scratch = Scratch::new();
+    let mut desk = quiet_desk();
+    let folder = scratch.path("run");
+    desk.ensure_private_folder(&folder).unwrap();
+    assert_eq!(super::common::mode(&folder), 0o700);
+    let link = scratch.path("link");
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    let refused = desk.ensure_private_folder(&link).unwrap_err();
+    assert_eq!(refused.0, format!("{link}: not a folder of this user"));
+}
+
 #[test]
 fn shipped_data_is_read_from_the_executable() {
     let mut desk = quiet_desk();

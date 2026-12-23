@@ -495,3 +495,68 @@ fn files_left_by_0_9_2_are_read() {
     assert_eq!(errors, 0, "{last_error:?}");
     cat.stop();
 }
+
+#[cfg(unix)]
+#[test]
+fn an_exchange_folder_that_became_a_link_is_not_touched() {
+    for name in ["run", "run/events", "run/requests", "run/status"] {
+        let scratch = Scratch::new();
+        let paths = layout(&scratch);
+        let documents = scratch.0.join("documents");
+        std::fs::create_dir_all(&documents).unwrap();
+        for file in ["letter.txt", "r1-1.json"] {
+            std::fs::write(documents.join(file), "mine").unwrap();
+        }
+        let linked = scratch.0.join(name);
+        std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&documents, &linked).unwrap();
+        let cat = Cat::start_with(quiet_desk(), &paths, "test");
+        assert_eq!(std::fs::read_dir(&documents).unwrap().count(), 2, "{name}");
+        assert!(!paths.config.exists() && !paths.state.exists(), "{name}");
+        let told = format!("{}: not a folder of this user", linked.display());
+        assert!(
+            matches!(
+                cat.probe(),
+                Probe::Running { alive: false, last_error: Some(error), .. } if error == told
+            ),
+            "{name}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_cleaning_stops_at_a_link_and_at_a_folder() {
+    let _alone = alone();
+    let scratch = Scratch::new();
+    let paths = settled(&scratch, QUIET);
+    let requests = paths.runtime.join("requests");
+    let documents = scratch.0.join("documents");
+    let old = paths.runtime.join("old.tmp");
+    let folders = [documents.clone(), requests.join("kept"), old.clone()];
+    for folder in &folders {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join("letter.txt"), "mine").unwrap();
+    }
+    let letter = documents.join("letter.txt");
+    for (target, name) in [(&documents, "folder"), (&letter, "letter")] {
+        std::os::unix::fs::symlink(target, requests.join(name)).unwrap();
+    }
+    let interrupted = paths.runtime.join("state.json.9.tmp");
+    std::fs::write(&interrupted, "rm -rf secret").unwrap();
+    for path in [&old, &interrupted] {
+        let opened = std::fs::File::open(path).unwrap();
+        opened.set_modified(std::time::UNIX_EPOCH).unwrap();
+    }
+    let mut cat = Cat::start_with(quiet_desk(), &paths, "test");
+    for folder in &folders {
+        assert!(folder.join("letter.txt").exists(), "{}", folder.display());
+    }
+    let left: Vec<_> = std::fs::read_dir(&requests)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["kept"], "the links are gone");
+    assert!(!interrupted.exists());
+    cat.stop();
+}

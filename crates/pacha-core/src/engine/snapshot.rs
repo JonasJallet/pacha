@@ -29,7 +29,7 @@ impl Engine {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             version: VERSION,
-            sessions: self.sessions.clone(),
+            sessions: self.sessions.iter().map(without_request).collect(),
             notices: self
                 .notices
                 .iter()
@@ -141,6 +141,19 @@ impl Engine {
         };
         let created_at = time(raw.get("createdAt")).unwrap_or(at);
         self.add_notice(attention_key(&id), kind, due_at, created_at, data);
+    }
+}
+
+fn without_request(session: &Session) -> Session {
+    let detail = if session.state == SessionState::Permission {
+        String::new()
+    } else {
+        session.detail.clone()
+    };
+    Session {
+        request: None,
+        detail,
+        ..session.clone()
     }
 }
 

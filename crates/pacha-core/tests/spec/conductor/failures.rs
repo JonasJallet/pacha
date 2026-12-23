@@ -67,7 +67,9 @@ fn start_failures() -> Vec<(Operation, &'static str, String, bool)> {
             Operation::EnsureFolder,
             "ensureFolder",
             vec![
+                PATHS.runtime.clone(),
                 PATHS.events.clone(),
+                format!("{}/requests", PATHS.runtime),
                 PATHS.status.clone(),
                 PATHS.config.clone(),
                 PATHS.state.clone(),
@@ -172,7 +174,7 @@ fn check_start_failure(operation: Operation, name: &str, path: &str, viewed: boo
 #[test]
 fn each_start_failure_stops_the_cat() {
     let rows = start_failures();
-    assert_eq!(rows.len(), 23);
+    assert_eq!(rows.len(), 25);
     for (operation, name, path, viewed) in rows {
         check_start_failure(operation, name, &path, viewed);
     }

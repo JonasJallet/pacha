@@ -55,6 +55,13 @@ struct Report<'a> {
     journal: &'a [Entry],
 }
 
+fn without_details(mut view: View) -> View {
+    for line in &mut view.sessions {
+        line.detail.clear();
+    }
+    view
+}
+
 fn joined(word: &Value) -> String {
     match word {
         Value::Null => String::new(),
@@ -123,7 +130,9 @@ impl<H: Host> Conductor<H> {
             animation_spent_ms: 0,
             engine: engine.map(crate::engine::Engine::stats),
             bubble: engine.is_some_and(crate::engine::Engine::bubble_shown),
-            view: engine.filter(|_| full).map(|engine| engine.view(now)),
+            view: engine
+                .filter(|_| full)
+                .map(|engine| without_details(engine.view(now))),
             journal: engine
                 .filter(|_| full)
                 .map_or(&[], |engine| engine.journal()),

@@ -1,6 +1,6 @@
 use super::{
     A, PATHS, act, advance, boot, count, created, deliver, english, hook, kinds, last_board,
-    logged, outputs, probe_counts, record, running, views,
+    logged, outputs, probe_counts, record, running, session_of, views,
 };
 use pacha_core::brain::{Action, Brain, Input, Output, Probe};
 use pacha_core::director::{CatCommand, Sound};
@@ -74,6 +74,36 @@ fn commands_dropped_by_the_command_line_are_run() {
     assert!(!last_board(&seen).expect("a view").view.quiet);
     let (_, errors, last_error) = running(&brain);
     assert_eq!(errors, 0, "{last_error:?}");
+    brain.stop(brain.host().time());
+}
+
+#[test]
+fn the_health_report_says_nothing_of_a_request() {
+    let mut brain = boot(|_| {});
+    let request = json!({
+        "tool_name": "Bash", "tool_input": {"command": "rm -rf secret"}, "pacha_request": "r1-1"
+    });
+    brain.host_mut().drop_file(
+        &PATHS.events,
+        "1.json",
+        &hook(A, "PermissionRequest", request),
+    );
+    deliver(&mut brain);
+    advance(&mut brain, 1000);
+    let seen = outputs(&mut brain);
+    let line = session_of(&seen, A).expect("a session");
+    assert!(
+        line.detail.contains("secret"),
+        "the panel says it: {line:?}"
+    );
+    send(&mut brain, 1, "dump", None);
+    advance(&mut brain, 3000);
+    let report = brain.host().json(&PATHS.health).expect("health.json");
+    assert_eq!(report["view"]["sessions"][0]["name"], json!("shop"));
+    assert!(brain.host().has(&PATHS.snapshot));
+    for (path, text) in brain.host().files() {
+        assert!(!text.contains("secret"), "{path}: {text}");
+    }
     brain.stop(brain.host().time());
 }
 

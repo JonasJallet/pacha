@@ -211,7 +211,8 @@ impl<H: Host> Conductor<H> {
 
     fn read_title(&mut self, records: Records, record: &RegistryEntry) {
         let cwd = record.cwd.as_deref().filter(|cwd| !cwd.is_empty());
-        let Some(cwd) = cwd.filter(|_| self.engine.is_some()) else {
+        let readable = self.engine.is_some() && record.session_id.names_a_file();
+        let Some(cwd) = cwd.filter(|_| readable) else {
             self.later.push(AFTER_RECORD, Step::NextRecord(records));
             return;
         };

@@ -109,41 +109,23 @@ fn a_known_session_is_written_whole() {
 }
 
 #[test]
-fn a_new_session_and_its_held_request_are_written_whole() {
+fn a_new_session_is_written_without_its_held_request() {
     let expected = json!({
         "id": B, "pid": null, "procStart": null, "cwd": "/home/x/Dev/test",
         "derivedName": null, "givenName": null, "title": null, "aiTitle": null, "tracked": true,
         "state": "permission", "since": ASKED, "seen": false, "uncertain": false,
-        "waitConfirmed": false, "detail": "Bash : git push", "background": 0,
+        "waitConfirmed": false, "detail": "", "background": 0,
         "suspended": false, "forgottenAnnounced": false, "contextPct": null, "contextStep": 0,
-        "cost": null, "shown": 1, "lastEventAt": ASKED,
-        "request": {
-            "id": "r1", "kind": "command", "tool": "Bash",
-            "lines": [{"text": "git push", "tone": "plain"}], "questions": [],
-            "truncated": false, "since": ASKED
-        }
+        "cost": null, "shown": 1, "lastEventAt": ASKED, "request": null
     });
     same("sessions/1", &save()["sessions"][1], &expected);
 }
 
 #[test]
-fn a_held_question_is_written_with_its_labels() {
+fn a_held_question_is_not_written() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(&ask(A, "r1", question(), "AskUserQuestion"), T0);
-    let expected = json!({
-        "id": "r1", "kind": "question", "tool": "AskUserQuestion", "lines": [],
-        "questions": [{
-            "question": "Je crée salut.txt ?",
-            "labels": [{"shown": "Oui", "sent": "Oui"}, {"shown": "Non", "sent": "Non"}],
-            "multiSelect": false
-        }],
-        "truncated": false, "since": T0
-    });
-    same(
-        "request",
-        &copy(&engine)["sessions"][0]["request"],
-        &expected,
-    );
+    assert_eq!(copy(&engine)["sessions"][0]["request"], Value::Null);
 }
 
 #[test]

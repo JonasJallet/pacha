@@ -68,6 +68,7 @@ pub trait Host {
     fn log(&mut self, level: Level, text: &str);
     fn kind(&mut self, path: &str) -> Result<Option<Kind>, HostError>;
     fn ensure_folder(&mut self, path: &str) -> Result<(), HostError>;
+    fn ensure_private_folder(&mut self, path: &str) -> Result<(), HostError>;
     fn read_bounded(&mut self, path: &str, max: usize) -> Result<Option<String>, HostError>;
     fn read_tail(&mut self, path: &str, max: usize) -> Result<Option<String>, HostError>;
     fn write_text(&mut self, path: &str, text: &str) -> Result<(), HostError>;

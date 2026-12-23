@@ -125,6 +125,10 @@ impl Host for Desk {
         std::fs::create_dir_all(path).map_err(of_file(path))
     }
 
+    fn ensure_private_folder(&mut self, path: &str) -> Result<(), HostError> {
+        files::private_folder(Path::new(path)).map_err(told)
+    }
+
     fn read_bounded(&mut self, path: &str, max: usize) -> Result<Option<String>, HostError> {
         files::read_bounded(path, bound(max)).map_err(told)
     }

@@ -227,7 +227,7 @@ fn the_detail_of_a_request_leaves_out_what_is_empty() {
             ..bash(A, command)
         };
         engine.hook_event(&asks, T0);
-        assert_eq!(known(&engine, A).detail, detail);
+        assert_eq!(session(&engine, A, T0).unwrap().detail, detail);
     }
 }
 
@@ -247,9 +247,9 @@ fn a_request_is_a_new_one_after_five_seconds_or_for_another_command() {
         let mut engine = new_engine(json!({}));
         engine.hook_event(&asks(first), T0);
         engine.hook_event(&asks(second), T0 + Millis(after));
-        let known = known(&engine, A);
+        let line = session(&engine, A, T0 + Millis(after)).unwrap();
         let expected = (T0 + Millis(since), detail);
-        let found = (known.since, known.detail.as_str());
+        let found = (line.since, line.detail.as_str());
         assert_eq!(found, expected, "{first:?} then {second:?}, {after}");
     }
 }
@@ -296,7 +296,6 @@ fn an_empty_request_id_is_no_request() {
     engine.hook_event(&asked, T0);
     let effects = advance(&mut engine, shown_at());
     assert_eq!(bubbles(&effects)[0].decision, None);
-    assert_eq!(known(&engine, A).request, None);
     engine.hook_event(&hook(A, "SessionEnd"), shown_at());
     engine.drain_effects();
     engine.hook_event(&asked, shown_at());

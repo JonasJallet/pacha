@@ -8,7 +8,7 @@ use crate::reader::{ProcStat, ProcState};
 use crate::time::Millis;
 use serde_json::Value;
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const T0: Millis = Millis(1_800_000_000_000);
 
@@ -55,6 +55,7 @@ pub struct Memory {
     time: Millis,
     files: BTreeMap<String, Stored>,
     folders: BTreeMap<String, u64>,
+    private: BTreeSet<String>,
     order: u64,
     rules: Vec<(Operation, String)>,
     watches: Vec<(WatchId, String)>,
@@ -121,6 +122,7 @@ impl Memory {
             time: now,
             files: BTreeMap::new(),
             folders: BTreeMap::from([(String::from("/"), 0)]),
+            private: BTreeSet::new(),
             order: 0,
             rules: Vec::new(),
             watches: Vec::new(),
@@ -185,6 +187,10 @@ impl Memory {
 
     pub fn has(&self, path: &str) -> bool {
         self.files.contains_key(path) || self.folders.contains_key(path)
+    }
+
+    pub fn is_private(&self, path: &str) -> bool {
+        self.private.contains(path)
     }
 
     pub fn files(&self) -> Vec<(String, String)> {
@@ -356,6 +362,13 @@ impl Host for Memory {
     fn ensure_folder(&mut self, path: &str) -> Result<(), HostError> {
         self.access(Operation::EnsureFolder, path)?;
         self.mkdir(path);
+        Ok(())
+    }
+
+    fn ensure_private_folder(&mut self, path: &str) -> Result<(), HostError> {
+        self.access(Operation::EnsureFolder, path)?;
+        self.mkdir(path);
+        self.private.insert(path.to_owned());
         Ok(())
     }
 

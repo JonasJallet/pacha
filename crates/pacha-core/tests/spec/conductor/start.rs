@@ -419,3 +419,66 @@ fn an_event_dropped_while_running_makes_the_cat_speak() {
     assert_eq!(health(&brain).events, 2);
     brain.stop(brain.host().time());
 }
+
+#[test]
+fn the_folders_of_the_exchange_are_private_and_the_others_are_not() {
+    let mut brain = boot(|_| {});
+    let requests = format!("{}/requests", PATHS.runtime);
+    for folder in [&PATHS.runtime, &PATHS.events, &requests, &PATHS.status] {
+        assert!(brain.host().is_private(folder), "{folder}");
+    }
+    for folder in [&PATHS.config, &PATHS.state] {
+        assert!(!brain.host().is_private(folder), "{folder}");
+    }
+    brain.stop(T0);
+}
+
+fn left_after_start<'a>(files: &[(&'a str, i64)]) -> Vec<&'a str> {
+    let mut brain = boot(|world| {
+        for (path, age) in files {
+            world.put_at(path, "rm -rf secret", T0 - Millis(*age));
+        }
+    });
+    let left = files
+        .iter()
+        .map(|(path, _)| *path)
+        .filter(|path| brain.host().has(path))
+        .collect();
+    brain.stop(T0);
+    left
+}
+
+#[test]
+fn what_an_interrupted_exchange_left_is_removed_at_start() {
+    let left = left_after_start(&[
+        ("/run/pacha/requests/r1-1.json", 0),
+        ("/run/pacha/requests/r1-2.json.9.tmp", 0),
+        ("/run/pacha/events/1.json.9.tmp", 10_000),
+        ("/run/pacha/status/a.json.9.tmp", 10_000),
+        ("/run/pacha/events/2.json.9.tmp", 9_999),
+    ]);
+    assert_eq!(left, ["/run/pacha/events/2.json.9.tmp"]);
+}
+
+#[test]
+fn a_temporary_file_goes_only_when_nobody_can_be_writing_it() {
+    let left = left_after_start(&[
+        ("/run/pacha/state.json.9.tmp", 10_000),
+        ("/run/pacha/state.json.8.tmp", -10_000),
+        ("/run/pacha/note.txt", 10_000),
+        ("/config/pacha/prefs.json.9.tmp", 10_000),
+        ("/state/pacha/names.json.9.tmp", 10_000),
+        ("/run/pacha/health.json.9.tmp", 9_999),
+        ("/run/pacha/health.json.8.tmp", -9_999),
+    ]);
+    assert_eq!(
+        left,
+        [
+            "/run/pacha/note.txt",
+            "/config/pacha/prefs.json.9.tmp",
+            "/state/pacha/names.json.9.tmp",
+            "/run/pacha/health.json.9.tmp",
+            "/run/pacha/health.json.8.tmp",
+        ]
+    );
+}

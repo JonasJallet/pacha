@@ -1,10 +1,11 @@
+use super::decisions::ask;
 use super::{
-    A, T0, advance, bubbles, hook, kinds, new_engine, permission, record, reminders, reminding,
-    session, settings, stamp, status, stop, utc,
+    A, B, T0, advance, bubbles, command, failure, hook, kinds, new_engine, permission, record,
+    reminders, reminding, session, settings, shown_at, stamp, status, stop, utc,
 };
 use pacha_core::engine::{Bubble, BubbleKind, Command, Engine, EnvironmentChange, SessionState};
 use pacha_core::ids::SessionId;
-use pacha_core::reader::{HookEvent, Limit, RegistryEntry, Status};
+use pacha_core::reader::{HookEvent, Limit, Line, RegistryEntry, Request, Status, Tone};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
 
@@ -22,6 +23,41 @@ fn environment(quiet: bool) -> EnvironmentChange {
         discreet: Some(false),
         ..EnvironmentChange::default()
     }
+}
+
+#[test]
+fn a_saved_state_keeps_nothing_of_a_request() {
+    let lines = vec![Line {
+        text: "rm -rf secret".to_owned(),
+        tone: Tone::Plain,
+    }];
+    let request = Request {
+        lines: lines.clone(),
+        ..command()
+    };
+    let asked = HookEvent {
+        tool_detail: "rm -rf secret".to_owned(),
+        ..ask(A, "r1", request, "Bash")
+    };
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&asked, T0);
+    engine.hook_event(&failure(B, Some("overloaded")), T0);
+    let saved = copy(&engine);
+    assert!(!saved.to_string().contains("secret"), "{saved}");
+    let session = |index: usize, key: &str| saved["sessions"][index].get(key).cloned();
+    assert_eq!(session(0, "request"), Some(Value::Null));
+    assert_eq!(session(0, "detail"), Some(json!("")));
+    let reason = session(1, "detail");
+    assert!(
+        reason
+            .as_ref()
+            .and_then(Value::as_str)
+            .is_some_and(|reason| !reason.is_empty()),
+        "{reason:?}"
+    );
+    let shown = bubbles(&advance(&mut engine, shown_at()));
+    let card = shown.first().and_then(|bubble| bubble.decision.as_ref());
+    assert_eq!(card.map(|card| &card.lines), Some(&lines), "still held");
 }
 
 #[test]

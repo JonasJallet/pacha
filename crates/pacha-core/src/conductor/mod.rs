@@ -39,6 +39,8 @@ use serde_json::{Map, Value};
 const MARKER_MS: Millis = Millis(10_000);
 const SAVE_MS: Millis = Millis(2000);
 const STATUS_DELAY: Millis = Millis(1200);
+const LEFTOVER_MS: Millis = Millis(10_000);
+const TEMPORARY: &str = ".tmp";
 pub(super) const JSON: &str = ".json";
 const ERRORS_SICK: u64 = 5;
 const ERRORS_STOP: u64 = 25;
@@ -108,6 +110,16 @@ fn session_ids(engine: &Engine, now: Millis) -> Vec<SessionId> {
         .into_iter()
         .map(|line| line.id)
         .collect()
+}
+
+fn exchange(paths: &Paths) -> [String; 4] {
+    let runtime = &paths.runtime;
+    [
+        runtime.clone(),
+        paths.events.clone(),
+        format!("{runtime}/requests"),
+        paths.status.clone(),
+    ]
 }
 
 fn unreadable() -> HostError {
@@ -214,17 +226,8 @@ impl<H: Host> Conductor<H> {
             return Ok(());
         }
         self.first_run = self.host.kind(&self.paths.runtime)?.is_none();
-        let folders = [
-            &self.paths.events,
-            &self.paths.status,
-            &self.paths.config,
-            &self.paths.state,
-        ];
-        let made: Vec<Result<(), HostError>> = folders
-            .into_iter()
-            .map(|folder| self.host.ensure_folder(folder))
-            .collect();
-        made.into_iter().collect::<Result<(), HostError>>()?;
+        self.make_folders()?;
+        self.sweep(now);
         let start = read_start(&mut self.host, &self.paths)?;
         system_language(start.locale.as_deref()).clone_into(&mut self.system_language);
         self.default_language = start
@@ -271,6 +274,33 @@ impl<H: Host> Conductor<H> {
         self.viewing = true;
         self.watch_all(pruned);
         Ok(())
+    }
+
+    fn make_folders(&mut self) -> Result<(), HostError> {
+        for folder in exchange(&self.paths) {
+            self.host.ensure_private_folder(&folder)?;
+        }
+        let made =
+            [&self.paths.config, &self.paths.state].map(|folder| self.host.ensure_folder(folder));
+        made.into_iter().collect()
+    }
+
+    fn sweep(&mut self, now: Millis) {
+        let [runtime, events, requests, status] = exchange(&self.paths);
+        for (folder, whole) in [
+            (requests, true),
+            (runtime, false),
+            (events, false),
+            (status, false),
+        ] {
+            for entry in self.host.list(&folder).unwrap_or_default() {
+                let age = (now - entry.mtime).0.saturating_abs();
+                let old = entry.name.ends_with(TEMPORARY) && age >= LEFTOVER_MS.0;
+                if whole || old {
+                    self.host.remove(&format!("{folder}/{}", entry.name)).ok();
+                }
+            }
+        }
     }
 
     fn begin_engine(

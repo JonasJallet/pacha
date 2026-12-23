@@ -2,7 +2,7 @@ use super::commands::send;
 use super::names::with_a;
 use super::{
     A, B, PATHS, act, advance, boot, bubbles, deliver, kinds, last_board, last_prefs, outputs,
-    process, running, session_of, views,
+    process, record, running, session_of, views,
 };
 use pacha_core::brain::{Action, Output};
 use pacha_core::host::{ChangeKind, Wiring};
@@ -136,4 +136,24 @@ fn a_date_with_a_fraction_keeps_the_nickname_and_is_refreshed_like_any_other() {
     );
     assert_eq!(brain.host().text(&PATHS.names), Some(written.as_str()));
     brain.stop(brain.host().time());
+}
+
+#[test]
+fn a_title_is_never_read_outside_its_folder() {
+    for (id, name) in [("../../x", "shop"), (A, "stolen")] {
+        let mut brain = boot(|world| {
+            world.put(
+                &format!("{}/101.json", PATHS.registry),
+                &record(id, 101, json!({})),
+            );
+            world.put(
+                &format!("/home/.claude/projects/-home-x-Dev-shop/{id}.jsonl"),
+                r#"{"aiTitle":"stolen"}"#,
+            );
+        });
+        let seen = outputs(&mut brain);
+        let line = session_of(&seen, id);
+        assert_eq!(line.map(|line| line.name.as_str()), Some(name), "{id}");
+        brain.stop(T0);
+    }
 }
