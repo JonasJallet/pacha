@@ -190,6 +190,30 @@ fn undoing_leaves_the_start_at_login_of_the_package_alone() {
 }
 
 #[test]
+fn undoing_with_the_package_removes_only_a_personal_entry_that_starts() {
+    let exe = Path::new("/opt/pacha");
+    let home = scratch("undo-both");
+    startup(&home).set(exe, true).unwrap();
+    let (startup, entry) = with_package(&home);
+    let personal = startup.file().unwrap();
+    let active = std::fs::read_to_string(&personal).unwrap();
+
+    let off = active.replace("enabled=true", "enabled=false");
+    assert_ne!(off, active);
+    std::fs::write(&personal, &off).unwrap();
+    startup.undo(exe).unwrap();
+    assert_eq!(std::fs::read_to_string(&personal).unwrap(), off);
+    assert!(!startup.enabled(), "turned off, it stays off");
+
+    std::fs::write(&personal, &active).unwrap();
+    let told = startup.undo(exe).unwrap();
+    assert!(told.starts_with("goes away with the package"), "{told}");
+    assert!(!personal.exists(), "it names a program that goes away");
+    assert!(startup.enabled(), "the package takes over");
+    assert!(entry.exists());
+}
+
+#[test]
 fn undoing_without_the_package_removes_the_personal_entry() {
     let exe = Path::new("/opt/pacha");
     let startup = startup(&scratch("undo-alone"));

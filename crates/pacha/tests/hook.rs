@@ -524,3 +524,28 @@ fn a_status_line_before_the_first_start_creates_nothing() {
     output(home.run(&["statusline"], 0, &status));
     assert!(!home.runtime().exists());
 }
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn an_uninstallation_leaves_the_start_at_login_of_the_package_alone() {
+    let home = Home::new();
+    let system = home.0.join("system");
+    let entry = system.join("autostart").join("pacha.desktop");
+    std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+    std::fs::write(&entry, "[Desktop Entry]\nExec=/usr/bin/pacha\n").unwrap();
+    let told = Command::new(env!("CARGO_BIN_EXE_pacha"))
+        .arg("uninstall")
+        .env_clear()
+        .envs(home.environment())
+        .env("XDG_DATA_HOME", home.0.join("data"))
+        .env("XDG_CONFIG_DIRS", &system)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let said = String::from_utf8(told.stdout).unwrap();
+    assert!(told.status.success(), "{said}");
+    assert!(said.contains("goes away with the package"), "{said}");
+    let personal = home.0.join("config").join("autostart");
+    assert!(!personal.exists(), "nothing masks a later installation");
+    assert!(entry.exists());
+}

@@ -122,6 +122,9 @@ impl Startup {
 
     pub fn undo(&self, exe: &Path) -> Result<String, DeskError> {
         if self.system_entry().is_some() {
+            if self.enabled() {
+                self.set(exe, true)?;
+            }
             return Ok("goes away with the package (sudo apt remove pacha)".into());
         }
         self.set(exe, false)
