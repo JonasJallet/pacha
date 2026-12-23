@@ -563,10 +563,17 @@ fn a_card_with_nothing_to_hide_is_not_masked() {
     }
 }
 
-fn folder_of_the_card(tool: &str, input: &Value) -> Result<Option<String>, &'static str> {
+const UNIX: &str = "/home/x/Dev/test";
+const WINDOWS: &str = "C:\\dev\\test";
+
+fn folder_of_the_card(
+    cwd: &str,
+    tool: &str,
+    input: &Value,
+) -> Result<Option<String>, &'static str> {
     let payload = json!({
         "pacha_request": "r1", "session_id": A, "hook_event_name": "PermissionRequest",
-        "cwd": "/home/x/Dev/test", "tool_name": tool, "tool_input": input,
+        "cwd": cwd, "tool_name": tool, "tool_input": input,
     });
     let Some(Hook::Event(event)) = parse_hook(&payload.to_string()) else {
         return Err("no event");
@@ -580,7 +587,7 @@ fn folder_of_the_card(tool: &str, input: &Value) -> Result<Option<String>, &'sta
 
 #[test]
 fn a_file_named_from_the_folder_is_shown_with_the_folder() {
-    let folder = Ok(Some("/home/x/Dev/test".to_owned()));
+    let folder = Ok(Some(UNIX.to_owned()));
     for path in [
         "src/main.rs",
         "./notes.txt",
@@ -589,6 +596,8 @@ fn a_file_named_from_the_folder_is_shown_with_the_folder() {
         "C:notes.txt",
         "\\notes.txt",
         " /etc/hosts",
+        "~x",
+        "~x/../../.bashrc",
     ] {
         for (tool, input) in [
             (
@@ -604,31 +613,59 @@ fn a_file_named_from_the_folder_is_shown_with_the_folder() {
             ("Edit", json!({"notebook_path": path})),
             ("Write", json!({"path": path})),
         ] {
-            assert_eq!(folder_of_the_card(tool, &input), folder, "{tool} {path}");
+            let shown = folder_of_the_card(UNIX, tool, &input);
+            assert_eq!(shown, folder, "{tool} {path}");
         }
     }
 }
 
 #[test]
+fn a_drive_without_a_separator_is_named_from_the_folder() {
+    let shown = folder_of_the_card(WINDOWS, "Edit", &json!({"file_path": "C:notes.txt"}));
+    assert_eq!(shown, Ok(Some(WINDOWS.to_owned())));
+}
+
+#[test]
 fn a_whole_path_or_no_path_leaves_the_folder_of_a_file_unsaid() {
-    for input in [
-        json!({"file_path": "/etc/hosts"}),
-        json!({"file_path": "~/notes.txt"}),
-        json!({"file_path": "C:\\notes.txt"}),
-        json!({"file_path": "c:/notes.txt"}),
-        json!({"file_path": "\\\\server\\share\\notes.txt"}),
-        json!({"file_path": ""}),
-        json!({"content": "a"}),
+    for (cwd, path) in [
+        (UNIX, "/etc/hosts"),
+        (UNIX, "~"),
+        (UNIX, "~/notes.txt"),
+        (UNIX, "~\\notes.txt"),
+        (UNIX, ""),
+        (WINDOWS, "C:\\notes.txt"),
+        (WINDOWS, "c:/notes.txt"),
+        (WINDOWS, "\\\\server\\share\\notes.txt"),
+        (WINDOWS, "~/notes.txt"),
+        ("\\\\server\\share", "D:\\notes.txt"),
     ] {
         for tool in ["Edit", "Write"] {
-            assert_eq!(folder_of_the_card(tool, &input), Ok(None), "{tool} {input}");
+            let shown = folder_of_the_card(cwd, tool, &json!({"file_path": path}));
+            assert_eq!(shown, Ok(None), "{tool} {cwd} {path}");
         }
+    }
+    let unnamed = folder_of_the_card(UNIX, "Write", &json!({"content": "a"}));
+    assert_eq!(unnamed, Ok(None));
+}
+
+#[test]
+fn a_path_of_another_system_than_the_folder_is_shown_with_the_folder() {
+    for (cwd, path) in [
+        (UNIX, "C:\\notes.txt"),
+        (UNIX, "C:/../../../.bashrc"),
+        (UNIX, "\\\\server\\share\\notes.txt"),
+        (WINDOWS, "/etc/hosts"),
+        ("test", "/etc/hosts"),
+        ("test", "C:\\notes.txt"),
+    ] {
+        let shown = folder_of_the_card(cwd, "Edit", &json!({"file_path": path}));
+        assert_eq!(shown, Ok(Some(cwd.to_owned())), "{cwd} {path}");
     }
 }
 
 #[test]
 fn a_notebook_named_by_a_whole_path_keeps_its_folder() {
     let input = json!({"notebook_path": "/home/x/a.ipynb", "new_source": "a"});
-    let folder = folder_of_the_card("NotebookEdit", &input);
-    assert_eq!(folder, Ok(Some("/home/x/Dev/test".to_owned())));
+    let folder = folder_of_the_card(UNIX, "NotebookEdit", &input);
+    assert_eq!(folder, Ok(Some(UNIX.to_owned())));
 }

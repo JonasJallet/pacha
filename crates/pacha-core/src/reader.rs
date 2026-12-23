@@ -475,19 +475,27 @@ fn describe_tool(input: Option<&Value>) -> String {
         .to_owned()
 }
 
-fn is_absolute(path: &str) -> bool {
+fn is_windows_path(path: &str) -> bool {
     let bytes = path.as_bytes();
     let drive = bytes.first().is_some_and(u8::is_ascii_alphabetic)
         && bytes.get(1) == Some(&b':')
         && matches!(bytes.get(2), Some(b'\\' | b'/'));
-    drive || path.starts_with(['/', '~']) || path.starts_with("\\\\")
+    drive || path.starts_with("\\\\")
 }
 
-fn names_a_relative_path(input: Option<&Value>) -> bool {
+fn leads_from_anywhere(path: &str, folder: &str) -> bool {
+    let home = path
+        .strip_prefix('~')
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '\\']));
+    home || (is_windows_path(path) && is_windows_path(folder))
+        || (path.starts_with('/') && folder.starts_with('/'))
+}
+
+fn names_a_relative_path(input: Option<&Value>, folder: &str) -> bool {
     ["file_path", "notebook_path", "path"]
         .iter()
         .find_map(|key| string(inner(input, key)))
-        .is_some_and(|path| !path.is_empty() && !is_absolute(path))
+        .is_some_and(|path| !path.is_empty() && !leads_from_anywhere(path, folder))
 }
 
 fn is_running(task: &Value) -> bool {
@@ -557,6 +565,6 @@ pub fn parse_hook(source: &str) -> Option<Hook> {
         partial: false,
         request_id: filled(text(data.get("pacha_request"), 64)),
         request,
-        relative_path: names_a_relative_path(input),
+        relative_path: names_a_relative_path(input, string(data.get("cwd")).unwrap_or_default()),
     }))
 }
