@@ -96,7 +96,7 @@ The window (`crates/pacha/src/stage/card.rs`) lays the card out:
 A character that could mislead is written as its code (`‹U+001B›`) or between marks (`‹–›`). The rules are in `crates/pacha-core/src/`: `text.rs` (what cannot be seen) and `text/`.
 
 - **In every text**, what cannot be seen is a code: controls, direction marks, characters without width, skin tones, and Hebrew and Arabic letters, which turn the reading order around. Only a mark in its place stays: U+FE0F right after a symbol, a Japanese voicing mark right after a kana.
-- **What is run or opened** (`exact`, `exact_name`): outside ASCII, only the letters that `letters.rs` knows, with their accents, and a short list of signs that cannot be mistaken (`is_common` in `signs.rs`: `«`, `€`, `✓`, most emoji) stay bare. A Japanese letter that reads as a sign, such as `一`, stays only beside another Japanese letter. The signs of ordinary texts that can pass for ASCII, such as dashes, curved quotes and arrows, stand between marks. The rest is a code: a letter that passes for a Latin one beside Latin letters, every blank outside ASCII, and `‹` itself, so that a typed mark does not pass for one of ours.
+- **What is run or opened** (`exact`, `exact_name`): outside ASCII, only the letters that `letters.rs` knows, with their accents, and a short list of signs that cannot be mistaken (`is_common` in `signs.rs`: `«`, `€`, `✓`, most emoji) stay bare. A kana or a kanji that reads as an ASCII sign, such as `ノ` or `二`, stays only beside another Japanese letter (`刂` and `巜` never do), and `、` or `。` only beside Japanese. The signs of ordinary texts that can pass for ASCII, such as dashes, curved quotes and arrows, stand between marks. The rest is a code: a letter that passes for a Latin one beside Latin letters, every blank outside ASCII, and `‹` itself, so that a typed mark does not pass for one of ours.
 - **What is read** (`visible`): only these are a code too: what is drawn like an ASCII sign, a letter drawn the same as a Latin one in a word that has Latin letters, or that a sign such as `.`, `/` or `-` ties to one that has, a private use character, the `‹` of a typed code, and U+00A0, U+202F or U+3000, except in their usual place (before `:`, among Japanese letters). In a mixed word, a letter that is only close to a Latin one (`ρaypal`) stays bare.
 - **In the host of an address**, after `://`, everything outside ASCII is a code under both rules (`address.rs`).
 - **A tab** is two spaces, and a code in a name, a path or an address.
@@ -106,7 +106,7 @@ The command, the paths, what leaves the sandbox and the names of tools and field
 
 A new text goes through one of these three functions where it comes in, and only once: a second pass would write our own codes out. What is cut or put in a phrase afterwards goes through `visible_again`, which keeps them.
 
-`crates/pacha/src/stage/tests/look_alikes.rs` measures the lists: with the fonts of the window, it draws the characters that a rule leaves bare, and fails when a sign comes too close to an ASCII one, or a letter to a Latin one. It measures Noto Sans CJK too when the machine has it, so `check.yml` installs it on Linux.
+`crates/pacha/src/stage/tests/look_alikes.rs` measures the lists: with the fonts of the window, it draws the characters that a rule leaves bare, and fails when a sign comes too close to an ASCII one (a much wider one counts only in what is run or opened), or a letter to a Latin one. It measures Noto Sans CJK too when the machine has it, so `check.yml` installs it on Linux.
 
 On a button, in the title or the nickname of a session and in the last sentence of Claude, what joins or tints an emoji is removed instead. On a card, the window also writes as its code a character that none of its fonts draws, or an accent that leaves no trace on its letter, then cuts again what became too long (`stage/letters.rs`).
 
@@ -207,7 +207,8 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 - Some emoji are in none of the fonts: a box in a bubble, their code on a card.
 - A file that runs but is not in the list of scripts (`.py`, `.js`, `package.json`, the `.yml` of a CI) is shown as a text to read, and so is a script that an MCP tool writes in a field such as `content`. There, a dash or a curved quote is bare, and a typed `‹–›` looks like a mark of ours.
 - In `https://github.comのevil`, what follows `.com` is taken for the rest of a Japanese sentence and stays as it is. With a `/`, a port or one more dot behind, it is a code.
-- What can pass for another character is measured with egui's fonts and Noto Sans CJK, not with the Japanese fonts of Windows and macOS. Hangul is left out.
+- The test of the look-alikes uses egui's fonts and Noto Sans CJK, not the Japanese fonts of Windows and macOS. Kanji and hangul are left out of that test.
+- A cat killed while it creates Claude Code's `settings.json`, where there was none, can leave half a file.
 - Discreet mode is switched by hand.
 
 ## Tests
@@ -249,7 +250,7 @@ The tests of the workspace, by crate:
 
 | Crate | Tests | What they hold |
 | :-- | --: | :-- |
-| `pacha-core` | 1,557 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,525) and beside the code (32). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
+| `pacha-core` | 1,563 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,531) and beside the code (32). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
 | `pacha` | 350 | The window without a screen, the commands, the texts, the ball (331), and the hook as a real process, in `crates/pacha/tests/hook.rs` (19). |
 | `pacha-desk` | 185 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
 | `pacha-puppet` | 48 | The drawing against the mock-up's values, the coats, the flags, the icons. |
