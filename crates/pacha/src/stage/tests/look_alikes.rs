@@ -6,13 +6,14 @@ use super::letters::{is_noto, on_a_screen, with_japanese};
 
 const WINDOW: i32 = 2;
 const WIDER: f32 = 1.5;
+const MORE_INK: f32 = 1.4;
 const HALF_A_PIXEL: f32 = 0.5;
 const ONE_PIXEL: f32 = 1.0;
 const DENSITIES: [f32; 2] = [1.0, 2.0];
 const PAIRS: [&str; 11] = [
     "||", "..", "::", "!!", "??", ">>", "<<", "--", "&&", "fi", "fl",
 ];
-const SPACINGS: [f32; 7] = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
+const SPACINGS: [f32; 10] = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6];
 const BAR: &str = "|";
 const NOT_AN_ACCENTED_LETTER: &str = "×÷ÆæÐðØøÞþßĐđĦħıĲĳĸŁłŉŊŋŒœŦŧſ";
 
@@ -64,6 +65,35 @@ impl Drawn {
             height: bottom - top,
             total: ink.iter().sum(),
             ink,
+        }
+    }
+
+    fn centred_on(&self, other: &Drawn) -> Drawn {
+        Drawn {
+            left: other.left + (other.width - self.width) / 2,
+            ..self.clone()
+        }
+    }
+
+    fn widened_to(&self, other: &Drawn) -> Drawn {
+        let part = self.width as f32 / other.width as f32;
+        let columns = (0..other.width).map(|x| (x as f32 * part, (x + 1) as f32 * part));
+        let columns = Vec::from_iter(columns);
+        let ink = (self.top..self.top + self.height).flat_map(|y| {
+            columns.iter().map(move |(from, to)| {
+                let pixels = from.floor() as i32..to.ceil() as i32;
+                let shared = |x: i32| (to.min((x + 1) as f32) - from.max(x as f32)).max(0.0);
+                let ink = pixels.map(|x| shared(x) * self.at(self.left + x, y));
+                ink.sum::<f32>() / part
+            })
+        });
+        let ink = Vec::from_iter(ink);
+        Drawn {
+            left: other.left,
+            width: other.width,
+            total: ink.iter().sum(),
+            ink,
+            ..self.clone()
         }
     }
 
@@ -149,7 +179,32 @@ impl Page<'_> {
         self.difference(&one.rows(from, to), &bar.rows(from, to), limit)
     }
 
+    fn difference_of_a_wide_one(&self, one: &Drawn, other: &Drawn, limit: f32) -> f32 {
+        let taller = (one.height - other.height).abs();
+        let is_too_tall = taller > 2 * WINDOW * self.density as i32;
+        if is_too_tall || !one.is_clearly_wider_than(other) || other.width >= one.width {
+            return f32::INFINITY;
+        }
+        let as_heavy = |ink: f32| ink.max(one.total) <= MORE_INK * ink.min(one.total);
+        let mut closest = f32::INFINITY;
+        if as_heavy(other.total) {
+            closest = self.difference_within(1, one, &other.centred_on(one), limit);
+        }
+        let ink = other.total * one.width as f32 / other.width as f32;
+        if other.text.chars().count() == 1 && as_heavy(ink) {
+            closest = closest.min(self.difference_within(1, one, &other.widened_to(one), limit));
+        }
+        closest
+    }
+
     fn difference(&self, one: &Drawn, other: &Drawn, limit: f32) -> f32 {
+        if one.is_clearly_wider_than(other) {
+            return f32::INFINITY;
+        }
+        self.difference_within(2, one, other, limit)
+    }
+
+    fn difference_within(&self, across: i32, one: &Drawn, other: &Drawn, limit: f32) -> f32 {
         let density = self.density as i32;
         let side = WINDOW * density;
         let windows = |one: i32, other: i32| (one.max(other) + side - 1) / side + 1;
@@ -160,11 +215,12 @@ impl Page<'_> {
         let sizes = (one.width - other.width)
             .abs()
             .max((one.height - other.height).abs());
-        if sizes > 2 * side || one.is_clearly_wider_than(other) {
+        if sizes > 2 * side {
             return f32::INFINITY;
         }
-        let moves = (-density..=density)
-            .flat_map(|down| (-2 * density..=2 * density).map(move |right| (right, down)));
+        let moves = (-density..=density).flat_map(|down| {
+            (-across * density..=across * density).map(move |right| (right, down))
+        });
         moves.fold(limit, |best, by| {
             best.min(largest_difference(one, other, by, side, best))
         })
@@ -264,6 +320,7 @@ fn assert_apart(
     others: &Others<'_>,
     limit: impl Fn(&Page<'_>) -> f32,
 ) {
+    let mut close = Vec::new();
     for fonts in &default_fonts_and_the_measured_japanese_one() {
         for family in families {
             for density in DENSITIES {
@@ -280,17 +337,20 @@ fn assert_apart(
                 let near = |drawn: &Drawn, other: &Drawn| {
                     let is_a_bar = others.pairs && other.text == BAR;
                     page.difference(drawn, other, limit) < limit
+                        || (others.pairs
+                            && page.difference_of_a_wide_one(drawn, other, limit) < limit)
                         || (is_a_bar && page.difference_of_a_bar(drawn, other, limit) < limit)
                 };
-                let close = page.draw(letters).into_iter().filter_map(|drawn| {
+                close.extend(page.draw(letters).into_iter().filter_map(|drawn| {
                     let other = others_drawn.iter().find(|other| near(&drawn, other))?;
-                    Some(format!("{} {}", drawn.text.escape_unicode(), other.text))
-                });
-                let close = Vec::from_iter(close);
-                assert!(close.is_empty(), "{family:?} at {density}: {close:?}");
+                    let place = format!("{family:?} at {density}");
+                    let letter = drawn.text.escape_unicode();
+                    Some(format!("{place}: {letter} {}", other.text))
+                }));
             }
         }
     }
+    assert!(close.is_empty(), "{close:#?}");
 }
 
 fn between_the_closest_ascii_signs(page: &Page<'_>) -> f32 {
@@ -313,7 +373,7 @@ const BOTH: [egui::FontFamily; 2] = [egui::FontFamily::Monospace, egui::FontFami
 fn no_sign_that_stays_in_a_text_to_run_is_near_an_ascii_sign_or_two_of_them() {
     let ascii = Vec::from_iter('!'..='~');
     let signs = Vec::from_iter(beyond_ascii().filter(|c| is_sign(*c) && stays(exact, *c)));
-    assert!(signs.contains(&'«') && signs.contains(&'。') && signs.contains(&'🚀'));
+    assert!(signs.contains(&'«') && signs.contains(&'「') && signs.contains(&'🚀'));
     let others = Others {
         letters: &ascii,
         pairs: true,

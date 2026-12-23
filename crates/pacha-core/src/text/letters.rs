@@ -1,7 +1,9 @@
 use super::is_kana;
 
 const STROKES: [char; 2] = ['ー', 'ｰ'];
-const LONE_KANJI: [char; 2] = ['一', '丨'];
+const AS_FAR_AS: usize = 4;
+const ZERO: char = '〇';
+const STOPS: [char; 2] = ['、', '。'];
 
 pub(super) fn is_kanji(c: char) -> bool {
     matches!(
@@ -14,7 +16,7 @@ pub(super) fn is_kanji(c: char) -> bool {
 }
 
 pub(super) fn is_japanese_letter(c: char) -> bool {
-    is_kana(c) || is_kanji(c) || matches!(c, '々' | '〆' | '〇')
+    is_kana(c) || is_kanji(c) || matches!(c, '々' | '〆' | ZERO)
 }
 
 pub(super) fn is_japanese(c: char) -> bool {
@@ -57,17 +59,74 @@ pub(super) fn is_letter(c: char) -> bool {
         || matches!(c, '\u{ac00}'..='\u{d7a3}')
 }
 
-fn is_a_line(c: char) -> bool {
-    STROKES.contains(&c) || LONE_KANJI.contains(&c)
+fn is_a_voice_mark(c: char) -> bool {
+    matches!(c, '\u{ff9e}'..='\u{ff9f}')
 }
 
-pub(super) fn stroke_stays(c: char, before: Option<char>, after: Option<char>) -> bool {
-    let follows = |c: char| is_kana(c) || matches!(c, '\u{ff9e}'..='\u{ff9f}');
-    if STROKES.contains(&c) {
-        return before.is_some_and(|c| follows(c) && !is_a_line(c));
+pub(super) fn stroke_stays(before: Option<char>) -> bool {
+    before.is_some_and(|c| (is_kana(c) || is_a_voice_mark(c)) && !STROKES.contains(&c))
+}
+
+fn reads_as_ascii(c: char) -> bool {
+    STROKES.contains(&c)
+        || matches!(
+            c,
+            '一' | '丨'
+                | '丿'
+                | '丶'
+                | '二'
+                | '丅'
+                | '卄'
+                | 'く'
+                | 'ニ'
+                | 'ノ'
+                | 'ヽ'
+                | 'ﾆ'
+                | 'ﾉ'
+                | 'ﾘ'
+                | 'ｧ'
+                | 'ｪ'
+                | 'ｭ'
+        )
+}
+
+fn touches_japanese(c: char, near: impl Iterator<Item = char>) -> bool {
+    let mut last = c;
+    for next in near.take(AS_FAR_AS) {
+        if !reads_as_ascii(next) {
+            return is_japanese_letter(next) || is_a_voice_mark(next);
+        }
+        if next == last {
+            return false;
+        }
+        last = next;
     }
-    let beside = |c: Option<char>| c.is_some_and(|c| is_japanese_letter(c) && !is_a_line(c));
-    !is_a_line(c) || beside(before) || beside(after)
+    false
+}
+
+pub(super) fn wide_letter_stays(c: char, before: &str, after: &str) -> bool {
+    let left = before.chars().next_back();
+    let right = after.chars().next();
+    if STROKES.contains(&c) {
+        stroke_stays(left)
+    } else if c == ZERO {
+        let is_ascii = |c: char| c.is_ascii_alphanumeric();
+        !left.is_some_and(is_ascii) && !right.is_some_and(is_ascii)
+    } else {
+        !reads_as_ascii(c)
+            || touches_japanese(c, before.chars().rev())
+            || touches_japanese(c, after.chars())
+    }
+}
+
+pub(super) fn is_a_stop_of_a_sentence(c: char, before: &str, after: &str) -> bool {
+    let touching = [before.chars().next_back(), after.chars().next()];
+    let is_japanese = |c: char| {
+        is_japanese_letter(c)
+            || is_a_voice_mark(c)
+            || matches!(c, '\u{3008}'..='\u{3011}' | '\u{3014}'..='\u{3015}' | '（' | '）')
+    };
+    STOPS.contains(&c) && touching.into_iter().flatten().any(is_japanese)
 }
 
 pub(super) fn letter_of_the_card(c: char) -> Option<char> {
@@ -139,13 +198,16 @@ fn letter_close_to(c: char) -> Option<char> {
         '\u{4de}' => '3',
         '\u{10dc}' => '6',
         '\u{472}' => 'B',
+        '\u{13f}' => 'L',
+        '\u{24c}' => 'R',
         '\u{544}' => 'U',
         '\u{3a5}' | '\u{4b0}' | '\u{1fe8}' => 'Y',
         '\u{4d9}' | '\u{4db}' => 'a',
         '\u{184}' | '\u{10ee}' => 'b',
         '\u{53a}' | '\u{56a}' | '\u{10eb}' => 'd',
         '\u{131}' | '\u{3b9}' => 'i',
-        '\u{1f30}' | '\u{1f31}' => 'l',
+        '\u{237}' => 'j',
+        '\u{140}' | '\u{1f30}' | '\u{1f31}' => 'l',
         '\u{448}' | '\u{561}' | '\u{57f}' => 'm',
         '\u{3c0}' | '\u{43f}' | '\u{1fc3}' => 'n',
         '\u{3c3}' | '\u{10d8}' | '\u{22f}' => 'o',

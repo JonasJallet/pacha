@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use super::address::hosts;
 use super::letters::{
-    is_armenian, is_japanese, is_kanji, is_latin, is_letter, is_mark, letter_like,
-    letter_of_the_card, stroke_stays,
+    is_a_stop_of_a_sentence, is_armenian, is_japanese, is_kanji, is_latin, is_letter, is_mark,
+    letter_like, letter_of_the_card, stroke_stays, wide_letter_stays,
 };
 use super::signs::{goes_between_marks, is_common, is_private_use, opens, sign_drawn_like};
 use super::{belongs_after, is_hidden, is_kana, is_skin_tone, marks_a_symbol, written_out};
@@ -156,8 +156,9 @@ fn wide_blanks_stay(before: &str, after: &str) -> bool {
         && (left.is_some_and(is_japanese) || right.is_some_and(is_japanese) || starts_the_line)
 }
 
-struct Place {
+struct Place<'a> {
     c: char,
+    around: (&'a str, &'a str),
     before: Option<char>,
     after: Option<char>,
     opens_a_code: bool,
@@ -173,7 +174,7 @@ enum Shown {
     Code,
 }
 
-impl Place {
+impl Place<'_> {
     fn misleads(&self) -> bool {
         self.suspect.is_some_and(|whole| {
             let letter = if whole {
@@ -191,7 +192,7 @@ impl Place {
             IDEOGRAPHIC_BLANK => wide_blanks,
             _ if is_rare_blank(c) => narrow_blank_stays(self.before, self.after),
             _ if is_hidden(c) => !is_skin_tone(c) && belongs_after(out, c),
-            'ｰ' => stroke_stays(c, self.before, self.after),
+            'ｰ' => stroke_stays(self.before),
             '\u{55d}' => self.before.is_some_and(is_armenian),
             '\u{201a}' => {
                 self.before.is_none_or(opens) && self.after.is_some_and(char::is_alphabetic)
@@ -226,8 +227,10 @@ impl Place {
         } else if is_mark(c) {
             self.after_a_letter
         } else {
+            let (before, after) = self.around;
             is_common(c)
-                || (is_letter(c) && !self.misleads() && stroke_stays(c, self.before, self.after))
+                || is_a_stop_of_a_sentence(c, before, after)
+                || (is_letter(c) && !self.misleads() && wide_letter_stays(c, before, after))
         };
         if stays {
             Shown::Bare
@@ -318,6 +321,10 @@ pub(super) fn written_apart(text: &str, rule: Rule, apart: impl Fn(usize, char) 
             let after = letters.peek().map(|(_, c)| *c);
             let here = Place {
                 c,
+                around: (
+                    text.get(..place).unwrap_or_default(),
+                    text.get(place + c.len_utf8()..).unwrap_or_default(),
+                ),
                 before,
                 after,
                 opens_a_code: rule != Rule::Again

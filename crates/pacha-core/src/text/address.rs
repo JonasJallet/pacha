@@ -4,6 +4,8 @@ use super::alike::{is_ascii_blank, is_rare_blank};
 use super::letters::is_japanese_letter;
 
 const START: &str = "://";
+const SLASHES: [char; 2] = ['/', '\\'];
+const USER_END: char = '@';
 const FULL_STOP: char = '。';
 const DOTS: [char; 4] = ['.', FULL_STOP, '．', '｡'];
 
@@ -88,18 +90,34 @@ fn without_the_sentence(host: &str) -> usize {
     }
 }
 
+fn host_at_the_start(rest: &str) -> usize {
+    let end = end_of_a_host(rest);
+    let (host, after) = rest.split_at_checked(end).unwrap_or((rest, ""));
+    if after.starts_with('/') {
+        end
+    } else {
+        without_the_sentence(host)
+    }
+}
+
+fn after_the_user(rest: &str) -> Option<usize> {
+    let end = rest.find(|c: char| c == '/' || is_blank(c));
+    let whole = rest.get(..end.unwrap_or(rest.len()))?;
+    whole.rfind(USER_END).map(|at| at + USER_END.len_utf8())
+}
+
 pub(super) fn hosts(text: &str) -> Vec<Range<usize>> {
-    let starts = text.match_indices(START).map(|(at, _)| at + START.len());
-    let hosts = starts.map(|start| {
-        let rest = text.get(start..).unwrap_or_default();
-        let end = end_of_a_host(rest);
-        let (host, after) = rest.split_at_checked(end).unwrap_or((rest, ""));
-        let end = if after.starts_with('/') {
-            end
-        } else {
-            without_the_sentence(host)
-        };
-        start..start + end
-    });
-    hosts.collect()
+    let mut hosts = Vec::new();
+    for (at, _) in text.match_indices(START) {
+        let slashes = text.get(at + START.len()..).unwrap_or_default();
+        let rest = slashes.trim_start_matches(SLASHES);
+        let start = text.len() - rest.len();
+        let end = host_at_the_start(rest);
+        hosts.push(start..start + end);
+        if let Some(user) = after_the_user(rest) {
+            let host = host_at_the_start(rest.get(user..).unwrap_or_default());
+            hosts.push(start + user..start + user + host);
+        }
+    }
+    hosts
 }

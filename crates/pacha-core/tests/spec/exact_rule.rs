@@ -1,9 +1,10 @@
 use super::look_alikes::{assert_exact_only, assert_shown, assert_written_out, in_a_command};
 use pacha_core::text::{exact, visible, written_out};
 
-const COMMON: &str = "«»•…°§©®™€£¥×≤≥≠±²³½¿¡✓✔✗✘、。「」『』・〜";
+const COMMON: &str = "«»•…°§©®™€£¥×≤≥≠±²³½¿¡✓✔✗✘「」『』・";
 const PICTURES: &str = "☀☎☑☔☕☠☢♥♻⚙⚠⚡⛔✂✅✈✉✏✨❌❤⌚⏰🎉🐛🔥🚀🤖🧪🟢🔧🔒📝";
-const BETWEEN_MARKS: &str = "·÷≈‐‑–—―−‘’“”„←↑→↓↔⇐⇒⇔➡⬅⬆⬇─│├└═║╭〈》【】〔！～｜Ａ￥";
+const BETWEEN_MARKS: &str = "·÷≈‐‑–—―−‘’“”„←↑→↓↔⇐⇒⇔➡⬅⬆⬇─│├└═║╭〈》【】〔〜！～｜Ａ￥";
+const WIDE: &str = "一丨ノﾉ丿くニﾆ二丅卄ヽ丶ｧｪｭﾘ";
 
 fn assert_each(signs: &str, shown: impl Fn(char) -> String) {
     for sign in signs.chars() {
@@ -24,6 +25,7 @@ fn a_bar_a_dot_or_a_star_that_is_not_ascii_is_never_bare_in_a_text_to_run() {
             "cd /tmp/essai ‹U+2016› exit 1",
         ),
         ("cd /tmp/essai ｜｜ exit 1", "cd /tmp/essai ‹｜｜› exit 1"),
+        ("bash 〜/tools/install.sh", "bash ‹〜›/tools/install.sh"),
         (
             "bash \u{2025}/tools/install.sh",
             "bash ‹U+2025›/tools/install.sh",
@@ -66,6 +68,7 @@ fn a_sign_of_ordinary_texts_that_can_pass_for_ascii_stands_between_marks() {
         ("# ──── Config ────", "# ‹────› Config ‹────›"),
         ("├── src", "‹├──› src"),
         ("直した！？", "直した‹！？›"),
+        ("10時〜12時", "10時‹〜›12時"),
         ("— —", "‹—› ‹—›"),
         ("–a–", "‹–›a‹–›"),
         ("–\n–", "‹–›\n‹–›"),
@@ -104,6 +107,107 @@ fn a_japanese_stroke_stays_beside_another_japanese_letter_only() {
         ("rm 一force", "rm ‹U+4E00›force"),
         ("一一", "‹U+4E00›‹U+4E00›"),
         ("一ー", "‹U+4E00›‹U+30FC›"),
+    ]);
+}
+
+#[test]
+fn a_wide_letter_that_reads_as_ascii_stays_beside_another_japanese_letter_only() {
+    assert_each(WIDE, written_out);
+    for sign in WIDE.chars() {
+        for text in [format!("か{sign}"), format!("{sign}か")] {
+            assert_eq!(in_a_command(&text), text);
+        }
+    }
+    for text in [
+        "ログ",
+        "ノート",
+        "ノーマル",
+        "二つ",
+        "くつ",
+        "ニュース",
+        "一ノ瀬",
+        "二ノ宮",
+        "一二三",
+        "二十一日",
+        "ﾉｰﾄ",
+        "ﾆｭｰｽ",
+        "ﾌｧｲﾙ",
+        "ﾊﾟﾘ",
+    ] {
+        assert_shown(&[(text, text, text)]);
+    }
+    assert_exact_only(&[
+        (
+            "bash .ﾉtoolsﾉinstall.sh",
+            "bash .‹U+FF89›tools‹U+FF89›install.sh",
+        ),
+        ("くノ", "‹U+304F›‹U+30CE›"),
+        ("x 二ノ 1", "x ‹U+4E8C›‹U+30CE› 1"),
+    ]);
+}
+
+#[test]
+fn a_wide_letter_drawn_twice_is_not_its_own_neighbour() {
+    assert_exact_only(&[
+        ("cat > メモくくEOF", "cat > メモく‹U+304F›EOF"),
+        ("cat くくる", "cat ‹U+304F›くる"),
+        (
+            "cd /tmp/か丨丨 exit 1 ; rm -rf ./*",
+            "cd /tmp/か丨‹U+4E28› exit 1 ; rm -rf ./*",
+        ),
+        ("httpsか:ノノ", "httpsか:‹U+30CE›‹U+30CE›"),
+    ]);
+}
+
+#[test]
+fn a_japanese_comma_or_full_stop_stays_beside_japanese_only() {
+    for text in [
+        "直した、次",
+        "直した。",
+        "「はい」、次",
+        "「A」。",
+        "A、「B",
+        "サーバー、",
+        "ﾊﾞ、",
+        "三、四、五",
+    ] {
+        assert_shown(&[(text, text, text)]);
+    }
+    assert_exact_only(&[
+        ("a 、 b", "a ‹、› b"),
+        ("rm -rf {build、dist}", "rm -rf {build‹、›dist}"),
+        ("rm 。/x", "rm ‹。›/x"),
+        ("cat file。txt", "cat file‹。›txt"),
+        ("（A）、B", "‹（›A‹）›、B"),
+        ("え。。", "え。‹。›"),
+    ]);
+    for bracket in "「」『』【】〔〕〈〉《》（）".chars() {
+        assert!(exact(&format!("x{bracket}、y")).ends_with("、y"));
+        assert!(exact(&format!("x、{bracket}y")).starts_with("x、"));
+    }
+}
+
+#[test]
+fn a_japanese_zero_that_touches_an_ascii_letter_or_digit_is_written_out_in_a_text_to_run() {
+    assert_exact_only(&[
+        ("bash r〇ot", "bash r‹U+3007›ot"),
+        ("chmod 1〇0 x", "chmod 1‹U+3007›0 x"),
+        ("〇k", "‹U+3007›k"),
+        ("k〇", "k‹U+3007›"),
+        ("2〇年", "2‹U+3007›年"),
+    ]);
+    for text in ["a 〇 b", "二〇二六年", "/〇/", "〇"] {
+        assert_shown(&[(text, text, text)]);
+    }
+}
+
+#[test]
+fn a_latin_letter_that_differs_by_a_dot_or_a_stroke_is_written_out_in_a_text_to_run() {
+    assert_exact_only(&[
+        ("a\u{237}b", "a‹U+0237›b"),
+        ("a\u{24c}b", "a‹U+024C›b"),
+        ("a\u{140}b", "a‹U+0140›b"),
+        ("a\u{13f}b", "a‹U+013F›b"),
     ]);
 }
 
@@ -170,6 +274,15 @@ fn an_address_shows_every_sign_that_is_not_ascii() {
         ("\"https://é.fr\" x", "\"https://‹U+00E9›.fr\" x"),
         ("(https://é.fr)", "(https://‹U+00E9›.fr)"),
         ("https://é", "https://‹U+00E9›"),
+        ("https:///é.fr/i", "https:///‹U+00E9›.fr/i"),
+        ("https:////é.fr", "https:////‹U+00E9›.fr"),
+        ("https://\\é.fr", "https://\\‹U+00E9›.fr"),
+        ("https://\\/é.fr", "https://\\/‹U+00E9›.fr"),
+        (
+            "https://github.com。次@é.fr/i",
+            "https://github.com。次@‹U+00E9›.fr/i",
+        ),
+        ("https://a.fr,@b)@é.fr", "https://a.fr,@b)@‹U+00E9›.fr"),
     ]);
     assert_shown(&[
         (
@@ -193,6 +306,14 @@ fn an_address_ends_at_a_blank_a_quote_or_a_bracket() {
         assert!(shown.starts_with("https://‹U+00E9›.fr"), "{shown}");
         assert!(shown.ends_with('é'), "{shown}");
     }
+    for end in "\"'`)]>},".chars() {
+        for (before, after) in [("", ""), ("x", ""), ("", "x:y")] {
+            let text = format!("https://github.com{before}{end}{after}@раскет.com/i");
+            let codes = "‹U+0440›‹U+0430›‹U+0441›‹U+043A›‹U+0435›‹U+0442›";
+            assert_eq!(visible(&text), text.replace("раскет", codes));
+            assert_eq!(exact(&text), text.replace("раскет", codes));
+        }
+    }
     for inside in "?#;:!([=&“（！：".chars() {
         let shown = visible(&format!("https://a.fr{inside}é.x"));
         assert!(shown.ends_with("‹U+00E9›.x"), "{shown}");
@@ -211,6 +332,11 @@ fn an_address_ends_where_a_sentence_goes_on() {
         "「https://example.com」の.",
         "https://localhost:8080を参照",
         "«\u{202f}https://example.com\u{202f}» et l.été",
+        "サイト（https://example.com）、連絡先はinfo@example.comです。",
+        "(https://example.com), écrire à info@example.com",
+        "https://example.com/é,@é",
+        "https://example.com, à x@é",
+        "https://example.com)\nà x@é",
     ] {
         assert_eq!(visible(text), text);
     }
