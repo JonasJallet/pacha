@@ -23,6 +23,7 @@ mod fonts;
 mod hook;
 mod platform;
 mod stage;
+mod statusline;
 mod texts;
 mod veil;
 mod voice;
@@ -86,7 +87,7 @@ fn main() {
             hook::run(&paths(), rest.iter().any(|argument| argument == "--wait"));
             0
         }
-        "statusline" => cli::statusline(&paths()),
+        "statusline" => statusline::statusline(&paths()),
         "" if detach() => 0,
         "" | "run" => match stage::run(paths(), VERSION) {
             Ok(()) => 0,
