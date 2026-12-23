@@ -31,7 +31,7 @@
         "Je peux modifier ce fichier ?"
       ],
       "ask.write": [
-        "Je peux créer ce fichier ?"
+        "Je peux écrire ce fichier ?"
       ],
       "ask.other": [
         "Je peux utiliser {tool} ?"
@@ -151,7 +151,7 @@
         "Je peux modifier ce fichier ?"
       ],
       "ask.write": [
-        "Je peux créer ce fichier ?"
+        "Je peux écrire ce fichier ?"
       ],
       "ask.other": [
         "Je peux utiliser {tool} ?"

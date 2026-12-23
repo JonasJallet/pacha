@@ -113,7 +113,7 @@ fn a_write_request_shows_the_write_card() {
     let write = request(RequestKind::Write, lines.clone());
     let shown = ask(&mut new_engine(json!({})), write, "Write", "notes.txt");
     assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].lines, ["Je peux créer ce fichier ?"]);
+    assert_eq!(shown[0].lines, ["Je peux écrire ce fichier ?"]);
     assert_eq!(
         shown[0].decision,
         Some(card(RequestKind::Write, "Write", lines))
