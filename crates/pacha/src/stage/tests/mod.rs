@@ -5,6 +5,8 @@ mod cat;
 mod games;
 mod input;
 mod live;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod messages;
 mod motion;
 mod obeys;
 mod page;

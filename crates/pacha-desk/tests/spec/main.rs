@@ -7,6 +7,9 @@ mod hook_entries;
 mod hookup;
 mod host;
 mod install;
+#[cfg(target_os = "linux")]
+#[expect(clippy::unwrap_used, reason = "a failed step fails the test")]
+mod messages;
 mod program;
 mod request;
 mod sound;
