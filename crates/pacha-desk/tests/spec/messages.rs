@@ -90,7 +90,7 @@ fn settings_that_cannot_be_written() {
         told(write_back(&path, "before", &json!({}))),
         "the settings changed during the operation: nothing was written, run the command again."
     );
-    let temporary = PathBuf::from(format!("{shown}.pacha-tmp"));
+    let temporary = PathBuf::from(format!("{shown}.{}.pacha-tmp", std::process::id()));
     std::fs::create_dir(&temporary).unwrap();
     let real = std::fs::canonicalize(&path).unwrap();
     assert_eq!(

@@ -36,7 +36,11 @@ pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(),
         return Err(DeskError::Moved);
     }
     let text = serde_json::to_string_pretty(settings)? + "\n";
-    let temporary = PathBuf::from(format!("{}.pacha-tmp", real.display()));
+    let temporary = PathBuf::from(format!(
+        "{}.{}.pacha-tmp",
+        real.display(),
+        std::process::id()
+    ));
     let finish = || -> std::io::Result<()> {
         use std::io::Write;
         let permissions = std::fs::metadata(&real)?.permissions();

@@ -304,7 +304,7 @@ fn the_temporary_file_is_never_more_readable_than_the_settings() {
     home.write(EXISTING);
     let path = home.0.join(".claude/settings.json");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let leftover = home.0.join(".claude/settings.json.pacha-tmp");
+    let leftover = temporary(&home, std::process::id());
     std::fs::write(&leftover, "old").unwrap();
     std::fs::set_permissions(&leftover, std::fs::Permissions::from_mode(0o644)).unwrap();
     install(&home.setup(), false).unwrap();
@@ -313,6 +313,89 @@ fn the_temporary_file_is_never_more_readable_than_the_settings() {
         0o600
     );
     assert!(!leftover.exists(), "no temporary file is left");
+}
+
+fn temporary(home: &Home, writer: u32) -> PathBuf {
+    home.0
+        .join(format!(".claude/settings.json.{writer}.pacha-tmp"))
+}
+
+#[expect(clippy::unwrap_used, reason = "a failed step fails the test")]
+fn in_claude_folder(home: &Home) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(home.0.join(".claude"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn a_second_writer_leaves_the_file_of_the_first_alone() {
+    let home = Home::new();
+    home.write(EXISTING);
+    let path = home.setup().settings;
+    let mut others = vec![
+        home.0.join(".claude/settings.json.pacha-tmp"),
+        temporary(&home, std::process::id().wrapping_add(1)),
+    ];
+    for other in &others {
+        std::fs::write(other, "half written").unwrap();
+    }
+    write_back(&path, EXISTING, &json!({"a": 1})).unwrap();
+    assert_eq!(home.read(), json!({"a": 1}));
+    for other in &others {
+        assert_eq!(std::fs::read_to_string(other).unwrap(), "half written");
+    }
+    others.push(path);
+    others.sort();
+    assert_eq!(in_claude_folder(&home), others);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_at_the_temporary_name_is_not_written_through() {
+    let home = Home::new();
+    home.write(EXISTING);
+    let victim = home.0.join("victim");
+    std::fs::write(&victim, "kept").unwrap();
+    std::os::unix::fs::symlink(&victim, temporary(&home, std::process::id())).unwrap();
+    let path = home.setup().settings;
+    write_back(&path, EXISTING, &json!({"a": 1})).unwrap();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "kept");
+    assert_eq!(home.read(), json!({"a": 1}));
+    assert_eq!(in_claude_folder(&home), [path]);
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_is_left_when_the_new_settings_cannot_be_written() {
+    const NO_ROOM: &str = "PACHA_TEST_NO_ROOM";
+    if let Some(path) = std::env::var_os(NO_ROOM) {
+        let error = write_back(&PathBuf::from(path), EXISTING, &json!({"a": 1})).unwrap_err();
+        assert!(error.to_string().contains("os error"), "{error}");
+        return;
+    }
+    let home = Home::new();
+    home.write(EXISTING);
+    let path = home.setup().settings;
+    let child = std::process::Command::new("sh")
+        .args(["-c", "trap '' XFSZ; ulimit -f 0; exec \"$@\"", "sh"])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "install::nothing_is_left_when_the_new_settings_cannot_be_written",
+        ])
+        .env(NO_ROOM, &path)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&child.stdout);
+    assert!(
+        child.status.success() && said.contains("1 passed"),
+        "{said}"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), EXISTING);
+    assert_eq!(in_claude_folder(&home), [path]);
 }
 
 #[cfg(unix)]
