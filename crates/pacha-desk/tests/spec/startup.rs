@@ -170,6 +170,35 @@ fn rechecking_removes_the_mask() {
 }
 
 #[test]
+fn undoing_leaves_the_start_at_login_of_the_package_alone() {
+    let exe = Path::new("/opt/pacha");
+    let with_the_package = Ok("goes away with the package (sudo apt remove pacha)".to_string());
+    let undo = |startup: &Startup| startup.undo(exe).map_err(|error| error.to_string());
+
+    let (startup, entry) = with_package(&scratch("undo"));
+    let personal = startup.file().unwrap();
+    assert_eq!(undo(&startup), with_the_package);
+    assert!(!personal.exists(), "nothing masks a later installation");
+    assert!(startup.enabled());
+
+    startup.set(exe, false).unwrap();
+    let mask = std::fs::read_to_string(&personal).unwrap();
+    assert_eq!(undo(&startup), with_the_package);
+    assert_eq!(std::fs::read_to_string(&personal).unwrap(), mask);
+    assert!(!startup.enabled(), "turned off, it stays off");
+    assert!(entry.exists());
+}
+
+#[test]
+fn undoing_without_the_package_removes_the_personal_entry() {
+    let exe = Path::new("/opt/pacha");
+    let startup = startup(&scratch("undo-alone"));
+    startup.set(exe, true).unwrap();
+    assert_eq!(startup.undo(exe).unwrap(), "does not start at login");
+    assert!(!startup.file().unwrap().exists());
+}
+
+#[test]
 fn a_personal_entry_disabled_by_gnome_launches_nothing() {
     let home = scratch("gnome-off");
     let startup = startup(&home);

@@ -177,6 +177,14 @@ check "an installation without the variable goes back to the usual folder and fo
 "$cat" uninstall > /dev/null 2>&1
 rm -f "$settings".before-* "$settings".before-removal-* "$moved"/settings.json.before-*
 
+package="$XDG_CONFIG_DIRS/autostart/pacha.desktop"
+mkdir -p "${package%/*}"
+printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Pacha' 'Exec=/usr/bin/pacha' > "$package"
+out=$("$cat" uninstall 2>&1); code=$?
+check "with the package, the uninstallation leaves the start at login alone, and says so" \
+    '[[ $code -eq 0 && -e $package && ! -e $XDG_CONFIG_HOME/autostart/pacha.desktop && $out == *"goes away with the package"* ]]'
+rm -rf "$XDG_CONFIG_DIRS"
+
 lasting="$HOME/.cache/pacha"
 mkdir -p "$lasting/events" "$lasting/status" "$XDG_STATE_HOME/pacha"
 printf '%s' "$payload" | env -u XDG_RUNTIME_DIR "$cat" hook

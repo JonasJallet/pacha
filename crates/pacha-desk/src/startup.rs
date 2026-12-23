@@ -120,6 +120,13 @@ impl Startup {
         }
     }
 
+    pub fn undo(&self, exe: &Path) -> Result<String, DeskError> {
+        if self.system_entry().is_some() {
+            return Ok("goes away with the package (sudo apt remove pacha)".into());
+        }
+        self.set(exe, false)
+    }
+
     pub fn set(&self, exe: &Path, enable: bool) -> Result<String, DeskError> {
         let Some(file) = self.file() else {
             let mut command = Command::new("reg");

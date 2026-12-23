@@ -122,7 +122,7 @@ pub(crate) fn uninstall(paths: &Paths) -> i32 {
     let ok = show("Claude Code settings", setup::uninstall(&setup));
     show(
         "Launch at login",
-        startup.set(&target, false).map(|line| vec![line]),
+        startup.undo(&target).map(|line| vec![line]),
     );
     let kept = std::fs::read_to_string(&setup.settings)
         .is_ok_and(|text| still_called(&text, &target, &startup.home));
