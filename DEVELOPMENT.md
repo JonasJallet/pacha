@@ -44,6 +44,7 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
 - **A game started while the cat lands** (the 250 ms after it is put down) is accepted at once and begins when the landing ends: until then no ball is thrown or drawn, and the cat does not run after the laser. Stopped before that, it leaves nothing pending.
 - **A window must never be entirely off the screens**: Xwayland then gives it one frame a second, and since the ball is drawn in the same loop as the cat, the whole program would freeze for about a second (seen past an outer edge and in the gap under a smaller screen). The ball never leaves the screens and rolls on the floor under it, and the program brings back any window whose center would be off every screen.
 - **The truth is on disk**: the state is rebuilt at each start, what happened during an absence is not retold, only the sessions still waiting get their bubble.
+- **Claude Code's settings** (`crates/pacha-desk/src/setup/install.rs`): the new text is written beside the file, as `settings.json.<pid>.pacha-tmp`, then takes its name. What a killed program left there is removed the next time the file is rewritten, once no process has its number. If the file changed since it was read, or appeared where there was none, it is left as it is and the attempt stops there. There is no lock with Claude Code: what it writes between that check and the renaming is lost.
 
 ### Answering from the bubble
 
@@ -79,18 +80,34 @@ What the card says is decided in `crates/pacha-core/src/card/`, in this order:
 
 A field is written `name: value`, even when it is empty or `null`. Only these are left out, when they are `false`: the four sandbox fields and `run_in_background` of a command, `replace_all` of an edit, `multiSelect` of a question. A card holds 2,000 lines of 12,000 units and 1,000 fields, a line is reserved for each field, and the card says when something is cut. `ExitPlanMode` never has a card.
 
-The folder of the request, never the session's, stands above the card of a command and of another tool: whole up to 96 units, else its first 48, “…”, and its last 47.
+The folder of the request, never the session's, stands above the card of a command, of another tool, and of a file whose path is relative: whole up to 96 units, else its first 48, “…”, and its last 47.
 
 A question has a card when it is alone, takes one answer and offers two or three, outside discreet mode. The button shows a cleaned label and sends the exact one, and the hook refuses an answer that was not offered. When a label is wider than 14 columns, the card has no answer button: the answers are read on it and given where the session runs.
 
-The window (`crates/pacha/src/stage/bubble.rs`) lays the card out:
+The window (`crates/pacha/src/stage/card.rs`) lays the card out:
 
+- A command, the content of a file, the texts of an edit, the source of a cell and a question written whole stand on a light ground (`PAPER`). The core says which lines they are (`text_at`). A text can draw a line, it cannot change its ground, so a line of a command that reads as a field does not pass for one. Nothing else on a card has this ground, not even the `command` of an MCP tool.
 - 3 rows, 8 once opened. Red rows make the card of a command or of another tool taller, so that 2 rows stay under them, 8 once opened, 16 in all at most: the command is seen under them.
 - It scrolls row by row, and fades above a grey chevron when it goes on.
 - The rest of a line too long for the card is set in (`STEP_IN`), with a line in the margin.
 - A request that could not be read has no text, and the bubble says so.
 
-A character that cannot be seen is written as its code (`‹U+001B›`): controls, direction marks, characters without width, skin tones, and Hebrew and Arabic letters, which turn the reading order around. Only a mark in its place stays: U+FE0F right after a symbol, a Japanese voicing mark right after a kana. On a button, in the name of a session and in the last sentence of Claude, what joins or tints an emoji is removed instead. On a card, the window also writes as its code a character that none of its fonts draws, then cuts again what became too long (`letters.rs`). Elsewhere such a character is drawn as a box.
+A character that cannot be seen, or that could pass for another one, is written as its code (`‹U+001B›`) or between marks (`‹–›`). The rules are in `crates/pacha-core/src/text/`:
+
+- **In every text**, what cannot be seen is a code: controls, direction marks, characters without width, skin tones, and Hebrew and Arabic letters, which turn the reading order around. Only a mark in its place stays: U+FE0F right after a symbol, a Japanese voicing mark right after a kana.
+- **What is run or opened** (`exact`, `exact_name`): outside ASCII, only the letters that `letters.rs` knows, with their accents, and a short list of signs that cannot be mistaken (`is_common` in `signs.rs`: `«`, `€`, `✓`, the emoji) stay bare. The signs of ordinary texts that can pass for ASCII, such as dashes, curved quotes and arrows, stand between marks. The rest is a code: a letter that passes for a Latin one beside Latin letters, every blank outside ASCII, and `‹` itself, so that a typed mark does not pass for one of ours.
+- **What is read** (`visible`): only these are a code too: what is drawn like an ASCII sign, a letter that passes for a Latin one in a word that has Latin letters or is tied to one that has (by `.`, `/`, `-`), a private use character, the `‹` of a typed code, and U+00A0, U+202F or U+3000 out of their usual place, such as before `:` or among Japanese letters.
+- **In the host of an address**, after `://`, everything outside ASCII is a code under both rules (`address.rs`).
+- **A tab** is two spaces, and a code in a name, a path or an address.
+- **In an edit**, two lines, one of each half, that read alike show as codes the blanks, or the signs and letters outside ASCII, that tell them apart (`twins.rs`).
+
+The command, the paths, what leaves the sandbox and the names of tools and fields count as run or opened. `card/run.rs` adds the fields called `command`, `args`, `url` and the like, the scripts, known by their name (`.sh`, `.ps1`, `Makefile`, a git hook) or by `#!`, the source of a cell that is not `markdown`, and what a tool unknown to the cat receives, except a text of several lines. The rest is read.
+
+A new text goes through one of these three functions where it comes in, and only once: a second pass would write our own codes out. What is cut or put in a phrase afterwards goes through `visible_again`, which keeps them.
+
+`crates/pacha/src/stage/tests/look_alikes.rs` measures the lists: with the fonts of the window, it draws the characters that a rule leaves bare, and fails when a sign comes too close to an ASCII one, or a letter to a Latin one. It measures Noto Sans CJK too when the machine has it, so `check.yml` installs it on Linux.
+
+On a button, in the title or the nickname of a session and in the last sentence of Claude, what joins or tints an emoji is removed instead. On a card, the window also writes as its code a character that none of its fonts draws, or an accent that leaves no trace on its letter, then cuts again what became too long (`stage/letters.rs`).
 
 A press on an answer or on “Seen” must begin at least 0.5 s after the card is on screen, and the delay starts again each time the card comes back (after the board, a game, carrying) or is revealed in discreet mode. “Connect”, “Update” and “Later” wait the same half second.
 
@@ -187,6 +204,9 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 - On a disk that shows every folder as open to anyone (a Windows drive under WSL, some network shares), the exchange folder is refused: with your home folder there and no `XDG_RUNTIME_DIR`, the cat does not start.
 - A hook that runs as another user, such as root in a container, finds a folder that is not its own and leaves: its events never reach the cat.
 - Some emoji are in none of the fonts: a box in a bubble, their code on a card.
+- A file that runs but is not in the list of scripts (`.py`, `.js`, `package.json`, the `.yml` of a CI) is shown as a text to read, and so is a script that an MCP tool writes in a field such as `content`. There, a dash or a curved quote is bare, and a typed `‹–›` looks like a mark of ours.
+- In `https://github.comのevil`, what follows `.com` is taken for the rest of a Japanese sentence and stays as it is. With a `/`, a port or one more dot behind, it is a code.
+- What can pass for another character is measured with egui's fonts and Noto Sans CJK only, kanji and hangul left out. The Japanese fonts of Windows and macOS are not measured.
 - Discreet mode is switched by hand.
 - On Windows and macOS, during a yarn game, the cat's whole window rectangle takes clicks, not only the cat.
 
@@ -229,9 +249,9 @@ The tests of the workspace, by crate:
 
 | Crate | Tests | What they hold |
 | :-- | --: | :-- |
-| `pacha-core` | 1,496 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,464) and beside the code (32). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
-| `pacha` | 332 | The window without a screen, the commands, the texts, the ball (313), and the hook as a real process, in `crates/pacha/tests/hook.rs` (19). |
-| `pacha-desk` | 173 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
+| `pacha-core` | 1,557 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,525) and beside the code (32). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
+| `pacha` | 350 | The window without a screen, the commands, the texts, the ball (331), and the hook as a real process, in `crates/pacha/tests/hook.rs` (19). |
+| `pacha-desk` | 185 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
 | `pacha-puppet` | 48 | The drawing against the mock-up's values, the coats, the flags, the icons. |
 
 `tests/shell/run.sh` starts a second GNOME Shell, apart from your session (separate bus, settings and folders), capped at 900 MB and in time (`PACHA_TEST_TIMEOUT`, 90 s by default), one at a time. `--screens=…` gives it several virtual screens, `PACHA_TEST_KEEP=1` keeps its working folder. There the cat has a fake sound player that writes the sounds down instead of playing them, and its startup files are only written into the bench's temporary folders: your real settings are never touched.
@@ -244,9 +264,10 @@ Coming from 0.9, a user can notice that:
 - On a card, a click on “Seen” begun in the first half second is ignored. 0.9 took it.
 - A game started while the cat lands begins when the landing ends. In 0.9 the ball of yarn froze, and the laser ran during the landing then stopped.
 - A card shows every field of the request, the empty ones included (except a few options left at `false`), and what leaves the sandbox comes first. 0.9 left out the empty fields, and those of a command, an edit or a written file that it did not know.
-- A card shows the folder a command runs in, and a question's card says what each answer means. 0.9 showed neither.
-- A character that cannot be seen is written `‹U+202E›`, where 0.9 wrote `\u202e`, and many more are written so: those without width, skin tones, Hebrew and Arabic letters.
+- A card shows the folder where a command runs or a relative path starts, and a question's card says what each answer means. 0.9 showed neither.
+- A character that cannot be seen is written `‹U+202E›`, where 0.9 wrote `\u202e`, and many more are written so: those without width, skin tones, Hebrew and Arabic letters, and those that could pass for another one.
 - A request over 250,000 characters, up to 1,000,000 bytes, gets a shortened card that says so. 0.9 cut the file in the middle, and the card had buttons but no text.
+- A command, or what is written in a file, stands on a light ground, so a line of it cannot pass for a field of the card.
 - The rest of a line too long for the card is set in, with a line in the margin, and a chevron says that the card goes on.
 - The bubble says when an answer did not reach Claude. 0.9 said it was done, whatever became of it.
 - “Connect”, “Update” and “Later” wait for the first half second to pass. 0.9 took the click at once.
