@@ -63,6 +63,7 @@ impl Engine {
             lines: request.lines,
             questions: request.questions,
             truncated: request.truncated,
+            fields_at: request.fields_at,
             since: at,
         });
         session.seen = false;
@@ -177,6 +178,7 @@ impl Engine {
                 choices: buttons_fit(&only.labels).then(|| only.labels.clone()),
                 masked: false,
                 truncated: request.truncated,
+                fields_at: request.fields_at,
             };
             return Some((truncate(&only.question, QUESTION_ROOM), card));
         }
@@ -202,6 +204,7 @@ impl Engine {
             choices: None,
             masked: self.env.discreet && !bare,
             truncated: request.truncated,
+            fields_at: request.fields_at,
         };
         let line = self.phrase(key, &[("tool", &card.tool)]);
         Some((line, card))

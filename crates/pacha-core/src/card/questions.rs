@@ -1,5 +1,5 @@
 use super::{
-    Field, Lines, MAX_LINE, QUESTION_ROOM, named, plain, short_first, text_in, unlike_a_field,
+    Card, Field, MAX_LINE, QUESTION_ROOM, named, plain, short_first, text_in, unlike_a_field,
     value_text,
 };
 use crate::js;
@@ -109,7 +109,7 @@ fn option_fields(option: &Value, index: usize, buttons: bool) -> (Option<Field>,
     (answer, others.collect())
 }
 
-pub(super) fn describe_question(card: &mut Lines, data: &Value, said: &[&str]) -> Vec<Question> {
+pub(super) fn describe_question(card: &mut Card, data: &Value, said: &[&str]) -> Vec<Question> {
     let entries = listed(data, "questions");
     let mut skip = said.to_vec();
     skip.extend(entries.map(|_| "questions"));
@@ -153,11 +153,10 @@ pub(super) fn describe_question(card: &mut Lines, data: &Value, said: &[&str]) -
         .map(|given| Field::new(given, Tone::Muted))
         .collect();
     fields.extend(options);
-    let fields = short_first(fields);
-    if let Some(text) = whole {
-        card.body(&text, answers.len() + fields.len());
+    answers.extend(short_first(fields));
+    if let Some(text) = &whole {
+        card.body(text, answers.len());
     }
-    card.fields(&answers, fields.len());
-    card.fields(&fields, 0);
+    card.last_fields(&answers, whole.is_some());
     questions
 }

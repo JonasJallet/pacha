@@ -45,14 +45,19 @@ pub(super) fn red_lines(decision: &Decision, hidden: bool) -> usize {
     decision.lines.iter().take_while(is_red).count()
 }
 
-fn red_rows(galley: &egui::Galley, lines: usize) -> usize {
+fn rows_of(galley: &egui::Galley, lines: usize) -> usize {
     let mut left = lines;
-    let is_red = |row: &&egui::epaint::text::PlacedRow| {
-        let red = left > 0;
-        left -= usize::from(red && row.ends_with_newline);
-        red
+    let is_one = |row: &&egui::epaint::text::PlacedRow| {
+        let one = left > 0;
+        left -= usize::from(one && row.ends_with_newline);
+        one
     };
-    galley.rows.iter().take_while(is_red).count()
+    galley.rows.iter().take_while(is_one).count()
+}
+
+fn top_of_the_fields(galley: &egui::Galley, fields_at: Option<usize>) -> Option<f32> {
+    let row = galley.rows.get(rows_of(galley, fields_at?))?;
+    Some(row.pos.y)
 }
 
 pub(super) fn more_below(content: f32, top: f32, height: f32) -> bool {
@@ -60,6 +65,7 @@ pub(super) fn more_below(content: f32, top: f32, height: f32) -> bool {
 }
 
 const STEP_IN: f32 = 10.0;
+const SIDE: i8 = 5;
 
 pub(super) fn is_hidden(bubble: &Bubble, decision: &Decision) -> bool {
     decision.masked && !bubble.revealed
@@ -73,21 +79,29 @@ pub(super) fn card(
     outcome: &mut Outcome,
 ) {
     let hidden = is_hidden(bubble, decision);
-    let inner = ui.available_width() - 2.0 * 5.0 - 2.0;
+    let inner = ui.available_width() - 2.0 * f32::from(SIDE) - 2.0;
     let red = red_lines(decision, hidden);
     let job = card_text(decision, hidden);
     let (galley, scrolls, red) = lay_out(ui, job, inner, bubble.open, red);
     let rows = galley.rows.len();
     let row = galley.size().y / rows.max(1) as f32;
     let (visible, long) = card_view(rows, bubble.open, red);
+    let fields = top_of_the_fields(&galley, decision.fields_at);
     let shown = egui::Frame::new()
         .fill(CARD_FILL)
         .stroke(egui::Stroke::new(1.0, CARD_EDGE))
         .corner_radius(8)
-        .inner_margin(egui::Margin::symmetric(5, 0))
+        .inner_margin(egui::Margin::symmetric(SIDE, 0))
         .show(ui, |ui| {
             ui.set_width(inner);
-            show_text(ui, bubble.id, &galley, visible as f32 * row, scrolls)
+            show_text(
+                ui,
+                bubble.id,
+                &galley,
+                fields,
+                visible as f32 * row,
+                scrolls,
+            )
         });
     let (offset, top, content, height) = shown.inner;
     if scrolls {
@@ -146,12 +160,12 @@ fn lay_out(
     job.wrap.max_width = inner - STEP_IN;
     job.wrap.break_anywhere = true;
     let mut galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job.clone()));
-    let mut red = red_rows(&galley, red_lines);
+    let mut red = rows_of(&galley, red_lines);
     let scrolls = card_scrolls(galley.rows.len(), open, red);
     if scrolls {
         job.wrap.max_width = inner - STEP_IN - 12.0;
         galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
-        red = red_rows(&galley, red_lines);
+        red = rows_of(&galley, red_lines);
     }
     step_in(&mut galley);
     (galley, scrolls, red)
@@ -202,6 +216,7 @@ fn show_text(
     ui: &mut egui::Ui,
     id: u64,
     galley: &Arc<egui::Galley>,
+    fields: Option<f32>,
     height: f32,
     scrolls: bool,
 ) -> (f32, f32, f32, f32) {
@@ -238,6 +253,11 @@ fn show_text(
                 .galley(from, galley.clone(), INK);
             let margin = margin.shrink2(egui::vec2(0.0, CARD_EDGE_ROOM / 2.0));
             mark_what_goes_on(&painter.with_clip_rect(margin), from, galley);
+            let fields = fields.map(|top| from.y + top);
+            if let Some(top) = fields.filter(|top| rows.y_range().contains(top + 1.0)) {
+                let across = place.x_range().expand(f32::from(SIDE));
+                painter.hline(across, top + 0.5, egui::Stroke::new(1.0, SOFT));
+            }
             top
         });
     (

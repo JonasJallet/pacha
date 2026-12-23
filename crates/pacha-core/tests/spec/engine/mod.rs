@@ -1,5 +1,6 @@
 mod answers;
 mod bubbles;
+mod card_fields;
 mod cards;
 mod clock;
 mod contents;
@@ -184,6 +185,7 @@ pub(crate) fn command() -> Request {
         }],
         questions: Vec::new(),
         truncated: false,
+        fields_at: None,
     }
 }
 
@@ -197,6 +199,7 @@ pub(crate) fn question() -> Request {
             multi_select: false,
         }],
         truncated: false,
+        fields_at: None,
     }
 }
 
@@ -206,6 +209,7 @@ pub(crate) fn plan() -> Request {
         lines: Vec::new(),
         questions: Vec::new(),
         truncated: false,
+        fields_at: None,
     }
 }
 

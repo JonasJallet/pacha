@@ -122,6 +122,8 @@ pub struct Request {
     pub lines: Vec<Line>,
     pub questions: Vec<Question>,
     pub truncated: bool,
+    #[serde(skip)]
+    pub fields_at: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

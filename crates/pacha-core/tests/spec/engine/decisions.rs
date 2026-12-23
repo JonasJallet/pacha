@@ -91,6 +91,7 @@ fn a_permission_request_shows_a_decision_bubble_with_its_card() {
             choices: None,
             masked: false,
             truncated: false,
+            fields_at: None,
         })
     );
 }
@@ -283,6 +284,7 @@ fn a_plan_or_a_multi_select_menu_shows_no_decision() {
             multi_select: true,
         }],
         truncated: false,
+        fields_at: None,
     };
     assert_eq!(
         shown_request(A, "r1", several, "AskUserQuestion", new_engine(json!({}))).1[0].decision,

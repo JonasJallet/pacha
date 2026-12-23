@@ -39,6 +39,7 @@ pub(super) struct Decision {
     pub(super) choices: Vec<Label>,
     pub(super) masked: bool,
     pub(super) truncated: bool,
+    pub(super) fields_at: Option<usize>,
     pub(super) unread: bool,
 }
 
@@ -58,6 +59,7 @@ pub(super) fn decision(card: DecisionCard) -> Decision {
         choices: card.choices.unwrap_or_default(),
         masked: card.masked,
         truncated: card.truncated,
+        fields_at: card.fields_at,
         unread,
     }
 }

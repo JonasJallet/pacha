@@ -203,6 +203,8 @@ pub struct HeldRequest {
     pub lines: Vec<Line>,
     pub questions: Vec<Question>,
     pub truncated: bool,
+    #[serde(skip)]
+    pub fields_at: Option<usize>,
     pub since: Millis,
 }
 

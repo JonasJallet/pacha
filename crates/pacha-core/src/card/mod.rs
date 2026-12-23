@@ -144,6 +144,10 @@ impl Given<'_> {
     fn is_the_file(&self) -> bool {
         self.name == "file_path"
     }
+
+    fn is_a_text(&self) -> bool {
+        self.name == "new_source" && !has_nothing_to_read(self.value)
+    }
 }
 
 struct Field {
@@ -279,12 +283,13 @@ impl Share {
     }
 }
 
-struct Lines {
+struct Card {
     lines: Vec<Line>,
     cut: bool,
+    fields_at: Option<usize>,
 }
 
-impl Lines {
+impl Card {
     fn room(&self) -> usize {
         MAX_LINES.saturating_sub(self.lines.len())
     }
@@ -356,6 +361,13 @@ impl Lines {
         }
     }
 
+    fn last_fields(&mut self, fields: &[Field], after_a_text: bool) {
+        if after_a_text && !fields.is_empty() {
+            self.fields_at = Some(self.lines.len());
+        }
+        self.fields(fields, 0);
+    }
+
     fn body(&mut self, text: &str, later: usize) {
         let mut share = Share {
             room: self.room(),
@@ -424,16 +436,16 @@ impl Lines {
     }
 }
 
-fn describe_command(card: &mut Lines, data: &Value, known: &[&str], said: &[&str], command: &str) {
+fn describe_command(card: &mut Card, data: &Value, known: &[&str], said: &[&str], command: &str) {
     let skip = [said, &["command"]].concat();
     let quiet = [&WAYS_OUT_OF_THE_SANDBOX[..], &["run_in_background"]].concat();
     let given = named(data, "", known, &skip, &quiet);
     let fields = by_length(&card.within(given), Tone::Muted);
     card.body(&exact(command), fields.len());
-    card.fields(&fields, 0);
+    card.last_fields(&fields, true);
 }
 
-fn describe_edit(card: &mut Lines, data: &Value, known: &[&str], said: &[&str]) {
+fn describe_edit(card: &mut Card, data: &Value, known: &[&str], said: &[&str]) {
     let quiet = ["replace_all"];
     let path = path_of(data);
     let edits = inner(Some(data), "edits")
@@ -471,10 +483,10 @@ fn describe_edit(card: &mut Lines, data: &Value, known: &[&str], said: &[&str]) 
     card.path(path, before.len() + halves.len() + after.len());
     card.fields(&before, halves.len() + after.len());
     card.halves(&halves, after.len());
-    card.fields(&after, 0);
+    card.last_fields(&after, !halves.is_empty());
 }
 
-fn describe_write(card: &mut Lines, data: &Value, known: &[&str], said: &[&str]) {
+fn describe_write(card: &mut Card, data: &Value, known: &[&str], said: &[&str]) {
     let path = path_of(data);
     let content = text_in(data, "content");
     let mut skip = said.to_vec();
@@ -488,19 +500,21 @@ fn describe_write(card: &mut Lines, data: &Value, known: &[&str], said: &[&str])
     if let Some(content) = content {
         card.body(content, after.len());
     }
-    card.fields(&after, 0);
+    card.last_fields(&after, content.is_some());
 }
 
-fn describe_other(card: &mut Lines, data: &Value, known: &[&str], said: &[&str], tone: Tone) {
+fn describe_other(card: &mut Card, data: &Value, known: &[&str], said: &[&str], tone: Tone) {
     let given = card.within(named(data, "", known, said, &[]));
     let (first, others): (Vec<_>, Vec<_>) =
         given.into_iter().partition(|given| given.rank.is_some());
-    let mut fields: Vec<Field> = by_rank(first)
-        .iter()
-        .map(|given| Field::new(given, tone))
-        .collect();
+    let first = by_rank(first);
+    let text = first.iter().position(Given::is_a_text);
+    let to_the_text = text.map_or(0, |index| index + 1);
+    let mut fields: Vec<Field> = first.iter().map(|given| Field::new(given, tone)).collect();
     fields.extend(by_length(&others, tone));
-    card.fields(&fields, 0);
+    let after = fields.split_off(to_the_text);
+    card.fields(&fields, after.len());
+    card.last_fields(&after, text.is_some());
 }
 
 pub(crate) fn unread(tool: Option<&str>) -> Request {
@@ -514,6 +528,7 @@ pub(crate) fn unread(tool: Option<&str>) -> Request {
         lines: Vec::new(),
         questions: Vec::new(),
         truncated: true,
+        fields_at: None,
     }
 }
 
@@ -537,9 +552,10 @@ pub(crate) fn describe_request(
             ..unread(tool)
         };
     }
-    let mut card = Lines {
+    let mut card = Card {
         lines: Vec::new(),
         cut: clipped,
+        fields_at: None,
     };
     let known = known_fields(tool, data);
     let ways: &[&str] = if tool == Some("Bash") {
@@ -555,6 +571,7 @@ pub(crate) fn describe_request(
             lines: card.lines,
             questions,
             truncated: card.cut,
+            fields_at: card.fields_at,
         };
     }
     let command = text_in(data, "command").filter(|_| tool == Some("Bash"));
@@ -579,5 +596,6 @@ pub(crate) fn describe_request(
         lines: card.lines,
         questions: Vec::new(),
         truncated: card.cut,
+        fields_at: card.fields_at,
     }
 }

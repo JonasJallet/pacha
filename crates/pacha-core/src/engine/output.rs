@@ -161,6 +161,8 @@ pub struct DecisionCard {
     pub choices: Option<Vec<Label>>,
     pub masked: bool,
     pub truncated: bool,
+    #[serde(skip)]
+    pub fields_at: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -20,6 +20,7 @@ fn a_bash_request_keeps_every_line_of_its_command() {
             ],
             questions: vec![],
             truncated: false,
+            fields_at: None,
         }
     );
 }
@@ -94,6 +95,7 @@ fn a_question_request_keeps_its_questions_and_labels() {
                 multi_select: false,
             }],
             truncated: false,
+            fields_at: None,
         }
     );
 }
@@ -110,6 +112,7 @@ fn a_plan_request_has_no_lines() {
             lines: vec![],
             questions: vec![],
             truncated: false,
+            fields_at: None,
         }
     );
 }
@@ -130,6 +133,7 @@ fn another_tool_shows_each_of_its_fields() {
             ],
             questions: vec![],
             truncated: false,
+            fields_at: None,
         }
     );
 }
