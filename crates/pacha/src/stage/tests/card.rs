@@ -176,6 +176,17 @@ fn a_button_shows_one_text_and_sends_another() {
     live.press_panel(second, false);
     let told = (live.told(&["gesture: "]), shown(&live), false);
     assert_eq!(told, does(&[raw], "bubble"), "the second of two alike");
+
+    for (shown, sent) in [
+        ("⚠\u{fe0f} Forcer", "⚠\u{fe0f} Forcer"),
+        ("❤\u{fe0f} Garder", "❤\u{fe0f} Garder"),
+        ("👨💻 Coder", "👨\u{200d}💻 Coder"),
+    ] {
+        let answer = format!(r#"{{"type":"answer","requestId":"r1","label":"{sent}"}}"#);
+        let mut live = asks([(shown, sent), ("Non", "Non")]);
+        let told = after_a_click(&mut live, shown);
+        assert_eq!(told, does(&[&answer], "bubble"), "{sent:?}");
+    }
 }
 
 #[test]

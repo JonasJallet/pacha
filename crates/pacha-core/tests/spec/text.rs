@@ -569,7 +569,71 @@ fn a_hidden_character_is_written_as_its_code_between_angle_marks() {
 
 #[test]
 fn a_text_already_written_out_does_not_change() {
-    let once = visible("a\u{202e}b\u{5d0}c");
-    assert_eq!(once, "a‹U+202E›b‹U+05D0›c");
-    assert_eq!(visible(&once), once);
+    for (text, shown) in [
+        ("a\u{202e}b\u{5d0}c", "a‹U+202E›b‹U+05D0›c"),
+        ("⚠\u{fe0f}\u{fe0f}\u{fe0f}", "⚠\u{fe0f}‹U+FE0F›‹U+FE0F›"),
+        ("👨\u{200d}\u{fe0f}", "👨‹U+200D›‹U+FE0F›"),
+    ] {
+        let once = visible(text);
+        assert_eq!(once, shown);
+        assert_eq!(visible(&once), once);
+    }
+}
+
+#[test]
+fn an_emoji_keeps_the_mark_that_belongs_to_it() {
+    for (text, shown) in [
+        ("⚠\u{fe0f} Forcer", "⚠\u{fe0f} Forcer"),
+        ("❤\u{fe0f}", "❤\u{fe0f}"),
+        ("⚠\u{fe0f}⚠\u{fe0f}", "⚠\u{fe0f}⚠\u{fe0f}"),
+        ("\u{fe0f}⚠", "‹U+FE0F›⚠"),
+        ("⚠ \u{fe0f}", "⚠ ‹U+FE0F›"),
+        ("a\u{fe0f}", "a‹U+FE0F›"),
+        ("1\u{fe0f}", "1‹U+FE0F›"),
+        ("#\u{fe0f}", "#‹U+FE0F›"),
+        ("*\u{fe0f}", "*‹U+FE0F›"),
+        ("1\u{fe0f}\u{20e3} Un", "1‹U+FE0F›‹U+20E3› Un"),
+        ("⚠\u{fe0e}", "⚠‹U+FE0E›"),
+        ("👨\u{200d}💻", "👨‹U+200D›💻"),
+        ("👨\u{200d}", "👨‹U+200D›"),
+        ("a\u{200d}b", "a‹U+200D›b"),
+    ] {
+        assert_eq!(visible(text), shown, "{text:?}");
+    }
+}
+
+#[test]
+fn only_a_symbol_keeps_the_mark_of_an_emoji() {
+    let kept = |symbol: char| visible(&format!("{symbol}\u{fe0f}")) == format!("{symbol}\u{fe0f}");
+    for (first, last) in [
+        ('\u{a9}', '\u{a9}'),
+        ('\u{ae}', '\u{ae}'),
+        ('\u{203c}', '\u{203c}'),
+        ('\u{2049}', '\u{2049}'),
+        ('\u{2122}', '\u{2122}'),
+        ('\u{2139}', '\u{2139}'),
+        ('\u{2190}', '\u{21ff}'),
+        ('\u{2300}', '\u{2335}'),
+        ('\u{237b}', '\u{23ff}'),
+        ('\u{24c2}', '\u{24c2}'),
+        ('\u{25a0}', '\u{2775}'),
+        ('\u{2794}', '\u{27bf}'),
+        ('\u{2900}', '\u{297f}'),
+        ('\u{2b00}', '\u{2bff}'),
+        ('\u{3030}', '\u{3030}'),
+        ('\u{303d}', '\u{303d}'),
+        ('\u{3297}', '\u{3297}'),
+        ('\u{3299}', '\u{3299}'),
+        ('\u{1f000}', '\u{1f0ff}'),
+        ('\u{1f170}', '\u{1f171}'),
+        ('\u{1f17e}', '\u{1f17f}'),
+        ('\u{1f200}', '\u{1faff}'),
+    ] {
+        let beside = |code: Option<u32>| code.and_then(char::from_u32).unwrap();
+        assert!(kept(first) && kept(last), "{first:?} to {last:?}");
+        let before = beside(u32::from(first).checked_sub(1));
+        let after = beside(u32::from(last).checked_add(1));
+        assert!(!kept(before), "before {first:?}");
+        assert!(!kept(after), "after {last:?}");
+    }
 }

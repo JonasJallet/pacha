@@ -3,7 +3,9 @@ use crate::reader::{
     FIELDS_ALWAYS_KEPT, Label, Line, Question, Request, RequestKind, SANDBOX, Tone,
     WAYS_OUT_OF_THE_SANDBOX, inner, is_object_or_array, is_true, string,
 };
-use crate::text::{one_line, truncate, visible, written_out};
+use crate::text::{
+    EMOJI_MARK, is_symbol, one_line, truncate, visible, without_joiners, written_out,
+};
 use serde_json::{Map, Value, json};
 
 const MAX_LINES: usize = 2000;
@@ -411,24 +413,30 @@ fn wide(letter: char) -> bool {
             | 0xFE30..=0xFE4F
             | 0xFF00..=0xFF60
             | 0xFFE0..=0xFFE6
+            | 0x1F100..=0x1F1FF
     )
+}
+
+fn columns(letter: char) -> usize {
+    if letter == EMOJI_MARK {
+        0
+    } else if wide(letter) || is_symbol(letter) {
+        2
+    } else {
+        1
+    }
 }
 
 pub fn buttons_fit(labels: &[Label]) -> bool {
     (2..=3).contains(&labels.len())
-        && labels.iter().all(|label| {
-            label
-                .shown
-                .chars()
-                .map(|letter| if wide(letter) { 2 } else { 1 })
-                .sum::<usize>()
-                <= BUTTON
-        })
+        && labels
+            .iter()
+            .all(|label| label.shown.chars().map(columns).sum::<usize>() <= BUTTON)
 }
 
 fn label_of(option: &Value) -> Option<Label> {
     let sent = text_in(option, "label")?;
-    let shown = truncate(&one_line(&visible(sent)), MAX_LABEL);
+    let shown = truncate(&one_line(&visible(&without_joiners(sent))), MAX_LABEL);
     (!shown.is_empty()).then(|| Label {
         shown,
         sent: sent.to_owned(),

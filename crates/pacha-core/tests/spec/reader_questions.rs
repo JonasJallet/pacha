@@ -138,7 +138,59 @@ fn three_short_labels_at_most_have_buttons() {
         (vec!["abcdefghijklmno", "Non"], false),
         (vec!["漢漢漢漢漢漢漢", "Non"], true),
         (vec!["漢漢漢漢漢漢漢漢", "Non"], false),
+        (vec!["⚠\u{fe0f} abcdefghijk", "Non"], true),
+        (vec!["⚠\u{fe0f} abcdefghijkl", "Non"], false),
+        (vec!["✅ abcdefghijk", "Non"], true),
+        (vec!["✅ abcdefghijkl", "Non"], false),
+        (vec!["🆗 abcdefghijk", "Non"], true),
+        (vec!["🆗 abcdefghijkl", "Non"], false),
+        (vec!["\u{1f100} abcdefghijkl", "Non"], false),
+        (vec!["🇿 abcdefghijkl", "Non"], false),
     ] {
         assert_eq!(buttons_fit(&labels(&list)), fits, "{list:?}");
     }
+}
+
+#[test]
+fn a_button_with_an_emoji_sends_what_was_written() {
+    for (sent, shown, fits) in [
+        ("⚠\u{fe0f} Forcer", "⚠\u{fe0f} Forcer", true),
+        ("❤\u{fe0f} Garder", "❤\u{fe0f} Garder", true),
+        ("👨\u{200d}💻 Coder", "👨💻 Coder", true),
+        ("👨🏽\u{200d}💻 Coder", "👨🏽💻 Coder", true),
+        ("❤\u{fe0f}\u{200d}🔥 Oser", "❤\u{fe0f}🔥 Oser", true),
+        ("1\u{fe0f}\u{20e3} Un", "1‹U+FE0F›‹U+20E3› Un", false),
+        ("👨\u{200d}", "👨‹U+200D›", true),
+        ("👨\u{200d}rm", "👨‹U+200D›rm", true),
+        ("a\u{200d}💻", "a‹U+200D›💻", true),
+        ("a\u{200d}b", "a‹U+200D›b", true),
+        ("a\u{fe0f}\u{200d}💻", "a‹U+FE0F›‹U+200D›💻", false),
+        ("👨\u{200d}\u{200d}💻", "👨‹U+200D›‹U+200D›💻", false),
+    ] {
+        let request = card(
+            "AskUserQuestion",
+            &json!({"questions": [{
+                "question": "?", "options": [{"label": sent}, {"label": "Non"}],
+            }]}),
+        );
+        let labels = &request.questions[0].labels;
+        let first = Label {
+            shown: shown.to_owned(),
+            sent: sent.to_owned(),
+        };
+        assert_eq!(labels, &[first, label("Non")], "{sent:?}");
+        assert_eq!(buttons_fit(labels), fits, "{sent:?}");
+    }
+}
+
+#[test]
+fn the_card_writes_the_joiner_that_a_button_leaves_out() {
+    let request = card(
+        "AskUserQuestion",
+        &json!({"questions": [{
+            "question": "?",
+            "options": [{"label": "👨\u{200d}💻 Coder", "description": "x"}, {"label": "Non"}],
+        }]}),
+    );
+    assert_eq!(request.lines, [line("👨‹U+200D›💻 Coder: x", Tone::Muted)]);
 }

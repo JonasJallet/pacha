@@ -1,6 +1,9 @@
 use crate::js;
 use serde_json::Value;
 
+pub(crate) const EMOJI_MARK: char = '\u{fe0f}';
+const JOINER: char = '\u{200d}';
+
 pub fn one_line(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut in_space = false;
@@ -33,6 +36,7 @@ fn is_hidden(c: char) -> bool {
             | '\u{2000}'..='\u{200f}'
             | '\u{202a}'..='\u{202e}'
             | '\u{205f}'..='\u{206f}'
+            | '\u{20e3}'
             | '\u{2800}'
             | '\u{3164}'
             | '\u{fb1d}'..='\u{fe0f}'
@@ -46,6 +50,52 @@ fn is_hidden(c: char) -> bool {
     )
 }
 
+pub(crate) fn is_symbol(c: char) -> bool {
+    matches!(
+        c,
+        '\u{a9}'
+            | '\u{ae}'
+            | '\u{203c}'
+            | '\u{2049}'
+            | '\u{2122}'
+            | '\u{2139}'
+            | '\u{2190}'..='\u{21ff}'
+            | '\u{2300}'..='\u{2335}'
+            | '\u{237b}'..='\u{23ff}'
+            | '\u{24c2}'
+            | '\u{25a0}'..='\u{2775}'
+            | '\u{2794}'..='\u{27bf}'
+            | '\u{2900}'..='\u{297f}'
+            | '\u{2b00}'..='\u{2bff}'
+            | '\u{3030}'
+            | '\u{303d}'
+            | '\u{3297}'
+            | '\u{3299}'
+            | '\u{1f000}'..='\u{1f0ff}'
+            | '\u{1f170}'..='\u{1f171}'
+            | '\u{1f17e}'..='\u{1f17f}'
+            | '\u{1f200}'..='\u{1faff}'
+    )
+}
+
+fn ends_with_a_symbol(text: &str) -> bool {
+    text.chars().next_back().is_some_and(is_symbol)
+}
+
+pub(crate) fn without_joiners(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut letters = text.chars().peekable();
+    while let Some(c) = letters.next() {
+        let joins = c == JOINER
+            && ends_with_a_symbol(out.strip_suffix(EMOJI_MARK).unwrap_or(&out))
+            && letters.peek().copied().is_some_and(is_symbol);
+        if !joins {
+            out.push(c);
+        }
+    }
+    out
+}
+
 pub fn written_out(c: char) -> String {
     format!("‹U+{:04X}›", u32::from(c))
 }
@@ -55,7 +105,7 @@ pub fn visible(text: &str) -> String {
     for c in text.chars() {
         if c == '\t' {
             out.push_str("  ");
-        } else if is_hidden(c) {
+        } else if is_hidden(c) && !(c == EMOJI_MARK && ends_with_a_symbol(&out)) {
             out.push_str(&written_out(c));
         } else {
             out.push(c);
