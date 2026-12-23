@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use eframe::egui;
-use pacha_core::text::{is_symbol, written_out};
+use pacha_core::text::{code_length, is_symbol, written_out};
 
 use super::bubble::CARD_EDGE_ROOM;
 
@@ -16,8 +16,6 @@ const MOST_MARKS: usize = 4;
 const MOST_GROUPS: usize = 2_000;
 const ORDINARY: &str = "n";
 const CUT: char = '…';
-const CODE: &str = "‹U+";
-const CODE_END: char = '›';
 
 type Ink = ([u16; 2], [u16; 2], f32);
 
@@ -26,15 +24,6 @@ enum Kind {
     Drawn,
     Missing,
     Mark,
-}
-
-fn code_length(text: &str) -> usize {
-    let digits = text.strip_prefix(CODE).and_then(|after| {
-        let (digits, _) = after.split_once(CODE_END)?;
-        let is_code = (4..=6).contains(&digits.len());
-        (is_code && digits.bytes().all(|digit| digit.is_ascii_hexdigit())).then_some(digits)
-    });
-    digits.map_or(0, |digits| CODE.len() + digits.len() + CODE_END.len_utf8())
 }
 
 pub(super) struct Letters<'a> {

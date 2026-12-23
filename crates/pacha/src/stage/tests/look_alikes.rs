@@ -7,7 +7,9 @@ use super::letters::{is_noto, on_a_screen, with_japanese};
 const WINDOW: i32 = 2;
 const WIDER: f32 = 1.5;
 const HALF_A_PIXEL: f32 = 0.5;
+const ONE_PIXEL: f32 = 1.0;
 const DENSITIES: [f32; 2] = [1.0, 2.0];
+const NOT_AN_ACCENTED_LETTER: &str = "×÷ÆæÐðØøÞþßĐđĦħıĲĳĸŁłŉŊŋŒœŦŧſ";
 
 struct Drawn {
     letter: char,
@@ -144,6 +146,10 @@ fn is_sign(c: char) -> bool {
     !c.is_alphabetic() || !(c.is_lowercase() || c.is_uppercase())
 }
 
+fn is_latin(c: char) -> bool {
+    matches!(c, 'A'..='\u{2af}' | '\u{1e00}'..='\u{1eff}')
+}
+
 fn beyond_ascii() -> impl Iterator<Item = char> {
     ('\u{a1}'..='\u{1ffff}')
         .filter(|c| !matches!(c, '\u{300}'..='\u{36f}'))
@@ -232,4 +238,36 @@ fn no_sign_of_a_text_to_read_is_drawn_like_an_ascii_one_on_the_card() {
     let ascii = Vec::from_iter('!'..='~');
     let signs = beyond_ascii().filter(|c| is_sign(*c) && stays(visible, *c));
     assert_apart(&CARD, &Vec::from_iter(signs), &ascii, |_| HALF_A_PIXEL);
+}
+
+fn letters(show: fn(&str) -> String, latin: bool) -> Vec<char> {
+    let letters = beyond_ascii().filter(|c| c.is_alphabetic() && is_latin(*c) == latin);
+    letters.filter(|c| stays(show, *c)).collect()
+}
+
+fn latin() -> Vec<char> {
+    let accented = ('À'..='ž').filter(|c| !NOT_AN_ACCENTED_LETTER.contains(*c));
+    let ascii = ('0'..='z').filter(char::is_ascii_alphanumeric);
+    ascii.chain(accented).collect()
+}
+
+#[test]
+fn no_letter_beside_a_latin_one_is_drawn_like_a_latin_one_in_a_text_to_run() {
+    let letters = letters(exact, false);
+    assert_apart(&BOTH, &letters, &latin(), |_| ONE_PIXEL);
+    let mut ascii = latin();
+    ascii.retain(char::is_ascii);
+    assert_apart(&BOTH, &letters, &ascii, between_the_closest_ascii_signs);
+}
+
+#[test]
+fn no_letter_beside_a_latin_one_is_drawn_like_a_latin_one_on_the_card() {
+    assert_apart(&CARD, &letters(visible, false), &latin(), |_| ONE_PIXEL);
+}
+
+#[test]
+fn no_latin_letter_of_a_text_to_run_is_drawn_like_an_ascii_one() {
+    let mut ascii = latin();
+    ascii.retain(char::is_ascii);
+    assert_apart(&BOTH, &letters(exact, true), &ascii, |_| ONE_PIXEL);
 }

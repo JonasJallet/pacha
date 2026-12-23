@@ -1,5 +1,6 @@
-use super::reader::{event_of, hook};
+use super::reader::{event_of, hook, line};
 use super::reader_cards::card;
+use pacha_core::reader::Tone;
 use pacha_core::text::visible;
 use serde_json::{Value, json};
 
@@ -182,6 +183,78 @@ fn a_dash_a_quote_or_a_line_is_written_out_in_a_text_to_run_only() {
 }
 
 #[test]
+fn a_letter_drawn_like_a_latin_one_is_written_out_beside_latin_letters() {
+    assert_written_out(&[
+        ("docs.linu\u{445}.example", "docs.linu‹U+0445›.example"),
+        ("docs.\u{445}.example", "docs.‹U+0445›.example"),
+        ("\u{440}\u{443}\u{441}.txt", "‹U+0440›‹U+0443›‹U+0441›.txt"),
+        ("l\u{456}nux", "l‹U+0456›nux"),
+        ("\u{391}pple", "‹U+0391›pple"),
+        ("v\u{417}.example", "v‹U+0417›.example"),
+        ("\u{e9}\u{445}", "é‹U+0445›"),
+        ("e\u{301}\u{445}", "e\u{301}‹U+0445›"),
+        ("no\u{451}l", "no‹U+0451›l"),
+        ("\u{212a}ube", "‹U+212A›ube"),
+        ("a\u{202e}\u{445}", "a‹U+202E›‹U+0445›"),
+        ("docs\u{2024}\u{445}", "docs‹U+2024›‹U+0445›"),
+    ]);
+}
+
+#[test]
+fn a_letter_drawn_like_a_latin_one_stays_in_a_word_of_its_own_alphabet() {
+    let whole = [
+        "Все счета в хосте",
+        "Το όνομα του αρχείου",
+        "путь/file.txt",
+        "Δx",
+        "μs",
+        "10 kΩ",
+        "\u{445}\u{43e}\u{440}",
+        "\u{445} docs.example",
+        "Σx² + π + σ",
+        "суп на столе, борщ.txt",
+        "Українська мова і Rust",
+        "‹U+0041›\u{445}",
+    ];
+    for text in whole {
+        assert_shown(&[(text, text, text)]);
+    }
+}
+
+#[test]
+fn a_letter_that_only_misleads_in_a_text_to_run_stays_in_a_text_to_read() {
+    assert_exact_only(&[
+        ("f(\u{3bd})", "f(‹U+03BD›)"),
+        ("\u{3bd}_max = c/λ", "‹U+03BD›_max = c/λ"),
+        ("\u{3c7}_max", "‹U+03C7›_max"),
+        ("Docker-\u{430}", "Docker-‹U+0430›"),
+        ("\u{445}-docs", "‹U+0445›-docs"),
+        ("g\u{131}thub.com", "g‹U+0131›thub.com"),
+        ("\u{261}it", "‹U+0261›it"),
+        (
+            "curl https://\u{3c1}aypal.example",
+            "curl https://‹U+03C1›aypal.example",
+        ),
+        ("2\u{3c0}r", "2‹U+03C0›r"),
+        ("\u{3c3}_max", "‹U+03C3›_max"),
+        (
+            "\u{441}\u{443}\u{43f}/file.txt",
+            "‹U+0441›‹U+0443›‹U+043F›/file.txt",
+        ),
+    ]);
+    assert_shown(&[
+        ("sınıf", "s‹U+0131›n‹U+0131›f", "sınıf"),
+        (
+            "a-\u{430}.\u{445}",
+            "a-‹U+0430›.‹U+0445›",
+            "a-\u{430}.‹U+0445›",
+        ),
+        ("a--\u{445}", "a--‹U+0445›", "a--‹U+0445›"),
+        ("a.\u{445}-б", "a.‹U+0445›-б", "a.‹U+0445›-б"),
+    ]);
+}
+
+#[test]
 fn what_is_run_or_opened_is_shown_exactly_wherever_it_is() {
     let raw = "a\u{a0}:";
     let exact = "a‹U+00A0›:";
@@ -232,6 +305,24 @@ fn what_is_run_or_opened_is_shown_exactly_wherever_it_is() {
         "a‹U+00A0›#‹U+00A0›b c"
     );
     assert_eq!(detail(&json!({"url": raw})), exact);
+}
+
+#[test]
+fn a_page_of_another_host_is_told_from_the_one_it_looks_like() {
+    let request = card(
+        "WebFetch",
+        &json!({"url": "https://docs.linu\u{445}.example/install", "prompt": "Suis les étapes"}),
+    );
+    assert_eq!(
+        request.lines,
+        [
+            line(
+                "url: https://docs.linu‹U+0445›.example/install",
+                Tone::Plain
+            ),
+            line("prompt: Suis les étapes", Tone::Plain),
+        ]
+    );
 }
 
 #[test]

@@ -1,5 +1,7 @@
 mod alike;
 
+pub use alike::code_length;
+
 use crate::js;
 use alike::{Rule, written};
 use serde_json::Value;
