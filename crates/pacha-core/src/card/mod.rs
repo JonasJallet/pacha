@@ -253,19 +253,16 @@ struct Half {
 }
 
 fn halves_of(edit: &Value, known: &[&str], rule: Rule) -> Vec<Half> {
-    let given: Vec<_> = HALVES
-        .into_iter()
-        .filter(|(key, ..)| known.contains(key))
-        .filter_map(|half| text_in(edit, half.0).map(|text| (half, text)))
-        .collect();
-    let texts: Vec<&str> = given.iter().map(|(_, text)| *text).collect();
-    let halves = given.iter().zip(told_apart(&texts, rule));
+    let given = HALVES.map(|(key, ..)| text_in(edit, key).filter(|_| known.contains(&key)));
+    let halves = HALVES.into_iter().zip(told_apart(given, rule));
     halves
-        .map(|(((key, sign, tone), _), text)| Half {
-            key,
-            text,
-            sign,
-            tone: *tone,
+        .filter_map(|((key, sign, tone), text)| {
+            Some(Half {
+                key,
+                text: text?,
+                sign,
+                tone,
+            })
         })
         .collect()
 }

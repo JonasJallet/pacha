@@ -109,6 +109,8 @@ fn a_letter_of_an_alphabet_and_its_accents_stay_in_a_text_to_run() {
         "echo Привет",
         "echo 漢字かなカナ",
         "echo 한국어",
+        "sleep 10 \u{b5}s",
+        "sleep 10 \u{3bc}s",
     ] {
         assert_shown(&[(text, text, text)]);
     }

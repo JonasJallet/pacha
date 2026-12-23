@@ -45,6 +45,7 @@ pub(super) fn is_letter(c: char) -> bool {
         c,
         '\u{aa}'
             | '\u{ba}'
+            | '\u{b5}'
             | '\u{c0}'..='\u{2af}'
             | '\u{370}'..='\u{58f}'
             | '\u{10a0}'..='\u{10ff}'
@@ -171,4 +172,17 @@ fn letter_close_to(c: char) -> Option<char> {
 
 pub(super) fn letter_like(c: char) -> Option<char> {
     letter_of_the_card(c).or_else(|| letter_close_to(c))
+}
+
+pub(super) fn letter_of_another_number(c: char) -> Option<char> {
+    Some(match c {
+        '\u{b5}' => '\u{3bc}',
+        '\u{d0}' | '\u{189}' => '\u{110}',
+        '\u{2126}' => '\u{3a9}',
+        '\u{212b}' => '\u{c5}',
+        '\u{30d8}' => '\u{3078}',
+        '\u{30d9}' => '\u{3079}',
+        '\u{30da}' => '\u{307a}',
+        _ => return None,
+    })
 }

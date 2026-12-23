@@ -80,13 +80,13 @@ fn every_line_of_a_group_is_shown_with_what_differs_in_it() {
         ["- ‹U+0009›a", "+ ‹U+0009›a", "+   a"]
     );
     assert_eq!(
-        halves("b\n\ta – a\n  a – a\n  a - a", "c"),
+        halves("b\n\ta – a\n  a – a", "c\n  a - a"),
         [
             "- b",
             "- ‹U+0009›a ‹U+2013› a",
             "-   a ‹U+2013› a",
-            "-   a - a",
-            "+ c"
+            "+ c",
+            "+   a - a"
         ]
     );
 }
@@ -128,5 +128,100 @@ fn a_half_made_longer_by_its_codes_is_cut_and_said() {
         let request = card("Edit", &json!({"old_string": old, "new_string": new}));
         assert_eq!(request.truncated, cut, "{tabs} tabs");
         assert_eq!(request.lines[0].text.ends_with(" …"), cut, "{tabs} tabs");
+    }
+}
+
+#[test]
+fn a_bar_an_i_an_l_and_a_one_read_the_same_in_two_lines() {
+    for (old, new, shown) in [
+        (
+            "u = \"https://apple.com/i\"",
+            "u = \"https://\u{430}\u{440}\u{440}\u{4cf}\u{435}.com/i\"",
+            "+ u = \"https://‹U+0430›‹U+0440›‹U+0440›‹U+04CF›‹U+0435›.com/i\"",
+        ),
+        (
+            "u = 'apple'",
+            "u = '\u{430}\u{440}\u{440}\u{4cf}\u{435}'",
+            "+ u = '‹U+0430›‹U+0440›‹U+0440›‹U+04CF›‹U+0435›'",
+        ),
+        ("a I", "a \u{4cf}", "+ a ‹U+04CF›"),
+        ("a 1", "a \u{406}", "+ a ‹U+0406›"),
+        ("a |", "a \u{399}", "+ a ‹U+0399›"),
+        ("a l", "a \u{2502}", "+ a ‹U+2502›"),
+        (
+            "cd x || exit 1",
+            "cd x \u{23aa}\u{23aa} exit 1",
+            "+ cd x ‹U+23AA›‹U+23AA› exit 1",
+        ),
+        (
+            "cd x || exit 1",
+            "cd x \u{2016} exit 1",
+            "+ cd x ‹U+2016› exit 1",
+        ),
+        (
+            "cd x || exit 1",
+            "cd x \u{2551} exit 1",
+            "+ cd x ‹U+2551› exit 1",
+        ),
+        ("../x", "\u{2025}/x", "+ ‹U+2025›/x"),
+        ("a::b", "a\u{2237}b", "+ a‹U+2237›b"),
+        ("a !!", "a \u{203c}", "+ a ‹U+203C›"),
+        ("a ??", "a \u{2047}", "+ a ‹U+2047›"),
+        ("a << b", "a \u{226a} b", "+ a ‹U+226A› b"),
+        ("a >> b", "a \u{226b} b", "+ a ‹U+226B› b"),
+        ("file", "\u{fb01}le", "+ ‹U+FB01›le"),
+        ("flag", "\u{fb02}ag", "+ ‹U+FB02›ag"),
+        ("a (b)", "a \u{2768}b\u{2769}", "+ a ‹U+2768›b‹U+2769›"),
+        ("ls *.log", "ls \u{2217}.log", "+ ls ‹U+2217›.log"),
+        ("a && b", "a ＆＆ b", "+ a ‹U+FF06›‹U+FF06› b"),
+    ] {
+        assert_eq!(halves(old, new), [format!("- {old}"), shown.to_owned()]);
+    }
+}
+
+#[test]
+fn two_letters_outside_ascii_that_read_the_same_are_told_apart() {
+    for (old, new, shown) in [
+        ("\u{3a9}", "\u{2126}", ["- \u{3a9}", "+ ‹U+2126›"]),
+        ("\u{110}", "\u{d0}", ["- \u{110}", "+ ‹U+00D0›"]),
+        ("\u{3078}", "\u{30d8}", ["- \u{3078}", "+ ‹U+30D8›"]),
+        ("\u{3bc}s", "\u{b5}s", ["- \u{3bc}s", "+ ‹U+00B5›s"]),
+        ("→", "→\u{fe0f}", ["- →", "+ →‹U+FE0F›"]),
+        ("字  字", "字\u{3000}字", ["- 字  字", "+ 字‹U+3000›字"]),
+        ("  字", "\u{3000}字", ["-   字", "+ ‹U+3000›字"]),
+    ] {
+        assert_eq!(halves(old, new), shown);
+    }
+}
+
+#[test]
+fn a_line_that_does_not_change_or_has_no_other_half_shows_no_code() {
+    for (old, new, shown) in [
+        (
+            "\t}\n  }\na",
+            "\t}\n  }\nb",
+            vec!["-   }", "-   }", "- a", "+   }", "+   }", "+ b"],
+        ),
+        ("\n    \na", "b", vec!["- ", "-     ", "- a", "+ b"]),
+        ("\ta\n  a", "", vec!["new_string: \"\"", "-   a", "-   a"]),
+        (
+            "\ta\n  a",
+            "  a\n\ta\n\ta",
+            vec!["-   a", "-   a", "+   a", "+   a", "+   a"],
+        ),
+    ] {
+        assert_eq!(halves(old, new), shown, "{old:?} into {new:?}");
+    }
+}
+
+#[test]
+fn two_lines_of_ascii_show_no_code_for_a_bar_or_a_letter() {
+    for (old, new) in [
+        ("a = l", "a = 1"),
+        ("Все l", "Все 1"),
+        ("a || b", "a ll b"),
+        ("字 字", "字  字"),
+    ] {
+        assert_eq!(halves(old, new), [format!("- {old}"), format!("+ {new}")]);
     }
 }
