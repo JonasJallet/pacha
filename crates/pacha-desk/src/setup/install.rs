@@ -50,8 +50,10 @@ fn left_by_a_dead_writer(name: &str, settings: &str) -> bool {
     writer.is_empty()
         || writer
             .strip_prefix('.')
-            .filter(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
-            .and_then(|number| number.parse().ok())
+            .and_then(|number| {
+                let pid: u64 = number.parse().ok()?;
+                (pid.to_string() == number).then_some(pid)
+            })
             .is_some_and(|pid| dead(process_info(pid)))
 }
 

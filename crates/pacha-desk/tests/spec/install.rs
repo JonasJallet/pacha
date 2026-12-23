@@ -421,6 +421,7 @@ fn what_dead_writers_left_is_removed_and_nothing_else() {
         "settings.json..pacha-tmp".to_owned(),
         format!("settings.json.x{dead}.pacha-tmp"),
         format!("settings.json.+{dead}.pacha-tmp"),
+        format!("settings.json.00{dead}.pacha-tmp"),
         format!("settings.json.{dead}.tmp"),
         format!("other.json.{dead}.pacha-tmp"),
     ]
