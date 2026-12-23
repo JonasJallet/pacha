@@ -4,6 +4,7 @@ mod events;
 mod health;
 mod hookup;
 mod later;
+mod leftovers;
 mod names;
 mod prefs;
 mod registry;
@@ -39,8 +40,6 @@ use serde_json::{Map, Value};
 const MARKER_MS: Millis = Millis(10_000);
 const SAVE_MS: Millis = Millis(2000);
 const STATUS_DELAY: Millis = Millis(1200);
-const LEFTOVER_MS: Millis = Millis(10_000);
-const TEMPORARY: &str = ".tmp";
 pub(super) const JSON: &str = ".json";
 const ERRORS_SICK: u64 = 5;
 const ERRORS_STOP: u64 = 25;
@@ -283,24 +282,6 @@ impl<H: Host> Conductor<H> {
         let made =
             [&self.paths.config, &self.paths.state].map(|folder| self.host.ensure_folder(folder));
         made.into_iter().collect()
-    }
-
-    fn sweep(&mut self, now: Millis) {
-        let [runtime, events, requests, status] = exchange(&self.paths);
-        for (folder, whole) in [
-            (requests, true),
-            (runtime, false),
-            (events, false),
-            (status, false),
-        ] {
-            for entry in self.host.list(&folder).unwrap_or_default() {
-                let age = (now - entry.mtime).0.saturating_abs();
-                let old = entry.name.ends_with(TEMPORARY) && age >= LEFTOVER_MS.0;
-                if whole || old {
-                    self.host.remove(&format!("{folder}/{}", entry.name)).ok();
-                }
-            }
-        }
     }
 
     fn begin_engine(

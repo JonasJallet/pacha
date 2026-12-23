@@ -28,10 +28,12 @@ pub(crate) struct Records {
     names: VecDeque<String>,
 }
 
+pub(super) fn is_number(digits: &str) -> bool {
+    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 fn is_registry_file(name: &str) -> bool {
-    name.strip_suffix(JSON).is_some_and(|digits| {
-        !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
-    })
+    name.strip_suffix(JSON).is_some_and(is_number)
 }
 
 fn registry_pid(name: &str) -> Option<u64> {

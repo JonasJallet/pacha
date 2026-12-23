@@ -5,7 +5,7 @@ use super::{
 use pacha_core::brain::{Brain, Output, WindowSettings};
 use pacha_core::conductor::Home;
 use pacha_core::engine::{BadgeTone, Pose, SessionState};
-use pacha_core::memory::{Memory, T0};
+use pacha_core::memory::{Memory, Operation, T0};
 use pacha_core::reader::ProcState;
 use pacha_core::time::Millis;
 use serde_json::json;
@@ -456,6 +456,7 @@ fn what_an_interrupted_exchange_left_is_removed_at_start() {
         ("/run/pacha/events/1.json.9.tmp", 10_000),
         ("/run/pacha/status/a.json.9.tmp", 10_000),
         ("/run/pacha/events/2.json.9.tmp", 9_999),
+        ("/run/pacha/health.json", 0),
     ]);
     assert_eq!(left, ["/run/pacha/events/2.json.9.tmp"]);
 }
@@ -465,7 +466,10 @@ fn a_temporary_file_goes_only_when_nobody_can_be_writing_it() {
     let left = left_after_start(&[
         ("/run/pacha/state.json.9.tmp", 10_000),
         ("/run/pacha/state.json.8.tmp", -10_000),
-        ("/run/pacha/note.txt", 10_000),
+        ("/run/pacha/note.json", 10_000),
+        ("/run/pacha/mine.tmp", 10_000),
+        ("/run/pacha/requests/letter.odt", 10_000),
+        ("/run/pacha/requests/letter.json", 10_000),
         ("/config/pacha/prefs.json.9.tmp", 10_000),
         ("/state/pacha/names.json.9.tmp", 10_000),
         ("/run/pacha/health.json.9.tmp", 9_999),
@@ -474,11 +478,32 @@ fn a_temporary_file_goes_only_when_nobody_can_be_writing_it() {
     assert_eq!(
         left,
         [
-            "/run/pacha/note.txt",
+            "/run/pacha/note.json",
+            "/run/pacha/mine.tmp",
+            "/run/pacha/requests/letter.odt",
+            "/run/pacha/requests/letter.json",
             "/config/pacha/prefs.json.9.tmp",
             "/state/pacha/names.json.9.tmp",
             "/run/pacha/health.json.9.tmp",
             "/run/pacha/health.json.8.tmp",
         ]
     );
+}
+
+#[test]
+fn nothing_is_removed_once_a_folder_of_the_exchange_is_refused() {
+    let kept = ["/run/pacha/requests/r1-1.json", "/run/pacha/health.json"];
+    let requests = format!("{}/requests", PATHS.runtime);
+    for folder in [&PATHS.runtime, &PATHS.events, &requests, &PATHS.status] {
+        let brain = boot(|world| {
+            for path in kept {
+                world.put(path, "mine");
+            }
+            world.fail(Operation::EnsureFolder, folder);
+        });
+        assert!(!running(&brain).0, "{folder}");
+        for path in kept {
+            assert_eq!(brain.host().text(path), Some("mine"), "{folder}: {path}");
+        }
+    }
 }

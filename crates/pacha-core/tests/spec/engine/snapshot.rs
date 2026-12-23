@@ -104,6 +104,11 @@ fn a_restored_engine_keeps_the_planned_reminders() {
         .map(|bubble| (bubble.kind, bubble.stage))
         .collect();
     assert_eq!(steps, [(BubbleKind::Permission, 1)]);
+    assert_eq!(
+        shown[0].lines,
+        ["Sans vouloir insister… test attend toujours ta permission (2 min)."],
+        "the command is no longer quoted"
+    );
 }
 
 #[test]

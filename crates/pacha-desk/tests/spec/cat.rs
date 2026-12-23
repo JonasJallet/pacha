@@ -532,14 +532,14 @@ fn the_cleaning_stops_at_a_link_and_at_a_folder() {
     let paths = settled(&scratch, QUIET);
     let requests = paths.runtime.join("requests");
     let documents = scratch.0.join("documents");
-    let old = paths.runtime.join("old.tmp");
-    let folders = [documents.clone(), requests.join("kept"), old.clone()];
+    let old = paths.runtime.join("old.json.9.tmp");
+    let folders = [documents.clone(), requests.join("r1-3.json"), old.clone()];
     for folder in &folders {
         std::fs::create_dir_all(folder).unwrap();
         std::fs::write(folder.join("letter.txt"), "mine").unwrap();
     }
     let letter = documents.join("letter.txt");
-    for (target, name) in [(&documents, "folder"), (&letter, "letter")] {
+    for (target, name) in [(&documents, "r1-1.json"), (&letter, "r1-2.json")] {
         std::os::unix::fs::symlink(target, requests.join(name)).unwrap();
     }
     let interrupted = paths.runtime.join("state.json.9.tmp");
@@ -556,7 +556,7 @@ fn the_cleaning_stops_at_a_link_and_at_a_folder() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect();
-    assert_eq!(left, ["kept"], "the links are gone");
+    assert_eq!(left, ["r1-3.json"], "the links are gone");
     assert!(!interrupted.exists());
     cat.stop();
 }
