@@ -23,6 +23,7 @@ mod fonts;
 mod hook;
 mod platform;
 mod stage;
+mod start;
 mod statusline;
 mod texts;
 mod veil;
@@ -50,29 +51,39 @@ fn declared() -> Paths {
 }
 
 #[cfg(unix)]
-fn detach() -> bool {
+fn detach() -> Option<i32> {
     use std::io::IsTerminal;
     use std::process::{Command, Stdio};
-    if paths().refused().is_some()
-        || !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal())
-    {
-        return false;
+    if !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal()) {
+        return None;
     }
-    let Ok(exe) = pacha_desk::setup::current() else {
-        return false;
-    };
+    if let Some(told) = start::hindrance(&paths()) {
+        eprintln!("{told}");
+        return Some(1);
+    }
+    let exe = pacha_desk::setup::current().ok()?;
     let mut command = Command::new(exe);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     platform::leave_session(&mut command);
-    command.spawn().is_ok()
+    command.spawn().ok().map(|_| 0)
 }
 
 #[cfg(not(unix))]
-fn detach() -> bool {
-    false
+fn detach() -> Option<i32> {
+    None
+}
+
+fn open_the_window() -> i32 {
+    match stage::run(paths(), VERSION) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("[pacha] {error}");
+            1
+        }
+    }
 }
 
 fn main() {
@@ -88,14 +99,8 @@ fn main() {
             0
         }
         "statusline" => statusline::statusline(&paths()),
-        "" if detach() => 0,
-        "" | "run" => match stage::run(paths(), VERSION) {
-            Ok(()) => 0,
-            Err(error) => {
-                eprintln!("[pacha] {error}");
-                1
-            }
-        },
+        "" => detach().unwrap_or_else(open_the_window),
+        "run" => open_the_window(),
         "install" => cli::install(&declared(), rest),
         "uninstall" => cli::uninstall(&paths()),
         "--version" | "-V" => {

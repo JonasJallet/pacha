@@ -10,6 +10,9 @@ mod cat;
 #[expect(clippy::unwrap_used, reason = "a failed step fails the test")]
 mod common;
 mod desk;
+#[cfg(unix)]
+#[expect(clippy::unwrap_used, reason = "a failed step fails the test")]
+mod folders;
 mod home;
 mod hook_entries;
 mod hookup;

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::DeskError;
-use crate::files::{EMBEDDED, private_folder, write_text};
+use crate::files::{EMBEDDED, may_fail, private_folder, write_text};
 use crate::request::REQUESTS;
 
 pub const XDG: bool = cfg!(all(unix, not(target_os = "macos")));
@@ -94,7 +94,7 @@ impl Paths {
         }
     }
 
-    pub fn refused(&self) -> Option<DeskError> {
+    fn exchange(&self) -> [PathBuf; 4] {
         let inside = |name: &str| self.runtime.join(name);
         [
             self.runtime.clone(),
@@ -102,9 +102,39 @@ impl Paths {
             inside(REQUESTS),
             inside("status"),
         ]
-        .iter()
-        .filter(|folder| std::fs::symlink_metadata(folder).is_ok())
-        .find_map(|folder| private_folder(folder).err())
+    }
+
+    pub fn refused(&self) -> Option<DeskError> {
+        self.exchange()
+            .iter()
+            .filter(|folder| std::fs::symlink_metadata(folder).is_ok())
+            .find_map(|folder| private_folder(folder).err())
+    }
+
+    fn first_failure(&self, tried: fn(&Path, bool) -> bool) -> Option<DeskError> {
+        let ordinary = |folder: &Path| {
+            std::fs::create_dir_all(folder).map_err(|error| DeskError::file(folder, error))
+        };
+        [&self.state, &self.config]
+            .into_iter()
+            .filter(|folder| tried(folder, false))
+            .find_map(|folder| ordinary(folder).err())
+            .or_else(|| {
+                self.exchange()
+                    .iter()
+                    .filter(|folder| tried(folder, true))
+                    .find_map(|folder| private_folder(folder).err())
+            })
+    }
+
+    pub fn unmakeable(&self) -> Option<DeskError> {
+        self.first_failure(may_fail)
+    }
+
+    pub fn failing(&self) -> Option<DeskError> {
+        self.take()
+            .err()
+            .or_else(|| self.first_failure(|_, _| true))
     }
 
     pub fn for_brain(&self) -> pacha_core::host::Paths {

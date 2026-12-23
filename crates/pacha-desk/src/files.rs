@@ -9,7 +9,6 @@ use pacha_core::languages;
 
 use crate::clock;
 use crate::error::DeskError;
-#[cfg(unix)]
 use crate::platform;
 
 pub(crate) const EMBEDDED: &str = "embedded:";
@@ -114,6 +113,21 @@ pub fn trusted(folder: bool, owner: u32, user: u32) -> bool {
     folder && owner == user
 }
 
+pub(crate) fn may_fail(folder: &Path, private: bool) -> bool {
+    if std::fs::symlink_metadata(folder).is_ok() {
+        return !folder.is_dir();
+    }
+    let above = folder
+        .ancestors()
+        .skip(1)
+        .find(|above| std::fs::symlink_metadata(above).is_ok())
+        .unwrap_or(folder);
+    let exposed = private
+        && folder.parent() == Some(above)
+        && std::fs::metadata(above).is_ok_and(|above| platform::open_to_anyone(&above));
+    exposed || !above.is_dir() || !platform::takes_a_folder(above)
+}
+
 pub fn private_folder(folder: &Path) -> Result<(), DeskError> {
     let report = |error: std::io::Error| DeskError::file(folder, error);
     let refused = || DeskError::NotOurFolder {
@@ -133,7 +147,7 @@ pub fn private_folder(folder: &Path) -> Result<(), DeskError> {
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let above = std::fs::metadata(parent).map_err(report)?;
-        if above.mode() & 0o1002 == 0o002 {
+        if platform::open_to_anyone(&above) {
             return Err(DeskError::OpenFolder {
                 path: parent.to_path_buf(),
             });

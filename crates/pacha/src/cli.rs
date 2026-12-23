@@ -7,7 +7,6 @@ macro_rules! eprintln {
     ($($arg:tt)*) => {{ let _ = writeln!(std::io::stderr(), $($arg)*); }};
 }
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use pacha_core::text::{one_line, visible};
@@ -165,11 +164,11 @@ fn still_called(settings: &str, target: &Path, home: &Path) -> bool {
     })
 }
 
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     one_line(&visible(text))
 }
 
-fn refusal(paths: &Paths) -> Option<String> {
+pub(crate) fn refusal(paths: &Paths) -> Option<String> {
     paths.refused().map(|error| shown(&error.to_string()))
 }
 
@@ -399,35 +398,6 @@ fn status(paths: &Paths, version: &str) -> i32 {
     0
 }
 
-fn start(paths: &Paths) -> i32 {
-    let _ = std::fs::remove_file(paths.config.join("stop"));
-    if paths.running() {
-        println!("The cat is already running.");
-        return 0;
-    }
-    if let Some(error) = refusal(paths) {
-        eprintln!("The exchange folder is refused, the cat cannot start ({error}).");
-        return 1;
-    }
-    let started = setup::current().and_then(|exe| {
-        Command::new(exe)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-    });
-    match started {
-        Ok(_) => {
-            println!("The cat is started again.");
-            0
-        }
-        Err(error) => {
-            eprintln!("{error}");
-            1
-        }
-    }
-}
-
 pub(crate) fn gesture(paths: &Paths, version: &str, command: &str, args: &[String]) -> Option<i32> {
     Some(match command {
         "status" => status(paths, version),
@@ -453,7 +423,7 @@ pub(crate) fn gesture(paths: &Paths, version: &str, command: &str, args: &[Strin
                 }
             }
         }
-        "start" => start(paths),
+        "start" => crate::start::start(paths),
         _ => return None,
     })
 }
