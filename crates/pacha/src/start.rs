@@ -156,6 +156,7 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
+    use std::sync::mpsc::{RecvTimeoutError, channel};
 
     struct Home(PathBuf);
 
@@ -385,24 +386,23 @@ mod tests {
         let stop = paths.config.join("stop");
         let launched = home.0.join("launched");
         let boots = format!(": > '{}'", launched.display());
-        let replaced = |cat: std::fs::File| {
-            let paths = home.paths();
-            std::thread::spawn(move || {
-                std::thread::sleep(A_WHILE);
-                drop(cat);
-                paths.take().unwrap()
-            })
-        };
+        let cat = paths.take().unwrap();
+        let (done, over) = channel::<()>();
+        let next = std::thread::spawn(move || {
+            while over.recv_timeout(PAUSE) == Err(RecvTimeoutError::Timeout) {
+                let taken = cat.metadata().unwrap().modified().unwrap();
+                cat.set_modified(taken + LEAVES_WITHIN).unwrap();
+            }
+        });
 
-        let next = replaced(paths.take().unwrap());
         assert_eq!(ask_to_stop(&paths, LEAVES_WITHIN), Ok(STOPPED));
-        let next = replaced(next.join().unwrap());
         assert!(stop.exists());
         let told = restart(&paths, &mut stand_in(&boots, &paths), LEAVES_WITHIN);
         assert_eq!(told, Ok("The cat is already running."));
         assert!(!launched.exists(), "nothing is launched beside it");
         assert!(!stop.exists());
-        let _cat = next.join().unwrap();
+        drop(done);
+        next.join().unwrap();
     }
 
     #[test]
@@ -422,10 +422,16 @@ mod tests {
         let marker = paths.for_brain().marker;
         let stop = paths.config.join("stop");
         let launched = home.0.join("launched");
+        let taken = home.0.join("taken");
         let boots = format!(
-            "[ -e '{}' ] || : > '{}'; sleep 0.2; printf 2 > \"$1\"; sleep 1",
+            "[ -e '{}' ] || : > '{}'
+            while [ -e '{home}' ] && [ ! -e '{}' ]; do sleep 0.01; done
+            printf 2 > \"$1\"
+            while [ -e '{home}' ]; do sleep 0.05; done",
             stop.display(),
-            launched.display()
+            launched.display(),
+            taken.display(),
+            home = home.0.display()
         );
         std::fs::create_dir_all(&paths.config).unwrap();
         std::fs::write(&stop, "").unwrap();
@@ -439,7 +445,7 @@ mod tests {
         assert!(stop.exists(), "the cat can still read it");
         assert!(!launched.exists(), "nothing is launched");
 
-        let (done, over) = std::sync::mpsc::channel::<()>();
+        let (done, over) = channel::<()>();
         let next = std::thread::spawn({
             let (paths, launched) = (home.paths(), launched.clone());
             move || {
@@ -449,6 +455,7 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 let _cat = paths.take().unwrap();
+                std::fs::write(taken, "").unwrap();
                 let _ = over.recv();
             }
         });
