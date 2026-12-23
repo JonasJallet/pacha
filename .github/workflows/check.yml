@@ -54,6 +54,9 @@ jobs:
           persist-credentials: false
       - name: Rust
         run: rustup toolchain install
+      - name: Japanese font
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes fonts-noto-cjk
       - name: Tests
         run: cargo test --workspace --locked --no-fail-fast
 

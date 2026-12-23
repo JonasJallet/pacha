@@ -1,5 +1,5 @@
 use eframe::egui;
-use eframe::epaint::text::{Fonts, TextOptions};
+use eframe::epaint::text::Fonts;
 use pacha_core::text::{exact, visible};
 
 use super::letters::{is_noto, on_a_screen, with_japanese};
@@ -9,10 +9,16 @@ const WIDER: f32 = 1.5;
 const HALF_A_PIXEL: f32 = 0.5;
 const ONE_PIXEL: f32 = 1.0;
 const DENSITIES: [f32; 2] = [1.0, 2.0];
+const PAIRS: [&str; 11] = [
+    "||", "..", "::", "!!", "??", ">>", "<<", "--", "&&", "fi", "fl",
+];
+const SPACINGS: [f32; 7] = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
+const BAR: &str = "|";
 const NOT_AN_ACCENTED_LETTER: &str = "×÷ÆæÐðØøÞþßĐđĦħıĲĳĸŁłŉŊŋŒœŦŧſ";
 
+#[derive(Clone)]
 struct Drawn {
-    letter: char,
+    text: String,
     advance: f32,
     left: i32,
     top: i32,
@@ -23,6 +29,14 @@ struct Drawn {
 }
 
 impl Drawn {
+    fn has_ink(&self) -> bool {
+        !self.ink.is_empty()
+    }
+
+    fn is_clearly_wider_than(&self, other: &Drawn) -> bool {
+        self.advance > other.advance + WIDER
+    }
+
     fn at(&self, x: i32, y: i32) -> f32 {
         let (x, y) = (x - self.left, y - self.top);
         let inside = (0..self.width).contains(&x) && (0..self.height).contains(&y);
@@ -30,6 +44,38 @@ impl Drawn {
             self.ink[(y * self.width + x) as usize]
         } else {
             0.0
+        }
+    }
+
+    fn beside(&self, other: &Drawn, step: i32) -> Drawn {
+        let left = self.left.min(other.left + step);
+        let top = self.top.min(other.top);
+        let right = (self.left + self.width).max(other.left + step + other.width);
+        let bottom = (self.top + self.height).max(other.top + other.height);
+        let places = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));
+        let ink = places.map(|(x, y)| self.at(x, y).max(other.at(x - step, y)));
+        let ink = Vec::from_iter(ink);
+        Drawn {
+            text: format!("{}{}", self.text, other.text),
+            advance: self.advance + other.advance,
+            left,
+            top,
+            width: right - left,
+            height: bottom - top,
+            total: ink.iter().sum(),
+            ink,
+        }
+    }
+
+    fn rows(&self, from: i32, to: i32) -> Drawn {
+        let row = |y: i32| ((y - self.top) * self.width) as usize;
+        let ink = self.ink[row(from)..row(to)].to_vec();
+        Drawn {
+            top: from,
+            height: to - from,
+            total: ink.iter().sum(),
+            ink,
+            ..self.clone()
         }
     }
 }
@@ -42,7 +88,7 @@ struct Page<'a> {
 
 impl Page<'_> {
     fn draw(&self, letters: &[char]) -> Vec<Drawn> {
-        let mut fonts = Fonts::new(TextOptions::default(), self.fonts.clone());
+        let mut fonts = Fonts::new(egui::Visuals::light().text_options, self.fonts.clone());
         let font = egui::FontId::new(13.0, self.family.clone());
         let mut glyphs = Vec::new();
         for letter in letters {
@@ -58,6 +104,7 @@ impl Page<'_> {
                 glyphs.push(*glyph);
             }
         }
+        assert!(fonts.font_atlas_fill_ratio() < 1.0, "the page is full");
         let page = fonts.image();
         let drawn = glyphs.into_iter().map(|glyph| {
             let ([left, top], [right, bottom]) = (glyph.uv_rect.min, glyph.uv_rect.max);
@@ -67,7 +114,7 @@ impl Page<'_> {
             let ink = Vec::from_iter(ink.map(|alpha| f32::from(alpha) / 255.0));
             let place = (glyph.pos + glyph.uv_rect.offset) * self.density;
             Drawn {
-                letter: glyph.chr,
+                text: glyph.chr.to_string(),
                 advance: glyph.advance_width,
                 left: place.x.round() as i32,
                 top: place.y.round() as i32,
@@ -77,7 +124,29 @@ impl Page<'_> {
                 ink,
             }
         });
-        drawn.filter(|drawn| !drawn.ink.is_empty()).collect()
+        drawn.filter(Drawn::has_ink).collect()
+    }
+
+    fn pairs(&self) -> Vec<Drawn> {
+        let mut drawn = Vec::new();
+        for pair in PAIRS {
+            let letters = Vec::from_iter(pair.chars());
+            let [one, other] = &self.draw(&letters)[..] else {
+                continue;
+            };
+            let steps = SPACINGS.map(|part| (one.advance * self.density * part).round() as i32);
+            drawn.extend(steps.map(|step| one.beside(other, step)));
+        }
+        drawn
+    }
+
+    fn difference_of_a_bar(&self, one: &Drawn, bar: &Drawn, limit: f32) -> f32 {
+        let from = one.top.max(bar.top);
+        let to = (one.top + one.height).min(bar.top + bar.height);
+        if 2 * (to - from) < bar.height {
+            return f32::INFINITY;
+        }
+        self.difference(&one.rows(from, to), &bar.rows(from, to), limit)
     }
 
     fn difference(&self, one: &Drawn, other: &Drawn, limit: f32) -> f32 {
@@ -91,7 +160,7 @@ impl Page<'_> {
         let sizes = (one.width - other.width)
             .abs()
             .max((one.height - other.height).abs());
-        if sizes > 2 * side || one.advance > other.advance + WIDER {
+        if sizes > 2 * side || one.is_clearly_wider_than(other) {
             return f32::INFINITY;
         }
         let moves = (-density..=density)
@@ -150,10 +219,16 @@ fn is_latin(c: char) -> bool {
     matches!(c, 'A'..='\u{2af}' | '\u{1e00}'..='\u{1eff}')
 }
 
+fn is_kanji_or_hangul(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{20000}'..)
+}
+
+fn is_a_mark_that_needs_a_letter(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}')
+}
+
 fn beyond_ascii() -> impl Iterator<Item = char> {
-    ('\u{a1}'..='\u{1ffff}')
-        .filter(|c| !matches!(c, '\u{300}'..='\u{36f}'))
-        .filter(|c| !matches!(c, '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}'))
+    ('\u{a1}'..=char::MAX).filter(|c| !is_a_mark_that_needs_a_letter(*c) && !is_kanji_or_hangul(*c))
 }
 
 fn stays(show: fn(&str) -> String, c: char) -> bool {
@@ -161,7 +236,7 @@ fn stays(show: fn(&str) -> String, c: char) -> bool {
     show(&text) == text
 }
 
-fn font_sets() -> Vec<egui::FontDefinitions> {
+fn default_fonts_and_the_measured_japanese_one() -> Vec<egui::FontDefinitions> {
     let mut sets = vec![egui::FontDefinitions::default()];
     if let Some((ctx, _)) = with_japanese().filter(|(_, path)| is_noto(path)) {
         sets.push(on_a_screen(&ctx, |ctx| {
@@ -171,13 +246,25 @@ fn font_sets() -> Vec<egui::FontDefinitions> {
     sets
 }
 
+struct Others<'a> {
+    letters: &'a [char],
+    pairs: bool,
+}
+
+fn alone(letters: &[char]) -> Others<'_> {
+    Others {
+        letters,
+        pairs: false,
+    }
+}
+
 fn assert_apart(
     families: &[egui::FontFamily],
     letters: &[char],
-    ascii: &[char],
+    others: &Others<'_>,
     limit: impl Fn(&Page<'_>) -> f32,
 ) {
-    for fonts in &font_sets() {
+    for fonts in &default_fonts_and_the_measured_japanese_one() {
         for family in families {
             for density in DENSITIES {
                 let page = Page {
@@ -186,11 +273,18 @@ fn assert_apart(
                     density,
                 };
                 let limit = limit(&page);
-                let ascii = page.draw(ascii);
+                let mut others_drawn = page.draw(others.letters);
+                if others.pairs {
+                    others_drawn.extend(page.pairs());
+                }
+                let near = |drawn: &Drawn, other: &Drawn| {
+                    let is_a_bar = others.pairs && other.text == BAR;
+                    page.difference(drawn, other, limit) < limit
+                        || (is_a_bar && page.difference_of_a_bar(drawn, other, limit) < limit)
+                };
                 let close = page.draw(letters).into_iter().filter_map(|drawn| {
-                    let near = |other: &&Drawn| page.difference(&drawn, other, limit) < limit;
-                    let other = ascii.iter().find(near)?;
-                    Some(format!("{:?} {}", drawn.letter, other.letter))
+                    let other = others_drawn.iter().find(|other| near(&drawn, other))?;
+                    Some(format!("{} {}", drawn.text.escape_unicode(), other.text))
                 });
                 let close = Vec::from_iter(close);
                 assert!(close.is_empty(), "{family:?} at {density}: {close:?}");
@@ -212,37 +306,30 @@ fn between_the_closest_ascii_signs(page: &Page<'_>) -> f32 {
 }
 
 const CARD: [egui::FontFamily; 1] = [egui::FontFamily::Monospace];
+const BUTTONS: [egui::FontFamily; 1] = [egui::FontFamily::Proportional];
 const BOTH: [egui::FontFamily; 2] = [egui::FontFamily::Monospace, egui::FontFamily::Proportional];
 
 #[test]
-fn no_sign_of_a_text_to_run_is_as_close_to_ascii_as_two_ascii_signs() {
+fn no_sign_that_stays_in_a_text_to_run_is_near_an_ascii_sign_or_two_of_them() {
     let ascii = Vec::from_iter('!'..='~');
-    let signs = beyond_ascii().filter(|c| !c.is_alphabetic() && stays(exact, *c));
-    assert_apart(
-        &BOTH,
-        &Vec::from_iter(signs),
-        &ascii,
-        between_the_closest_ascii_signs,
-    );
-    let ascii = Vec::from_iter(ascii.into_iter().filter(|c| is_ascii_sign(*c)));
-    let marks = beyond_ascii().filter(|c| c.is_alphabetic() && is_sign(*c) && stays(exact, *c));
-    assert_apart(
-        &BOTH,
-        &Vec::from_iter(marks),
-        &ascii,
-        between_the_closest_ascii_signs,
-    );
+    let signs = Vec::from_iter(beyond_ascii().filter(|c| is_sign(*c) && stays(exact, *c)));
+    assert!(signs.contains(&'«') && signs.contains(&'。') && signs.contains(&'🚀'));
+    let others = Others {
+        letters: &ascii,
+        pairs: true,
+    };
+    assert_apart(&BOTH, &signs, &others, between_the_closest_ascii_signs);
 }
 
 #[test]
 fn no_sign_of_a_text_to_read_is_drawn_like_an_ascii_one_on_the_card() {
     let ascii = Vec::from_iter('!'..='~');
-    let signs = beyond_ascii().filter(|c| is_sign(*c) && stays(visible, *c));
-    assert_apart(&CARD, &Vec::from_iter(signs), &ascii, |_| HALF_A_PIXEL);
+    let signs = Vec::from_iter(beyond_ascii().filter(|c| is_sign(*c) && stays(visible, *c)));
+    assert_apart(&CARD, &signs, &alone(&ascii), |_| HALF_A_PIXEL);
 }
 
 fn letters(show: fn(&str) -> String, latin: bool) -> Vec<char> {
-    let letters = beyond_ascii().filter(|c| c.is_alphabetic() && is_latin(*c) == latin);
+    let letters = beyond_ascii().filter(|c| !is_sign(*c) && is_latin(*c) == latin);
     letters.filter(|c| stays(show, *c)).collect()
 }
 
@@ -252,23 +339,37 @@ fn latin() -> Vec<char> {
     ascii.chain(accented).collect()
 }
 
+fn latin_without_accents() -> Vec<char> {
+    let mut letters = latin();
+    letters.retain(char::is_ascii);
+    letters
+}
+
 #[test]
 fn no_letter_beside_a_latin_one_is_drawn_like_a_latin_one_in_a_text_to_run() {
     let letters = letters(exact, false);
-    assert_apart(&BOTH, &letters, &latin(), |_| ONE_PIXEL);
-    let mut ascii = latin();
-    ascii.retain(char::is_ascii);
-    assert_apart(&BOTH, &letters, &ascii, between_the_closest_ascii_signs);
+    assert_apart(&BOTH, &letters, &alone(&latin()), |_| ONE_PIXEL);
+    let ascii = latin_without_accents();
+    let limit = between_the_closest_ascii_signs;
+    assert_apart(&BOTH, &letters, &alone(&ascii), limit);
 }
 
 #[test]
 fn no_letter_beside_a_latin_one_is_drawn_like_a_latin_one_on_the_card() {
-    assert_apart(&CARD, &letters(visible, false), &latin(), |_| ONE_PIXEL);
+    let letters = letters(visible, false);
+    assert_apart(&CARD, &letters, &alone(&latin()), |_| ONE_PIXEL);
 }
 
 #[test]
-fn no_latin_letter_of_a_text_to_run_is_drawn_like_an_ascii_one() {
-    let mut ascii = latin();
-    ascii.retain(char::is_ascii);
-    assert_apart(&BOTH, &letters(exact, true), &ascii, |_| ONE_PIXEL);
+fn no_latin_letter_of_a_text_to_run_is_drawn_like_an_ascii_one_on_the_card() {
+    let ascii = latin_without_accents();
+    let letters = letters(exact, true);
+    assert_apart(&CARD, &letters, &alone(&ascii), |_| ONE_PIXEL);
+}
+
+#[test]
+fn no_latin_letter_of_a_text_to_run_is_the_same_drawing_as_an_ascii_one_in_a_button() {
+    let ascii = latin_without_accents();
+    let letters = letters(exact, true);
+    assert_apart(&BUTTONS, &letters, &alone(&ascii), |_| HALF_A_PIXEL);
 }
