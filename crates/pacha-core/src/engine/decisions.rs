@@ -3,8 +3,10 @@ use super::{
     DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeData, NoticeKind, ReplyBody, Verdict,
     attention_key, decided_key, find, find_mut,
 };
+use crate::card::SHORT;
 use crate::ids::{RequestId, SessionId};
-use crate::reader::{HookEvent, Request, RequestKind};
+use crate::reader::{HookEvent, Request, RequestKind, buttons_fit};
+use crate::text::truncate;
 use crate::time::Millis;
 
 impl Engine {
@@ -88,18 +90,19 @@ impl Engine {
         let Some((id, request)) = self.holder(request_id) else {
             return;
         };
-        let offered = request.kind == RequestKind::Question
-            && request
-                .questions
-                .first()
-                .is_some_and(|first| first.labels.iter().any(|offered| offered == label));
-        if !offered {
+        if request.kind != RequestKind::Question {
             return;
         }
-        let body = ReplyBody::Answer {
-            label: label.to_owned(),
+        let offered = request
+            .questions
+            .first()
+            .and_then(|first| first.labels.iter().find(|offered| offered.sent == label));
+        let Some(label) = offered.cloned() else {
+            return;
         };
-        self.conclude(&id, body, "answered", &[("answer", label)], Mood::Happy, at);
+        let body = ReplyBody::Answer { label: label.sent };
+        let vars = [("answer", label.shown.as_str())];
+        self.conclude(&id, body, "answered", &vars, Mood::Happy, at);
     }
 
     pub(super) fn decision(&mut self, id: &SessionId) -> Option<(String, DecisionCard)> {
@@ -121,12 +124,12 @@ impl Engine {
                 kind: request.kind,
                 tool: request.tool.clone(),
                 name,
-                lines: Vec::new(),
-                choices: Some(only.labels.clone()),
+                lines: request.lines.clone(),
+                choices: buttons_fit(&only.labels).then(|| only.labels.clone()),
                 masked: false,
-                truncated: false,
+                truncated: request.truncated,
             };
-            return Some((only.question.clone(), card));
+            return Some((truncate(&only.question, SHORT), card));
         }
         let key = match request.kind {
             RequestKind::Command => "ask.command",

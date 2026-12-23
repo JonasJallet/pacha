@@ -1,3 +1,4 @@
+pub use crate::card::buttons_fit;
 use crate::card::describe_request;
 use crate::ids::{RequestId, SessionId};
 use crate::js;
@@ -149,8 +150,14 @@ pub struct Line {
 #[serde(rename_all = "camelCase")]
 pub struct Question {
     pub question: String,
-    pub labels: Vec<String>,
+    pub labels: Vec<Label>,
     pub multi_select: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Label {
+    pub shown: String,
+    pub sent: String,
 }
 
 pub(crate) enum Reading {

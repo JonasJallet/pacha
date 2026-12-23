@@ -1,6 +1,6 @@
 use crate::js;
 use crate::reader::{
-    FIELDS_ALWAYS_KEPT, Line, Question, Request, RequestKind, SANDBOX, Tone,
+    FIELDS_ALWAYS_KEPT, Label, Line, Question, Request, RequestKind, SANDBOX, Tone,
     WAYS_OUT_OF_THE_SANDBOX, inner, is_object_or_array, is_true, string,
 };
 use crate::text::{one_line, truncate, visible, written_out};
@@ -9,8 +9,9 @@ use serde_json::{Map, Value, json};
 const MAX_LINES: usize = 2000;
 const MAX_LINE: usize = 12_000;
 const MAX_LABEL: usize = 80;
+const BUTTON: usize = 14;
 const MOST_FIELDS: usize = 1_000;
-const SHORT: usize = 240;
+pub(crate) const SHORT: usize = 240;
 const SANDBOX_ROOM: usize = 58;
 const CUT_HERE: &str = " …";
 const BEFORE_CUT: usize = MAX_LINE - 2;
@@ -170,13 +171,23 @@ fn named<'a>(
         .collect()
 }
 
-fn by_length(given: &[Given<'_>], tone: Tone) -> Vec<Field> {
-    let (mut fields, long): (Vec<_>, Vec<_>) = given
-        .iter()
-        .map(|given| Field::new(given, tone))
-        .partition(Field::is_short);
+fn plain(name: String, value: &Value) -> Given<'_> {
+    Given {
+        name,
+        value,
+        own: false,
+        rank: None,
+    }
+}
+
+fn short_first(fields: Vec<Field>) -> Vec<Field> {
+    let (mut fields, long): (Vec<_>, Vec<_>) = fields.into_iter().partition(Field::is_short);
     fields.extend(long);
     fields
+}
+
+fn by_length(given: &[Given<'_>], tone: Tone) -> Vec<Field> {
+    short_first(given.iter().map(|given| Field::new(given, tone)).collect())
 }
 
 fn by_rank(mut given: Vec<Given<'_>>) -> Vec<Given<'_>> {
@@ -390,38 +401,131 @@ fn loose_text(value: Option<&Value>) -> String {
     }
 }
 
+fn wide(letter: char) -> bool {
+    matches!(
+        u32::from(letter),
+        0x1100..=0x115F
+            | 0x2E80..=0xA4CF
+            | 0xAC00..=0xD7A3
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF00..=0xFF60
+            | 0xFFE0..=0xFFE6
+    )
+}
+
+pub fn buttons_fit(labels: &[Label]) -> bool {
+    (2..=3).contains(&labels.len())
+        && labels.iter().all(|label| {
+            label
+                .shown
+                .chars()
+                .map(|letter| if wide(letter) { 2 } else { 1 })
+                .sum::<usize>()
+                <= BUTTON
+        })
+}
+
+fn label_of(option: &Value) -> Option<Label> {
+    let sent = text_in(option, "label")?;
+    let shown = truncate(&one_line(&visible(sent)), MAX_LABEL);
+    (!shown.is_empty()).then(|| Label {
+        shown,
+        sent: sent.to_owned(),
+    })
+}
+
+fn listed<'a>(data: &'a Value, key: &str) -> Option<&'a Vec<Value>> {
+    inner(Some(data), key).and_then(Value::as_array)
+}
+
 fn question_of(entry: &Value) -> Question {
-    let entry = Some(entry);
-    let labels = match inner(entry, "options") {
-        Some(Value::Array(options)) => options
-            .iter()
-            .map(|option| {
-                js::head(
-                    &one_line(&loose_text(inner(Some(option), "label"))),
-                    MAX_LABEL,
-                )
-                .to_owned()
-            })
-            .filter(|label| !label.is_empty())
-            .collect(),
-        _ => Vec::new(),
-    };
+    let text = one_line(&visible(&loose_text(inner(Some(entry), "question"))));
     Question {
-        question: js::head(&one_line(&loose_text(inner(entry, "question"))), MAX_LINE).to_owned(),
-        labels,
-        multi_select: is_true(inner(entry, "multiSelect")),
+        question: js::head(&text, MAX_LINE).to_owned(),
+        labels: listed(entry, "options")
+            .into_iter()
+            .flatten()
+            .filter_map(label_of)
+            .collect(),
+        multi_select: is_true(inner(Some(entry), "multiSelect")),
     }
 }
 
-fn questions_of(data: &Value) -> Vec<Question> {
-    match inner(Some(data), "questions") {
-        Some(Value::Array(entries)) => entries
-            .iter()
-            .filter(|entry| is_object_or_array(entry))
-            .map(question_of)
-            .collect(),
-        _ => Vec::new(),
+fn option_fields(option: &Value, index: usize, buttons: bool) -> Vec<Field> {
+    let Some(label) = label_of(option) else {
+        let whole = plain(format!("options.{index}"), option);
+        return vec![Field::new(&whole, Tone::Muted)];
+    };
+    let name = one_line(&visible(&label.sent));
+    let mut fields = Vec::new();
+    if let Some(description) = inner(Some(option), "description") {
+        fields.push(Field::new(&plain(name.clone(), description), Tone::Muted));
+    } else if !buttons {
+        fields.push(Field {
+            text: name.clone(),
+            tone: Tone::Muted,
+        });
     }
+    let others = named(
+        option,
+        &format!("{name}."),
+        &[],
+        &["label", "description"],
+        &[],
+    );
+    fields.extend(others.iter().map(|given| Field::new(given, Tone::Muted)));
+    fields
+}
+
+fn describe_question(card: &mut Lines, data: &Value, said: &[&str]) -> Vec<Question> {
+    let entries = listed(data, "questions");
+    let mut skip = said.to_vec();
+    skip.extend(entries.map(|_| "questions"));
+    let mut given = named(data, "", &[], &skip, &[]);
+    let (asked, others): (Vec<_>, Vec<_>) = entries
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .partition(|(_, entry)| is_object_or_array(entry));
+    given.extend(
+        others
+            .into_iter()
+            .map(|(index, entry)| plain(format!("questions.{index}"), entry)),
+    );
+    let questions: Vec<Question> = asked.iter().map(|(_, entry)| question_of(entry)).collect();
+    let (mut whole, mut options) = (None, Vec::new());
+    if let ([(_, entry)], [question]) = (asked.as_slice(), questions.as_slice()) {
+        let offered = listed(entry, "options");
+        let mut skip: Vec<&str> = text_in(entry, "question")
+            .map(|_| "question")
+            .into_iter()
+            .collect();
+        skip.extend(offered.map(|_| "options"));
+        given.extend(named(entry, "", &[], &skip, &["multiSelect"]));
+        let buttons = buttons_fit(&question.labels);
+        options.extend(
+            offered
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .flat_map(|(index, option)| option_fields(option, index, buttons)),
+        );
+        whole = (js::utf16_len(&question.question) > SHORT)
+            .then(|| loose_text(inner(Some(entry), "question")));
+    }
+    let given = card.within(given);
+    let mut fields: Vec<Field> = given
+        .iter()
+        .map(|given| Field::new(given, Tone::Muted))
+        .collect();
+    fields.extend(options);
+    let fields = short_first(fields);
+    if let Some(text) = whole {
+        card.body(&text, fields.len());
+    }
+    card.fields(&fields, 0);
+    questions
 }
 
 fn describe_command(card: &mut Lines, data: &Value, known: &[&str], said: &[&str], command: &str) {
@@ -517,16 +621,13 @@ pub(crate) fn describe_request(
     let data = input
         .filter(|value| is_object_or_array(value))
         .unwrap_or(&made);
-    let bare = |kind, questions| Request {
-        kind,
-        lines: Vec::new(),
-        questions,
-        truncated: false,
-    };
-    match tool {
-        Some("AskUserQuestion") => return bare(RequestKind::Question, questions_of(data)),
-        Some("ExitPlanMode") => return bare(RequestKind::Plan, Vec::new()),
-        _ => {}
+    if tool == Some("ExitPlanMode") {
+        return Request {
+            kind: RequestKind::Plan,
+            lines: Vec::new(),
+            questions: Vec::new(),
+            truncated: false,
+        };
     }
     let mut card = Lines {
         lines: Vec::new(),
@@ -539,6 +640,15 @@ pub(crate) fn describe_request(
         &[SANDBOX]
     };
     let said = card.sandbox(data, ways);
+    if tool == Some("AskUserQuestion") {
+        let questions = describe_question(&mut card, data, &said);
+        return Request {
+            kind: RequestKind::Question,
+            lines: card.lines,
+            questions,
+            truncated: card.cut,
+        };
+    }
     let command = text_in(data, "command").filter(|_| tool == Some("Bash"));
     let kind = if let Some(command) = command {
         describe_command(&mut card, data, known, &said, command);

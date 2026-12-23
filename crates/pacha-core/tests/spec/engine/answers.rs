@@ -6,11 +6,14 @@ use super::{
     A, B, T0, advance, bash, bubbles, close, command, discreet, hidden, hook, idle_since, kinds,
     new_engine, permission, plan, question, quiet, record, reminding, replies, shown_at, stop,
 };
+use crate::reader::label;
 use pacha_core::engine::{
     Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange, Mood,
     ReplyBody, Verdict,
 };
-use pacha_core::reader::{HookEvent, Line, Question, RegistryEntry, Request, RequestKind, Tone};
+use pacha_core::reader::{
+    HookEvent, Label, Line, Question, RegistryEntry, Request, RequestKind, Tone,
+};
 use pacha_core::time::Millis;
 use serde_json::json;
 
@@ -19,7 +22,7 @@ const LATER: Millis = Millis(T0.0 + 1000);
 fn choices(labels: &[&str]) -> Question {
     Question {
         question: "Which?".to_owned(),
-        labels: labels.iter().map(|label| (*label).to_owned()).collect(),
+        labels: labels.iter().map(|text| label(text)).collect(),
         multi_select: false,
     }
 }
@@ -273,16 +276,62 @@ fn a_question_with_three_labels_offers_the_three() {
     let engine = new_engine(json!({}));
     let (_, shown) = shown_request(A, "r1", request, "AskUserQuestion", engine);
     let card = shown[0].decision.clone().unwrap();
-    assert_eq!(card.choices.unwrap(), ["a", "b", "c"]);
+    assert_eq!(card.choices.unwrap(), ["a", "b", "c"].map(label));
 }
 
 #[test]
-fn a_question_card_keeps_its_kind_and_tool_and_leaves_the_lines_out() {
+fn the_label_sent_is_the_one_claude_gave() {
+    let labels = vec![
+        Label {
+            shown: "Oui".to_owned(),
+            sent: " Oui\n".to_owned(),
+        },
+        label("Non"),
+    ];
+    let request = asked(vec![Question {
+        labels,
+        ..choices(&[])
+    }]);
+    let body = ReplyBody::Answer {
+        label: " Oui\n".to_owned(),
+    };
+    assert_eq!(
+        after_answering(request.clone(), " Oui\n").0,
+        [
+            reply("r1", body),
+            decided("« Oui » envoyé à Claude", Mood::Happy)
+        ]
+    );
+    assert_eq!(after_answering(request, "Oui"), (vec![], true));
+}
+
+#[test]
+fn a_long_question_is_shortened_in_the_bubble() {
+    let request = asked(vec![Question {
+        question: "x".repeat(300),
+        ..choices(&["Oui", "Non"])
+    }]);
+    let engine = new_engine(json!({}));
+    let (_, shown) = shown_request(A, "r1", request, "AskUserQuestion", engine);
+    assert_eq!(shown[0].lines[0], format!("{}…", "x".repeat(239)));
+}
+
+#[test]
+fn labels_too_wide_for_buttons_leave_a_card_without_choices() {
+    let request = asked(vec![choices(&["SQLite (Recommended)", "PostgreSQL"])]);
+    let engine = new_engine(json!({}));
+    let (_, shown) = shown_request(A, "r1", request, "AskUserQuestion", engine);
+    assert_eq!(shown[0].decision.as_ref().unwrap().choices, None);
+}
+
+#[test]
+fn a_question_card_keeps_its_kind_and_tool_and_its_lines() {
+    let lines = vec![Line {
+        text: "why".to_owned(),
+        tone: Tone::Plain,
+    }];
     let request = Request {
-        lines: vec![Line {
-            text: "why".to_owned(),
-            tone: Tone::Plain,
-        }],
+        lines: lines.clone(),
         truncated: true,
         ..question()
     };
@@ -295,10 +344,10 @@ fn a_question_card_keeps_its_kind_and_tool_and_leaves_the_lines_out() {
             kind: RequestKind::Question,
             tool: "AskUserQuestion".to_owned(),
             name: "test".to_owned(),
-            lines: Vec::new(),
-            choices: Some(vec!["Oui".to_owned(), "Non".to_owned()]),
+            lines,
+            choices: Some(vec![label("Oui"), label("Non")]),
             masked: false,
-            truncated: false,
+            truncated: true,
         })
     );
 }

@@ -39,9 +39,9 @@ fn permission_request(depth: usize) -> String {
 
 fn question_request(depth: usize) -> String {
     format!(
-        r#"{{"hook_event_name": "PermissionRequest", "session_id": "{A}", "pacha_request": "r2", "tool_name": "AskUserQuestion", "tool_input": {{"questions": [{{"question": {}, "multiSelect": false, "options": [{{"label": {}}}, {{"label": "No"}}]}}]}}}}"#,
+        r#"{{"hook_event_name": "PermissionRequest", "session_id": "{A}", "pacha_request": "r2", "tool_name": "AskUserQuestion", "tool_input": {{"questions": [{{"question": {}, "multiSelect": false, "options": [{{"label": "Yes deep", "preview": {}}}, {{"label": "No"}}]}}]}}}}"#,
         around(depth - 4, r#""Deep?""#),
-        around(depth - 6, r#""Yes deep""#)
+        around(depth - 6, r#""deep""#)
     )
 }
 
@@ -208,7 +208,10 @@ fn assert_requests_described(scene: &Scene) {
     });
     assert!(described, "{:?}", scene.methods());
     let asked = shows_bubble(scene, |bubble| {
-        bubble.pointer("/decision/choices") == Some(&json!(["Yes deep", "No"]))
+        let choices = json!([
+            {"shown": "Yes deep", "sent": "Yes deep"}, {"shown": "No", "sent": "No"},
+        ]);
+        bubble.pointer("/decision/choices") == Some(&choices)
             && bubble["lines"]
                 .as_array()
                 .is_some_and(|lines| lines.iter().any(|line| line == "Deep?"))

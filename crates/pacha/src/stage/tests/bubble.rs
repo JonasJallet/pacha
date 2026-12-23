@@ -2,15 +2,15 @@ use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
 use pacha_core::engine::{Choice, ChoiceAction, DecisionCard};
-use pacha_core::reader::{Hook, Line, RequestKind, Tone, parse_hook};
+use pacha_core::reader::{Hook, Label, Line, RequestKind, Tone, parse_hook};
 use serde_json::json;
 
-use super::samples::{board_of, bubble, message};
+use super::samples::{board_of, bubble, label, message};
 use super::{Written, press, shapes_of, texts_in, waiting, written};
 use crate::stage::board::{TableView, table};
 use crate::stage::bubble::{
-    Bubble, CARD_CLOSED, CARD_OPEN, accepts, allow_enabled, answer_fits, armed, card_scrolls,
-    card_view, choices, close_action, decision, header_widths, more_below, read_bubble, speech,
+    Bubble, CARD_CLOSED, CARD_OPEN, accepts, allow_enabled, armed, card_scrolls, card_view,
+    choices, close_action, decision, header_widths, more_below, read_bubble, speech,
 };
 use crate::stage::panel::CardScroll;
 use crate::stage::widgets::{
@@ -160,28 +160,6 @@ fn allow_waits_for_a_masked_card_to_be_revealed() {
 }
 
 #[test]
-fn long_or_numerous_answers_fall_back_to_seen() {
-    let labels = |list: &[&str]| {
-        list.iter()
-            .map(std::string::ToString::to_string)
-            .collect::<Vec<_>>()
-    };
-    assert!(answer_fits(&labels(&["Oui", "Non"])));
-    assert!(answer_fits(&labels(&["Oui", "Non", "Peut-être"])));
-    assert!(!answer_fits(&labels(&["Oui"])));
-    assert!(!answer_fits(&labels(&["A", "B", "C", "D"])));
-    assert!(!answer_fits(&labels(&[
-        "Oui, et refais tous les essais",
-        "Non"
-    ])));
-    assert!(answer_fits(&labels(&["はい", "いいえ"])));
-    assert!(!answer_fits(&labels(&[
-        "はい、すべての試験をやり直す",
-        "いいえ"
-    ])));
-}
-
-#[test]
 fn a_decision_is_read_from_the_bubble() {
     let lines = [
         line("a.rs", Tone::Muted),
@@ -206,7 +184,7 @@ fn a_decision_is_read_from_the_bubble() {
         ("r1", RequestKind::Edit, "Edit", "shop", true)
     );
     assert_eq!(read.lines, lines);
-    assert_eq!(read.choices, [] as [String; 0]);
+    assert_eq!(read.choices, [] as [Label; 0]);
     assert!(!read.truncated);
     let cut = decision(DecisionCard {
         truncated: true,
@@ -215,10 +193,10 @@ fn a_decision_is_read_from_the_bubble() {
     assert!(cut.truncated, "a cut card is known to the bubble");
     let question = decision(DecisionCard {
         kind: RequestKind::Question,
-        choices: Some(vec!["Oui".into(), "Non".into()]),
+        choices: Some(vec![label("Oui"), label("Non")]),
         ..command(Vec::new())
     });
-    assert_eq!(question.choices, ["Oui", "Non"]);
+    assert_eq!(question.choices, [label("Oui"), label("Non")]);
 }
 
 #[test]
@@ -502,7 +480,7 @@ fn an_answer_that_waits_is_pale() {
     let mut asks = card.clone();
     let question = asks.decision.as_mut().unwrap();
     question.kind = RequestKind::Question;
-    question.choices = vec!["Rouge".into(), "Bleu".into()];
+    question.choices = vec![label("Rouge"), label("Bleu")];
     let mut colours = |masked: bool, since: Option<f64>| {
         card.decision.as_mut().unwrap().masked = masked;
         (card.armed_since, asks.armed_since) = (since, since);

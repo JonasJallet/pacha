@@ -6,6 +6,7 @@ use super::{
     A, B, T0, advance, bubbles, close, command, discreet, hidden, hook, idle_since, kinds,
     new_engine, plan, question, record, replies, settings, shown_at, stop,
 };
+use crate::reader::label;
 use pacha_core::engine::{
     Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange,
     ReplyBody, Verdict,
@@ -138,7 +139,7 @@ fn answering_a_question_emits_the_chosen_label() {
     );
     assert_eq!(shown[0].lines, ["Je crée salut.txt ?"]);
     let card = shown[0].decision.as_ref().unwrap();
-    assert_eq!(card.choices, Some(vec!["Oui".to_owned(), "Non".to_owned()]));
+    assert_eq!(card.choices, Some(vec![label("Oui"), label("Non")]));
     assert_eq!(card.lines, Vec::<Line>::new());
     engine.action(&answer("r1", "Peut-être"), shown_at() + Millis(1000));
     assert_eq!(replies(&engine.drain_effects()), Vec::<Effect>::new());
@@ -277,7 +278,7 @@ fn a_plan_or_a_multi_select_menu_shows_no_decision() {
         lines: Vec::new(),
         questions: vec![Question {
             question: "Lesquels ?".to_owned(),
-            labels: vec!["A".to_owned(), "B".to_owned()],
+            labels: vec![label("A"), label("B")],
             multi_select: true,
         }],
         truncated: false,

@@ -6,6 +6,7 @@ use super::{
     A, B, C, T0, advance, bubbles, command, discreet, hidden, hook, kinds, new_engine, permission,
     question, reminders, replies, session, settings, shown_at, stop,
 };
+use crate::reader::label;
 use pacha_core::engine::{
     Action, Badge, BadgeTone, Bubble, BubbleKind, Command, Effect, ReplyBody, Verdict,
 };
@@ -184,7 +185,7 @@ fn a_new_request_after_vu_counts_again() {
 fn a_question_the_card_cannot_answer_in_full_shows_no_card() {
     let labelled = |labels: &[&str]| {
         let mut request = question();
-        request.questions[0].labels = labels.iter().map(|&label| label.to_owned()).collect();
+        request.questions[0].labels = labels.iter().map(|text| label(text)).collect();
         request
     };
     let mut two_questions = question();

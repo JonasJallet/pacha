@@ -2,7 +2,7 @@ use crate::ids::{Nickname, RequestId, SessionId};
 use crate::js::serialize_number;
 use crate::js::serialize_optional_number;
 use crate::named::named;
-use crate::reader::{Line, RequestKind};
+use crate::reader::{Label, Line, RequestKind};
 use crate::time::Millis;
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
@@ -153,7 +153,7 @@ pub struct DecisionCard {
     pub tool: String,
     pub name: String,
     pub lines: Vec<Line>,
-    pub choices: Option<Vec<String>>,
+    pub choices: Option<Vec<Label>>,
     pub masked: bool,
     pub truncated: bool,
 }

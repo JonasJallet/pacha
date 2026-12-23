@@ -1,6 +1,6 @@
 use pacha_core::js;
 use pacha_core::reader::{
-    Hook, HookEvent, Limit, Line, RegistryEntry, Request, RequestKind, Tone, last_ai_title,
+    Hook, HookEvent, Label, Limit, Line, RegistryEntry, Request, RequestKind, Tone, last_ai_title,
     parse_hook, parse_registry, parse_status,
 };
 use serde_json::{Map, Value, json};
@@ -51,6 +51,13 @@ pub(super) fn line(text: &str, tone: Tone) -> Line {
     Line {
         text: text.to_owned(),
         tone,
+    }
+}
+
+pub(crate) fn label(text: &str) -> Label {
+    Label {
+        shown: text.to_owned(),
+        sent: text.to_owned(),
     }
 }
 

@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use pacha_core::brain::Output;
 use pacha_core::engine;
+use pacha_core::reader::Label;
 
 use super::live::{Live, after_its_time};
 use super::panel::{after_a_click, does, open, shown};
@@ -149,6 +150,32 @@ fn each_answer_of_a_card_does_one_thing() {
     live.press_panel(edge, false);
     let told = (live.told(&["gesture: "]), shown(&live), false);
     assert_eq!(told, does(&[SEEN], "bubble"), "no cross over « Vu »");
+}
+
+#[test]
+fn a_button_shows_one_text_and_sends_another() {
+    let asks = |labels: [(&str, &str); 2]| {
+        let mut asks = question(&[]);
+        let read = |(shown, sent): (&str, &str)| Label {
+            shown: shown.into(),
+            sent: sent.into(),
+        };
+        asks.decision.as_mut().unwrap().choices = Some(labels.map(read).into());
+        armed(asks)
+    };
+    let raw = r#"{"type":"answer","requestId":"r1","label":" Oui\n"}"#;
+    let mut live = asks([("Oui", " Oui\n"), ("Non", "Non")]);
+    let second = live.control("Non");
+    assert_eq!(after_a_click(&mut live, "Oui"), does(&[raw], "bubble"));
+
+    let plain = r#"{"type":"answer","requestId":"r1","label":"Oui"}"#;
+    let mut live = asks([("Oui", "Oui"), ("Oui", " Oui\n")]);
+    assert_eq!(after_a_click(&mut live, "Oui"), does(&[plain], "bubble"));
+    let mut live = asks([("Oui", "Oui"), ("Oui", " Oui\n")]);
+    live.press_panel(second, true);
+    live.press_panel(second, false);
+    let told = (live.told(&["gesture: "]), shown(&live), false);
+    assert_eq!(told, does(&[raw], "bubble"), "the second of two alike");
 }
 
 #[test]

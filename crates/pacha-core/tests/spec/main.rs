@@ -13,6 +13,7 @@ mod reader_card_fields;
 mod reader_cards;
 mod reader_cut_events;
 mod reader_fields;
+mod reader_questions;
 mod reader_requests;
 mod settings;
 mod text;

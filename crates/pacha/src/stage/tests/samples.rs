@@ -5,7 +5,7 @@ use pacha_core::engine::{
     self, Badge, BadgeTone, BubbleKind, Choice, ChoiceAction, DecisionCard, Mood, QuotaView,
     SessionLine, SessionState, View,
 };
-use pacha_core::reader::{Line, RequestKind, Tone};
+use pacha_core::reader::{Label, Line, RequestKind, Tone};
 use pacha_core::time::Millis;
 
 pub(super) fn settings(height: f64, margin_right: f64, margin_bottom: f64) -> WindowSettings {
@@ -97,9 +97,16 @@ pub(super) fn later_choice(id: u64) -> engine::Bubble {
     }
 }
 
+pub(super) fn label(text: &str) -> Label {
+    Label {
+        shown: text.into(),
+        sent: text.into(),
+    }
+}
+
 fn asked(
     kind: RequestKind,
-    choices: Option<Vec<String>>,
+    choices: Option<Vec<Label>>,
     masked: bool,
     lines: usize,
 ) -> engine::Bubble {
@@ -131,7 +138,7 @@ pub(super) fn masked_card() -> engine::Bubble {
 }
 
 pub(super) fn question(labels: &[&str]) -> engine::Bubble {
-    let labels = labels.iter().map(ToString::to_string).collect();
+    let labels = labels.iter().map(|text| label(text)).collect();
     asked(RequestKind::Question, Some(labels), false, 0)
 }
 

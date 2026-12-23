@@ -133,7 +133,9 @@ fn a_held_question_is_written_with_its_labels() {
     let expected = json!({
         "id": "r1", "kind": "question", "tool": "AskUserQuestion", "lines": [],
         "questions": [{
-            "question": "Je crée salut.txt ?", "labels": ["Oui", "Non"], "multiSelect": false
+            "question": "Je crée salut.txt ?",
+            "labels": [{"shown": "Oui", "sent": "Oui"}, {"shown": "Non", "sent": "Non"}],
+            "multiSelect": false
         }],
         "truncated": false, "since": T0
     });

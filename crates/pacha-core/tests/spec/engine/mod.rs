@@ -28,6 +28,7 @@ mod usage;
 mod view;
 mod written_names;
 
+use crate::reader::label;
 use crate::settings::{defaults, phrases};
 use pacha_core::engine::{
     Bubble, BubbleClose, BubbleKind, Effect, Engine, EnvironmentChange, SessionLine,
@@ -191,7 +192,7 @@ pub(crate) fn question() -> Request {
         lines: Vec::new(),
         questions: vec![Question {
             question: "Je crée salut.txt ?".to_owned(),
-            labels: vec!["Oui".to_owned(), "Non".to_owned()],
+            labels: vec![label("Oui"), label("Non")],
             multi_select: false,
         }],
         truncated: false,

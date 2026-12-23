@@ -5,7 +5,7 @@ use eframe::egui;
 use pacha_core::brain::Action;
 use pacha_core::engine::{self, Choice, ChoiceAction, DecisionCard, Verdict};
 use pacha_core::ids::{RequestId, SessionId};
-use pacha_core::reader::{Line, RequestKind, Tone};
+use pacha_core::reader::{Label, Line, RequestKind, Tone, buttons_fit};
 
 use super::panel::{CardScroll, Outcome};
 use super::widgets::{
@@ -33,7 +33,7 @@ pub(super) struct Decision {
     pub(super) tool: String,
     pub(super) name: String,
     pub(super) lines: Vec<Line>,
-    pub(super) choices: Vec<String>,
+    pub(super) choices: Vec<Label>,
     pub(super) masked: bool,
     pub(super) truncated: bool,
 }
@@ -87,30 +87,6 @@ pub(super) fn header_widths(available: f32, name: f32, tool: f32) -> (f32, f32) 
 
 pub(super) fn allow_enabled(masked: bool, revealed: bool, armed: bool) -> bool {
     armed && (!masked || revealed)
-}
-
-pub(super) fn wide(letter: char) -> bool {
-    matches!(
-        letter as u32,
-        0x1100..=0x115F
-            | 0x2E80..=0xA4CF
-            | 0xAC00..=0xD7A3
-            | 0xF900..=0xFAFF
-            | 0xFE30..=0xFE4F
-            | 0xFF00..=0xFF60
-            | 0xFFE0..=0xFFE6
-    )
-}
-
-pub(super) fn answer_fits(labels: &[String]) -> bool {
-    (2..=3).contains(&labels.len())
-        && labels.iter().all(|label| {
-            label
-                .chars()
-                .map(|letter| if wide(letter) { 2 } else { 1 })
-                .sum::<usize>()
-                <= 14
-        })
 }
 
 pub(super) fn choices(offered: Option<Vec<Choice>>) -> Vec<(String, Action)> {
@@ -402,21 +378,23 @@ impl Speech<'_> {
     }
 
     fn answers(&self, decision: &Decision) -> Vec<(String, Action, bool, bool)> {
-        let answer = |label: &String| Action::Answer {
+        let answer = |label: &Label| Action::Answer {
             request_id: decision.request_id.clone(),
-            label: label.clone(),
+            label: label.sent.clone(),
         };
         let decide = |value| Action::Decide {
             request_id: decision.request_id.clone(),
             value,
         };
         if decision.kind == RequestKind::Question {
-            if answer_fits(&decision.choices) {
+            if buttons_fit(&decision.choices) {
                 decision
                     .choices
                     .iter()
                     .enumerate()
-                    .map(|(index, label)| (label.clone(), answer(label), index == 0, self.ready))
+                    .map(|(index, label)| {
+                        (label.shown.clone(), answer(label), index == 0, self.ready)
+                    })
                     .collect()
             } else {
                 Vec::new()

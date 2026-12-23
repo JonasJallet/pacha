@@ -1,4 +1,5 @@
 use super::{A, T0, same};
+use crate::reader::label;
 use pacha_core::engine::{
     Badge, BadgeTone, Bubble, BubbleKind, Choice, ChoiceAction, DecisionCard, Effect, Entry,
     HeldRequest, LoggedState, Mood, Notice, NoticeKind, Pose, QuotaLine, QuotaReading,
@@ -24,7 +25,7 @@ pub(super) fn card() -> DecisionCard {
         tool: "Bash".to_owned(),
         name: "pacha".to_owned(),
         lines: Vec::new(),
-        choices: Some(vec!["Oui".to_owned(), "Non".to_owned()]),
+        choices: Some(vec![label("Oui"), label("Non")]),
         masked: true,
         truncated: false,
     }
@@ -140,7 +141,7 @@ fn a_bubble_is_written_with_the_keys_of_javascript() {
             "choices": [{"label": "Plus tard", "action": {"type": "hookupLater"}}],
             "decision": {
                 "requestId": "r1", "kind": "command", "tool": "Bash", "name": "pacha",
-                "lines": [], "choices": ["Oui", "Non"], "masked": true, "truncated": false
+                "lines": [], "choices": [{"shown": "Oui", "sent": "Oui"}, {"shown": "Non", "sent": "Non"}], "masked": true, "truncated": false
             }
         }),
     );

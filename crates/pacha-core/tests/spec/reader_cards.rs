@@ -1,5 +1,5 @@
-use super::reader::{hook, line, request_of};
-use pacha_core::reader::{Question, Request, RequestKind, Tone};
+use super::reader::{hook, label, line, request_of};
+use pacha_core::reader::{Label, Question, Request, RequestKind, Tone};
 use serde_json::{Value, json};
 
 pub(super) fn card(tool: &str, input: &Value) -> Request {
@@ -334,10 +334,20 @@ fn asked(questions: &Value) -> Vec<Question> {
 fn a_label_takes_one_line_and_at_most_eighty_units() {
     let questions = asked(&json!([{"question": "a", "options": [
         {"label": " Yes,\n go "}, {"label": "x".repeat(80)}, {"label": "y".repeat(81)}, {"label": 3},
+        {"label": "a\u{feff}b"},
     ]}]));
+    let read = |shown: &str, sent: &str| Label {
+        shown: shown.to_owned(),
+        sent: sent.to_owned(),
+    };
     assert_eq!(
         questions[0].labels,
-        ["Yes, go", &"x".repeat(80), &"y".repeat(80), "3"]
+        [
+            read("Yes, go", " Yes,\n go "),
+            label(&"x".repeat(80)),
+            read(&format!("{}…", "y".repeat(79)), &"y".repeat(81)),
+            read("a‹U+FEFF›b", "a\u{feff}b"),
+        ]
     );
 }
 
@@ -349,8 +359,8 @@ fn an_option_without_a_label_is_left_out() {
         ]},
         {"question": "b", "options": "x"},
     ]));
-    assert_eq!(questions[0].labels, ["kept"]);
-    assert_eq!(questions[1].labels, Vec::<String>::new());
+    assert_eq!(questions[0].labels, [label("kept")]);
+    assert_eq!(questions[1].labels, Vec::<Label>::new());
 }
 
 fn asked_texts(questions: &Value) -> Vec<String> {
@@ -375,6 +385,7 @@ fn an_array_or_a_question_without_a_text_is_shown_blank() {
 fn a_question_takes_one_line_and_at_most_twelve_thousand_units() {
     let text = |question: &str| asked(&json!([{"question": question}])).remove(0).question;
     assert_eq!(text("Which\n  one?"), "Which one?");
+    assert_eq!(text("Which\u{feff} one?"), "Which‹U+FEFF› one?");
     let longest = "x".repeat(12_000);
     assert!(text(&longest) == longest, "12,000 units");
     assert!(text(&"x".repeat(12_001)) == longest, "12,001 units");
@@ -394,10 +405,16 @@ fn only_true_lets_a_question_take_several_answers() {
 }
 
 #[test]
-fn a_question_or_a_plan_is_neither_a_command_nor_marked_as_cut() {
-    for (tool, kind) in [
-        ("AskUserQuestion", RequestKind::Question),
-        ("ExitPlanMode", RequestKind::Plan),
+fn a_question_that_is_cut_says_so_and_a_plan_shows_nothing() {
+    let command = line("command: ls", Tone::Muted);
+    for (tool, kind, lines, truncated) in [
+        (
+            "AskUserQuestion",
+            RequestKind::Question,
+            vec![command],
+            true,
+        ),
+        ("ExitPlanMode", RequestKind::Plan, vec![], false),
     ] {
         let request = request_of(&hook(json!({
             "hook_event_name": "PermissionRequest", "tool_name": tool,
@@ -407,9 +424,9 @@ fn a_question_or_a_plan_is_neither_a_command_nor_marked_as_cut() {
             request,
             Request {
                 kind,
-                lines: vec![],
+                lines,
                 questions: vec![],
-                truncated: false,
+                truncated,
             }
         );
     }

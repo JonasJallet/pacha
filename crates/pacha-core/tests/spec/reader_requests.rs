@@ -1,4 +1,4 @@
-use super::reader::{hook, line, request_of};
+use super::reader::{hook, label, line, request_of};
 use super::reader_cards::numbered;
 use pacha_core::js;
 use pacha_core::reader::{Question, Request, RequestKind, Tone};
@@ -84,10 +84,13 @@ fn a_question_request_keeps_its_questions_and_labels() {
         request,
         Request {
             kind: RequestKind::Question,
-            lines: vec![],
+            lines: vec![
+                line("header: Fichier", Tone::Muted),
+                line("Oui: Créer", Tone::Muted),
+            ],
             questions: vec![Question {
                 question: "Je crée salut.txt ?".to_owned(),
-                labels: vec!["Oui".to_owned(), "Non".to_owned()],
+                labels: vec![label("Oui"), label("Non")],
                 multi_select: false,
             }],
             truncated: false,
