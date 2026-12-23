@@ -5,7 +5,7 @@ use super::{
 use crate::ids::{RequestId, SessionId};
 use crate::js::present;
 use crate::reader::{HookEvent, ProcStat, ProcState, RegistryEntry};
-use crate::text::{final_question, last_sentence, one_line};
+use crate::text::{final_question, last_sentence, one_line, visible};
 use crate::time::Millis;
 
 const ENDED_KEPT: Millis = Millis(60_000);
@@ -370,7 +370,7 @@ impl Engine {
     fn notification(&mut self, event: &HookEvent, at: Millis) {
         let id = &event.session_id;
         let kind = event.notification_type.as_deref().unwrap_or_default();
-        let detail = one_line(event.message.as_deref().unwrap_or_default());
+        let detail = one_line(&visible(event.message.as_deref().unwrap_or_default()));
         if kind == "permission_prompt" {
             self.set_state(
                 id,

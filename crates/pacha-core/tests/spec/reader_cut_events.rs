@@ -8,6 +8,29 @@ fn cut(fields: &str) -> HookEvent {
     ))
 }
 
+const LIMITS: [(&str, usize); 7] = [
+    ("hook_event_name", 60),
+    ("cwd", 1000),
+    ("session_title", 200),
+    ("notification_type", 60),
+    ("tool_name", 80),
+    ("error", 60),
+    ("pacha_request", 64),
+];
+
+fn said(event: HookEvent) -> Vec<String> {
+    let texts = [
+        Some(event.event).filter(|name| !name.is_empty()),
+        event.cwd,
+        event.title,
+        event.notification_type,
+        event.tool,
+        event.error,
+        event.request_id.map(|id| id.to_string()),
+    ];
+    texts.into_iter().flatten().collect()
+}
+
 #[test]
 fn a_cut_event_keeps_eight_fields_and_leaves_the_others_blank() {
     let source = concat!(
@@ -41,24 +64,9 @@ fn a_field_of_a_cut_event_longer_than_its_limit_is_left_out() {
         } else {
             cut(&field)
         };
-        let texts = [
-            Some(event.event).filter(|name| !name.is_empty()),
-            event.cwd,
-            event.title,
-            event.notification_type,
-            event.error,
-            event.request_id.map(|id| id.to_string()),
-        ];
-        texts.into_iter().flatten().collect::<Vec<_>>()
+        said(event)
     };
-    for (name, most) in [
-        ("hook_event_name", 60),
-        ("cwd", 1000),
-        ("session_title", 200),
-        ("notification_type", 60),
-        ("error", 60),
-        ("pacha_request", 64),
-    ] {
+    for (name, most) in LIMITS {
         assert_eq!(kept(name, most), [letters(most)], "{name}");
         assert_eq!(kept(name, most + 1), Vec::<String>::new(), "{name}");
     }
@@ -77,6 +85,122 @@ fn only_the_tag_at_the_head_of_a_cut_event_is_read() {
     assert_eq!(event_of(head).request_id, Some("r1".into()));
     let inside = r#"{"session_id":"s1","tool_input":{"pacha_request":"r1"},"x":""#;
     assert_eq!(event_of(inside).request_id, None);
+    let later = r#"{"session_id":"s1","pacha_request":"r1","x":""#;
+    assert_eq!(event_of(later).request_id, None);
+}
+
+#[test]
+fn a_cut_event_never_takes_a_field_from_inside_another_one() {
+    let nothing = Vec::<String>::new();
+    for (name, most) in LIMITS {
+        let long = format!(r#""{name}":"{}","#, letters(most + 1));
+        let number = format!(r#""{name}":5,"#);
+        for own in ["", &long, &number] {
+            for inside in [
+                format!(r#"{{"{name}":"nested"}}"#),
+                format!(r#"{{"a":[1,{{"b":{{}},"{name}":"nested"}}]}}"#),
+                format!(r#"["{name}",{{"{name}":"nested"}}]"#),
+            ] {
+                let source = format!(r#"{{{own}"session_id":"s1","tool_input":{inside},"x":""#);
+                assert_eq!(said(event_of(&source)), nothing, "{source}");
+            }
+        }
+    }
+    for (name, most) in LIMITS {
+        let long = letters(most + 1);
+        for own in [format!(r#""{long}""#), "5".to_owned()] {
+            let source = format!(r#"{{"{name}":{own},"{name}":"b","session_id":"s1","x":""#);
+            assert_eq!(said(event_of(&source)), nothing, "{source}");
+        }
+    }
+    for own in ["", r#""session_id":5,"#] {
+        let source = format!(r#"{{{own}"tool_input":{{"session_id":"nested"}},"x":""#);
+        assert_eq!(parse_hook(&source), None, "{source}");
+    }
+}
+
+#[test]
+fn a_field_of_a_cut_event_is_read_after_one_that_holds_the_same_name() {
+    let source = concat!(
+        r#"{"tool_input":{"session_id":"n","cwd":"/n","tool_name":"n","list":[{"error":"n"}]},"#,
+        r#""session_id":"s1","cwd":"/a","tool_name":"Bash","error":"e","x":""#
+    );
+    let event = event_of(source);
+    assert_eq!(event.session_id, "s1");
+    assert_eq!(said(event), ["/a", "Bash", "e"]);
+    let value = r#"{"session_id":"s1","session_title":"cwd","cwd":"/a","x":""#;
+    assert_eq!(said(event_of(value)), ["/a", "cwd"]);
+}
+
+#[test]
+fn the_fields_of_a_cut_event_may_be_set_apart_by_spaces() {
+    let source = concat!(
+        "\n { \"pacha_request\" : \"r1\" ,\n  \"session_id\" : \"s1\" ,\n  \"list\" : [ \"a\" ] ,\n",
+        "  \"cwd\" : \"/a\" ,\n  \"x\" : \""
+    );
+    assert_eq!(said(event_of(source)), ["/a", "r1"]);
+}
+
+#[test]
+fn the_text_of_a_string_is_never_read_as_the_fields_of_a_cut_event() {
+    let fake = r#"\\\"}]}},\"cwd\":\"/fake\",\"error\":\"fake\",\"x\":{[\""#;
+    for (text, after) in [
+        (format!(r#"{{"command":"{fake}"}},"#), true),
+        (format!(r#""{fake}","#), true),
+        (r#"{"command":"\\"},"#.to_owned(), true),
+        (r#"{"command":"}{][,:"},"#.to_owned(), true),
+        (format!(r#"{{"command":"{fake}"#), false),
+        (format!(r#"{{"command":"{fake}\"#), false),
+    ] {
+        let end = if after {
+            r#""tool_name":"Bash","x":""#
+        } else {
+            ""
+        };
+        let source = format!(r#"{{"session_id":"s1","tool_input":{text}{end}"#);
+        let wanted: &[&str] = if after { &["Bash"] } else { &[] };
+        assert_eq!(said(event_of(&source)), wanted, "{source}");
+    }
+}
+
+#[test]
+fn a_field_cut_in_the_middle_is_left_out_and_a_whole_one_is_kept() {
+    let end_with = |end: &str| {
+        let source = format!(r#"{{"session_id":"s1","tool_name":"Bash",{end}"#);
+        said(event_of(&source))
+    };
+    for end in [
+        r#""cwd":"/a"#,
+        r#""cwd":"/a\"#,
+        r#""cwd":"/a\""#,
+        r#""cwd":"#,
+        r#""cwd""#,
+        r#""cw"#,
+    ] {
+        assert_eq!(end_with(end), ["Bash"], "{end}");
+    }
+    assert_eq!(end_with(r#""cwd":"/a""#), ["/a", "Bash"]);
+}
+
+#[test]
+fn nothing_is_read_past_a_broken_string_or_the_end_of_an_event() {
+    for source in [
+        r#"{"session_id":"s1","x":"a"b","cwd":"/fake","y":""#,
+        r#"{"session_id":"s1","x":"a,"cwd":"/fake","y":""#,
+        r#"{"session_id":"s1","cwd":"/a"b/c","y":""#,
+        r#"{"session_id":"s1"},"cwd":"/fake","y":""#,
+        r#"{"session_id":"s1"}{"cwd":"/fake","y":""#,
+        r#"{"session_id":"s1","x":{}}},"cwd":"/fake","y":""#,
+    ] {
+        assert_eq!(said(event_of(source)), Vec::<String>::new(), "{source}");
+    }
+    for source in [
+        r#"["session_id","session_id":"s1","x":""#,
+        r#""session_id":"s1","x":""#,
+        r#"[{"session_id":"s1","x":""#,
+    ] {
+        assert_eq!(parse_hook(source), None, "{source}");
+    }
 }
 
 #[test]

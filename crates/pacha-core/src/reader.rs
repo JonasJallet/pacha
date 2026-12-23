@@ -9,6 +9,8 @@ use serde_json::{Map, Value};
 const MAX_TITLE_REPEATS: usize = 400;
 const QUOTE: u16 = 0x22;
 const COLON: u16 = 0x3a;
+const COMMA: u16 = 0x2c;
+const OPEN_BRACE: u16 = 0x7b;
 const BACKSLASH: u16 = 0x5c;
 const MAX_FIELD: usize = 400;
 const MAX_MESSAGE: usize = 4000;
@@ -338,18 +340,64 @@ pub fn last_ai_title(text: &str) -> Option<String> {
     if title.is_empty() { None } else { Some(title) }
 }
 
-fn field(units: &[u16], name: &str, most: usize) -> Option<String> {
+fn opens(unit: u16) -> bool {
+    matches!(unit, 0x5b | OPEN_BRACE)
+}
+
+fn closes(unit: u16) -> bool {
+    matches!(unit, 0x5d | 0x7d)
+}
+
+fn after_string(units: &[u16], start: usize) -> Option<usize> {
+    let mut at = start + 1;
+    loop {
+        match *units.get(at)? {
+            QUOTE => break,
+            BACKSLASH => at += 2,
+            _ => at += 1,
+        }
+    }
+    let next = units.get(skip_spaces(units, at + 1)).copied();
+    next.is_none_or(|next| matches!(next, COMMA | COLON) || closes(next))
+        .then_some(at + 1)
+}
+
+fn own_keys(units: &[u16]) -> Vec<usize> {
+    let mut keys = Vec::new();
+    let mut at = skip_spaces(units, 0);
+    if units.get(at) != Some(&OPEN_BRACE) {
+        return keys;
+    }
+    let mut depth = 0_usize;
+    let mut before = None;
+    while let Some(unit) = units.get(at).copied() {
+        if unit == QUOTE {
+            if depth == 1 && matches!(before, Some(OPEN_BRACE | COMMA)) {
+                keys.push(at);
+            }
+            let Some(end) = after_string(units, at) else {
+                break;
+            };
+            at = end;
+        } else {
+            depth += usize::from(opens(unit));
+            depth -= usize::from(closes(unit));
+            at += 1;
+        }
+        if depth == 0 {
+            break;
+        }
+        before = Some(unit);
+        at = skip_spaces(units, at);
+    }
+    keys
+}
+
+fn field(units: &[u16], keys: &[usize], name: &str, most: usize) -> Option<String> {
     let key = quoted_key(name);
-    let found = (0..units.len()).find_map(|at| quoted_at(units, at, &key, 0, most))?;
-    decoded(units, found)
-}
-
-fn tag(units: &[u16]) -> Option<String> {
-    let found = quoted_at(units, 1, &quoted_key("pacha_request"), 0, 64)?;
-    decoded(units, found)
-}
-
-fn decoded(units: &[u16], (begin, end): (usize, usize)) -> Option<String> {
+    let own = keys.iter().find(|at| expect(units, **at, &key).is_some())?;
+    let (begin, end) = quoted_at(units, *own, &key, 0, most)?;
+    after_string(units, begin.checked_sub(1)?)?;
     let raw = raw_text(units, begin, end)?;
     match js::parse(&format!("\"{raw}\"")) {
         Some(Value::String(decoded)) => Some(decoded),
@@ -382,15 +430,18 @@ fn blank_event(session_id: SessionId) -> HookEvent {
 
 fn salvage(source: &str) -> Option<Hook> {
     let units: Vec<u16> = source.encode_utf16().collect();
-    let session_id = filled(field(&units, "session_id", 80))?;
+    let keys = own_keys(&units);
+    let head = keys.get(..1).unwrap_or_default();
+    let own = |name: &str, most: usize| field(&units, &keys, name, most);
+    let session_id = filled(own("session_id", 80))?;
     Some(Hook::Event(HookEvent {
-        event: field(&units, "hook_event_name", 60).unwrap_or_default(),
-        cwd: field(&units, "cwd", 1000),
-        title: field(&units, "session_title", 200),
-        notification_type: field(&units, "notification_type", 60),
-        tool: field(&units, "tool_name", 80),
-        error: field(&units, "error", 60),
-        request_id: filled(tag(&units)),
+        event: own("hook_event_name", 60).unwrap_or_default(),
+        cwd: own("cwd", 1000),
+        title: own("session_title", 200),
+        notification_type: own("notification_type", 60),
+        tool: own("tool_name", 80),
+        error: own("error", 60),
+        request_id: filled(field(&units, head, "pacha_request", 64)),
         partial: true,
         ..blank_event(session_id)
     }))

@@ -332,6 +332,23 @@ fn every_notification_that_asks_makes_a_question_of_its_message() {
 }
 
 #[test]
+fn the_message_of_a_notification_writes_out_what_is_hidden() {
+    for kind in ["permission_prompt", "agent_needs_input"] {
+        let event = HookEvent {
+            message: Some("a\u{feff}b\u{202e}\n c\u{feff}".to_owned()),
+            ..notification(kind)
+        };
+        let mut engine = new_engine(json!({}));
+        engine.hook_event(&event, T0);
+        assert_eq!(
+            session(&engine, A, T0).unwrap().detail,
+            "a‹U+FEFF›b‹U+202E› c‹U+FEFF›",
+            "{kind}"
+        );
+    }
+}
+
+#[test]
 fn a_notification_that_asks_nothing_leaves_the_session_at_work() {
     for kind in [
         "elicitation_complete",
