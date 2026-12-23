@@ -26,7 +26,7 @@ pub const FOLDER_ROOM: (usize, usize) = (48, 47);
 const CUT_HERE: &str = " …";
 const BEFORE_CUT: usize = MAX_LINE - 2;
 const SEPARATORS: [char; 2] = ['/', '\\'];
-const PATHS: [&str; 3] = ["file_path", "notebook_path", "path"];
+pub(crate) const PATHS: [&str; 3] = ["file_path", "notebook_path", "path"];
 const FIELDS_OF_ONE_EDIT: [&str; 3] = ["old_string", "new_string", "replace_all"];
 const HALVES: [(&str, &str, Tone); 2] = [
     ("old_string", "- ", Tone::Removed),

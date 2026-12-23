@@ -220,7 +220,7 @@ fn a_tool_is_summed_up_by_its_command_then_its_path_then_its_other_fields() {
         (json!({"path": "/a/one", "file_path": "/a/two"}), "two"),
         (
             json!({"notebook_path": "/a/three", "path": "/a/one"}),
-            "one",
+            "three",
         ),
         (json!({"description": "d", "file_path": "/a/two"}), "two"),
         (json!({"url": "u"}), "u"),

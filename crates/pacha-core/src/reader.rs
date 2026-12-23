@@ -1,5 +1,5 @@
-use crate::card::describe_request;
 pub use crate::card::{FLAG_ROOM, FOLDER_ROOM, QUESTION_ROOM, buttons_fit};
+use crate::card::{PATHS, describe_request};
 use crate::ids::{RequestId, SessionId};
 use crate::js;
 use crate::text::{end_of, exact, exact_name, folder_of, is_windows_path, one_line, truncate};
@@ -470,7 +470,7 @@ fn describe_tool(input: Option<&Value>) -> String {
     if let Some(command) = first(&["command"]) {
         return exact(command);
     }
-    if let Some(path) = first(&["file_path", "path", "notebook_path"]) {
+    if let Some(path) = first(&PATHS) {
         return folder_of(&exact_name(path));
     }
     if let Some(address) = first(&["url"]) {
@@ -491,7 +491,7 @@ fn leads_from_anywhere(path: &str, folder: &str) -> bool {
 }
 
 fn names_a_relative_path(input: Option<&Value>, folder: &str) -> bool {
-    ["file_path", "notebook_path", "path"]
+    PATHS
         .iter()
         .find_map(|key| string(inner(input, key)))
         .is_some_and(|path| !path.is_empty() && !leads_from_anywhere(path, folder))
