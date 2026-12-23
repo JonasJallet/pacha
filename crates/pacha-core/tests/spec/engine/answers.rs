@@ -244,7 +244,7 @@ fn the_tool_and_the_folder_of_a_card_are_shown_exactly() {
         ..command()
     };
     let event = HookEvent {
-        cwd: Some("/home/x/shop\u{a0}: x".to_owned()),
+        cwd: Some("/home/x/5\u{a0}km: x".to_owned()),
         ..ask(A, "r1", request, "mcp__x\u{a0}: y")
     };
     let mut engine = new_engine(json!({}));
@@ -252,15 +252,12 @@ fn the_tool_and_the_folder_of_a_card_are_shown_exactly() {
     let shown = bubbles(&advance(&mut engine, shown_at()));
     let card = shown[0].decision.as_ref().unwrap();
     assert_eq!(card.tool, "mcp__x‹U+00A0›: y");
-    assert_eq!(card.name, "shop‹U+00A0›: x");
+    assert_eq!(card.name, "5‹U+00A0›km: x");
     assert_eq!(
         card.folder.as_deref(),
-        Some("/home/x/shop‹U+00A0›‹U+003A› x")
+        Some("/home/x/5‹U+00A0›km‹U+003A› x")
     );
-    assert_eq!(
-        engine.view(shown_at()).sessions[0].folder,
-        "shop‹U+00A0›: x"
-    );
+    assert_eq!(engine.view(shown_at()).sessions[0].folder, "5‹U+00A0›km: x");
 }
 
 #[test]

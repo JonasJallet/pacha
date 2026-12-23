@@ -1,7 +1,7 @@
 use super::reader::{event_of, hook, line};
 use super::reader_cards::card;
 use pacha_core::reader::Tone;
-use pacha_core::text::visible;
+use pacha_core::text::{code_length, visible};
 use serde_json::{Value, json};
 
 fn texts(tool: &str, input: &Value) -> String {
@@ -22,6 +22,7 @@ fn assert_shown(cases: &[(&str, &str, &str)]) {
     for (text, exact, read) in cases {
         assert_eq!(in_a_command(text), *exact, "in a command: {text:?}");
         assert_eq!(in_a_file(text), *read, "in a file: {text:?}");
+        assert_eq!(visible(text), *read, "at once: {text:?}");
         for shown in [exact, read] {
             assert_eq!(visible(shown), *shown, "twice: {text:?}");
         }
@@ -67,6 +68,7 @@ fn a_blank_that_is_not_a_space_is_written_out_where_it_misleads() {
         ("a\u{a0}b", "a‹U+00A0›b"),
         ("5\u{a0}-x", "5‹U+00A0›-x"),
         ("a\u{a0}", "a‹U+00A0›"),
+        ("\u{3000}rm x\n日本", "‹U+3000›rm x\n日本"),
     ]);
 }
 
@@ -197,6 +199,7 @@ fn a_letter_drawn_like_a_latin_one_is_written_out_beside_latin_letters() {
         ("\u{212a}ube", "‹U+212A›ube"),
         ("a\u{202e}\u{445}", "a‹U+202E›‹U+0445›"),
         ("docs\u{2024}\u{445}", "docs‹U+2024›‹U+0445›"),
+        ("docs.\u{445}\u{301}", "docs.‹U+0445›\u{301}"),
     ]);
 }
 
@@ -215,6 +218,7 @@ fn a_letter_drawn_like_a_latin_one_stays_in_a_word_of_its_own_alphabet() {
         "суп на столе, борщ.txt",
         "Українська мова і Rust",
         "‹U+0041›\u{445}",
+        "docs/\u{43e}\u{301}б.txt",
     ];
     for text in whole {
         assert_shown(&[(text, text, text)]);
@@ -262,6 +266,11 @@ fn what_is_run_or_opened_is_shown_exactly_wherever_it_is() {
     for (tool, input, shown) in [
         ("Edit", json!({"file_path": raw}), path.to_owned()),
         ("Write", json!({"file_path": raw}), path.to_owned()),
+        (
+            "Edit",
+            json!({"file_path": "/5\u{a0}km"}),
+            "/5‹U+00A0›km".to_owned(),
+        ),
         (
             "NotebookEdit",
             json!({"notebook_path": raw}),
@@ -343,4 +352,20 @@ fn a_text_to_run_made_longer_by_its_codes_is_cut_and_said() {
         flag(4),
         (format!("{name}{}‹U+00A…", "‹U+00A0›".repeat(3)), true)
     );
+}
+
+#[test]
+fn a_code_has_four_to_six_digits_and_an_end() {
+    for (text, length) in [
+        ("‹U+00A0›a", 12),
+        ("‹U+1F600›", 13),
+        ("‹U+10FFFF›", 14),
+        ("‹U+0A0›", 0),
+        ("‹U+010FFFF›", 0),
+        ("‹U+00A0", 0),
+        ("‹U+00G0›", 0),
+        ("a‹U+00A0›", 0),
+    ] {
+        assert_eq!(code_length(text), length, "{text}");
+    }
 }
