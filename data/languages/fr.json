@@ -298,6 +298,7 @@
     "table.title": "Sessions",
     "table.empty": "Aucune session en vue.",
     "table.more": "… et {n} autres",
+    "table.more.one": "… et {n} autre",
     "table.play": "Jouer au laser",
     "table.yarn": "Jouer à la pelote",
     "table.allSeen": "Tout vu",

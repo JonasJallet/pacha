@@ -380,14 +380,14 @@ impl TableView<'_> {
             session_row(ui, &row, renaming, outcome);
         }
         if sessions.len() > 8 {
-            ui.label(
-                egui::RichText::new(
-                    self.texts
-                        .fill("table.more", &[("n", &(sessions.len() - 8).to_string())]),
-                )
-                .size(12.0)
-                .color(MUTED),
-            );
+            let hidden = sessions.len() - 8;
+            let count = hidden.to_string();
+            let more = if hidden == 1 {
+                self.texts.fill("table.more.one", &[("n", &count)])
+            } else {
+                self.texts.fill("table.more", &[("n", &count)])
+            };
+            ui.label(egui::RichText::new(more).size(12.0).color(MUTED));
         }
     }
 

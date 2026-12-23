@@ -368,8 +368,11 @@ fn board_drawn(state: Option<&Board>) -> (Vec<(String, egui::Rect)>, Vec<egui::S
 
 #[test]
 fn a_long_board_shows_eight_rows_and_counts_the_others() {
-    let more = Texts::new("fr").fill("table.more", &[("n", "2")]);
-    for (count, others) in [(8, Vec::new()), (10, vec![written(&more, 12.0, MUTED)])] {
+    for (count, others) in [
+        (8, Vec::new()),
+        (9, vec![written("… et 1 autre", 12.0, MUTED)]),
+        (10, vec![written("… et 2 autres", 12.0, MUTED)]),
+    ] {
         let sessions =
             (0..count).map(|index| session(&format!("s{index}"), SessionState::Done, true));
         let state = board_of(Vec::from_iter(sessions));
