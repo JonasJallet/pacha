@@ -55,12 +55,14 @@ Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook 
 
 `tag_payload` cuts each text of `tool_input` at 12,000 characters. When the whole is still over 250,000, it drops the permission suggestions, then shortens by steps, down to 500 characters a text and 100 items a list. The command, the paths, the URL and every request to leave the sandbox always stay, cut if they must be. A text or a list that was cut ends with “…”, and the card says that the request is cut. When no step is enough, those fields and the first twenty stay.
 
-At each start, the brain removes what an interrupted exchange left: in `requests/`, the answers that no hook took (`r<number>-<hexadecimal>.json`) and their temporary files, in the runtime folder, `events/` and `status/`, the temporary files at least 10 s old. A file of another name stays.
+At each start, the brain removes what an interrupted exchange left: in `requests/`, the answers that no hook took (`r<number>-<hexadecimal>.json`) and their temporary files, in the runtime folder, `events/` and `status/`, the temporary files at least 10 s old. In `requests/`, a file of another name stays. `health.json` and `overflow` are removed too.
 
 When the hook does not wait, or stops waiting:
 
 - It waits only for the cat that was running when the request came: if that cat stops, or another one takes its place, it gives up. It also gives up when nobody has read the request after 10 s.
 - With no cat running, it leaves the event only in a folder that the system clears at logout (`XDG_RUNTIME_DIR`), and a permission request then loses its details.
+- It reads at most 1,000,000 bytes. A longer request cannot be understood: it gets no id, so the bubble has no card.
+- When 300 events are waiting to be read, it leaves none, only the file `overflow`.
 - It writes nothing when the exchange folder is refused (see [below](#what-the-cat-does-not-protect-from)).
 
 The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. That happens when the session moves on (answer given where it runs) or ends, when the card is marked seen, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision, removes its event if nobody read it and, if a cat runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request.
@@ -72,7 +74,7 @@ What the card says is decided in `crates/pacha-core/src/card/`, in this order:
 - **What leaves the sandbox**, in red, for any value but `false`: `dangerouslyDisableSandbox`, and for Bash `wantsUnfiltered`, `wantsLocalPorts` and `allowed_domains`.
 - **A command**: the command, then the other fields, the short ones first (one line, 240 units at most).
 - **An edit, a written file**: the file, then the old text after `- ` and the new one after `+ `, or the content, then the other fields. An empty text and `replace_all` come before the change.
-- **Another tool**: its main fields (`known_fields`), then the short ones, then the long ones.
+- **Another tool**: its main fields (`known_fields`, then `FIELDS_ALWAYS_KEPT`), then the short ones, then the long ones.
 - **A question**: its text when the bubble cannot hold it whole, then each answer with what it means, in the order of the buttons, then the rest.
 
 A field is written `name: value`, even when it is empty or `null`. Only these are left out, when they are `false`: the four sandbox fields and `run_in_background` of a command, `replace_all` of an edit, `multiSelect` of a question. A card holds 2,000 lines of 12,000 units and 1,000 fields, a line is reserved for each field, and the card says when something is cut. `ExitPlanMode` never has a card.
@@ -96,9 +98,11 @@ A press on an answer or on “Seen” must begin at least 0.5 s after the card i
 
 Any program of the same account can drop events and answers in the exchange folder, and any program on the same X11 display can read the bubbles and click in them: the cat runs with your rights, and defends against neither. The package is not signed.
 
-On Linux and macOS, it keeps other accounts out: the four exchange folders (`pacha`, `events`, `requests`, `status`) are open to their owner only (0700), the files it writes there too (0600), and a folder that is a link, belongs to someone else, or sits in a folder that anyone can change (without a sticky bit) is refused. On Windows, it only checks that they are folders.
+On Linux and macOS, it keeps other accounts out: the four exchange folders (`pacha`, `events`, `requests`, `status`) are open to their owner only (0700), the files it writes there too (0600), and a folder that is a link, belongs to someone else, or sits in a folder that anyone can change (without a sticky bit) is refused. A folder of yours that was left open is closed before anything is written in it. On Windows, it only checks that they are folders.
 
-One refused folder among the four stops everything: the hook leaves the request to the terminal, the cat does not start, nothing in them is read, written or removed. `pacha status` names the folder at fault and says why: remove the link, or close the folder it names, then start the cat again.
+One refused folder among the four is enough: the cat does not start, and the hook leaves, so the request is only asked where the session runs. Neither reads, writes or removes anything in them. `pacha status` names the folder at fault and says why.
+
+The check is made when the cat starts, at each hook, status line and command sent to the cat, and before each answer (the runtime folder and `requests/`). A cat that already runs does not look again in between: until it stops, it goes on reading and writing there. So stop it first (`pacha stop`), then remove the link or close the folder that `pacha status` names, then `pacha start`.
 
 ### The cat's drawing
 
@@ -239,10 +243,10 @@ Coming from 0.9, a user can notice that:
 - After an answer, the next session's card shows on time even if the mouse stays where it clicked, and a permission bubble without a card no longer stays under the mouse when a card waits behind it. In 0.9 that card waited until the mouse moved, up to 590 s.
 - On a card, a click on “Seen” begun in the first half second is ignored. 0.9 took it.
 - A game started while the cat lands begins when the landing ends. In 0.9 the ball of yarn froze, and the laser ran during the landing then stopped.
-- A card shows every field of the request, the empty ones included, and what leaves the sandbox comes first. 0.9 left out the empty fields, and those of a command, an edit or a written file that it did not know.
+- A card shows every field of the request, the empty ones included (except a few options left at `false`), and what leaves the sandbox comes first. 0.9 left out the empty fields, and those of a command, an edit or a written file that it did not know.
 - A card shows the folder a command runs in, and a question's card says what each answer means. 0.9 showed neither.
 - A character that cannot be seen is written `‹U+202E›`, where 0.9 wrote `\u202e`, and many more are written so: those without width, skin tones, Hebrew and Arabic letters.
-- A request over 250,000 characters gets a shortened card that says so. 0.9 cut the file in the middle, and the card had buttons but no text.
+- A request over 250,000 characters, up to 1,000,000 bytes, gets a shortened card that says so. 0.9 cut the file in the middle, and the card had buttons but no text.
 - The rest of a line too long for the card is set in, with a line in the margin, and a chevron says that the card goes on.
 - The bubble says when an answer did not reach Claude. 0.9 said it was done, whatever became of it.
 - “Connect”, “Update” and “Later” wait for the first half second to pass. 0.9 took the click at once.
