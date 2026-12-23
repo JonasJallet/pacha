@@ -9,7 +9,7 @@ use pacha_core::reader::{Label, Line, RequestKind, Tone, buttons_fit};
 
 use super::panel::{CardScroll, Outcome};
 use super::widgets::{
-    INK, MUTED, PanelIcons, QUIT, SOFT, URGENT, WIRED, balloon, big_button, pill,
+    INK, MUTED, PanelIcons, QUIT, SOFT, URGENT, WIRED, balloon, big_button, big_label_width, pill,
 };
 
 #[derive(Debug, Clone)]
@@ -428,10 +428,18 @@ impl Speech<'_> {
         let answers = self.answers(decision);
         if !answers.is_empty() {
             ui.add_space(2.0);
-            let width =
-                (ui.available_width() - gap * (answers.len() - 1) as f32) / answers.len() as f32;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
+            let row = ui.available_width();
+            let share = (row - gap * (answers.len() - 1) as f32) / answers.len() as f32;
+            let too_wide = answers
+                .iter()
+                .any(|(label, _, primary, _)| big_label_width(ui, label, *primary) > share);
+            let (width, layout) = if too_wide {
+                (row, egui::Layout::top_down(egui::Align::Min))
+            } else {
+                (share, egui::Layout::left_to_right(egui::Align::Center))
+            };
+            ui.allocate_ui_with_layout(egui::vec2(row, 34.0), layout, |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
                 for (label, action, primary, enabled) in answers {
                     let response = big_button(ui, &label, width, primary, enabled);
                     outcome.controls.push((label, response.rect));

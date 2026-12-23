@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use eframe::egui;
 use pacha_puppet::builtin;
 use pacha_puppet::paint::{ICON_IDS, render_groups};
@@ -178,6 +180,23 @@ pub(super) fn pill(ui: &mut egui::Ui, label: &str, check: egui::TextureId) -> eg
     response
 }
 
+fn big_label(
+    ui: &egui::Ui,
+    label: &str,
+    primary: bool,
+    color: egui::Color32,
+) -> (f32, Arc<egui::Galley>) {
+    let font = egui::FontId::proportional(13.5);
+    let check = if primary { 13.0 + 6.0 } else { 0.0 };
+    let galley = ui.painter().layout_no_wrap(label.into(), font, color);
+    (check, galley)
+}
+
+pub(super) fn big_label_width(ui: &egui::Ui, label: &str, primary: bool) -> f32 {
+    let (check, galley) = big_label(ui, label, primary, INK);
+    check + galley.size().x
+}
+
 pub(super) fn big_button(
     ui: &mut egui::Ui,
     label: &str,
@@ -207,12 +226,7 @@ pub(super) fn big_button(
         egui::Stroke::new(1.0, fade(INK)),
         egui::StrokeKind::Inside,
     );
-    let galley = painter.layout_no_wrap(
-        label.to_string(),
-        egui::FontId::proportional(13.5),
-        fade(text),
-    );
-    let check = if primary { 13.0 + 6.0 } else { 0.0 };
+    let (check, galley) = big_label(ui, label, primary, fade(text));
     let content = check + galley.size().x;
     let left = rect.center().x - content / 2.0;
     if primary {

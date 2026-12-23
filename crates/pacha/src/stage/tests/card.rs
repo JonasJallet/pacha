@@ -8,7 +8,10 @@ use pacha_core::reader::{Label, Line, Tone};
 use super::live::{Live, after_its_time};
 use super::panel::{after_a_click, does, open, shown};
 use super::samples::{bubble, card, later_choice, masked_card, message, question};
-use super::{press, wheel_at};
+use super::{press, shapes_of, wheel_at};
+use crate::stage::bubble::{read_bubble, speech};
+use crate::stage::panel::PANEL_WIDTH;
+use crate::texts::Texts;
 
 pub(super) const ALLOW: &str = r#"{"type":"decide","requestId":"r1","value":"allow"}"#;
 const DENY: &str = r#"{"type":"decide","requestId":"r1","value":"deny"}"#;
@@ -445,4 +448,109 @@ fn a_label_that_grew_too_wide_loses_its_button() {
 
     let live = armed(question(&["O\u{335}ui", "Non", "Plus tard", "Jamais"]));
     assert_eq!(card_lines(&live), [], "four labels had no button before");
+}
+
+const WIDE: [&[&str]; 6] = [
+    &["Supprimer tout", "Garder", "Plus tard"],
+    &["SUPPRIMER TOUT", "Garder", "Plus tard"],
+    &["Oui", "Supprimer tout", "Non"],
+    &["Oui", "Non", "WWWWWWWWWWWWWW"],
+    &["Tout garder", "Oui", "Non"],
+    &["WWWWWWWWWWWWWW", "WWWWWWWWWWWWWW"],
+];
+
+const NARROW: [&[&str]; 4] = [
+    &["Oui", "Non", "Plus tard"],
+    &["Oui", "Tout garder", "Non"],
+    &["Supprimer tout", "Garder"],
+    &["Rouge", "Bleu"],
+];
+
+type Place = (String, egui::Rect);
+
+fn drawn(shown: engine::Bubble) -> (Vec<Place>, Vec<Place>) {
+    let bubble = read_bubble(shown);
+    let texts = Texts::new("fr");
+    let size = egui::vec2(PANEL_WIDTH, 400.0);
+    let panel = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    let (mut buttons, shapes, _) = shapes_of(|ui, icons| {
+        let inside = egui::UiBuilder::new().max_rect(panel);
+        let speech = |ui: &mut egui::Ui| speech(ui, &bubble, 150.0, &texts, icons).controls;
+        ui.scope_builder(inside, speech).inner
+    });
+    assert_eq!(buttons.remove(0).0, "Vu");
+    let words = shapes.iter().filter_map(|shape| match shape {
+        egui::Shape::Text(text) => {
+            Some((text.galley.text().to_owned(), shape.visual_bounding_rect()))
+        }
+        _ => None,
+    });
+    let words = words.filter(|(word, _)| buttons.iter().any(|(label, _)| label == word));
+    let words = Vec::from_iter(words);
+    (buttons, words)
+}
+
+#[test]
+fn an_answer_is_never_painted_over_another_one() {
+    for labels in WIDE.iter().chain(&NARROW) {
+        let (buttons, words) = drawn(question(labels));
+        let named =
+            |places: &[Place]| Vec::from_iter(places.iter().map(|(label, _)| label.clone()));
+        assert_eq!(named(&buttons), *labels, "one button each, in order");
+        assert_eq!(named(&words), *labels, "one label each, in order");
+        for ((label, button), (_, word)) in buttons.iter().zip(&words) {
+            assert!(
+                button.contains_rect(*word),
+                "« {label} » {word} out of {button}"
+            );
+        }
+        for (index, (label, button)) in buttons.iter().enumerate() {
+            let after = &buttons[index + 1..];
+            let over = after.iter().find(|(_, other)| button.intersects(*other));
+            assert_eq!(over, None, "over « {label} »");
+        }
+    }
+}
+
+#[test]
+fn answers_too_wide_for_one_row_go_one_under_the_other() {
+    let places = |shown| {
+        let (buttons, _) = drawn(shown);
+        let place = |(_, rect): &Place| {
+            let from = rect.min - buttons[0].1.min;
+            [from.x, from.y, rect.width(), rect.height()].map(f32::round)
+        };
+        Vec::from_iter(buttons.iter().map(place))
+    };
+    let under = |index| [0.0, 42.0 * index as f32, 265.0, 34.0];
+    for labels in WIDE {
+        let stacked = Vec::from_iter((0..labels.len()).map(under));
+        assert_eq!(places(question(labels)), stacked, "{labels:?}");
+    }
+    let (three, two) = (
+        vec![
+            [0.0, 0.0, 83.0, 34.0],
+            [91.0, 0.0, 83.0, 34.0],
+            [182.0, 0.0, 83.0, 34.0],
+        ],
+        vec![[0.0, 0.0, 129.0, 34.0], [137.0, 0.0, 129.0, 34.0]],
+    );
+    for labels in NARROW {
+        let row = if labels.len() == 3 { &three } else { &two };
+        assert_eq!(places(question(labels)), *row, "{labels:?}");
+    }
+    assert_eq!(places(card(1)), two, "« Refuser » and « Valider »");
+}
+
+#[test]
+fn answers_one_under_the_other_wait_and_answer_like_the_others() {
+    for label in ["Supprimer tout", "Garder", "Plus tard"] {
+        let answer = format!(r#"{{"type":"answer","requestId":"r1","label":"{label}"}}"#);
+        let mut live = seen_after_the_board(question(WIDE[0]));
+        let told = after_a_click(&mut live, label);
+        assert_eq!(told, does(&[], "bubble"), "« {label} » too early");
+        live.later(0.5);
+        let told = after_a_click(&mut live, label);
+        assert_eq!(told, does(&[&answer], "bubble"), "« {label} » in time");
+    }
 }
