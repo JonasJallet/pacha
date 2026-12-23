@@ -73,11 +73,11 @@ It does not lie back down as soon as the work stops: it waits for twenty quiet s
 
 Bubbles cover: permission, question, stop on error, end of turn, quota, context (with the `/compact` tip at 95 %), suspended session, forgotten sessions. Each one is said only once: no reminders, the badge counts what is still waiting. When you come back after being away, there is no summary: each session still waiting gets its bubble, once. One bubble at a time, a permission goes ahead of the rest. They stay for the chosen time (“Auto close”, 10 s by default).
 
-**You can answer from the bubble.** “Allow” or “Deny” answers a permission. “Deny” stops Claude, which waits for your instructions. A single question that takes one of two or three answers shows them, with what each one means. If one is too long for a button, you only read them there, and answer where the session runs. A plan is approved there too.
+**You can answer from the bubble.** “Allow” or “Deny” answers a permission. “Deny” stops Claude, which waits for your instructions. When Claude asks one question and you pick one of two or three answers, the bubble shows them, with what each one means. If one is too long for a button, you only read them there, and answer where the session runs. That is also where you approve a plan.
 
 **What the card shows.** The command, or the file and its change, then every other field, even an empty one (only a few options that are off are left out), and the folder a command runs in. A request to leave Claude Code's sandbox comes first, in red. A Bash command, and the text written in a file or a cell, have a light background: every line on it is part of them, even one that looks like a description. The card of another tool has no light background: read all of it. The card scrolls, “Show all” makes it taller, and a line says so when the request is cut.
 
-**What could mislead you.** A character that cannot be seen is written as its code (`‹U+202E›`). In a command or a path, a sign that could pass for another one, or a letter that only looks Latin beside Latin ones, is shown as its code, or between marks (`‹’›`).
+**What could mislead you.** A character that cannot be seen is written as its code (`‹U+202E›`). In a command or a path, a sign that looks like another one is shown as its code, or between marks (`‹’›`). So is a letter that looks Latin but is not, among Latin ones.
 
 **How long it stays.** Until you answer or click “Seen”, about ten minutes at most. Several requests come one after the other. You can also answer where the session runs: the first answer wins, and the bubble goes away. “Seen” hands the question back to Claude Code, which asks it there. If the cat finds that your answer did not reach Claude, the bubble says so: answer where the session runs.
 
@@ -127,7 +127,7 @@ In the cat: the round settings button at the bottom of the board. Each choice ap
   - **Launch at login**: the switch shows what the system will actually do.
   - **Discreet mode**: bubbles keep commands and messages to themselves.
   - **Sounds** and their **Volume** (see below).
-  - **Auto close** (10 s by default): a “‹ 10 s ›” selector, 5 s to 3 min, or Never. Bubbles, board and settings page close on their own, while the mouse is over them, the countdown pauses. A permission bubble without answer buttons stops pausing once another session's request waits behind it.
+  - **Auto close** (10 s by default): a “‹ 10 s ›” selector, 5 s to 3 min, or Never. Bubbles (except those with a card), board and settings page close on their own, while the mouse is over them, the countdown pauses. A permission bubble without answer buttons stops pausing once another session's request waits behind it.
 - **Connect to Claude Code**: until it is done, “Update” when the connection predates answering from the bubble, then the green pill, with Claude Code's little character (drawn after its terminal logo, an Anthropic trademark, for personal use).
 - **Coat**: taupe (the original cat), black, blue grey, ginger, cream, chocolate. **Pattern**: patches, solid, tabby, Siamese, tuxedo, calico.
 - **Sounds** (on, volume 50 % by default):

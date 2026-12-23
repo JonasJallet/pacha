@@ -209,6 +209,9 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 - In `https://github.comのevil`, what follows `.com` is taken for the rest of a Japanese sentence and stays as it is. With a `/`, a port or one more dot behind, it is a code.
 - The test of the look-alikes uses egui's fonts and Noto Sans CJK, not the Japanese fonts of Windows and macOS. Kanji and hangul are left out of that test.
 - In a command, a kanji or a kana in daily use that looks a little like an ASCII character (`工`, `十`, `ヘ`) stays as it is.
+- In a command, a whole word of letters that look Latin (the Cyrillic `хор`) stays as it is when no Latin letter is beside it.
+- A long folder is cut in its middle with `…`, and no line says it.
+- “Allow” works on a card that says it is cut.
 - A cat killed while it creates Claude Code's `settings.json`, where there was none, can leave half a file.
 - Discreet mode is switched by hand.
 
