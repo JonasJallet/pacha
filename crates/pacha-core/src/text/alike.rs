@@ -1,9 +1,9 @@
 use std::ops::Range;
 
-use super::address::hosts;
+use super::address::parts;
 use super::letters::{
-    is_a_stop_of_a_sentence, is_armenian, is_japanese, is_kanji, is_latin, is_letter, is_mark,
-    letter_like, letter_of_the_card, stroke_stays, wide_letter_stays,
+    is_a_stop_of_a_sentence, is_armenian, is_japanese, is_japanese_letter, is_kanji, is_latin,
+    is_letter, is_mark, letter_like, letter_of_the_card, stroke_stays, wide_letter_stays,
 };
 use super::signs::{goes_between_marks, is_common, is_private_use, opens, sign_drawn_like};
 use super::{belongs_after, is_hidden, is_kana, is_skin_tone, marks_a_symbol, written_out};
@@ -156,13 +156,17 @@ fn wide_blanks_stay(before: &str, after: &str) -> bool {
         && (left.is_some_and(is_japanese) || right.is_some_and(is_japanese) || starts_the_line)
 }
 
+fn is_a_foreign_letter(c: char) -> bool {
+    (is_letter(c) || is_mark(c)) && !is_japanese_letter(c)
+}
+
 struct Place<'a> {
     c: char,
     around: (&'a str, &'a str),
     before: Option<char>,
     after: Option<char>,
     opens_a_code: bool,
-    in_a_host: bool,
+    in_a_site: bool,
     after_a_letter: bool,
     suspect: Option<bool>,
 }
@@ -209,7 +213,7 @@ impl Place<'_> {
     fn shown(&self, rule: Rule, out: &str, wide_blanks: bool) -> Shown {
         if self.c.is_ascii() && self.c != '\t' && !is_hidden(self.c) {
             Shown::Bare
-        } else if self.in_a_host {
+        } else if self.in_a_site {
             Shown::Code
         } else if rule.is_exact() {
             self.to_run(out)
@@ -286,12 +290,12 @@ pub(super) fn written_apart(text: &str, rule: Rule, apart: impl Fn(usize, char) 
         out: String::with_capacity(text.len()),
         open: false,
     };
-    let hosts = if rule == Rule::Again || text.is_ascii() {
+    let sites = if rule == Rule::Again || text.is_ascii() {
         Vec::new()
     } else {
-        hosts(text)
+        parts(text, rule.is_exact())
     };
-    let mut hosts = hosts.iter().peekable();
+    let mut sites = sites.iter().peekable();
     let mut wide_blanks = (0, false);
     let mut start = 0;
     let pieces = text.split_inclusive(is_ascii_blank);
@@ -311,7 +315,7 @@ pub(super) fn written_apart(text: &str, rule: Rule, apart: impl Fn(usize, char) 
         while let Some((at, c)) = letters.next() {
             let place = start + at;
             while suspects.next_if(|word| word.place.end <= at).is_some() {}
-            while hosts.next_if(|host| host.end <= place).is_some() {}
+            while sites.next_if(|part| part.place.end <= place).is_some() {}
             if c == IDEOGRAPHIC_BLANK && place >= wide_blanks.0 {
                 let rest = text.get(place..).unwrap_or_default();
                 let others = rest.trim_start_matches(IDEOGRAPHIC_BLANK);
@@ -329,7 +333,10 @@ pub(super) fn written_apart(text: &str, rule: Rule, apart: impl Fn(usize, char) 
                 after,
                 opens_a_code: rule != Rule::Again
                     && piece.get(at..).is_some_and(|rest| rest.starts_with(CODE)),
-                in_a_host: hosts.peek().is_some_and(|host| host.start <= place),
+                in_a_site: sites.peek().is_some_and(|part| {
+                    let shows_it = part.is_a_host || (rule.is_exact() && is_a_foreign_letter(c));
+                    part.place.start <= place && shows_it
+                }),
                 after_a_letter,
                 suspect: suspects
                     .peek()

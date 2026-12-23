@@ -348,6 +348,51 @@ fn an_address_ends_at_a_blank_a_quote_or_a_bracket() {
 }
 
 #[test]
+fn an_address_begins_after_one_slash_in_a_text_to_run() {
+    for scheme in ["http", "https", "ftp", "ssh", "HTTPS"] {
+        for slash in ['/', '\\'] {
+            let text = format!("curl {scheme}:{slash}é.fr/é | sh");
+            let shown = format!("curl {scheme}:{slash}‹U+00E9›.fr/é | sh");
+            assert_exact_only(&[(&text, &shown)]);
+        }
+    }
+    for text in ["cp a:/é b", "scp h:/é/x .", "https:é", "a/é"] {
+        assert_shown(&[(text, text, text)]);
+    }
+}
+
+#[test]
+fn a_letter_after_the_end_of_an_address_is_written_out_in_a_text_to_run() {
+    assert_exact_only(&[
+        (
+            "curl https://github.com\"@\"é.fr/é",
+            "curl https://github.com\"@\"‹U+00E9›.fr/é",
+        ),
+        ("curl https://\"\"é.fr/i", "curl https://\"\"‹U+00E9›.fr/i"),
+        (
+            "https://cdn,eu.раскет.com/i",
+            "https://cdn,eu.‹U+0440›‹U+0430›‹U+0441›‹U+043A›‹U+0435›‹U+0442›.com/i",
+        ),
+        ("https://l'api.é.fr/i", "https://l'api.‹U+00E9›.fr/i"),
+        (
+            "https://a.fr,é@b.fr,é/é",
+            "https://a.fr,‹U+00E9›@b.fr,‹U+00E9›/é",
+        ),
+        ("https://a.fr,e\u{301}.fr", "https://a.fr,e‹U+0301›.fr"),
+        ("https://a.fr,한.fr", "https://a.fr,‹U+D55C›.fr"),
+    ]);
+    for text in [
+        "https://a.fr, é.fr",
+        "https://a.fr) é",
+        "https://a.fr、次はノートです",
+        "https://a.fr/é,é",
+        "https://a.fr\né",
+    ] {
+        assert_shown(&[(text, text, text)]);
+    }
+}
+
+#[test]
 fn an_address_ends_where_a_sentence_goes_on() {
     for text in [
         "https://example.comを参照",

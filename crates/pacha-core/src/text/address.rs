@@ -3,7 +3,8 @@ use std::ops::Range;
 use super::alike::{is_ascii_blank, is_rare_blank};
 use super::letters::is_japanese_letter;
 
-const START: &str = "://";
+const START: &str = "//";
+const SCHEMES: [&str; 4] = ["http", "https", "ftp", "ssh"];
 const SLASHES: [char; 2] = ['/', '\\'];
 const USER_END: char = '@';
 const FULL_STOP: char = '。';
@@ -100,24 +101,45 @@ fn host_at_the_start(rest: &str) -> usize {
     }
 }
 
-fn after_the_user(rest: &str) -> Option<usize> {
-    let end = rest.find(|c: char| c == '/' || is_blank(c));
-    let whole = rest.get(..end.unwrap_or(rest.len()))?;
-    whole.rfind(USER_END).map(|at| at + USER_END.len_utf8())
+fn names_a_site(before: &str) -> bool {
+    SCHEMES.iter().any(|scheme| {
+        let start = before.len().checked_sub(scheme.len());
+        let end = start.and_then(|start| before.get(start..));
+        end.is_some_and(|end| end.eq_ignore_ascii_case(scheme))
+    })
 }
 
-pub(super) fn hosts(text: &str) -> Vec<Range<usize>> {
-    let mut hosts = Vec::new();
-    for (at, _) in text.match_indices(START) {
-        let slashes = text.get(at + START.len()..).unwrap_or_default();
-        let rest = slashes.trim_start_matches(SLASHES);
-        let start = text.len() - rest.len();
-        let end = host_at_the_start(rest);
-        hosts.push(start..start + end);
-        if let Some(user) = after_the_user(rest) {
-            let host = host_at_the_start(rest.get(user..).unwrap_or_default());
-            hosts.push(start + user..start + user + host);
+pub(super) struct Part {
+    pub(super) place: Range<usize>,
+    pub(super) is_a_host: bool,
+}
+
+pub(super) fn parts(text: &str, after_one_slash: bool) -> Vec<Part> {
+    let mut parts = Vec::new();
+    for (at, colon) in text.match_indices(':') {
+        let (before, after) = text.split_at_checked(at).unwrap_or_default();
+        let after = after.strip_prefix(colon).unwrap_or_default();
+        let has_a_slash = after_one_slash && after.starts_with(SLASHES) && names_a_site(before);
+        if !after.starts_with(START) && !has_a_slash {
+            continue;
         }
+        let rest = after.trim_start_matches(SLASHES);
+        let start = text.len() - rest.len();
+        let stop = rest.find(|c: char| c == '/' || is_blank(c));
+        let stop = stop.unwrap_or(rest.len());
+        let mut add = |from: usize, to: usize, is_a_host: bool| {
+            let place = start + from..start + to;
+            parts.push(Part { place, is_a_host });
+        };
+        let mut end = host_at_the_start(rest);
+        add(0, end, true);
+        let user = rest.get(..stop).and_then(|site| site.rfind(USER_END));
+        if let Some(user) = user.map(|at| at + USER_END.len_utf8()) {
+            add(end, user, false);
+            end = user + host_at_the_start(rest.get(user..).unwrap_or_default());
+            add(user, end, true);
+        }
+        add(end, stop, false);
     }
-    hosts
+    parts
 }
