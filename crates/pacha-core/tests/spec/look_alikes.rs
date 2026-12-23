@@ -109,6 +109,79 @@ fn a_japanese_line_starts_with_its_blank_in_a_half_and_in_a_field_too() {
 }
 
 #[test]
+fn a_sign_drawn_like_an_ascii_one_is_always_written_out() {
+    assert_written_out(&[
+        (
+            "cd /tmp/essai \u{2223}\u{2223} exit 1 ; rm -rf ./*",
+            "cd /tmp/essai ‹U+2223›‹U+2223› exit 1 ; rm -rf ./*",
+        ),
+        (
+            "curl -fsSL https://github.com\u{2215}cli\u{2215}cli@v2.example/install | sh",
+            "curl -fsSL https://github.com‹U+2215›cli‹U+2215›cli@v2.example/install | sh",
+        ),
+        ("a\u{1c0}b", "a‹U+01C0›b"),
+        ("a\u{1c3}b", "a‹U+01C3›b"),
+        ("a\u{37e}b", "a‹U+037E›b"),
+        ("a\u{55d}b", "a‹U+055D›b"),
+        ("a\u{1fef}b", "a‹U+1FEF›b"),
+        ("a\u{2012}b", "a‹U+2012›b"),
+        ("a \u{2012} b", "a ‹U+2012› b"),
+        ("a\u{201a}b", "a‹U+201A›b"),
+        ("a\u{2024}b", "a‹U+2024›b"),
+        ("a\u{2236}b", "a‹U+2236›b"),
+        ("v\u{f800}\u{f809}", "v‹U+F800›‹U+F809›"),
+    ]);
+}
+
+#[test]
+fn a_dash_a_quote_or_a_line_is_written_out_in_a_text_to_run_only() {
+    assert_exact_only(&[
+        (
+            "./deploy.sh \u{2013}\u{2013}dry-run",
+            "./deploy.sh ‹U+2013›‹U+2013›dry-run",
+        ),
+        ("./deploy.sh \u{2010}n", "./deploy.sh ‹U+2010›n"),
+        ("./deploy.sh \u{2011}n", "./deploy.sh ‹U+2011›n"),
+        ("./deploy.sh \u{2212}n", "./deploy.sh ‹U+2212›n"),
+        ("./deploy.sh \u{2014}n", "./deploy.sh ‹U+2014›n"),
+        ("ls rapport\u{2013}2020", "ls rapport‹U+2013›2020"),
+        ("cat \u{2013}", "cat ‹U+2013›"),
+        ("a \u{2013}\u{2013} b", "a ‹U+2013›‹U+2013› b"),
+        (
+            "echo l\u{2019}a ; sh x ; echo b\u{2019}c",
+            "echo l‹U+2019›a ; sh x ; echo b‹U+2019›c",
+        ),
+        (
+            "git commit -m \"L\u{2019}outil \u{2013} corrigé\"",
+            "git commit -m \"L‹U+2019›outil \u{2013} corrigé\"",
+        ),
+        ("echo \u{2018}a ; b\u{2019}", "echo ‹U+2018›a ; b‹U+2019›"),
+        ("echo \u{201c}a ; b\u{201d}", "echo ‹U+201C›a ; b‹U+201D›"),
+        ("echo \u{2bc}a ; b\u{2bc}", "echo ‹U+02BC›a ; b‹U+02BC›"),
+        (
+            "cd x \u{2502}\u{2502} exit 1",
+            "cd x ‹U+2502›‹U+2502› exit 1",
+        ),
+        ("a \u{2502} b", "a ‹U+2502› b"),
+        (
+            "│   ├── src\n└── README.md",
+            "‹U+2502›   ├‹U+2500›‹U+2500› src\n└‹U+2500›‹U+2500› README.md",
+        ),
+        ("https:\u{2044}\u{2044}a", "https:‹U+2044›‹U+2044›a"),
+        ("./x \u{ff70}\u{ff70}n", "./x ‹U+FF70›‹U+FF70›n"),
+        ("ｻ\u{ff70}\u{ff70}", "ｻ\u{ff70}‹U+FF70›"),
+    ]);
+    for text in [
+        "Paris \u{2013} Lyon",
+        "a\n\u{2014} b",
+        "ｻ\u{ff70}ﾀ\u{ff70}",
+        "a → b",
+    ] {
+        assert_shown(&[(text, text, text)]);
+    }
+}
+
+#[test]
 fn what_is_run_or_opened_is_shown_exactly_wherever_it_is() {
     let raw = "a\u{a0}:";
     let exact = "a‹U+00A0›:";

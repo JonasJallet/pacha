@@ -8,7 +8,7 @@ use super::card_accents::ACCENTS;
 use crate::stage::bubble::CARD_EDGE_ROOM;
 use crate::stage::letters::Letters;
 
-fn on_a_screen<T>(ctx: &egui::Context, read: impl Fn(&egui::Context) -> T) -> T {
+pub(super) fn on_a_screen<T>(ctx: &egui::Context, read: impl Fn(&egui::Context) -> T) -> T {
     let mut answer = None;
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
         answer = Some(read(ui.ctx()));
@@ -31,12 +31,12 @@ fn both(text: &str) -> [String; 2] {
     both_with(&egui::Context::default(), text)
 }
 
-fn with_japanese() -> Option<(egui::Context, PathBuf)> {
+pub(super) fn with_japanese() -> Option<(egui::Context, PathBuf)> {
     let ctx = egui::Context::default();
     crate::fonts::install(&ctx).map(|path| (ctx, path))
 }
 
-fn is_noto(path: &Path) -> bool {
+pub(super) fn is_noto(path: &Path) -> bool {
     path.ends_with("NotoSansCJK-Regular.ttc")
 }
 
