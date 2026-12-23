@@ -169,6 +169,32 @@ fn what_another_tool_runs_or_opens_is_shown_exactly() {
 }
 
 #[test]
+fn a_tab_is_written_out_in_a_text_to_run_that_takes_tabs_off() {
+    for (text, shown) in [
+        (
+            "cat <<-FIN\n\ta\n\tFIN\nsh x.sh",
+            "cat <<-FIN\n‹U+0009›a\n‹U+0009›FIN\nsh x.sh",
+        ),
+        ("cat <<\\\n-FIN\n\tFIN", "cat <<\\\n-FIN\n‹U+0009›FIN"),
+        ("cat <\\\n<-FIN\n\tFIN", "cat <\\\n<-FIN\n‹U+0009›FIN"),
+        ("cat <<FIN\n\tFIN", "cat <<FIN\n  FIN"),
+        ("cat << -FIN\n\tFIN", "cat << -FIN\n  FIN"),
+    ] {
+        assert_eq!(texts("Bash", &json!({"command": text})), shown);
+        assert_eq!(written("/x/a.sh", text), shown);
+    }
+    assert_eq!(written("/x/a.md", "a <<-B\n\tB"), "a <<-B\n  B");
+    let edits = json!({"file_path": "/x/a.sh", "edits": [
+        {"old_string": "a", "new_string": "cat <<-FIN"},
+        {"old_string": "b", "new_string": "\tFIN"},
+    ]});
+    assert_eq!(
+        texts("MultiEdit", &edits),
+        "/x/a.sh\n- a\n+ cat <<-FIN\n- b\n+ ‹U+0009›FIN"
+    );
+}
+
+#[test]
 fn a_text_to_read_of_a_known_tool_stays_as_it_is() {
     for (tool, input, last) in [
         (

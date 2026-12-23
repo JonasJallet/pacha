@@ -158,6 +158,86 @@ fn only_the_signs_that_differ_are_written_out() {
 }
 
 #[test]
+fn an_accent_written_apart_is_told_from_a_whole_letter() {
+    for (old, new, shown) in [
+        ("\u{e9}", "e\u{301}", ["- \u{e9}", "+ e‹U+0301›"]),
+        ("e\u{301}", "\u{e9}", ["- e‹U+0301›", "+ \u{e9}"]),
+        (
+            "\u{304c}",
+            "\u{304b}\u{3099}",
+            ["- \u{304c}", "+ \u{304b}‹U+3099›"],
+        ),
+        (
+            "\u{30d1}",
+            "\u{30cf}\u{309a}",
+            ["- \u{30d1}", "+ \u{30cf}‹U+309A›"],
+        ),
+        (
+            "\u{30d9}",
+            "\u{30d8}\u{3099}",
+            ["- \u{30d9}", "+ \u{30d8}‹U+3099›"],
+        ),
+        (
+            "\u{439}",
+            "\u{438}\u{306}",
+            ["- \u{439}", "+ \u{438}‹U+0306›"],
+        ),
+        (
+            "\u{3ce}",
+            "\u{3c9}\u{301}",
+            ["- \u{3ce}", "+ \u{3c9}‹U+0301›"],
+        ),
+        ("\u{cf}", "I\u{308}", ["- \u{cf}", "+ I‹U+0308›"]),
+        (
+            "\u{421}\u{451}",
+            "\u{421}\u{435}\u{308}",
+            ["- \u{421}\u{451}", "+ \u{421}\u{435}‹U+0308›"],
+        ),
+        (
+            "\u{1ec7}",
+            "e\u{323}\u{302}",
+            ["- \u{1ec7}", "+ e‹U+0323›‹U+0302›"],
+        ),
+        (
+            "\u{1ec7}",
+            "\u{ea}\u{323}",
+            ["- \u{1ec7}", "+ \u{ea}‹U+0323›"],
+        ),
+        (
+            "e\u{302}\u{323}",
+            "e\u{323}\u{302}",
+            ["- e‹U+0302›‹U+0323›", "+ e‹U+0323›‹U+0302›"],
+        ),
+        (
+            "l’\u{e9}t\u{e9} – \u{e0}",
+            "l’\u{e9}te\u{301} – \u{e0}",
+            [
+                "- l’\u{e9}t\u{e9} – \u{e0}",
+                "+ l’\u{e9}te‹U+0301› – \u{e0}",
+            ],
+        ),
+    ] {
+        assert_eq!(halves(old, new), shown, "{old:?} into {new:?}");
+    }
+}
+
+#[test]
+fn an_accent_that_is_seen_or_that_does_not_change_stays() {
+    for (old, new) in [
+        ("cre\u{301}er", "creer"),
+        ("cr\u{e9}er", "cr\u{e8}er"),
+        ("cre\u{301}er", "cre\u{300}er"),
+        ("cre\u{301}er a", "cre\u{301}er b"),
+        ("\u{304b}\u{3099}", "\u{304b}"),
+    ] {
+        assert_eq!(halves(old, new), [format!("- {old}"), format!("+ {new}")]);
+    }
+    let path = "/a/pre\u{301}pare.sh";
+    let edit = json!({"file_path": path, "old_string": "\u{e9}", "new_string": "e\u{301}"});
+    assert_eq!(card("Edit", &edit).lines[0].text, path);
+}
+
+#[test]
 fn each_pair_of_a_multi_edit_is_compared_alone() {
     let request = card(
         "MultiEdit",

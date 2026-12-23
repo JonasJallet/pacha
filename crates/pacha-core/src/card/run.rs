@@ -73,11 +73,15 @@ fn is_the_path_of_a_script(path: &str) -> bool {
 
 pub(super) fn rule_of_a_file<'a>(
     path: Option<&str>,
-    mut texts: impl Iterator<Item = &'a str>,
+    texts: impl Iterator<Item = &'a str> + Clone,
 ) -> Rule {
     let runs = path.is_some_and(is_the_path_of_a_script)
-        || texts.any(|text| text.starts_with(RUNS_A_FILE));
-    if runs { Rule::Exact } else { Rule::Read }
+        || texts.clone().any(|text| text.starts_with(RUNS_A_FILE));
+    if runs {
+        Rule::to_run(texts)
+    } else {
+        Rule::Read
+    }
 }
 
 pub(super) fn rule_of_a_field(name: &str) -> Rule {

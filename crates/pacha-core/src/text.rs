@@ -1,3 +1,4 @@
+mod accents;
 mod address;
 mod alike;
 mod letters;

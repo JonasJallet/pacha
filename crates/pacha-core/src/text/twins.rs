@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::EMOJI_MARK;
+use super::accents::{accents_in_one_order, is_an_accent, letter_and_accents};
 use super::alike::{Rule, is_rare_blank, written, written_apart};
 use super::letters::{is_japanese, letter_like, letter_of_another_number};
 use super::signs::{pair_like, sign_like};
@@ -12,6 +13,7 @@ enum Kind {
     Blank,
     Sign(char),
     Letter,
+    Accent,
 }
 
 fn is_blank(c: char) -> bool {
@@ -21,6 +23,9 @@ fn is_blank(c: char) -> bool {
 fn read_as(c: char) -> Option<(Kind, char, Option<char>)> {
     let sign = |sign| (Kind::Sign(sign), sign, None);
     let letter = |letter| (Kind::Letter, letter, None);
+    if is_an_accent(c) {
+        return Some((Kind::Accent, c, None));
+    }
     pair_like(c)
         .map(|(one, other)| (Kind::Sign(one), one, Some(other)))
         .or_else(|| sign_like(c).map(sign))
@@ -46,6 +51,12 @@ fn one_bar(c: char) -> char {
 struct Folded {
     text: String,
     places: HashMap<Kind, Vec<(usize, char)>>,
+}
+
+fn put_apart(out: &mut String, c: char) {
+    let (letter, accents) = letter_and_accents(c);
+    out.push(one_bar(letter));
+    out.extend(accents);
 }
 
 fn folded(line: &str, keeps_blanks: bool) -> Folded {
@@ -77,15 +88,18 @@ fn folded(line: &str, keeps_blanks: bool) -> Folded {
             out.push(c);
         } else if let Some(kind) = kind_of(c) {
             let places = folded.places.entry(kind).or_default();
-            places.push((out.len(), c));
+            places.push((out.len(), letter_and_accents(c).0));
             if let Some((_, one, other)) = read_as(c) {
-                out.extend([Some(one), other].into_iter().flatten().map(one_bar));
+                for c in [Some(one), other].into_iter().flatten() {
+                    put_apart(out, c);
+                }
             }
         } else {
-            out.push(one_bar(c));
+            put_apart(out, c);
         }
         before = Some(c);
     }
+    folded.text = accents_in_one_order(&folded.text);
     folded
 }
 

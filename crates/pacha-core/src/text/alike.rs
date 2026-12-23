@@ -12,6 +12,8 @@ const CODE: &str = "‹U+";
 const MARK: char = '‹';
 const CODE_END: char = '›';
 const CODE_OF_A_TAB: &str = "‹U+0009›";
+const TAKES_TABS_OFF: &str = "<<-";
+const GOES_ON: &str = "\\\n";
 const IDEOGRAPHIC_BLANK: char = '\u{3000}';
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,6 +25,14 @@ pub(crate) enum Rule {
 }
 
 impl Rule {
+    pub(crate) fn to_run<'a>(mut texts: impl Iterator<Item = &'a str>) -> Rule {
+        if texts.any(|text| text.replace(GOES_ON, "").contains(TAKES_TABS_OFF)) {
+            Rule::Name
+        } else {
+            Rule::Exact
+        }
+    }
+
     fn is_exact(self) -> bool {
         matches!(self, Rule::Exact | Rule::Name)
     }
@@ -282,6 +292,11 @@ fn is_plain(piece: &str) -> bool {
 }
 
 pub(crate) fn written(text: &str, rule: Rule) -> String {
+    let rule = if rule == Rule::Exact {
+        Rule::to_run([text].into_iter())
+    } else {
+        rule
+    };
     written_apart(text, rule, |_, _| false)
 }
 
