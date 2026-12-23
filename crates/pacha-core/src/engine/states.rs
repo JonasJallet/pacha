@@ -1,6 +1,6 @@
 use super::{
     Effect, Engine, Entry, LoggedState, NoticeData, NoticeKind, ReplyBody, Session, SessionState,
-    announced, attention_key, context_key, find, find_mut, put, suspended_key, waits,
+    announced, attention_key, context_key, decided_key, find, find_mut, put, suspended_key, waits,
 };
 use crate::ids::{RequestId, SessionId};
 use crate::js::present;
@@ -601,6 +601,9 @@ impl Engine {
         self.release(id);
         self.drop_notice(&attention_key(id));
         self.hide_key(&attention_key(id), at);
+        if self.another_waits(id) {
+            self.hide_key(&decided_key(id), at);
+        }
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
         };

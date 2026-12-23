@@ -7,6 +7,7 @@ use super::{Conductor, JSON, Origin, Timer};
 use crate::brain::{self, Stage};
 use crate::engine::{Action, Command};
 use crate::host::{Change, ChangeKind, Entry, Host, HostError};
+use crate::ids::SessionId;
 use crate::js;
 use crate::reader::{HOOK_CAP, Hook, PachaCommand, parse_hook};
 use crate::time::Millis;
@@ -197,10 +198,11 @@ impl<H: Host> Conductor<H> {
             }
             Some(Hook::Command(_)) => self.pump(stage, now),
             Some(Hook::Event(mut hook)) => {
+                let at = event.mtime.map_or(now, |mtime| mtime.min(now));
                 if hook.event == "PermissionRequest" {
                     hook.request_id.take_if(|id| self.unattended(id));
+                    self.end_if_unattended(&hook.session_id, at);
                 }
-                let at = event.mtime.map_or(now, |mtime| mtime.min(now));
                 if let Some(engine) = self.engine.as_mut() {
                     engine.hook_event(&hook, at);
                 }
@@ -208,6 +210,17 @@ impl<H: Host> Conductor<H> {
             }
         }
         self.chain_next();
+    }
+
+    fn end_if_unattended(&mut self, session_id: &SessionId, at: Millis) {
+        let engine = self.engine.as_ref();
+        let held = engine.and_then(|engine| engine.held(session_id)).cloned();
+        if let Some(held) = held
+            && self.unattended(&held)
+            && let Some(engine) = self.engine.as_mut()
+        {
+            engine.end_unattended(session_id, &held, at);
+        }
     }
 
     fn chain_next(&mut self) {

@@ -469,6 +469,79 @@ fn a_question_left_in_the_terminal_is_told_in_every_language_and_tone() {
     }
 }
 
+const ANOTHER: [&str; 2] = ["Validé", "Une autre question attend dans le terminal."];
+
+fn next_one(brain: &mut Brain<Memory>, name: &str, id: &str, after: i64) {
+    advance(brain, after);
+    drop_event(brain, name, &request(A, id));
+    advance(brain, 2000);
+}
+
+#[test]
+fn a_request_answered_in_the_terminal_does_not_wait_beside_the_next_one() {
+    for after in [0, 6000] {
+        let mut brain = boot(|_| {});
+        asked(&mut brain, "r41-1");
+        gone(&mut brain, 41);
+        next_one(&mut brain, "2.json", "r42-1", after);
+        outputs(&mut brain);
+        act(&mut brain, allow("r42-1"));
+        let seen = outputs(&mut brain);
+        assert_eq!(bubbles(&seen)[0].lines, [DONE], "{after}");
+        assert_eq!(face(&seen), CALM, "{after}");
+        let gone = written("r41-1", r#"{"decision":"gone"}"#);
+        let allowed = written("r42-1", r#"{"decision":"allow"}"#);
+        assert_eq!(replies(&brain), [gone, allowed], "{after}");
+    }
+}
+
+#[test]
+fn a_request_that_may_still_wait_is_told_beside_the_next_one() {
+    let check = |name: &str, prepare: &dyn Fn(&mut Memory)| {
+        let mut brain = boot(|_| {});
+        asked(&mut brain, "r41-1");
+        prepare(brain.host_mut());
+        next_one(&mut brain, "2.json", "r42-1", 0);
+        outputs(&mut brain);
+        act(&mut brain, allow("r42-1"));
+        let seen = outputs(&mut brain);
+        assert_eq!(bubbles(&seen)[0].lines, ANOTHER, "{name}");
+        assert_eq!(face(&seen), CALLING, "{name}");
+    };
+    check("running", &|world| {
+        world.set_process(41, Some(process(ProcState::Running)));
+    });
+    check("unknown", &|world| world.set_process(41, None));
+    check("an error", &|world| {
+        world.fail(Operation::ProcessInfo, "41");
+    });
+}
+
+#[test]
+fn a_request_left_in_the_terminal_still_waits_when_the_next_one_is_answered_there() {
+    let mut brain = boot(|_| {});
+    asked(&mut brain, "r41-1");
+    next_one(&mut brain, "2.json", "r42-1", 0);
+    gone(&mut brain, 42);
+    next_one(&mut brain, "3.json", "r43-1", 0);
+    act(&mut brain, allow("r43-1"));
+    assert_eq!(last_bubble(&mut brain).lines, ANOTHER);
+}
+
+#[test]
+fn a_card_whose_hook_has_left_closes_when_a_request_without_a_hook_comes() {
+    let mut brain = boot(|_| {});
+    let card = asked(&mut brain, "r41-1");
+    gone(&mut brain, 41);
+    gone(&mut brain, 42);
+    next_one(&mut brain, "2.json", "r42-1", 0);
+    let hidden = Output::HideBubble(card.id);
+    assert_eq!(count(&outputs(&mut brain), &hidden), 1);
+    next_one(&mut brain, "3.json", "r43-1", 0);
+    act(&mut brain, allow("r43-1"));
+    assert_eq!(last_bubble(&mut brain).lines, [DONE]);
+}
+
 #[test]
 fn a_lost_answer_told_in_the_words_of_the_user_hides_nothing() {
     let mut brain = boot(|world| {

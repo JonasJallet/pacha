@@ -334,6 +334,23 @@ fn a_session_that_works_again_has_nothing_left_in_the_terminal() {
 }
 
 #[test]
+fn the_bubble_of_an_answer_goes_with_the_question_it_tells_of() {
+    let at = shown_at() + Millis(1000);
+    for (other, asked, hides) in [(true, "r2", true), (false, "r1", false)] {
+        let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
+        if other {
+            engine.hook_event(&ask(A, "r2", command(), "Bash"), at);
+        }
+        let (_, told) = allow_and_look(&mut engine, asked, at + Millis(1000));
+        assert_eq!(told[0].lines.len() == 2, other);
+        engine.registry_record(&busy(A, 111, at + Millis(1500)), at + Millis(1500));
+        let gone = hidden(&engine.drain_effects());
+        assert_eq!(gone.contains(&told[0].id), hides, "another one: {other}");
+        assert_eq!(engine.bubble_shown(), !hides, "another one: {other}");
+    }
+}
+
+#[test]
 fn a_request_marked_seen_or_asked_twice_is_not_another_one() {
     let at = shown_at() + Millis(1000);
     for (what, before, next) in [

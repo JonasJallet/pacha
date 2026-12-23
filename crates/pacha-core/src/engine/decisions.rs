@@ -81,6 +81,16 @@ impl Engine {
         );
     }
 
+    pub(crate) fn held(&self, id: &SessionId) -> Option<&RequestId> {
+        let request = find(&self.sessions, id)?.request.as_ref()?;
+        Some(&request.id)
+    }
+
+    pub(crate) fn end_unattended(&mut self, id: &SessionId, request_id: &RequestId, at: Millis) {
+        self.hand_back(request_id);
+        self.end(id, Some(request_id), at);
+    }
+
     pub(super) fn end(&mut self, id: &SessionId, request_id: Option<&RequestId>, at: Millis) {
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
@@ -223,7 +233,7 @@ impl Engine {
         })
     }
 
-    fn another_waits(&self, id: &SessionId) -> bool {
+    pub(super) fn another_waits(&self, id: &SessionId) -> bool {
         find(&self.sessions, id).is_some_and(|session| session.another_waits)
     }
 
