@@ -6,7 +6,7 @@ use super::{Stage, note};
 use crate::floor::{Area, floor_at, home_area};
 
 #[derive(Debug)]
-struct Seen {
+struct Monitor {
     name: String,
     left: i32,
     top: i32,
@@ -21,7 +21,7 @@ pub(super) struct WorkAreas {
     areas: Vec<(i32, i32, u32, u32)>,
 }
 
-fn seen_by_winit(window: &winit::window::Window) -> Vec<Seen> {
+fn monitors_of_winit(window: &winit::window::Window) -> Vec<Monitor> {
     let primary = window
         .primary_monitor()
         .or_else(|| window.current_monitor());
@@ -40,7 +40,7 @@ fn seen_by_winit(window: &winit::window::Window) -> Vec<Seen> {
                 .unwrap_or_else(|| {
                     format!("{}x{}+{}+{}", area.width, area.height, origin.x, origin.y)
                 });
-            Seen {
+            Monitor {
                 name,
                 left: origin.x,
                 top: origin.y,
@@ -53,7 +53,7 @@ fn seen_by_winit(window: &winit::window::Window) -> Vec<Seen> {
 }
 
 fn less_the_reserved_edges(
-    monitors: Vec<Seen>,
+    monitors: Vec<Monitor>,
     scale: f64,
     announced: &[(i32, i32, u32, u32)],
 ) -> Vec<Found> {
@@ -81,7 +81,7 @@ fn less_the_reserved_edges(
 
 impl Stage {
     #[cfg(all(unix, not(target_os = "macos")))]
-    fn read_monitors(&mut self, now: f64) -> Option<Vec<Seen>> {
+    fn read_monitors(&mut self, now: f64) -> Option<Vec<Monitor>> {
         let monitors = self.monitors.as_ref()?;
         if monitors.changed()
             || self
@@ -101,7 +101,7 @@ impl Stage {
         let (list, _) = self.monitor_list.as_ref()?;
         Some(
             list.iter()
-                .map(|monitor| Seen {
+                .map(|monitor| Monitor {
                     name: monitor.name.clone(),
                     left: monitor.x,
                     top: monitor.y,
@@ -115,7 +115,7 @@ impl Stage {
 
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     #[expect(clippy::unused_self, reason = "only Linux reads the screens itself")]
-    fn read_monitors(&mut self, _now: f64) -> Option<Vec<Seen>> {
+    fn read_monitors(&mut self, _now: f64) -> Option<Vec<Monitor>> {
         None
     }
 
@@ -131,7 +131,7 @@ impl Stage {
         let now = self.time();
         let monitors = self
             .read_monitors(now)
-            .unwrap_or_else(|| seen_by_winit(window));
+            .unwrap_or_else(|| monitors_of_winit(window));
         let announced = self.read_work_areas(&monitors, scale, now);
         let found = less_the_reserved_edges(monitors, scale, &announced);
         self.keep_screens(&found);
@@ -162,7 +162,7 @@ impl Stage {
 
     fn read_work_areas(
         &mut self,
-        monitors: &[Seen],
+        monitors: &[Monitor],
         scale: f64,
         now: f64,
     ) -> Vec<(i32, i32, u32, u32)> {

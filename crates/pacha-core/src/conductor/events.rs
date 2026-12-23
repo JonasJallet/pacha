@@ -6,9 +6,9 @@ use super::later::{
 use super::{Conductor, JSON, Origin, Timer};
 use crate::brain::{self, Stage};
 use crate::engine::{Action, Command};
-use crate::host::{Change, ChangeKind, Entry, Host};
+use crate::host::{Change, ChangeKind, Entry, Host, HostError};
 use crate::js;
-use crate::reader::{Hook, PachaCommand, parse_hook};
+use crate::reader::{HOOK_CAP, Hook, PachaCommand, parse_hook};
 use crate::time::Millis;
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -16,7 +16,6 @@ use std::collections::VecDeque;
 const EVENT_MAX: usize = 1_048_576;
 const BACKLOG_MAX: usize = 400;
 const COMMAND_MAX_AGE: Millis = Millis(15_000);
-const HOOK_CAP: usize = 250_000;
 const RETRY_MS: Millis = Millis(150);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -117,7 +116,7 @@ impl<H: Host> Conductor<H> {
         let hops = CONSUME_PLAY - CONSUME_READ;
         match self.host.read_bounded(&event.path, EVENT_MAX) {
             Ok(text) => self.later.push(hops, Step::Consumed { event, text }),
-            Err(error) => self.later.push(hops, Step::ConsumeFailed(error.0)),
+            Err(error) => self.later.push(hops, Step::ConsumeFailed(error)),
         }
     }
 
@@ -153,7 +152,7 @@ impl<H: Host> Conductor<H> {
         let hops = RETRY_PLAY - RETRY_READ;
         match self.host.read_bounded(&event.path, EVENT_MAX) {
             Ok(again) => self.later.push(hops, Step::Reread { event, text, again }),
-            Err(error) => self.later.push(hops, Step::ConsumeFailed(error.0)),
+            Err(error) => self.later.push(hops, Step::ConsumeFailed(error)),
         }
     }
 
@@ -173,16 +172,16 @@ impl<H: Host> Conductor<H> {
         self.play(stage, event, hook, now);
     }
 
-    pub(super) fn consume_failed(&mut self, message: String) {
+    pub(super) fn consume_failed(&mut self, error: HostError) {
         self.later
-            .push(CONSUME_READ_ERROR - CONSUME_PLAY, Step::Failed(message));
+            .push(CONSUME_READ_ERROR - CONSUME_PLAY, Step::Failed(error));
         self.chain_next();
     }
 
     fn play(&mut self, stage: &mut Stage, event: &Event, hook: Option<Hook>, now: Millis) {
         if let Err(error) = self.host.remove(&event.path) {
             self.later
-                .push(CONSUME_REMOVE_ERROR - CONSUME_PLAY, Step::Failed(error.0));
+                .push(CONSUME_REMOVE_ERROR - CONSUME_PLAY, Step::Failed(error));
         }
         self.health.last_event_at = Some(now);
         self.health.events = self.health.events.saturating_add(1);

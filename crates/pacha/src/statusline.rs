@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use pacha_core::ids::SessionId;
 use pacha_desk::files::write_text;
 use pacha_desk::paths::Paths;
-use pacha_desk::startup::hidden;
+use pacha_desk::process::hidden;
 use serde_json::Value;
 
 const SESSIONS_SEEN: &str = "PACHA_STATUSLINE";

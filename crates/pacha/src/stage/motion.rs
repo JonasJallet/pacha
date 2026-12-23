@@ -1,13 +1,19 @@
 use eframe::egui;
 use pacha_puppet::paint::View;
 
-use super::games::{Game, home_action};
+use super::games::Game;
 use super::window::{RIGHT, TOP};
 use super::{Stage, note};
 use crate::floor::{floor_at, home_after, terrain};
 
 pub(super) const MIDDLE: f32 = 200.0;
 pub(super) const CLING_SIDE: f32 = 420.0;
+pub(super) const CLING_UP: f32 = 160.0;
+pub(super) const CLING_PAD: f32 = 6.0;
+pub(super) const CLING_HEAD: f32 = 80.0;
+pub(super) const CLING_LIFT: f32 = 220.0;
+pub(super) const TILT_UP: f64 = 0.2;
+pub(super) const TILT_DOWN: f64 = 0.25;
 const GRAVITY: f64 = 2500.0;
 const HELD_EXTRA: f32 = 130.0;
 
@@ -32,17 +38,10 @@ pub(super) fn fall(from: (f32, f32), ground: f32, start: f64) -> Motion {
         fall: true,
     }
 }
-pub(super) const CLING_UP: f32 = 160.0;
-pub(super) const CLING_PAD: f32 = 6.0;
-pub(super) const CLING_HEAD: f32 = 80.0;
-pub(super) const CLING_LIFT: f32 = 220.0;
 
 pub(super) fn cling_support(y: f32, scale: f32) -> f32 {
     (y - CLING_HEAD * scale).max(CLING_LIFT * scale)
 }
-
-pub(super) const TILT_UP: f64 = 0.2;
-pub(super) const TILT_DOWN: f64 = 0.25;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Tilt {
@@ -376,8 +375,7 @@ impl Stage {
             ));
         }
         if let Some(home) = home {
-            self.cat.action(home_action(&home));
-            self.home = Some(home);
+            self.keep_home(home);
         }
     }
 }

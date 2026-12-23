@@ -83,6 +83,38 @@ fn each_control_of_the_settings_does_one_thing() {
 }
 
 #[test]
+fn every_closing_delay_of_the_page_is_saved() {
+    let delays = [
+        Some(5000),
+        Some(10_000),
+        Some(20_000),
+        Some(30_000),
+        Some(60_000),
+        Some(120_000),
+        Some(180_000),
+        None,
+    ];
+    let mut live = Live::new();
+    for (&shorter, &longer) in delays.iter().zip(delays.iter().skip(1)) {
+        for (from, label, to) in [
+            (shorter, "Plus long", longer),
+            (longer, "Plus court", shorter),
+        ] {
+            live.show(Output::Prefs(ViewPrefs {
+                close_ms: from.map(f64::from),
+                ..chosen()
+            }));
+            open(&mut live, "page");
+            let to = to.map_or_else(|| "null".to_string(), |delay: u32| delay.to_string());
+            let gesture = format!(r#"{{"type":"closeMs","value":{to}}}"#);
+            let told = after_a_click(&mut live, label);
+            assert_eq!(told, does(&[&gesture], "page"), "« {label} » from {from:?}");
+            assert!(live.saved(&gesture), "« {label} » from {from:?}, not saved");
+        }
+    }
+}
+
+#[test]
 fn the_volume_is_tried_once_when_it_is_released() {
     let mut live = Live::new();
     live.show(Output::Prefs(chosen()));

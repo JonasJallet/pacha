@@ -1,6 +1,9 @@
+use std::sync::LazyLock;
+
 use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
+use pacha_core::conductor::CLOSE_DELAYS;
 use pacha_puppet::builtin;
 use pacha_puppet::tiny_skia::Pixmap;
 
@@ -11,16 +14,8 @@ use super::widgets::{
     WIRED_FILL, balloon, flag_button, swatch,
 };
 
-pub(super) const CLOSE_CHOICES: [Option<u32>; 8] = [
-    Some(5000),
-    Some(10_000),
-    Some(20_000),
-    Some(30_000),
-    Some(60_000),
-    Some(120_000),
-    Some(180_000),
-    None,
-];
+pub(super) static CLOSE_CHOICES: LazyLock<Vec<Option<u32>>> =
+    LazyLock::new(|| CLOSE_DELAYS.into_iter().map(Some).chain([None]).collect());
 
 pub(super) fn close_label(texts: &Texts, close_ms: Option<u32>) -> String {
     match close_ms {
@@ -96,7 +91,7 @@ pub(super) fn mascot_pixmap(height: u32) -> Option<Pixmap> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Icon {
+enum Icon {
     Power,
     Eye,
     Sound,
@@ -202,7 +197,7 @@ pub(super) fn switch(ui: &mut egui::Ui, on: bool) -> egui::Response {
     response
 }
 
-pub(super) fn stepper(
+fn stepper(
     ui: &mut egui::Ui,
     label: &str,
     at_start: bool,
@@ -254,7 +249,7 @@ pub(super) fn stepper(
     (previous, next)
 }
 
-pub(super) fn setting_row(
+fn setting_row(
     ui: &mut egui::Ui,
     icon: Icon,
     label: &str,

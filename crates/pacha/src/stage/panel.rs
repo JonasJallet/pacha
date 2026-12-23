@@ -504,7 +504,7 @@ impl Stage {
         }
     }
 
-    pub(super) fn read_startup(&mut self) {
+    fn read_startup(&mut self) {
         self.startup_on = self.startup.enabled();
         if self.trace {
             note(&format!(

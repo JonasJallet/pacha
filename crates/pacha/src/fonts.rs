@@ -4,14 +4,14 @@ use std::sync::Arc;
 use eframe::egui;
 use eframe::epaint::text::Blob;
 
-pub(crate) fn is_font(bytes: &[u8]) -> bool {
+fn is_font(bytes: &[u8]) -> bool {
     matches!(
         bytes.get(..4),
         Some(b"ttcf" | b"\0\x01\0\0" | b"OTTO" | b"true")
     )
 }
 
-pub(crate) fn face(bytes: &[u8], index: u32) -> Option<u32> {
+fn face(bytes: &[u8], index: u32) -> Option<u32> {
     let index = index & 0xFFFF;
     if bytes.get(..4) == Some(b"ttcf") {
         let count = u32::from_be_bytes(bytes.get(8..12)?.try_into().ok()?);
@@ -29,7 +29,7 @@ fn map(path: &Path) -> Option<Blob> {
     Some(Arc::new(bytes))
 }
 
-pub(crate) fn from_path(path: &Path, index: u32) -> Option<(Blob, u32)> {
+fn from_path(path: &Path, index: u32) -> Option<(Blob, u32)> {
     let blob = map(path)?;
     let bytes: &[u8] = (*blob).as_ref();
     if !is_font(bytes) {

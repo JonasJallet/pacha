@@ -181,7 +181,7 @@ impl Stage {
         &self,
         rect: egui::Rect,
         at: f64,
-    ) -> Option<(egui::Pos2, f32, usize, bool)> {
+    ) -> Option<(egui::Pos2, usize, bool)> {
         let badge = self.counted_badge()?;
         let head = self.model.part("head")?;
         let view = self.view(1.0, at);
@@ -191,10 +191,10 @@ impl Stage {
             rect.top() + view.dy + y * view.scale,
         );
         let urgent = badge.tone == BadgeTone::Urgent;
-        Some((point, view.scale, badge.count, urgent))
+        Some((point, badge.count, urgent))
     }
 
-    pub(super) fn badge_radius(&self) -> f32 {
+    fn badge_radius(&self) -> f32 {
         (11.0 * (self.look.height / 170.0)).max(8.0)
     }
 
@@ -204,7 +204,7 @@ impl Stage {
     }
 
     pub(super) fn badge(&mut self, ui: &egui::Ui, rect: egui::Rect, at: f64) {
-        let Some((center, _, count, urgent)) = self.badge_spot(rect, at) else {
+        let Some((center, count, urgent)) = self.badge_spot(rect, at) else {
             return;
         };
         let radius = self.badge_radius();

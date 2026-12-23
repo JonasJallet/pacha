@@ -32,7 +32,7 @@ impl Texts {
         Texts::from_file(code, file.unwrap_or_default())
     }
 
-    pub(crate) fn from_file(code: &str, file: &str) -> Texts {
+    fn from_file(code: &str, file: &str) -> Texts {
         let code = languages::ALL
             .into_iter()
             .map(|language| language.code)

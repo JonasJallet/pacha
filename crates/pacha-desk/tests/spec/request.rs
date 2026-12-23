@@ -6,8 +6,9 @@ use std::time::{Duration, Instant};
 
 use pacha_core::ids::RequestId;
 use pacha_core::js::JSON_DEPTH;
+use pacha_core::reader::HOOK_CAP;
 use pacha_desk::request::{
-    MAX_CHARS, REQUESTS, decision_output, new_id, read_payload, tag_payload, valid_id, wait_reply,
+    REQUESTS, decision_output, new_id, read_payload, tag_payload, valid_id, wait_reply,
     without_details, write_reply,
 };
 use serde_json::{Value, json};
@@ -320,11 +321,7 @@ fn tagged(input: &Value, suggestions: &Value) -> Value {
         "tool_name": "mcp__x__y", "tool_input": input, "permission_suggestions": suggestions,
     });
     let text = tag_payload(&payload.to_string(), &"r1-2".into()).unwrap();
-    assert!(
-        text.chars().count() <= MAX_CHARS,
-        "{}",
-        text.chars().count()
-    );
+    assert!(text.chars().count() <= HOOK_CAP, "{}", text.chars().count());
     assert!(text.starts_with("{\"pacha_request\":\"r1-2\""));
     serde_json::from_str(&text).unwrap()
 }
@@ -413,11 +410,7 @@ fn the_names_of_a_request_that_cannot_be_shortened_are_clipped() {
         "tool_input": {},
     });
     let text = tag_payload(&payload.to_string(), &"r1-2".into()).unwrap();
-    assert!(
-        text.chars().count() <= MAX_CHARS,
-        "{}",
-        text.chars().count()
-    );
+    assert!(text.chars().count() <= HOOK_CAP, "{}", text.chars().count());
     let sent: Value = serde_json::from_str(&text).unwrap();
     for key in ["session_id", "cwd", "hook_event_name", "tool_name"] {
         assert_eq!(sent[key].as_str().unwrap().chars().count(), 1_000, "{key}");
@@ -480,7 +473,7 @@ fn a_request_that_fits_keeps_its_suggestions() {
         input["pad"] = json!("x".repeat(count));
         tagged(&input, &rule)
     };
-    let room = MAX_CHARS - padded(0).to_string().chars().count();
+    let room = HOOK_CAP - padded(0).to_string().chars().count();
     assert_eq!(padded(room)["permission_suggestions"], rule);
     assert!(padded(room + 1).get("permission_suggestions").is_none());
 }

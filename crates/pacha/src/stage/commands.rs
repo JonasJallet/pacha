@@ -2,7 +2,6 @@ use eframe::egui;
 use pacha_core::director::{self, CatCommand, Side, Sound};
 use pacha_puppet::skin::Ease;
 
-use super::games::home_action;
 use super::motion::{MIDDLE, Motion, tilt_toward};
 use super::{Stage, note};
 use crate::floor::{floor_at, home_after};
@@ -175,8 +174,7 @@ impl Stage {
                 .then(|| home_after(&yarn.terrain, &yarn.areas, here, MIDDLE * scale, size.x))
                 .flatten()
             {
-                self.cat.action(home_action(&home));
-                self.home = Some(home);
+                self.keep_home(home);
             }
             self.placed_for = None;
         }
@@ -286,8 +284,7 @@ impl Stage {
                 .then(|| home_after(&game.terrain, &game.areas, here, MIDDLE * scale, size.x))
                 .flatten()
             {
-                self.cat.action(home_action(&home));
-                self.home = Some(home);
+                self.keep_home(home);
             }
             self.resize(ctx, size);
         }

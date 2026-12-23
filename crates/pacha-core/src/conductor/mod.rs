@@ -8,10 +8,13 @@ mod names;
 mod prefs;
 mod registry;
 
-pub use config::{FALLBACK_HEALTH, FALLBACK_LANGUAGE, system_language};
+pub use config::system_language;
 pub use deadlines::{Deadlines, Serial, Spin, Timer};
 pub use health::Health;
-pub use prefs::{Home, ViewPrefs};
+pub use prefs::{
+    CLOSE_DELAYS, DEFAULT_CLOSE_MS, DEFAULT_SOUND, DEFAULT_VOLUME, Home, VIEW_LANGUAGE, ViewPrefs,
+    close_delay,
+};
 
 use crate::brain::{Board, Creation, Probe, Stage, WindowSettings};
 use crate::engine::{Command, Effect, Engine, EnvironmentChange, ReplyBody};
@@ -21,7 +24,7 @@ use crate::js;
 use crate::languages;
 use crate::settings::{Phrases, Settings, merge_settings};
 use crate::time::Millis;
-use config::{Start, Words, load_language, read_start};
+use config::{FALLBACK_LANGUAGE, Start, Words, load_language, read_start};
 use events::Chain;
 use later::{
     BOOT_BACKLOG_LISTED, BOOT_END, BOOT_FATAL_AWAITED, BOOT_FATAL_SYNC, BOOT_REGISTRY_DONE,
@@ -29,7 +32,7 @@ use later::{
     Step, UNAWAITED_ERROR,
 };
 use names::{NAMES_TOUCH_MS, Named, kept_names, names_pruned};
-use prefs::{VIEW_LANGUAGE, bubble_close, valid_home};
+use prefs::{bubble_close, valid_home};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -313,7 +316,7 @@ impl<H: Host> Conductor<H> {
             match self.host.watch(&folder) {
                 Ok(watch) => self.watches.push((watch, origin)),
                 Err(error) => {
-                    self.later.push(BOOT_FATAL_SYNC, Step::Fatal(error.0));
+                    self.later.push(BOOT_FATAL_SYNC, Step::Fatal(error));
                     return;
                 }
             }
@@ -322,7 +325,7 @@ impl<H: Host> Conductor<H> {
             Ok(entries) => self
                 .later
                 .push(BOOT_BACKLOG_LISTED, Step::BacklogListed { pruned, entries }),
-            Err(error) => self.later.push(BOOT_FATAL_AWAITED, Step::Fatal(error.0)),
+            Err(error) => self.later.push(BOOT_FATAL_AWAITED, Step::Fatal(error)),
         }
     }
 
@@ -494,14 +497,14 @@ impl<H: Host> Conductor<H> {
         self.deadlines
             .clear(&Timer::Status(session_id), now, &mut stage.serial);
         if let Err(error) = self.host.remove(&path) {
-            self.later.push(UNAWAITED_ERROR, Step::Failed(error.0));
+            self.later.push(UNAWAITED_ERROR, Step::Failed(error));
         }
     }
 
     fn reply(&mut self, request_id: &RequestId, body: &ReplyBody) {
         if let Err(error) = self.host.reply(&self.paths.runtime, request_id, body) {
             self.later
-                .push(REPLY_ERROR - REPLY_CALL, Step::Failed(error.0));
+                .push(REPLY_ERROR - REPLY_CALL, Step::Failed(error));
         }
     }
 
@@ -551,7 +554,7 @@ impl<H: Host> Conductor<H> {
 
     fn write_counted(host: &mut H, later: &mut Later, path: &str, text: &str) {
         if let Err(error) = host.write_text(path, text) {
-            later.push(UNAWAITED_ERROR, Step::Failed(error.0));
+            later.push(UNAWAITED_ERROR, Step::Failed(error));
         }
     }
 
@@ -563,7 +566,7 @@ impl<H: Host> Conductor<H> {
 
     fn run(&mut self, stage: &mut Stage, step: Step, now: Millis) {
         match step {
-            Step::Failed(message) => self.on_error(stage, &message, now),
+            Step::Failed(error) => self.on_error(stage, &error.0, now),
             Step::Queued(operation) => {
                 match operation {
                     MarkerOperation::Write(text) => self.host.write_text(&self.paths.marker, &text),
@@ -573,7 +576,7 @@ impl<H: Host> Conductor<H> {
                 MarkerQueue::ran(&mut self.later);
             }
             Step::QueueFree => self.marker.free(&mut self.later),
-            Step::Fatal(message) => self.fatal(stage, &message, now),
+            Step::Fatal(error) => self.fatal(stage, &error.0, now),
             Step::StopRequested => self.stop_requested(stage, now),
             Step::BacklogListed { pruned, entries } => self.backlog_listed(pruned, entries),
             Step::RegistryScan { pruned } => self.scan_registry(pruned),
@@ -608,7 +611,7 @@ impl<H: Host> Conductor<H> {
             Step::Reread { event, text, again } => {
                 self.reread(stage, &event, &text, again.as_deref(), now);
             }
-            Step::ConsumeFailed(message) => self.consume_failed(message),
+            Step::ConsumeFailed(error) => self.consume_failed(error),
             Step::ReloadRead => self.reload_read(),
             Step::ReloadApply {
                 user_settings,

@@ -211,7 +211,7 @@ pub(crate) fn cat_window(
     )
 }
 
-pub(crate) fn ball_size(radius: f32) -> egui::Vec2 {
+fn ball_size(radius: f32) -> egui::Vec2 {
     let edge = 2.0 * (HALO * radius + BALL_PAD);
     egui::vec2(edge + ZONE_WIDE * radius, edge + ZONE_HIGH * radius)
 }
@@ -279,7 +279,7 @@ pub(crate) fn ball_rect(view: BallView, radius: f32, areas: &[Area]) -> (egui::R
     (placed, placed.center() + view.offset)
 }
 
-pub(crate) fn turned_square(center: egui::Pos2, half: f32, angle: f32) -> [egui::Pos2; 4] {
+fn turned_square(center: egui::Pos2, half: f32, angle: f32) -> [egui::Pos2; 4] {
     let (cos, sin) = (angle.cos(), angle.sin());
     [(-half, -half), (half, -half), (half, half), (-half, half)]
         .map(|(x, y)| center + egui::vec2(x * cos - y * sin, x * sin + y * cos))

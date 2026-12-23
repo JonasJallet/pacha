@@ -104,7 +104,7 @@ impl<H: Host> Conductor<H> {
                 self.later
                     .push(hops, Step::RegistryListed { pruned, entries });
             }
-            Err(error) => self.later.push(BOOT_FATAL_AWAITED, Step::Fatal(error.0)),
+            Err(error) => self.later.push(BOOT_FATAL_AWAITED, Step::Fatal(error)),
         }
     }
 
@@ -147,8 +147,8 @@ impl<H: Host> Conductor<H> {
                 },
             ),
             Err(error) => match records.batch {
-                Batch::Scan { .. } => self.later.push(BOOT_FATAL_AWAITED, Step::Fatal(error.0)),
-                Batch::Flush => self.later.push(FLUSH_READ_ERROR, Step::Failed(error.0)),
+                Batch::Scan { .. } => self.later.push(BOOT_FATAL_AWAITED, Step::Fatal(error)),
+                Batch::Flush => self.later.push(FLUSH_READ_ERROR, Step::Failed(error)),
             },
         }
     }
@@ -265,7 +265,7 @@ impl<H: Host> Conductor<H> {
             ),
             Err(error) => self.later.push(
                 CHECK_PROCESS_ERROR - CHECK_PROCESS_CALL,
-                Step::Failed(error.0),
+                Step::Failed(error),
             ),
         }
     }
@@ -291,7 +291,7 @@ impl<H: Host> Conductor<H> {
         let path = format!("{}/{session_id}.json", self.paths.status);
         match self.host.read_bounded(&path, SMALL_MAX) {
             Ok(text) => self.later.push(STATUS_RESULT, Step::Status(text)),
-            Err(error) => self.later.push(STATUS_ERROR, Step::Failed(error.0)),
+            Err(error) => self.later.push(STATUS_ERROR, Step::Failed(error)),
         }
     }
 

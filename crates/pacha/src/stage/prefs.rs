@@ -1,11 +1,12 @@
 use crate::texts::Texts;
-use pacha_core::conductor::ViewPrefs;
+use pacha_core::conductor::{
+    DEFAULT_CLOSE_MS, DEFAULT_SOUND, DEFAULT_VOLUME, VIEW_LANGUAGE, ViewPrefs, close_delay,
+};
 use pacha_core::languages;
 use pacha_puppet::builtin;
 use pacha_puppet::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
 use pacha_puppet::paint::Painter;
 
-use super::settings::CLOSE_CHOICES;
 use super::{Stage, note};
 use crate::error::Failure;
 
@@ -29,15 +30,15 @@ impl Default for Prefs {
         Prefs {
             coat: DEFAULT_COAT.into(),
             pattern: DEFAULT_PATTERN.into(),
-            sound: true,
-            volume: 50,
-            close_ms: Some(10_000),
+            sound: DEFAULT_SOUND,
+            volume: DEFAULT_VOLUME,
+            close_ms: Some(DEFAULT_CLOSE_MS),
             hooked: None,
             outdated: false,
             discreet: false,
-            language: "en".into(),
-            language_shown: "en".into(),
-            language_system: "en".into(),
+            language: VIEW_LANGUAGE.into(),
+            language_shown: VIEW_LANGUAGE.into(),
+            language_system: VIEW_LANGUAGE.into(),
         }
     }
 }
@@ -63,13 +64,9 @@ impl Prefs {
             volume: Some(prefs.volume)
                 .filter(|volume| volume.fract() == 0.0 && (0.0..=100.0).contains(volume))
                 .map_or(defaults.volume, |volume| volume as u8),
-            close_ms: prefs.close_ms.and_then(|wanted| {
-                CLOSE_CHOICES
-                    .into_iter()
-                    .flatten()
-                    .find(|choice| f64::from(*choice).total_cmp(&wanted).is_eq())
-                    .or(defaults.close_ms)
-            }),
+            close_ms: prefs
+                .close_ms
+                .and_then(|wanted| close_delay(wanted).or(defaults.close_ms)),
             hooked: prefs.hooked,
             outdated: prefs.outdated,
             discreet: prefs.discreet,

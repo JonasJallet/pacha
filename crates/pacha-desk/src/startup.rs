@@ -4,19 +4,10 @@ use std::process::{Command, Stdio};
 
 use crate::error::DeskError;
 use crate::paths::XDG;
+use crate::process::hidden;
 use crate::setup;
 
 const WINDOWS_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-
-pub fn hidden(command: &mut Command) -> &mut Command {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
-}
 
 #[derive(Debug, Clone)]
 pub struct Startup {

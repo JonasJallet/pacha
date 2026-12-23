@@ -4,6 +4,7 @@ pub mod desk;
 pub mod error;
 pub mod files;
 mod json;
+pub mod lock;
 pub mod paths;
 mod platform;
 pub mod process;

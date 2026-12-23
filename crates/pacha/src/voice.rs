@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use pacha_desk::process::hidden;
 use pacha_desk::sound::{self, Reader};
-use pacha_desk::startup::hidden;
 
 use crate::error::Failure;
 

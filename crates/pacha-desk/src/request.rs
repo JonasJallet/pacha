@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use pacha_core::ids::RequestId;
-use pacha_core::reader::{FIELDS_ALWAYS_KEPT, WAYS_OUT_OF_THE_SANDBOX};
+use pacha_core::reader::{FIELDS_ALWAYS_KEPT, HOOK_CAP, WAYS_OUT_OF_THE_SANDBOX};
 use serde_json::{Map, Value};
 
 use crate::error::DeskError;
@@ -15,7 +15,6 @@ pub const REQUESTS: &str = "requests";
 const WAIT: Duration = Duration::from_secs(590);
 const POLL: Duration = Duration::from_millis(100);
 const CHECK: Duration = Duration::from_secs(1);
-pub const MAX_CHARS: usize = 250_000;
 const WHOLE: usize = usize::MAX;
 const STEPS: [(usize, usize, bool); 5] = [
     (12_000, WHOLE, true),
@@ -65,7 +64,7 @@ pub fn tag_payload(payload: &str, id: &RequestId) -> Option<String> {
             clipped |= clip(input, text, items);
         }
         let sent = tagged(&mut fields, id, clipped)?;
-        if sent.chars().count() <= MAX_CHARS {
+        if sent.chars().count() <= HOOK_CAP {
             return Some(sent);
         }
     }

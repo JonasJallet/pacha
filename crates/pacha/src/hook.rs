@@ -3,10 +3,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use pacha_core::ids::RequestId;
+use pacha_core::reader::HOOK_CAP;
 use pacha_desk::error::DeskError;
 use pacha_desk::files::{retrying, write_text};
 use pacha_desk::paths::Paths;
-use pacha_desk::request::{self, MAX_CHARS};
+use pacha_desk::request;
 use serde_json::{Value, json};
 
 const MAX_PENDING: usize = 300;
@@ -15,7 +16,7 @@ const UNREAD: Duration = Duration::from_secs(10);
 pub(crate) fn run(paths: &Paths, wait: bool) {
     let mut bytes = Vec::new();
     let read = std::io::stdin()
-        .take(4 * MAX_CHARS as u64)
+        .take(4 * HOOK_CAP as u64)
         .read_to_end(&mut bytes);
     let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
     let events = paths.runtime.join("events");
@@ -101,7 +102,7 @@ fn answer(paths: &Paths, data: &Value, id: &RequestId, asked: &Path, alive: impl
 }
 
 fn deposit(events: &Path, text: &str) -> Result<PathBuf, DeskError> {
-    let payload: String = text.chars().take(MAX_CHARS).collect();
+    let payload: String = text.chars().take(HOOK_CAP).collect();
     let stamp = SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());

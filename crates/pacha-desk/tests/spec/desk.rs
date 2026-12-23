@@ -11,7 +11,8 @@ use pacha_core::time::Millis;
 use pacha_desk::clock;
 use pacha_desk::desk::Desk;
 use pacha_desk::files::{retrying, write_text};
-use pacha_desk::paths::{Paths, told_apart};
+use pacha_desk::lock::told_apart;
+use pacha_desk::paths::Paths;
 use serde_json::Value;
 
 fn wait_for(desk: &mut Desk, name: &str, kind: ChangeKind) -> Vec<Change> {

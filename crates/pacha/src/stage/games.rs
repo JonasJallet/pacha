@@ -16,6 +16,9 @@ use crate::yarn::{
     paint_ball, spin, yarn_field, yarn_points,
 };
 
+const POINTER_GAP: f64 = 0.09;
+const BALL_TURN: f32 = std::f32::consts::FRAC_PI_6;
+
 pub(super) fn offer_refused(offered: bool, commands: &[CatCommand], wanted: &CatCommand) -> bool {
     offered && !commands.contains(wanted)
 }
@@ -23,7 +26,6 @@ pub(super) fn offer_refused(offered: bool, commands: &[CatCommand], wanted: &Cat
 pub(super) fn yarn_look(ball: egui::Pos2, anchor: egui::Pos2, window: egui::Pos2) -> egui::Pos2 {
     window + (ball - anchor)
 }
-const POINTER_GAP: f64 = 0.09;
 
 #[expect(
     clippy::struct_excessive_bools,
@@ -93,8 +95,6 @@ impl Yarn {
     }
 }
 
-const BALL_TURN: f32 = std::f32::consts::FRAC_PI_6;
-
 pub(super) fn stalled(playing: bool, wide: bool, veiled: bool) -> bool {
     playing && !wide && !veiled
 }
@@ -120,15 +120,16 @@ impl Game {
     }
 }
 
-pub(super) fn home_action(home: &Home) -> Action {
-    Action::Home {
-        screen: home.screen.clone(),
-        fraction: f64::from(home.fraction),
-    }
-}
-
 impl Stage {
-    pub(super) fn game_field(&self) -> Result<(Terrain, f32, f32, Field), &'static str> {
+    pub(super) fn keep_home(&mut self, home: Home) {
+        self.cat.action(Action::Home {
+            screen: home.screen.clone(),
+            fraction: f64::from(home.fraction),
+        });
+        self.home = Some(home);
+    }
+
+    fn game_field(&self) -> Result<(Terrain, f32, f32, Field), &'static str> {
         let anchor = self.anchor.ok_or("no place yet")?;
         let terrain = terrain(&self.areas).ok_or("no screen")?;
         let scale = self.look.scale(&self.model);
@@ -225,7 +226,7 @@ impl Stage {
             .ball_center(self.ball_view, at, self.look.scale(&self.model))
     }
 
-    pub(super) fn ensure_ball_layers(&mut self, ctx: &egui::Context) {
+    fn ensure_ball_layers(&mut self, ctx: &egui::Context) {
         let scale = self.look.scale(&self.model) * ctx.pixels_per_point() * 2.0;
         if self
             .ball_layers
@@ -363,7 +364,7 @@ impl Stage {
         }
     }
 
-    pub(super) fn note_play(&self, why: &str) {
+    fn note_play(&self, why: &str) {
         if self.trace {
             note(&format!("game: request dropped, {why}"));
         }

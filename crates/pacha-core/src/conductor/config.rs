@@ -12,8 +12,8 @@ use crate::text::Format;
 use crate::time::Millis;
 use serde_json::{Map, Value};
 
-pub const FALLBACK_LANGUAGE: &str = "en";
-pub const FALLBACK_HEALTH: [(&str, &str); 7] = [
+pub(super) const FALLBACK_LANGUAGE: &str = "en";
+pub(super) const FALLBACK_HEALTH: [(&str, &str); 7] = [
     ("safe", "safe mode"),
     ("none", "no event received"),
     ("last", "last event: {duration}"),
@@ -157,7 +157,7 @@ impl<H: Host> Conductor<H> {
         match self.host.kind(&self.paths.stop) {
             Ok(Some(_)) => self.later.push(RELOAD_STOP, Step::StopRequested),
             Ok(None) => self.later.push(RELOAD_READS, Step::ReloadRead),
-            Err(error) => self.later.push(RELOAD_KIND_ERROR, Step::Failed(error.0)),
+            Err(error) => self.later.push(RELOAD_KIND_ERROR, Step::Failed(error)),
         }
     }
 
@@ -166,8 +166,8 @@ impl<H: Host> Conductor<H> {
         let code = self.language();
         let language = load_language(&mut self.host, &self.paths, &code);
         let (hops, step) = match (user_settings, language) {
-            (Err(error), _) => (RELOAD_SETTINGS_ERROR, Step::Failed(error.0)),
-            (Ok(_), Err(error)) => (RELOAD_LANGUAGE_ERROR, Step::Failed(error.0)),
+            (Err(error), _) => (RELOAD_SETTINGS_ERROR, Step::Failed(error)),
+            (Ok(_), Err(error)) => (RELOAD_LANGUAGE_ERROR, Step::Failed(error)),
             (Ok(user_settings), Ok(language)) => (
                 RELOAD_APPLY,
                 Step::ReloadApply {
@@ -218,9 +218,7 @@ impl<H: Host> Conductor<H> {
                 SWITCH_LANGUAGE_APPLY,
                 Step::LanguageSwitched(language.map(Box::new)),
             ),
-            Err(error) => self
-                .later
-                .push(SWITCH_LANGUAGE_ERROR, Step::Failed(error.0)),
+            Err(error) => self.later.push(SWITCH_LANGUAGE_ERROR, Step::Failed(error)),
         }
     }
 

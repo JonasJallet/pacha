@@ -97,10 +97,10 @@ pub(crate) enum MarkerOperation {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Step {
-    Failed(String),
+    Failed(HostError),
     Queued(MarkerOperation),
     QueueFree,
-    Fatal(String),
+    Fatal(HostError),
     StopRequested,
     BacklogListed {
         pruned: bool,
@@ -151,7 +151,7 @@ pub(crate) enum Step {
         text: String,
         again: Option<String>,
     },
-    ConsumeFailed(String),
+    ConsumeFailed(HostError),
     ReloadRead,
     ReloadApply {
         user_settings: Value,

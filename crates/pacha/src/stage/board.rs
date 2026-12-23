@@ -48,6 +48,7 @@ const CROSS_ROOM: f32 = 21.0;
 const NAME_ROW: f32 = 22.0;
 const STATE_ROW: f32 = 20.0;
 const NICKNAME_MAX: usize = 32;
+const PENCIL: f32 = 22.0;
 
 struct Row<'a> {
     session: &'a SessionLine,
@@ -304,8 +305,6 @@ fn session_row(
         |ui| row.state_line(ui, typing, outcome),
     );
 }
-
-const PENCIL: f32 = 22.0;
 
 pub(super) fn bubble_waits(renaming: Option<&Renaming>) -> bool {
     renaming.is_some()

@@ -16,7 +16,7 @@ pub(crate) struct Monitor {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct Crtc {
+struct Crtc {
     pub x: i16,
     pub y: i16,
     pub width: u16,
@@ -24,7 +24,7 @@ pub(crate) struct Crtc {
     pub output: Option<(u32, String)>,
 }
 
-pub(crate) fn lit(crtcs: Vec<Crtc>, primary: u32) -> Vec<Monitor> {
+fn lit(crtcs: Vec<Crtc>, primary: u32) -> Vec<Monitor> {
     let mut monitors: Vec<Monitor> = crtcs
         .into_iter()
         .filter(|crtc| crtc.width > 0 && crtc.height > 0)

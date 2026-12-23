@@ -12,6 +12,7 @@ const BACKSLASH: u16 = 0x5c;
 const MAX_FIELD: usize = 400;
 const MAX_MESSAGE: usize = 4000;
 const MAX_COMMAND: usize = 40;
+pub const HOOK_CAP: usize = 250_000;
 pub(crate) const SANDBOX: &str = "dangerouslyDisableSandbox";
 pub const WAYS_OUT_OF_THE_SANDBOX: [&str; 4] = [
     SANDBOX,

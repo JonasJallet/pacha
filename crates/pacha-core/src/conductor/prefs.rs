@@ -8,13 +8,11 @@ use crate::time::Millis;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-const CLOSE_CHOICES: [f64; 7] = [
-    5000.0, 10_000.0, 20_000.0, 30_000.0, 60_000.0, 120_000.0, 180_000.0,
-];
-const SOUND: bool = true;
-const VOLUME: f64 = 50.0;
-const CLOSE_MS: f64 = 10_000.0;
-pub(super) const VIEW_LANGUAGE: &str = "en";
+pub const CLOSE_DELAYS: [u32; 7] = [5000, 10_000, 20_000, 30_000, 60_000, 120_000, 180_000];
+pub const DEFAULT_SOUND: bool = true;
+pub const DEFAULT_VOLUME: u8 = 50;
+pub const DEFAULT_CLOSE_MS: u32 = 10_000;
+pub const VIEW_LANGUAGE: &str = "en";
 const SCREEN_MAX: usize = 64;
 const PREF_NAME_MAX: usize = 32;
 
@@ -50,6 +48,12 @@ fn pref_name(value: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte == b'-')
 }
 
+pub fn close_delay(wanted: f64) -> Option<u32> {
+    CLOSE_DELAYS
+        .into_iter()
+        .find(|delay| f64::from(*delay).total_cmp(&wanted).is_eq())
+}
+
 fn valid_pref(key: &str, value: &Value) -> bool {
     match key {
         "coat" | "pattern" => value.as_str().is_some_and(pref_name),
@@ -57,12 +61,7 @@ fn valid_pref(key: &str, value: &Value) -> bool {
         "volume" => value
             .as_f64()
             .is_some_and(|volume| volume.fract() == 0.0 && (0.0..=100.0).contains(&volume)),
-        "closeMs" => {
-            value.is_null()
-                || value
-                    .as_f64()
-                    .is_some_and(|close| CLOSE_CHOICES.contains(&close))
-        }
+        "closeMs" => value.is_null() || value.as_f64().and_then(close_delay).is_some(),
         "language" => value.as_str().is_some_and(languages::is_choice),
         _ => false,
     }
@@ -135,12 +134,14 @@ impl<H: Host> Conductor<H> {
             sound: self
                 .valid("sound")
                 .and_then(Value::as_bool)
-                .unwrap_or(SOUND),
+                .unwrap_or(DEFAULT_SOUND),
             volume: self
                 .valid("volume")
                 .and_then(Value::as_f64)
-                .unwrap_or(VOLUME),
-            close_ms: self.valid("closeMs").map_or(Some(CLOSE_MS), Value::as_f64),
+                .unwrap_or(f64::from(DEFAULT_VOLUME)),
+            close_ms: self
+                .valid("closeMs")
+                .map_or(Some(f64::from(DEFAULT_CLOSE_MS)), Value::as_f64),
             language: name("language").unwrap_or_else(|| self.default_language.clone()),
             hooked: self.hooked,
             outdated: self.outdated,

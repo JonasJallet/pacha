@@ -67,6 +67,15 @@ impl Rub {
     }
 }
 
+pub(super) struct Pass<'a> {
+    pub(super) ctx: &'a egui::Context,
+    pub(super) whole: egui::Rect,
+    pub(super) rect: egui::Rect,
+    pub(super) at: f64,
+    pub(super) wide: bool,
+    pub(super) playing: bool,
+}
+
 impl Stage {
     pub(super) fn on_cat(
         &self,
@@ -89,18 +98,7 @@ impl Stage {
             .pixel(x as u32, y as u32)
             .is_some_and(|pixel| pixel.alpha() > 24)
     }
-}
 
-pub(super) struct Pass<'a> {
-    pub(super) ctx: &'a egui::Context,
-    pub(super) whole: egui::Rect,
-    pub(super) rect: egui::Rect,
-    pub(super) at: f64,
-    pub(super) wide: bool,
-    pub(super) playing: bool,
-}
-
-impl Stage {
     pub(super) fn interact(&mut self, ui: &mut egui::Ui, pass: &Pass) {
         let &Pass { ctx, rect, at, .. } = pass;
         if self.trace {

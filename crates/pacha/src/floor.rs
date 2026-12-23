@@ -31,7 +31,7 @@ pub(crate) struct Floor {
     pub top: f32,
 }
 
-pub(crate) fn lowest_bottom(areas: &[Area]) -> f32 {
+fn lowest_bottom(areas: &[Area]) -> f32 {
     areas.iter().map(Area::bottom).fold(0.0, f32::max)
 }
 

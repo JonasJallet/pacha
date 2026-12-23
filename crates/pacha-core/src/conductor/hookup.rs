@@ -31,7 +31,7 @@ impl<H: Host> Conductor<H> {
         let settings = self.claude_settings();
         match self.host.setup_status(&settings) {
             Ok(wiring) => self.later.push(ASK_HOOKUP_RESULT, Step::Wiring(wiring)),
-            Err(error) => self.later.push(ASK_HOOKUP_ERROR, Step::Failed(error.0)),
+            Err(error) => self.later.push(ASK_HOOKUP_ERROR, Step::Failed(error)),
         }
     }
 
