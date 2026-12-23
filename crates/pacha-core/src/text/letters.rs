@@ -68,28 +68,27 @@ pub(super) fn stroke_stays(before: Option<char>) -> bool {
     before.is_some_and(|c| (is_kana(c) || is_a_voice_mark(c)) && !STROKES.contains(&c))
 }
 
+pub(super) fn wide_letter_like(c: char) -> Option<char> {
+    Some(match c {
+        'ー' | 'ｰ' | '一' => '-',
+        '丨' => '|',
+        'ノ' | 'ﾉ' | '丿' => '/',
+        'ヽ' | '丶' => '\\',
+        'く' => '<',
+        'ニ' | 'ﾆ' | '二' => '=',
+        '井' => '#',
+        '丅' => 'T',
+        '卄' => 'H',
+        'ｧ' => '7',
+        'ｪ' => ':',
+        'ｭ' => 'O',
+        'ﾘ' => '.',
+        _ => return None,
+    })
+}
+
 fn reads_as_ascii(c: char) -> bool {
-    STROKES.contains(&c)
-        || matches!(
-            c,
-            '一' | '丨'
-                | '丿'
-                | '丶'
-                | '二'
-                | '井'
-                | '丅'
-                | '卄'
-                | 'く'
-                | 'ニ'
-                | 'ノ'
-                | 'ヽ'
-                | 'ﾆ'
-                | 'ﾉ'
-                | 'ﾘ'
-                | 'ｧ'
-                | 'ｪ'
-                | 'ｭ'
-        )
+    wide_letter_like(c).is_some()
 }
 
 fn touches_japanese(near: impl Iterator<Item = char>) -> bool {

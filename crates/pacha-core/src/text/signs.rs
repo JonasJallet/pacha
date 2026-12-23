@@ -1,5 +1,6 @@
 use super::alike::{is_ascii_blank, is_rare_blank};
 use super::is_symbol;
+use super::letters::wide_letter_like;
 
 pub(super) fn is_private_use(c: char) -> bool {
     matches!(c, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..='\u{10ffff}')
@@ -138,16 +139,6 @@ pub(super) fn sign_drawn_like(c: char) -> Option<char> {
         '\u{2012}' | '\u{208b}' => '-',
         '\u{2024}' => '.',
         '\u{2215}' => '/',
-        '\u{f800}' => '0',
-        '\u{f801}' => '1',
-        '\u{f802}' => '2',
-        '\u{f803}' => '3',
-        '\u{f804}' => '4',
-        '\u{f805}' => '5',
-        '\u{f806}' => '6',
-        '\u{f807}' => '7',
-        '\u{f808}' => '8',
-        '\u{f809}' => '9',
         '\u{2236}' => ':',
         '\u{37e}' => ';',
         '\u{55d}' | '\u{1fef}' => '`',
@@ -175,15 +166,12 @@ fn line_close_to(c: char) -> Option<char> {
         | '\u{2799}'
         | '\u{279b}'
         | '\u{279e}'
-        | '\u{ff70}'
         | '\u{2027}'
         | '\u{2087}'
         | '\u{2796}'
-        | '\u{30fc}'
         | '\u{3127}'
         | '\u{3161}'
         | '\u{31d0}'
-        | '\u{4e00}'
         | '\u{fe63}'
         | '\u{ffda}' => '-',
         '\u{a6}'
@@ -214,7 +202,6 @@ fn line_close_to(c: char) -> Option<char> {
         | '\u{23aa}'
         | '\u{23ab}'
         | '\u{3163}'
-        | '\u{4e28}'
         | '\u{fe31}'
         | '\u{ffdc}' => '|',
         _ => return None,
@@ -239,9 +226,9 @@ fn sign_close_to(c: char) -> Option<char> {
         '\u{22c6}' | '\u{2217}' => '*',
         '\u{f7}' | '\u{223b}' | '\u{2794}' | '\u{279c}' | '\u{ffe9}' | '\u{ffeb}' => '+',
         '\u{2e25}' | '、' => ',',
-        '\u{208a}' | '\u{f815}' | '\u{ff64}' | '\u{ff61}' | '。' => '.',
-        '\u{2044}' | '\u{2571}' | 'ノ' | 'ﾉ' | '丿' => '/',
-        '\u{227a}' | '\u{2039}' | '\u{276e}' | '\u{25c5}' | 'く' => '<',
+        '\u{208a}' | '\u{ff64}' | '\u{ff61}' | '。' => '.',
+        '\u{2044}' | '\u{2571}' => '/',
+        '\u{227a}' | '\u{2039}' | '\u{276e}' | '\u{25c5}' => '<',
         '\u{21e6}'
         | '\u{21e8}'
         | '\u{2242}'..='\u{2243}'
@@ -250,9 +237,6 @@ fn sign_close_to(c: char) -> Option<char> {
         | '\u{22cd}'
         | '\u{2550}'
         | '\u{225e}'
-        | 'ニ'
-        | 'ﾆ'
-        | '二'
         | '\u{fe66}' => '=',
         '\u{227b}' | '\u{203a}' | '\u{276f}' => '>',
         '\u{20a3}' => 'F',
@@ -268,7 +252,6 @@ fn sign_close_to(c: char) -> Option<char> {
         | '\u{2032}'
         | '\u{207a}'
         | '\u{207d}'
-        | '\u{f80b}'
         | '\u{207e}' => '\'',
         '\u{385}' | '\u{1fcd}' => '^',
         '\u{2017}' | '\u{203f}' => '_',
@@ -302,6 +285,7 @@ pub(super) fn sign_like(c: char) -> Option<char> {
     sign_drawn_like(c)
         .or_else(|| line_close_to(c))
         .or_else(|| sign_close_to(c))
+        .or_else(|| wide_letter_like(c))
         .or_else(|| full_width(c))
 }
 
@@ -314,8 +298,8 @@ pub(super) fn pair_like(c: char) -> Option<(char, char)> {
         '\u{2048}' => ('?', '!'),
         '\u{2049}' => ('!', '?'),
         '\u{2237}' => (':', ':'),
-        '\u{226a}' => ('<', '<'),
-        '\u{226b}' => ('>', '>'),
+        '\u{226a}' | '«' => ('<', '<'),
+        '\u{226b}' | '»' => ('>', '>'),
         '\u{fb01}' => ('f', 'i'),
         '\u{fb02}' => ('f', 'l'),
         _ => return None,

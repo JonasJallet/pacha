@@ -127,6 +127,21 @@ fn a_wide_sign_that_reads_as_ascii_in_the_other_half_is_written_out() {
         ("a = b", "a 二 b", "+ a ‹U+4E8C› b"),
         ("{a,b}", "{a、b}", "+ {a‹U+3001›b}"),
         ("a.b", "a。b", "+ a‹U+3002›b"),
+        ("# note", "井 note", "+ ‹U+4E95› note"),
+        ("a\\b", "aヽb", "+ a‹U+30FD›b"),
+        ("a\\b", "a丶b", "+ a‹U+4E36›b"),
+        ("a T b", "a 丅 b", "+ a ‹U+4E05› b"),
+        ("a H b", "a 卄 b", "+ a ‹U+5344› b"),
+        ("a 7 b", "a ｧ b", "+ a ‹U+FF67› b"),
+        ("a : b", "a ｪ b", "+ a ‹U+FF6A› b"),
+        ("a O b", "a ｭ b", "+ a ‹U+FF6D› b"),
+        ("a . b", "a ﾘ b", "+ a ‹U+FF98› b"),
+        ("cat <<EOF", "cat «EOF", "+ cat ‹U+00AB›EOF"),
+        ("cat a >>b", "cat a »b", "+ cat a ‹U+00BB›b"),
+        ("a - b", "a ー b", "+ a ‹U+30FC› b"),
+        ("ｶ-ﾄ", "ｶｰﾄ", "+ ｶ‹U+FF70›ﾄ"),
+        ("a - b", "a 一 b", "+ a ‹U+4E00› b"),
+        ("a | b", "a 丨 b", "+ a ‹U+4E28› b"),
     ] {
         assert_eq!(halves(old, new)[1], shown, "{old:?} into {new:?}");
     }
@@ -147,6 +162,17 @@ fn only_the_signs_that_differ_are_written_out() {
         ("l’a – b", "l’a - b", ["- l’a ‹U+2013› b", "+ l’a - b"]),
         ("a‥b‖", "a..b‖", ["- a‹U+2025›b‖", "+ a..b‖"]),
         ("a‥b、", "a..b、", ["- a‹U+2025›b、", "+ a..b、"]),
+        (
+            "« prêt » : a",
+            "« prêt » : b",
+            ["- « prêt » : a", "+ « prêt » : b"],
+        ),
+        (
+            "« prêt »",
+            "«\u{a0}prêt\u{a0}»",
+            ["- « prêt »", "+ «‹U+00A0›prêt‹U+00A0›»"],
+        ),
+        ("天井", "井戸", ["- 天井", "+ 井戸"]),
         (
             "ノートを開く",
             "ノートを読む",

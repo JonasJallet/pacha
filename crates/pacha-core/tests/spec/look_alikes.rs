@@ -133,6 +133,8 @@ fn a_sign_drawn_like_an_ascii_one_is_always_written_out() {
         ("a\u{2024}b", "a‹U+2024›b"),
         ("a\u{2236}b", "a‹U+2236›b"),
         ("v\u{f800}\u{f809}", "v‹U+F800›‹U+F809›"),
+        ("p\u{f801}\u{430}", "p‹U+F801›‹U+0430›"),
+        ("p\u{f80b}\u{f815}", "p‹U+F80B›‹U+F815›"),
     ]);
 }
 

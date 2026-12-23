@@ -116,6 +116,7 @@ fn ties(c: char) -> bool {
         || sign.is_ascii_digit()
         || is_hidden(c)
         || is_mark(c)
+        || is_private_use(c)
 }
 
 fn is_an_ending(piece: &str, before: Option<&Word>, word: &Word) -> bool {
