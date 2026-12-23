@@ -116,6 +116,7 @@ pub(super) struct Part {
 
 pub(super) fn parts(text: &str, after_one_slash: bool) -> Vec<Part> {
     let mut parts = Vec::new();
+    let mut read_to = 0;
     for (at, colon) in text.match_indices(':') {
         let (before, after) = text.split_at_checked(at).unwrap_or_default();
         let after = after.strip_prefix(colon).unwrap_or_default();
@@ -125,8 +126,12 @@ pub(super) fn parts(text: &str, after_one_slash: bool) -> Vec<Part> {
         }
         let rest = after.trim_start_matches(SLASHES);
         let start = text.len() - rest.len();
+        if start < read_to {
+            continue;
+        }
         let stop = rest.find(|c: char| c == '/' || is_blank(c));
         let stop = stop.unwrap_or(rest.len());
+        read_to = start + stop;
         let mut add = |from: usize, to: usize, is_a_host: bool| {
             let place = start + from..start + to;
             parts.push(Part { place, is_a_host });
@@ -142,4 +147,28 @@ pub(super) fn parts(text: &str, after_one_slash: bool) -> Vec<Part> {
         add(end, stop, false);
     }
     parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parts;
+
+    #[test]
+    fn a_text_full_of_addresses_is_not_read_again_for_each_one() {
+        for address in [
+            "http:\\a",
+            "http:\\é.",
+            "http:\\,.",
+            "http:\\@.",
+            "http:\\\".",
+            "http:/",
+            "://",
+            "://@.",
+        ] {
+            let text = address.repeat(1_000);
+            let parts = parts(&text, true);
+            let read: usize = parts.iter().map(|part| part.place.len()).sum();
+            assert!(read <= 2 * text.len(), "{address}: {read}");
+        }
+    }
 }
