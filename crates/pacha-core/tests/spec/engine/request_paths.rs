@@ -15,11 +15,15 @@ use serde_json::json;
 
 const ANOTHER: &str = "Une autre question attend dans le terminal.";
 
-fn allow_and_look(engine: &mut Engine, request_id: &str, at: Millis) -> (bool, Vec<Bubble>) {
+fn allow_and_look(
+    engine: &mut Engine,
+    request_id: &str,
+    at: Millis,
+) -> (Option<bool>, Vec<Bubble>) {
     engine.drain_effects();
     engine.action(&decide(request_id, Verdict::Allow), at);
     let told = bubbles(&engine.drain_effects());
-    (session(engine, A, at).unwrap().seen, told)
+    (session(engine, A, at).map(|line| line.seen), told)
 }
 
 #[test]
@@ -299,7 +303,7 @@ fn a_request_left_in_the_terminal_is_not_forgotten_with_the_next_ones() {
         at = at + Millis(6000);
         engine.hook_event(&ask(A, next, command(), "Bash"), at);
         let (seen, told) = allow_and_look(&mut engine, next, at + Millis(3000));
-        assert!(!seen, "{next}");
+        assert_eq!(seen, Some(false), "{next}");
         assert_eq!(told[0].lines, ["Validé", ANOTHER], "{next}");
     }
 }
@@ -310,7 +314,7 @@ fn a_request_that_could_not_be_read_waits_in_the_terminal_beside_the_card() {
     engine.hook_event(&hook(A, "PermissionRequest"), shown_at() + Millis(1000));
     assert_eq!(engine.drain_effects(), []);
     let (seen, told) = allow_and_look(&mut engine, "r1", shown_at() + Millis(2000));
-    assert!(!seen);
+    assert_eq!(seen, Some(false));
     assert_eq!(told[0].lines, ["Validé", ANOTHER]);
 }
 
@@ -319,11 +323,12 @@ fn a_session_that_works_again_has_nothing_left_in_the_terminal() {
     let (mut engine, _) = shown_request(A, "r1", command(), "Bash", new_engine(json!({})));
     let at = shown_at() + Millis(1000);
     engine.hook_event(&ask(A, "r2", command(), "Bash"), at);
-    assert!(!allow_and_look(&mut engine, "r2", at + Millis(1000)).0);
+    let (seen, _) = allow_and_look(&mut engine, "r2", at + Millis(1000));
+    assert_eq!(seen, Some(false));
     engine.registry_record(&busy(A, 111, at + Millis(2000)), at + Millis(2000));
     engine.hook_event(&ask(A, "r3", command(), "Bash"), at + Millis(3000));
     let (seen, told) = allow_and_look(&mut engine, "r3", at + Millis(4000));
-    assert!(seen);
+    assert_eq!(seen, Some(true));
     assert_eq!(told[0].lines, ["Validé · Claude continue"]);
     assert_eq!(told[0].mood, Mood::Happy);
 }
@@ -345,7 +350,7 @@ fn a_request_marked_seen_or_asked_twice_is_not_another_one() {
         }
         engine.hook_event(&ask(A, next, command(), "Bash"), at + Millis(2000));
         let (seen, told) = allow_and_look(&mut engine, next, at + Millis(3000));
-        assert!(seen, "{what}");
+        assert_eq!(seen, Some(true), "{what}");
         assert_eq!(told[0].lines, ["Validé · Claude continue"], "{what}");
     }
 }
