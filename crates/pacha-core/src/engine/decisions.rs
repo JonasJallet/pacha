@@ -24,6 +24,15 @@ fn folder_shown(cwd: &str) -> String {
     format!("{start}…{end}")
 }
 
+pub fn folder_has_only_the_cut_mark(shown: &str) -> bool {
+    let (first, last) = FOLDER_ROOM;
+    shown.split_once('…').is_some_and(|(start, end)| {
+        !end.contains('…')
+            && (first - 1..=first).contains(&js::utf16_len(start))
+            && (last - 2..=last).contains(&js::utf16_len(end))
+    })
+}
+
 impl Engine {
     pub(super) fn hold(&mut self, event: &HookEvent, request_id: &RequestId, at: Millis) {
         let id = &event.session_id;

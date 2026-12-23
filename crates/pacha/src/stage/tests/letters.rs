@@ -439,12 +439,19 @@ fn a_font_of_the_card_is_asked_again_for_a_new_text() {
 }
 
 fn cuts(text: &str, letters: usize) -> [Option<String>; 2] {
+    let [start, ends, _] = all_cuts(text, letters);
+    [start, ends]
+}
+
+fn all_cuts(text: &str, letters: usize) -> [Option<String>; 3] {
     on_a_screen(&egui::Context::default(), |ctx| {
         let mut around = Letters::new(ctx, egui::FontId::proportional(13.0));
         let text = around.written(text);
+        let ends = (letters / 2, letters / 2 - 1);
         [
             around.start_of(&text, 13.0, letters),
-            around.ends_of(&text, 13.0, (letters / 2, letters / 2 - 1)),
+            around.ends_of(&text, 13.0, ends, false),
+            around.ends_of(&text, 13.0, ends, true),
         ]
     })
 }
@@ -489,19 +496,30 @@ fn a_text_that_fits_is_never_cut() {
 }
 
 #[test]
-fn a_text_that_is_cut_twice_has_one_mark() {
+fn a_text_already_cut_by_the_core_has_one_mark() {
     let wide = "W".repeat(12);
-    for (text, start, ends) in [
-        (format!("nnn…{wide}"), "nnn…WWWWWWWW…", "nnn…WWWWW"),
-        (format!("{wide}…nnn"), "WWWWWWWWWWW…", "WWWWW…nnn"),
+    for (text, start, ends, once) in [
+        (
+            format!("nnn…{wide}"),
+            "nnn…WWWWWWWW…",
+            "nnn…WWW…WWWWW",
+            "nnn…WWWWW",
+        ),
+        (
+            format!("{wide}…nnn"),
+            "WWWWWWWWWWW…",
+            "WWWWW…WW…nnn",
+            "WWWWW…nnn",
+        ),
         (
             format!("nnn    {wide}{wide}"),
             "nnn    WWWWWWWW…",
             "nnn    WWW…WWWWW",
+            "nnn    WWW…WWWWW",
         ),
     ] {
-        let cut = [start, ends].map(|text| Some(text.to_owned()));
-        assert_eq!(cuts(&text, 20), cut, "{text}");
+        let cut = [start, ends, once].map(|text| Some(text.to_owned()));
+        assert_eq!(all_cuts(&text, 20), cut, "{text}");
     }
     let [start, _] = cuts(&format!("nnn{}", " ".repeat(80)), 20);
     assert_eq!(start.as_deref(), Some("nnn…"), "no blank before the mark");

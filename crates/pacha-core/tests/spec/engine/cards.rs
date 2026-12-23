@@ -4,7 +4,9 @@ use super::{
     session, settings, shown_at,
 };
 use crate::reader::line;
-use pacha_core::engine::{Action, Bubble, DecisionCard, Effect, Engine, ReplyBody, Verdict};
+use pacha_core::engine::{
+    Action, Bubble, DecisionCard, Effect, Engine, ReplyBody, Verdict, folder_has_only_the_cut_mark,
+};
 use pacha_core::reader::{
     Hook, HookEvent, Line, RegistryEntry, Request, RequestKind, Tone, parse_hook,
 };
@@ -248,6 +250,41 @@ fn a_request_end_without_an_id_changes_nothing() {
     assert!(engine.bubble_shown());
     decide(&mut engine, Verdict::Allow, shown_at() + Millis(2000));
     assert_eq!(replies(&engine.drain_effects()), [reply(ReplyBody::Allow)]);
+}
+
+#[test]
+fn the_core_knows_its_own_mark_in_a_folder() {
+    let many = |text: &str, count: usize| text.repeat(count);
+    for (cwd, cut) in [
+        (format!("/{}", many("a", 95)), false),
+        (format!("/{}", many("a", 96)), true),
+        (format!("/{}", many("a", 5_000)), true),
+        (format!("/{}🐱bb🐱{}", many("a", 46), many("c", 46)), true),
+        (
+            format!("/{}✅\u{fe0f}{}", many("a", 60), many("c", 46)),
+            true,
+        ),
+        (
+            format!("/{}🏔\u{fe0f}{}", many("a", 60), many("c", 45)),
+            true,
+        ),
+        (format!("/{}\u{202e}{}", many("a", 44), many("c", 47)), true),
+        ("/home/x/shop…/build".to_owned(), false),
+        (format!("/home/x/shop…{}…/build", many("漢", 60)), false),
+        (format!("/home/x/shop…{}", many("漢", 80)), false),
+        (format!("{}…/build", many("漢", 80)), false),
+        (format!("/shop…{}", many("a", 45)), false),
+        (format!("/{}…/build", many("a", 46)), false),
+        (format!("/{}…{}…b", many("a", 46), many("b", 44)), false),
+        (format!("/{}…{}", many("a", 46), many("b", 60)), false),
+        (format!("/shop…{}", many("b", 200)), false),
+    ] {
+        let mut engine = new_engine(json!({}));
+        let asked = asked_from(Some(&cwd), request(RequestKind::Command, Vec::new()));
+        engine.hook_event(&asked, T0);
+        let shown = shown_card(&mut engine).unwrap().folder.unwrap();
+        assert_eq!(folder_has_only_the_cut_mark(&shown), cut, "{shown}");
+    }
 }
 
 #[test]

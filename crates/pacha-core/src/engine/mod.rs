@@ -8,6 +8,7 @@ mod snapshot;
 mod states;
 mod view;
 
+pub use decisions::folder_has_only_the_cut_mark;
 pub use model::{
     Action, BubbleClose, Command, EnvironmentChange, HeldRequest, Notice, NoticeKind, QuotaReading,
     QuotaReadings, Session, SessionState, Verdict,

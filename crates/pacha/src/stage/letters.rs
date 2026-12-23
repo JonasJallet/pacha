@@ -199,7 +199,13 @@ impl Letters<'_> {
         Some(cut(*last))
     }
 
-    pub(super) fn ends_of(&self, text: &str, size: f32, letters: (usize, usize)) -> Option<String> {
+    pub(super) fn ends_of(
+        &self,
+        text: &str,
+        size: f32,
+        letters: (usize, usize),
+        already_cut: bool,
+    ) -> Option<String> {
         let (first, last) = letters;
         let room = self.room(first + 1 + last, size);
         if self.width(text, size) <= room {
@@ -214,8 +220,14 @@ impl Letters<'_> {
         let skipped = places.partition_point(|at| self.width(end(*at), size) > right);
         let start = start(*places.get(kept.saturating_sub(1))?);
         let end = end(*places.get(skipped)?);
-        let start = start.rsplit_once(CUT).map_or(start, |(start, _)| start);
-        let end = end.split_once(CUT).map_or(end, |(_, end)| end);
+        let (start, end) = if already_cut {
+            (
+                start.split_once(CUT).map_or(start, |(start, _)| start),
+                end.split_once(CUT).map_or(end, |(_, end)| end),
+            )
+        } else {
+            (start, end)
+        };
         Some(format!("{start}{CUT}{end}"))
     }
 }

@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use crate::texts::{Texts, languages};
 use eframe::egui;
 use pacha_core::brain::{Action, Board};
+use pacha_core::engine::folder_has_only_the_cut_mark;
 use pacha_core::reader::{
     FLAG_ROOM, FOLDER_ROOM, Line, QUESTION_ROOM, RequestKind, Tone, buttons_fit,
 };
@@ -223,6 +224,7 @@ impl Stage {
                 decision.truncated = true;
             }
         }
+        let asked = bubble.lines.first().cloned().unwrap_or_default();
         let tool = around.written(&decision.tool);
         for line in &mut bubble.lines {
             *line = match decision.kind {
@@ -235,13 +237,21 @@ impl Stage {
             && let Some(start) = around.start_of(question, QUESTION_SIZE, QUESTION_ROOM)
         {
             *question = start;
-            decision.truncated = true;
+            let lines = &mut decision.lines;
+            if lines.iter().all(|line| line.tone != Tone::Plain) {
+                let is_red = |line: &&Line| line.tone == Tone::Removed;
+                let flags = lines.iter().take_while(is_red).count();
+                let text = card.written(&asked);
+                let tone = Tone::Plain;
+                lines.insert(flags, Line { text, tone });
+            }
         }
         decision.tool = tool;
         decision.name = around.written(&decision.name);
         if let Some(folder) = &mut decision.folder {
+            let already_cut = folder_has_only_the_cut_mark(folder);
             *folder = around.written(folder);
-            if let Some(ends) = around.ends_of(folder, FOLDER_SIZE, FOLDER_ROOM) {
+            if let Some(ends) = around.ends_of(folder, FOLDER_SIZE, FOLDER_ROOM, already_cut) {
                 *folder = ends;
             }
         }
