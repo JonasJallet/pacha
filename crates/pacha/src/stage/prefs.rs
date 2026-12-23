@@ -7,6 +7,7 @@ use pacha_puppet::paint::Painter;
 
 use super::settings::CLOSE_CHOICES;
 use super::{Stage, note};
+use crate::error::Failure;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Prefs {
@@ -86,9 +87,11 @@ impl Stage {
         let prefs = Prefs::from(prefs, &self.coats);
         if prefs.coat != self.prefs.coat || prefs.pattern != self.prefs.pattern {
             let dressed = builtin::pattern(&prefs.pattern)
-                .ok_or_else(|| format!("unknown pattern: {}", prefs.pattern))
-                .and_then(|template| self.coats.dress(template, &prefs.coat))
-                .and_then(|svg| Painter::new(&svg, &self.model));
+                .ok_or_else(|| Failure::UnknownPattern(prefs.pattern.clone()))
+                .and_then(|template| {
+                    let svg = self.coats.dress(template, &prefs.coat)?;
+                    Ok(Painter::new(&svg, &self.model)?)
+                });
             match dressed {
                 Ok(painter) => {
                     self.painter = painter;

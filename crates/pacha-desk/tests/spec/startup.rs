@@ -105,7 +105,7 @@ fn a_failed_removal_says_so() {
     let startup = startup(&home);
     std::fs::create_dir_all(startup.file().unwrap()).unwrap();
     let error = startup.set(Path::new("/opt/pacha"), false).unwrap_err();
-    assert!(error.contains("pacha.desktop"), "{error}");
+    assert!(error.to_string().contains("pacha.desktop"), "{error}");
     let empty = scratch("already-absent");
     assert!(
         self::startup(&empty)

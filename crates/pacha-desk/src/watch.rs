@@ -10,6 +10,8 @@ use notify::{
 };
 use pacha_core::host::{Change, ChangeKind, WatchId};
 
+use crate::error::DeskError;
+
 const SETTLE: Duration = Duration::from_millis(40);
 const POLL: Duration = Duration::from_secs(2);
 
@@ -129,7 +131,7 @@ impl Watcher {
         changes
     }
 
-    pub fn watch(&mut self, folder: &str, force_polling: bool) -> Result<u32, String> {
+    pub fn watch(&mut self, folder: &str, force_polling: bool) -> Result<u32, DeskError> {
         let path = PathBuf::from(folder);
         let mut reason = String::new();
         let mut polled = force_polling;
@@ -137,7 +139,7 @@ impl Watcher {
             match self.native_watch(&path) {
                 Ok(()) => {}
                 Err(error) => {
-                    reason = error;
+                    reason = error.to_string();
                     polled = true;
                 }
             }
@@ -149,7 +151,10 @@ impl Watcher {
                 } else {
                     format!("{reason}, ")
                 };
-                return Err(format!("cannot watch {folder}: {first}{error}"));
+                return Err(DeskError::Watch {
+                    folder: folder.to_owned(),
+                    detail: format!("{first}{error}"),
+                });
             }
             if !reason.is_empty() {
                 self.warnings.push(format!(
@@ -178,35 +183,27 @@ impl Watcher {
         }
     }
 
-    fn native_watch(&mut self, path: &Path) -> Result<(), String> {
+    fn native_watch(&mut self, path: &Path) -> Result<(), DeskError> {
         if self.native.is_none() {
             let config = Config::default()
                 .with_event_kinds(EventKindMask::CORE | EventKindMask::ACCESS_CLOSE);
-            self.native = Some(
-                RecommendedWatcher::new(self.handler(), config)
-                    .map_err(|error| error.to_string())?,
-            );
+            self.native = Some(RecommendedWatcher::new(self.handler(), config)?);
         }
         let Some(watcher) = self.native.as_mut() else {
-            return Err(String::from("no system watcher"));
+            return Err(DeskError::NoSystemWatcher);
         };
-        watcher
-            .watch(path, RecursiveMode::NonRecursive)
-            .map_err(|error| error.to_string())
+        Ok(watcher.watch(path, RecursiveMode::NonRecursive)?)
     }
 
-    fn poll_watch(&mut self, path: &Path) -> Result<(), String> {
+    fn poll_watch(&mut self, path: &Path) -> Result<(), DeskError> {
         if self.poller.is_none() {
             let config = Config::default().with_poll_interval(POLL);
-            self.poller =
-                Some(PollWatcher::new(self.handler(), config).map_err(|error| error.to_string())?);
+            self.poller = Some(PollWatcher::new(self.handler(), config)?);
         }
         let Some(watcher) = self.poller.as_mut() else {
-            return Err(String::from("no polling watcher"));
+            return Err(DeskError::NoPollingWatcher);
         };
-        watcher
-            .watch(path, RecursiveMode::NonRecursive)
-            .map_err(|error| error.to_string())
+        Ok(watcher.watch(path, RecursiveMode::NonRecursive)?)
     }
 
     pub fn forget(&mut self, id: u32) {

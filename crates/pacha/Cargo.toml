@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+thiserror = { workspace = true }
 pacha-core = { path = "../pacha-core" }
 pacha-desk = { path = "../pacha-desk" }
 pacha-puppet = { path = "../pacha-puppet" }

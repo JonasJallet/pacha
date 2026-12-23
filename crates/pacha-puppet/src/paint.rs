@@ -1,3 +1,4 @@
+use crate::error::PuppetError;
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 use resvg::usvg;
 
@@ -69,13 +70,13 @@ impl Quad {
 }
 
 impl Painter {
-    pub fn new(svg: &str, model: &Model) -> Result<Painter, String> {
+    pub fn new(svg: &str, model: &Model) -> Result<Painter, PuppetError> {
         let tree = usvg::Tree::from_str(svg, &usvg::Options::default())
-            .map_err(|error| format!("unreadable drawing: {error}"))?;
+            .map_err(PuppetError::UnreadableDrawing)?;
         for part in &model.parts {
             for name in [&part.art, &part.ink, &part.contour].into_iter().flatten() {
                 if tree.node_by_id(name).is_none() {
-                    return Err(format!("the drawing has no group \"{name}\""));
+                    return Err(PuppetError::MissingGroup(name.clone()));
                 }
             }
         }
@@ -173,17 +174,16 @@ pub const ICON_IDS: [&str; 9] = [
     "icon-pencil",
 ];
 
-pub fn render_groups(svg: &str, ids: &[&str], scale: f32) -> Result<Vec<Pixmap>, String> {
+pub fn render_groups(svg: &str, ids: &[&str], scale: f32) -> Result<Vec<Pixmap>, PuppetError> {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default())
-        .map_err(|error| format!("unreadable drawing: {error}"))?;
+        .map_err(PuppetError::UnreadableDrawing)?;
     let side = (tree.size().width() * scale).ceil().max(1.0) as u32;
     ids.iter()
         .map(|id| {
             let node = tree
                 .node_by_id(id)
-                .ok_or_else(|| format!("the drawing has no group \"{id}\""))?;
-            let mut pixmap =
-                Pixmap::new(side, side).ok_or_else(|| "a drawing of no size".to_string())?;
+                .ok_or_else(|| PuppetError::MissingGroup((*id).to_string()))?;
+            let mut pixmap = Pixmap::new(side, side).ok_or(PuppetError::NoSize)?;
             if let Some(bounds) = node.abs_layer_bounding_box() {
                 resvg::render_node(
                     node,
@@ -196,11 +196,11 @@ pub fn render_groups(svg: &str, ids: &[&str], scale: f32) -> Result<Vec<Pixmap>,
         .collect()
 }
 
-pub fn yarn_layers(svg: &str, scale: f32) -> Result<[Pixmap; 3], String> {
+pub fn yarn_layers(svg: &str, scale: f32) -> Result<[Pixmap; 3], PuppetError> {
     let [under, strands, over]: [Pixmap; 3] =
         render_groups(svg, &["yarn-under", "yarn-strands", "yarn-over"], scale)?
             .try_into()
-            .map_err(|_| "three layers expected".to_string())?;
+            .map_err(|_| PuppetError::NotThreeLayers)?;
     Ok([under, strands, over])
 }
 

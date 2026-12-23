@@ -5,6 +5,7 @@ use pacha_core::engine::ReplyBody;
 use pacha_core::host::{Host, HostError};
 use pacha_core::ids::RequestId;
 use pacha_desk::desk::hook_up;
+use pacha_desk::error::DeskError;
 use pacha_desk::files::{private_folder, write_text};
 use pacha_desk::request::write_reply;
 use pacha_desk::setup::{
@@ -209,6 +210,20 @@ fn the_program() {
     );
 }
 
+fn what_no_test_can_provoke() {
+    for (error, expected) in [
+        (DeskError::NoFolder, "folder not found"),
+        (
+            DeskError::StartupRefused,
+            "the registry refused the startup entry",
+        ),
+        (DeskError::NoSystemWatcher, "no system watcher"),
+        (DeskError::NoPollingWatcher, "no polling watcher"),
+    ] {
+        assert_eq!(error.to_string(), expected);
+    }
+}
+
 fn the_files() {
     let scratch = Scratch::new();
     let missing = scratch.path("absent/file");
@@ -364,4 +379,5 @@ fn every_message_of_the_desk_is_kept() {
     the_desk_of_the_brain();
     the_watches();
     the_startup();
+    what_no_test_can_provoke();
 }

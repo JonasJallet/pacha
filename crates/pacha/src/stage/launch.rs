@@ -9,9 +9,10 @@ use pacha_puppet::skin::Model;
 
 use super::window::{Look, overlay};
 use super::{Stage, note};
+use crate::error::Failure;
 use crate::voice::Voice;
 
-pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
+pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), Failure> {
     if paths.config.join("stop").exists() {
         note("the cat is stopped: \"pacha start\" to restart it");
         return Ok(());
@@ -38,7 +39,7 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
             Ok(Box::new(stage))
         }),
     )
-    .map_err(|error| error.to_string())
+    .map_err(Failure::Window)
 }
 
 fn window_options(size: egui::Vec2) -> eframe::NativeOptions {

@@ -7,40 +7,35 @@ use super::program::{packaged, place_program};
 use super::wiring::{
     EVENTS, Setup, Wiring, calls_our_bar, calls_our_hook, is_our_bar, is_ours, is_pacha, wiring,
 };
+use crate::error::DeskError;
 use crate::files::write_text;
 use crate::json;
 
-fn read(path: &Path) -> Result<String, String> {
-    let text =
-        std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+fn read(path: &Path) -> Result<String, DeskError> {
+    let text = std::fs::read_to_string(path).map_err(|error| DeskError::file(path, error))?;
     Ok(text
         .strip_prefix('\u{feff}')
         .map(String::from)
         .unwrap_or(text))
 }
 
-fn parse(raw: &str) -> Result<Map<String, Value>, String> {
+fn parse(raw: &str) -> Result<Map<String, Value>, DeskError> {
     if raw.trim().is_empty() {
         return Ok(Map::new());
     }
     match serde_json::from_str::<Value>(raw) {
         Ok(Value::Object(settings)) => Ok(settings),
-        Ok(_) => Err("unexpected settings (not a JSON object): nothing was changed.".into()),
-        Err(error) => Err(format!(
-            "unreadable settings ({error}): nothing was changed."
-        )),
+        Ok(_) => Err(DeskError::NotAnObject),
+        Err(error) => Err(DeskError::Unreadable(error)),
     }
 }
 
-pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(), String> {
-    let real =
-        std::fs::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))?;
+pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(), DeskError> {
+    let real = std::fs::canonicalize(path).map_err(|error| DeskError::file(path, error))?;
     if read(&real)? != raw_before {
-        return Err("the settings changed during the operation: \
-                    nothing was written, run the command again."
-            .into());
+        return Err(DeskError::Moved);
     }
-    let text = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())? + "\n";
+    let text = serde_json::to_string_pretty(settings)? + "\n";
     let temporary = PathBuf::from(format!("{}.pacha-tmp", real.display()));
     let finish = || -> std::io::Result<()> {
         use std::io::Write;
@@ -65,7 +60,7 @@ pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(),
     };
     finish().map_err(|error| {
         let _ = std::fs::remove_file(&temporary);
-        format!("{}: {error}", real.display())
+        DeskError::file(&real, error)
     })
 }
 
@@ -166,23 +161,17 @@ fn set_bar(settings: &mut Map<String, Value>, command: String) {
     }
 }
 
-fn wire_events(setup: &Setup, settings: &mut Map<String, Value>) -> Result<(), String> {
-    let unexpected = |what: &str| {
-        format!(
-            "unexpected settings ({what} does not have the shape Claude Code expects): \
-             nothing was changed."
-        )
-    };
+fn wire_events(setup: &Setup, settings: &mut Map<String, Value>) -> Result<(), DeskError> {
     let mut hooks = match settings.get("hooks") {
         Some(Value::Object(hooks)) => hooks.clone(),
         None | Some(Value::Null) => Map::new(),
-        Some(_) => return Err(unexpected("\"hooks\"")),
+        Some(_) => return Err(DeskError::Shape("\"hooks\"".into())),
     };
     for event in EVENTS {
         let groups = match hooks.get(event) {
             Some(Value::Array(groups)) => groups.clone(),
             None | Some(Value::Null) => Vec::new(),
-            Some(_) => return Err(unexpected(&format!("\"hooks.{event}\""))),
+            Some(_) => return Err(DeskError::Shape(format!("\"hooks.{event}\""))),
         };
         let (mut kept, _) = without_ours(groups);
         let list = Value::Array(vec![setup.hook_for(event)]);
@@ -244,24 +233,24 @@ fn wrap_bar(
     original
 }
 
-fn back_up(path: &Path, label: &str) -> Result<PathBuf, String> {
+fn back_up(path: &Path, label: &str) -> Result<PathBuf, DeskError> {
     let backup = backup_name(path, label);
-    std::fs::copy(path, &backup).map_err(|error| format!("{}: {error}", backup.display()))?;
+    std::fs::copy(path, &backup).map_err(|error| DeskError::file(&backup, error))?;
     Ok(backup)
 }
 
-fn keep_original(setup: &Setup, original: &str) -> Result<(), String> {
+fn keep_original(setup: &Setup, original: &str) -> Result<(), DeskError> {
     std::fs::create_dir_all(&setup.config)
-        .map_err(|error| format!("{}: {error}", setup.config.display()))?;
+        .map_err(|error| DeskError::file(&setup.config, error))?;
     write_text(&setup.original_file().to_string_lossy(), original)
 }
 
-fn create(path: &Path, settings: &Value) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())? + "\n";
-    std::fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))
+fn create(path: &Path, settings: &Value) -> Result<(), DeskError> {
+    let text = serde_json::to_string_pretty(settings)? + "\n";
+    std::fs::write(path, text).map_err(|error| DeskError::file(path, error))
 }
 
-pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, String> {
+pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, DeskError> {
     let mut report = Vec::new();
     let path = &setup.settings;
     let exists = path.exists();
@@ -310,10 +299,10 @@ pub fn hookup(
     installed: &Path,
     settings: &Path,
     config: &Path,
-) -> Result<String, String> {
+) -> Result<String, DeskError> {
     if wiring(settings, |_| true) == Wiring::Absent {
         let folder = settings.parent().unwrap_or(settings);
-        return Err(format!("no Claude Code folder ({})", folder.display()));
+        return Err(DeskError::NoClaude(folder.display().to_string()));
     }
     let windows = cfg!(windows);
     let as_is = packaged(current) && current.to_str().is_some_and(is_pacha);
@@ -331,7 +320,7 @@ pub fn hookup(
     install(&setup, false)?;
     match wiring(settings, |program| program == exe) {
         Wiring::Hooked => Ok("hooked up to Claude Code".into()),
-        _ => Err("the Claude Code settings did not keep the cat's scripts".into()),
+        _ => Err(DeskError::NotKept),
     }
 }
 
@@ -347,7 +336,7 @@ fn left_running_a_hook(settings: &Map<String, Value>) -> bool {
         .any(calls_our_hook)
 }
 
-pub fn uninstall(setup: &Setup) -> Result<Vec<String>, String> {
+pub fn uninstall(setup: &Setup) -> Result<Vec<String>, DeskError> {
     let mut report = Vec::new();
     let path = &setup.settings;
     if !path.exists() {

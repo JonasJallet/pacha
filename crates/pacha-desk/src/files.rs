@@ -8,34 +8,31 @@ use pacha_core::time::Millis;
 use pacha_core::languages;
 
 use crate::clock;
+use crate::error::DeskError;
 #[cfg(unix)]
 use crate::platform;
 
 pub(crate) const EMBEDDED: &str = "embedded:";
 const DATA: &[(&str, &str)] = &[("settings.json", include_str!("../../../data/settings.json"))];
 
-pub(crate) fn failure(path: &str, error: &std::io::Error) -> String {
-    format!("{path}: {error}")
-}
-
-pub(crate) fn read_tail(path: &str, max: u64) -> Result<Option<String>, String> {
+pub(crate) fn read_tail(path: &str, max: u64) -> Result<Option<String>, DeskError> {
     use std::io::{Seek, SeekFrom};
     let mut file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(failure(path, &error)),
+        Err(error) => return Err(DeskError::file(path, error)),
     };
     let length = file
         .metadata()
-        .map_err(|error| failure(path, &error))?
+        .map_err(|error| DeskError::file(path, error))?
         .len();
     file.seek(SeekFrom::Start(length.saturating_sub(max)))
-        .map_err(|error| failure(path, &error))?;
+        .map_err(|error| DeskError::file(path, error))?;
     let mut bytes = Vec::new();
     match file.take(max).read_to_end(&mut bytes) {
         Ok(_) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
         Err(error) if error.kind() == std::io::ErrorKind::IsADirectory => Ok(None),
-        Err(error) => Err(failure(path, &error)),
+        Err(error) => Err(DeskError::file(path, error)),
     }
 }
 
@@ -47,7 +44,7 @@ pub fn system_locale() -> String {
         .unwrap_or_default()
 }
 
-pub(crate) fn read_bounded(path: &str, max: u64) -> Result<Option<String>, String> {
+pub(crate) fn read_bounded(path: &str, max: u64) -> Result<Option<String>, DeskError> {
     if let Some(name) = path.strip_prefix(EMBEDDED) {
         let name = name.trim_start_matches('/');
         if let Some(code) = name
@@ -64,13 +61,13 @@ pub(crate) fn read_bounded(path: &str, max: u64) -> Result<Option<String>, Strin
     let file = match retrying(cfg!(windows), || std::fs::File::open(path)) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(failure(path, &error)),
+        Err(error) => return Err(DeskError::file(path, error)),
     };
     let mut bytes = Vec::new();
     match file.take(max).read_to_end(&mut bytes) {
         Ok(_) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
         Err(error) if error.kind() == std::io::ErrorKind::IsADirectory => Ok(None),
-        Err(error) => Err(failure(path, &error)),
+        Err(error) => Err(DeskError::file(path, error)),
     }
 }
 
@@ -94,7 +91,7 @@ pub fn retrying<T>(
     }
 }
 
-pub fn write_text(path: &str, content: &str) -> Result<(), String> {
+pub fn write_text(path: &str, content: &str) -> Result<(), DeskError> {
     let temporary = format!("{path}.{}.tmp", std::process::id());
     let replace = || retrying(cfg!(windows), || std::fs::rename(&temporary, path));
     let _ = std::fs::remove_file(&temporary);
@@ -108,7 +105,7 @@ pub fn write_text(path: &str, content: &str) -> Result<(), String> {
         .and_then(|()| replace())
         .map_err(|error| {
             let _ = std::fs::remove_file(&temporary);
-            failure(path, &error)
+            DeskError::file(path, error)
         })
 }
 
@@ -117,9 +114,11 @@ pub fn trusted(folder: bool, owner: u32, user: u32) -> bool {
     folder && owner == user
 }
 
-pub fn private_folder(folder: &Path) -> Result<(), String> {
-    let report = |error: std::io::Error| failure(&folder.to_string_lossy(), &error);
-    let refused = || format!("{}: not a folder of this user", folder.display());
+pub fn private_folder(folder: &Path) -> Result<(), DeskError> {
+    let report = |error: std::io::Error| DeskError::file(folder, error);
+    let refused = || DeskError::NotOurFolder {
+        path: folder.to_path_buf(),
+    };
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -135,10 +134,9 @@ pub fn private_folder(folder: &Path) -> Result<(), String> {
             .unwrap_or(Path::new("."));
         let above = std::fs::metadata(parent).map_err(report)?;
         if above.mode() & 0o1002 == 0o002 {
-            return Err(format!(
-                "{}: anyone can replace what is in this folder, close it or set its sticky bit",
-                parent.display()
-            ));
+            return Err(DeskError::OpenFolder {
+                path: parent.to_path_buf(),
+            });
         }
         if !trusted(found.is_dir(), found.uid(), platform::user()) {
             return Err(refused());
@@ -155,11 +153,11 @@ pub fn private_folder(folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn list(path: &str) -> Result<Vec<Entry>, String> {
+pub(crate) fn list(path: &str) -> Result<Vec<Entry>, DeskError> {
     let entries = match std::fs::read_dir(path) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(failure(path, &error)),
+        Err(error) => return Err(DeskError::file(path, error)),
     };
     let mut listed = Vec::new();
     for entry in entries.flatten() {

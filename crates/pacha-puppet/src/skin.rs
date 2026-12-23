@@ -1,3 +1,4 @@
+use crate::error::PuppetError;
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -299,27 +300,30 @@ impl Model {
         clippy::too_many_lines,
         reason = "the rig and the moves are read in one pass"
     )]
-    pub fn parse(rig: &str, moves: &str) -> Result<Model, String> {
+    pub fn parse(rig: &str, moves: &str) -> Result<Model, PuppetError> {
         fn place<'a>(
             part: &'a PartFile,
             by_name: &HashMap<&'a str, &'a PartFile>,
             placed: &mut HashMap<&'a str, usize>,
             ordered: &mut Vec<&'a PartFile>,
             depth: usize,
-        ) -> Result<(), String> {
+        ) -> Result<(), PuppetError> {
             if placed.contains_key(part.id.as_str()) {
                 return Ok(());
             }
             if depth > by_name.len() {
-                return Err(format!(
-                    "rig.json: part \"{}\" is its own ancestor",
-                    part.id
-                ));
+                return Err(PuppetError::OwnAncestor {
+                    part: part.id.clone(),
+                });
             }
             if let Some(parent) = &part.parent {
-                let parent = by_name.get(parent.as_str()).ok_or_else(|| {
-                    format!("rig.json: unknown parent \"{parent}\" for \"{}\"", part.id)
-                })?;
+                let parent =
+                    by_name
+                        .get(parent.as_str())
+                        .ok_or_else(|| PuppetError::UnknownParent {
+                            parent: parent.clone(),
+                            part: part.id.clone(),
+                        })?;
                 place(parent, by_name, placed, ordered, depth + 1)?;
             }
             placed.insert(part.id.as_str(), ordered.len());
@@ -327,10 +331,8 @@ impl Model {
             Ok(())
         }
 
-        let rig: RigFile =
-            serde_json::from_str(rig).map_err(|error| format!("unreadable rig.json: {error}"))?;
-        let moves: MovesFile = serde_json::from_str(moves)
-            .map_err(|error| format!("unreadable moves.json: {error}"))?;
+        let rig: RigFile = serde_json::from_str(rig).map_err(PuppetError::UnreadableRig)?;
+        let moves: MovesFile = serde_json::from_str(moves).map_err(PuppetError::UnreadableMoves)?;
 
         let by_name: HashMap<&str, &PartFile> = rig
             .parts
@@ -338,7 +340,7 @@ impl Model {
             .map(|part| (part.id.as_str(), part))
             .collect();
         if by_name.len() != rig.parts.len() {
-            return Err("rig.json: two parts have the same name".into());
+            return Err(PuppetError::SameName);
         }
         let mut ordered: Vec<&PartFile> = Vec::with_capacity(rig.parts.len());
         let mut placed: HashMap<&str, usize> = HashMap::new();
@@ -377,7 +379,10 @@ impl Model {
                 let value = index
                     .get(part.as_str())
                     .and_then(|&at| values.get_mut(at))
-                    .ok_or_else(|| format!("pose \"{name}\": unknown part \"{part}\""))?;
+                    .ok_or_else(|| PuppetError::UnknownPosePart {
+                        pose: name.clone(),
+                        part: part.clone(),
+                    })?;
                 value.r = given.r.unwrap_or(value.r);
                 value.x = given.x.unwrap_or(value.x);
                 value.y = given.y.unwrap_or(value.y);
@@ -389,9 +394,7 @@ impl Model {
         }
         let rest_pose = moves.rest.clone().unwrap_or_else(|| "sit".to_string());
         if !poses.contains_key(&rest_pose) {
-            return Err(format!(
-                "moves.json: rest pose \"{rest_pose}\" does not exist"
-            ));
+            return Err(PuppetError::NoRestPose { pose: rest_pose });
         }
 
         let mut files: Vec<(&String, &AnimationFile)> = moves.animations.iter().collect();
@@ -400,14 +403,19 @@ impl Model {
         let mut animation_index = HashMap::new();
         for (name, file) in files {
             let default_ease = match &file.ease {
-                Some(ease) => Ease::parse(ease)
-                    .ok_or_else(|| format!("animation \"{name}\": unknown ease \"{ease}\""))?,
+                Some(ease) => Ease::parse(ease).ok_or_else(|| PuppetError::UnknownEase {
+                    animation: name.clone(),
+                    ease: ease.clone(),
+                })?,
                 None => Ease::Sine,
             };
             if let Some(pose) = &file.pose
                 && !poses.contains_key(pose)
             {
-                return Err(format!("animation \"{name}\": unknown pose \"{pose}\""));
+                return Err(PuppetError::UnknownPose {
+                    animation: name.clone(),
+                    pose: pose.clone(),
+                });
             }
             let mut track_files: Vec<(&String, &TrackFile)> = file.tracks.iter().collect();
             track_files.sort_by_key(|&(part, _)| part);
@@ -415,10 +423,15 @@ impl Model {
             for (part, track) in track_files {
                 let at = *index
                     .get(part.as_str())
-                    .ok_or_else(|| format!("animation \"{name}\": unknown part \"{part}\""))?;
+                    .ok_or_else(|| PuppetError::UnknownPart {
+                        animation: name.clone(),
+                        part: part.clone(),
+                    })?;
                 let ease = match &track.ease {
-                    Some(ease) => Ease::parse(ease)
-                        .ok_or_else(|| format!("animation \"{name}\": unknown ease \"{ease}\""))?,
+                    Some(ease) => Ease::parse(ease).ok_or_else(|| PuppetError::UnknownEase {
+                        animation: name.clone(),
+                        ease: ease.clone(),
+                    })?,
                     None => default_ease,
                 };
                 let curves = [
@@ -434,9 +447,10 @@ impl Model {
                     let curve = match curve {
                         CurveFile::Wave { wave, bias } => {
                             let Some(&amplitude) = wave.first() else {
-                                return Err(format!(
-                                    "animation \"{name}\", \"{part}\": wave without amplitude"
-                                ));
+                                return Err(PuppetError::WaveWithoutAmplitude {
+                                    animation: name.clone(),
+                                    part: part.clone(),
+                                });
                             };
                             Curve::Wave {
                                 amplitude,
@@ -447,9 +461,10 @@ impl Model {
                         }
                         CurveFile::Keys(values) => {
                             if values.is_empty() {
-                                return Err(format!(
-                                    "animation \"{name}\", \"{part}\": empty track"
-                                ));
+                                return Err(PuppetError::EmptyTrack {
+                                    animation: name.clone(),
+                                    part: part.clone(),
+                                });
                             }
                             let times = match &track.at {
                                 Some(times) if times.len() == values.len() => times.clone(),

@@ -1,8 +1,9 @@
 use std::ffi::OsString;
-use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use crate::error::DeskError;
 
 pub const SOUNDS: [(&str, &[u8]); 6] = [
     ("meow", include_bytes!("../../../data/sounds/meow.wav")),
@@ -135,11 +136,11 @@ pub fn scaled(wav: &[u8], volume: u8) -> Vec<u8> {
     out
 }
 
-pub fn ensure(folder: &Path, name: &str) -> io::Result<PathBuf> {
+pub fn ensure(folder: &Path, name: &str) -> Result<PathBuf, DeskError> {
     let (_, bytes) = SOUNDS
         .iter()
         .find(|(known, _)| *known == name)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("unknown sound: {name}")))?;
+        .ok_or_else(|| DeskError::UnknownSound(name.to_owned()))?;
     let file = folder.join(format!("{name}.wav"));
     if std::fs::read(&file).is_ok_and(|copy| copy == *bytes) {
         return Ok(file);

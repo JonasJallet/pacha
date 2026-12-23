@@ -299,12 +299,14 @@ fn a_folder_that_anyone_could_replace_is_refused() {
     set_mode(&parent, 0o777);
     let refused = private_folder(&folder).unwrap_err();
     assert!(
-        refused.starts_with(&format!("{}: ", parent.display())),
+        refused
+            .to_string()
+            .starts_with(&format!("{}: ", parent.display())),
         "the folder to fix is named: {refused}"
     );
     for safe in [0o1777, 0o775] {
         set_mode(&parent, safe);
-        assert_eq!(private_folder(&folder), Ok(()), "a parent in {safe:o}");
+        assert!(private_folder(&folder).is_ok(), "a parent in {safe:o}");
     }
 }
 

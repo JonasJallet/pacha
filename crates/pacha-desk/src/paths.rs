@@ -2,7 +2,8 @@ use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use crate::files::{EMBEDDED, failure, private_folder, write_text};
+use crate::error::DeskError;
+use crate::files::{EMBEDDED, private_folder, write_text};
 use crate::request::REQUESTS;
 
 pub const XDG: bool = cfg!(all(unix, not(target_os = "macos")));
@@ -89,17 +90,17 @@ impl Paths {
         (!folder.is_empty()).then(|| PathBuf::from(folder))
     }
 
-    pub fn remember_claude(&self, folder: Option<&Path>) -> Result<(), String> {
+    pub fn remember_claude(&self, folder: Option<&Path>) -> Result<(), DeskError> {
         let memo = self.config.join(CLAUDE_MEMO);
         match folder {
             Some(folder) => {
                 std::fs::create_dir_all(&self.config)
-                    .map_err(|error| failure(&self.config.to_string_lossy(), &error))?;
+                    .map_err(|error| DeskError::file(&self.config, error))?;
                 write_text(&memo.to_string_lossy(), &format!("{}\n", folder.display()))
             }
             None => match std::fs::remove_file(&memo) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    Err(failure(&memo.to_string_lossy(), &error))
+                    Err(DeskError::file(&memo, error))
                 }
                 _ => Ok(()),
             },
@@ -118,19 +119,18 @@ impl Paths {
         }
     }
 
-    pub fn take(&self) -> Result<File, String> {
+    pub fn take(&self) -> Result<File, DeskError> {
         std::fs::create_dir_all(&self.state)
-            .map_err(|error| failure(&self.state.to_string_lossy(), &error))?;
+            .map_err(|error| DeskError::file(&self.state, error))?;
         let lock = File::options()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.state.join(LOCK))
-            .map_err(|error| error.to_string())?;
+            .open(self.state.join(LOCK))?;
         let mut tries = 0;
         while lock.try_lock().is_err() {
             if tries == LOCK_TRIES {
-                return Err("the cat is already running (only one at a time)".into());
+                return Err(DeskError::AlreadyRunning);
             }
             tries += 1;
             std::thread::sleep(LOCK_PAUSE);
@@ -146,7 +146,7 @@ impl Paths {
         Ok(lock)
     }
 
-    pub fn refused(&self) -> Option<String> {
+    pub fn refused(&self) -> Option<DeskError> {
         let inside = |name: &str| self.runtime.join(name);
         [
             self.runtime.clone(),

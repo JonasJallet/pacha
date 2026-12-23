@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use pacha_desk::paths::Paths;
 use pacha_desk::sound::Reader;
 
+use crate::error::Failure;
 use crate::stage::run;
 use crate::voice::Voice;
 
@@ -42,4 +43,10 @@ fn every_message_of_the_program_is_kept() {
         format!("{}: File exists (os error 17)", file.display())
     );
     std::fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!(Failure::UnreadableSound.to_string(), "unreadable sound");
+    assert_eq!(
+        Failure::UnknownPattern("x".to_owned()).to_string(),
+        "unknown pattern: x"
+    );
 }

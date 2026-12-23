@@ -12,6 +12,7 @@ name = "pacha_desk"
 workspace = true
 
 [dependencies]
+thiserror = { workspace = true }
 pacha-core = { path = "../pacha-core" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 notify = "9"

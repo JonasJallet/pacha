@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use pacha_core::ids::RequestId;
+use pacha_desk::error::DeskError;
 use pacha_desk::files::{retrying, write_text};
 use pacha_desk::paths::Paths;
 use pacha_desk::request::{self, MAX_CHARS};
@@ -99,7 +100,7 @@ fn answer(paths: &Paths, data: &Value, id: &RequestId, asked: &Path, alive: impl
     }
 }
 
-fn deposit(events: &Path, text: &str) -> Result<PathBuf, String> {
+fn deposit(events: &Path, text: &str) -> Result<PathBuf, DeskError> {
     let payload: String = text.chars().take(MAX_CHARS).collect();
     let stamp = SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

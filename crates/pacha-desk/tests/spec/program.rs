@@ -60,7 +60,7 @@ fn a_failed_copy_leaves_nothing_behind() {
     let home = Home::new();
     let target = home.0.join("programs").join("pacha");
     let error = place_program(&home.0.join("absent"), &target, false).unwrap_err();
-    assert!(error.contains("absent"), "{error}");
+    assert!(error.to_string().contains("absent"), "{error}");
     assert!(!target.exists());
     assert_eq!(
         std::fs::read_dir(target.parent().unwrap()).map_or(0, std::iter::Iterator::count),
@@ -73,11 +73,14 @@ fn a_failed_copy_leaves_nothing_behind() {
 fn the_program_is_removed_with_what_it_set_aside() {
     let home = Home::new();
     let target = home.0.join("programs").join("pacha.exe");
-    assert_eq!(remove_program(&target), Ok(false), "nothing to remove");
+    assert!(
+        matches!(remove_program(&target), Ok(false)),
+        "nothing to remove"
+    );
     std::fs::create_dir_all(target.parent().unwrap()).unwrap();
     std::fs::write(&target, "x").unwrap();
     std::fs::write(target.with_file_name("pacha.old.exe"), "x").unwrap();
-    assert_eq!(remove_program(&target), Ok(true));
+    assert!(matches!(remove_program(&target), Ok(true)));
     assert!(!target.exists());
     assert!(
         !target.with_file_name("pacha.old.exe").exists(),
@@ -91,7 +94,7 @@ fn a_program_that_cannot_be_removed_is_reported() {
     let target = home.0.join("programs").join("pacha.exe");
     std::fs::create_dir_all(target.join("inside")).unwrap();
     let error = remove_program(&target).unwrap_err();
-    assert!(error.contains("pacha.exe"), "{error}");
+    assert!(error.to_string().contains("pacha.exe"), "{error}");
     assert!(target.exists());
 }
 

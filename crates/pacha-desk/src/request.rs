@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use pacha_core::ids::RequestId;
 use serde_json::{Map, Value};
 
+use crate::error::DeskError;
 use crate::files::{private_folder, write_text};
 use crate::json;
 
@@ -224,9 +225,9 @@ fn outline_input(fields: &Map<String, Value>) -> Map<String, Value> {
     kept
 }
 
-pub fn write_reply(runtime: &Path, id: &RequestId, body: &Value) -> Result<(), String> {
+pub fn write_reply(runtime: &Path, id: &RequestId, body: &Value) -> Result<(), DeskError> {
     if !valid_id(id) {
-        return Err(format!("invalid request id: {:?}", id.as_str()));
+        return Err(DeskError::RequestId(id.clone()));
     }
     private_folder(runtime)?;
     let folder = runtime.join(REQUESTS);

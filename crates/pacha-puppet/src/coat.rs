@@ -1,5 +1,7 @@
 use serde_json::Value;
 
+use crate::error::PuppetError;
+
 pub const DEFAULT_COAT: &str = "taupe";
 pub const DEFAULT_PATTERN: &str = "spots";
 
@@ -35,21 +37,23 @@ fn rgb(color: &str) -> Option<[u8; 3]> {
 }
 
 impl Coats {
-    pub fn parse(json: &str) -> Result<Coats, String> {
-        let root: Value =
-            serde_json::from_str(json).map_err(|error| format!("unreadable coats: {error}"))?;
-        let entries = root.as_object().ok_or("coats: an object is expected")?;
+    pub fn parse(json: &str) -> Result<Coats, PuppetError> {
+        let root: Value = serde_json::from_str(json).map_err(PuppetError::UnreadableCoats)?;
+        let entries = root.as_object().ok_or(PuppetError::CoatsNotAnObject)?;
         let mut coats = Vec::with_capacity(entries.len());
         for (id, entry) in entries {
             let label = entry["label"]
                 .as_str()
-                .ok_or_else(|| format!("coat {id}: no label"))?;
+                .ok_or_else(|| PuppetError::NoLabel { coat: id.clone() })?;
             let mut colors = Vec::with_capacity(ROLES.len());
             for role in ROLES {
                 let color = entry[role].as_str().filter(|color| rgb(color).is_some());
                 colors.push(
                     color
-                        .ok_or_else(|| format!("coat {id}: color \"{role}\" missing or malformed"))?
+                        .ok_or_else(|| PuppetError::BadColor {
+                            coat: id.clone(),
+                            role,
+                        })?
                         .to_string(),
                 );
             }
@@ -60,7 +64,7 @@ impl Coats {
             });
         }
         if coats.is_empty() {
-            return Err("coats: no coat".into());
+            return Err(PuppetError::NoCoat);
         }
         Ok(Coats { coats })
     }
@@ -89,20 +93,20 @@ impl Coats {
         Some((color("main")?, color("light")?))
     }
 
-    pub fn dress(&self, template: &str, coat: &str) -> Result<String, String> {
+    pub fn dress(&self, template: &str, coat: &str) -> Result<String, PuppetError> {
         let palette = self
             .find(coat)
-            .ok_or_else(|| format!("unknown coat: {coat}"))?;
+            .ok_or_else(|| PuppetError::UnknownCoat(coat.to_owned()))?;
         let mut dressed = String::with_capacity(template.len());
         let mut rest = template;
         while let Some((before, after)) = rest.split_once('@') {
             dressed.push_str(before);
-            let (role, after) = after.split_once('@').ok_or("unterminated color role")?;
+            let (role, after) = after.split_once('@').ok_or(PuppetError::UnterminatedRole)?;
             let color = ROLES
                 .iter()
                 .position(|known| *known == role)
                 .and_then(|index| palette.colors.get(index))
-                .ok_or_else(|| format!("unknown color role: {role}"))?;
+                .ok_or_else(|| PuppetError::UnknownRole(role.to_owned()))?;
             dressed.push_str(color);
             rest = after;
         }

@@ -9,6 +9,7 @@ use pacha_desk::startup::Startup;
 use pacha_puppet::anim::Player;
 use pacha_puppet::builtin;
 use pacha_puppet::coat::Coats;
+use pacha_puppet::error::PuppetError;
 use pacha_puppet::paint::{Painter, Sprites};
 use pacha_puppet::skin::Model;
 use pacha_puppet::tiny_skia::Pixmap;
@@ -185,7 +186,7 @@ impl Stage {
         instance: std::fs::File,
         model: Arc<Model>,
         voice: Voice,
-    ) -> Result<Stage, String> {
+    ) -> Result<Stage, PuppetError> {
         let coats = Coats::parse(builtin::COATS)?;
         let waker = ctx.clone();
         let cat = Cat::start(move || waker.request_repaint(), paths, version);

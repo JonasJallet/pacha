@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 use pacha_desk::sound::{self, Reader};
 use pacha_desk::startup::hidden;
 
+use crate::error::Failure;
+
 const CHECK: Duration = Duration::from_millis(100);
 const LIMIT: Duration = Duration::from_secs(5);
 const SHORTEST: Duration = Duration::from_millis(200);
@@ -90,7 +92,7 @@ impl Voice {
         }
     }
 
-    pub(crate) fn play(&mut self, name: &str) -> Result<(), String> {
+    pub(crate) fn play(&mut self, name: &str) -> Result<(), Failure> {
         if !self.on {
             return Ok(());
         }
@@ -170,18 +172,21 @@ impl Voice {
         }
     }
 
-    fn start(&mut self, name: &str) -> Result<Playing, String> {
+    fn start(&mut self, name: &str) -> Result<Playing, Failure> {
         match &self.mouth {
-            None => Err("no sound player".into()),
+            None => Err(Failure::NoPlayer),
             Some(Mouth::Reader(reader)) => {
-                let file = sound::ensure(&self.folder, name).map_err(|error| error.to_string())?;
+                let file = sound::ensure(&self.folder, name)?;
                 let (program, args) = sound::command(reader, &file, self.volume);
                 let child = hidden(Command::new(program).args(args))
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
                     .spawn()
-                    .map_err(|error| format!("{}: {error}", reader.name()))?;
+                    .map_err(|source| Failure::Player {
+                        name: reader.name(),
+                        source,
+                    })?;
                 Ok(Playing {
                     started: Instant::now(),
                     how: How::Process(child),
@@ -195,15 +200,15 @@ impl Voice {
         not(any(windows, test)),
         expect(clippy::unused_self, reason = "only Windows plays a sound from memory")
     )]
-    fn play_memory(&mut self, name: &str) -> Result<Playing, String> {
+    fn play_memory(&mut self, name: &str) -> Result<Playing, Failure> {
         let (_, bytes) = pacha_desk::sound::SOUNDS
             .iter()
             .find(|(known, _)| *known == name)
-            .ok_or("unknown sound")?;
-        let length = sound::duration(bytes).ok_or("unreadable sound")?;
+            .ok_or(Failure::UnknownSound)?;
+        let length = sound::duration(bytes).ok_or(Failure::UnreadableSound)?;
         #[cfg(windows)]
         if !self.speaker.play(sound::scaled(bytes, self.volume)) {
-            return Err("PlaySound refused the sound".into());
+            return Err(Failure::SoundRefused);
         }
         #[cfg(test)]
         self.heard.push(name.to_string());

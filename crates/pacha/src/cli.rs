@@ -18,6 +18,8 @@ use pacha_desk::setup::{self, EVENTS, Setup, calls_our_bar, has_hook, is_our_bar
 use pacha_desk::startup::{Startup, hidden};
 use serde_json::{Map, Value};
 
+use crate::error::Failure;
+
 pub(crate) const USAGE: &str = "\
 Usage: pacha [COMMAND]
 
@@ -50,7 +52,7 @@ fn setup_for(paths: &Paths, exe: PathBuf) -> Setup {
     }
 }
 
-fn show(title: &str, lines: Result<Vec<String>, String>) -> bool {
+fn show<E: std::fmt::Display>(title: &str, lines: Result<Vec<String>, E>) -> bool {
     println!("• {title}");
     match lines {
         Ok(lines) => {
@@ -69,12 +71,12 @@ fn show(title: &str, lines: Result<Vec<String>, String>) -> bool {
 pub(crate) fn install(paths: &Paths, args: &[String]) -> i32 {
     let dry = args.iter().any(|arg| arg == "--dry-run");
     let target = Startup::from_env().installed_exe();
-    let copied = (|| -> Result<Vec<String>, String> {
-        let current = setup::current().map_err(|error| error.to_string())?;
+    let copied = (|| -> Result<Vec<String>, Failure> {
+        let current = setup::current()?;
         if dry && current != target {
             return Ok(vec![format!("(dry run) copy to {}", target.display())]);
         }
-        setup::place_program(&current, &target, cfg!(windows))
+        Ok(setup::place_program(&current, &target, cfg!(windows))?)
     })();
     if !show("Program", copied) {
         return 1;
@@ -226,7 +228,7 @@ fn shown(text: &str) -> String {
 }
 
 fn refusal(paths: &Paths) -> Option<String> {
-    paths.refused().map(|error| shown(&error))
+    paths.refused().map(|error| shown(&error.to_string()))
 }
 
 fn exchange(paths: &Paths) -> Option<String> {
@@ -304,15 +306,18 @@ fn yarn(paths: &Paths) -> i32 {
     send(paths, "yarn", "")
 }
 
-fn remember(paths: &Paths, key: &str, value: bool) -> Result<(), String> {
-    std::fs::create_dir_all(&paths.config).map_err(|error| error.to_string())?;
+fn remember(paths: &Paths, key: &str, value: bool) -> Result<(), Failure> {
+    std::fs::create_dir_all(&paths.config)?;
     let file = paths.config.join("prefs.json");
     let mut prefs = std::fs::read_to_string(&file)
         .ok()
         .and_then(|text| serde_json::from_str::<Map<String, Value>>(&text).ok())
         .unwrap_or_default();
     prefs.insert(key.to_string(), Value::Bool(value));
-    write_text(&file.to_string_lossy(), &Value::Object(prefs).to_string())
+    Ok(write_text(
+        &file.to_string_lossy(),
+        &Value::Object(prefs).to_string(),
+    )?)
 }
 
 fn on_off(paths: &Paths, command: &str, argument: Option<&String>) -> i32 {

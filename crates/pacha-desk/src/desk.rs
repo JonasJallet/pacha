@@ -8,7 +8,8 @@ use pacha_core::ids::RequestId;
 use pacha_core::reader::ProcStat;
 use pacha_core::time::Millis;
 
-use crate::files::{self, EMBEDDED, failure, retrying, system_locale};
+use crate::error::DeskError;
+use crate::files::{self, EMBEDDED, retrying, system_locale};
 use crate::startup::Startup;
 use crate::watch::Watcher;
 use crate::{clock, process, request, setup};
@@ -21,15 +22,18 @@ pub struct Desk {
 
 pub fn hook_up(current: &Path, installed: &Path, settings: &Path, config: &Path) -> Hookup {
     if !current.is_file() {
-        let message = format!(
-            "the program is no longer there ({}): restart the cat, then try again",
-            current.display()
-        );
+        let message = DeskError::ProgramGone {
+            path: current.to_path_buf(),
+        }
+        .to_string();
         return Hookup { ok: false, message };
     }
     match setup::hookup(current, installed, settings, config) {
         Ok(message) => Hookup { ok: true, message },
-        Err(message) => Hookup { ok: false, message },
+        Err(error) => Hookup {
+            ok: false,
+            message: error.to_string(),
+        },
     }
 }
 
@@ -40,6 +44,14 @@ pub fn log_line(level: Level, text: &str) -> String {
         Level::Error => "error",
     };
     format!("[pacha] {name}: {text}")
+}
+
+fn told(error: impl std::fmt::Display) -> HostError {
+    HostError(error.to_string())
+}
+
+fn of_file(path: &str) -> impl FnOnce(std::io::Error) -> HostError {
+    move |error| told(DeskError::file(path, error))
 }
 
 fn bound(max: usize) -> u64 {
@@ -105,43 +117,41 @@ impl Host for Desk {
             Ok(metadata) if metadata.is_dir() => Ok(Some(Kind::Folder)),
             Ok(_) => Ok(Some(Kind::File)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(HostError(failure(path, &error))),
+            Err(error) => Err(of_file(path)(error)),
         }
     }
 
     fn ensure_folder(&mut self, path: &str) -> Result<(), HostError> {
-        std::fs::create_dir_all(path).map_err(|error| HostError(failure(path, &error)))
+        std::fs::create_dir_all(path).map_err(of_file(path))
     }
 
     fn read_bounded(&mut self, path: &str, max: usize) -> Result<Option<String>, HostError> {
-        files::read_bounded(path, bound(max)).map_err(HostError)
+        files::read_bounded(path, bound(max)).map_err(told)
     }
 
     fn read_tail(&mut self, path: &str, max: usize) -> Result<Option<String>, HostError> {
-        files::read_tail(path, bound(max)).map_err(HostError)
+        files::read_tail(path, bound(max)).map_err(told)
     }
 
     fn write_text(&mut self, path: &str, text: &str) -> Result<(), HostError> {
-        files::write_text(path, text).map_err(HostError)
+        files::write_text(path, text).map_err(told)
     }
 
     fn remove(&mut self, path: &str) -> Result<(), HostError> {
         match retrying(cfg!(windows), || std::fs::remove_file(path)) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                Err(HostError(failure(path, &error)))
-            }
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(of_file(path)(error)),
             _ => Ok(()),
         }
     }
 
     fn list(&mut self, path: &str) -> Result<Vec<Entry>, HostError> {
-        files::list(path).map_err(HostError)
+        files::list(path).map_err(told)
     }
 
     fn watch(&mut self, folder: &str) -> Result<WatchId, HostError> {
         let watched = self.watcher.watch(folder, self.polling);
         self.log_warnings();
-        watched.map(|id| WatchId(u64::from(id))).map_err(HostError)
+        watched.map(|id| WatchId(u64::from(id))).map_err(told)
     }
 
     fn unwatch(&mut self, watch: WatchId) {
@@ -165,7 +175,7 @@ impl Host for Desk {
     }
 
     fn hookup(&mut self, claude_settings: &str, config: &str) -> Result<Hookup, HostError> {
-        let current = setup::current().map_err(|error| HostError(error.to_string()))?;
+        let current = setup::current().map_err(told)?;
         let installed = Startup::from_env().installed_exe();
         Ok(hook_up(
             &current,
@@ -181,8 +191,8 @@ impl Host for Desk {
         request_id: &RequestId,
         body: &ReplyBody,
     ) -> Result<(), HostError> {
-        let body = serde_json::to_value(body).map_err(|error| HostError(error.to_string()))?;
-        request::write_reply(Path::new(runtime), request_id, &body).map_err(HostError)
+        let body = serde_json::to_value(body).map_err(told)?;
+        request::write_reply(Path::new(runtime), request_id, &body).map_err(told)
     }
 
     fn utc_offset(&self, at: Millis) -> i32 {

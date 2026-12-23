@@ -164,7 +164,7 @@ fn a_drawing_missing_a_part_is_refused() {
     let model = model();
     let broken = builtin::ART.replace(r#"<g id="head">"#, r#"<g id="skull">"#);
     let error = Painter::new(&broken, &model).err().expect("refusal");
-    assert!(error.contains("head"), "{error}");
+    assert!(error.to_string().contains("head"), "{error}");
 }
 
 #[test]

@@ -1708,6 +1708,7 @@ dependencies = [
  "pacha-desk",
  "pacha-puppet",
  "serde_json",
+ "thiserror 2.0.21",
  "windows-sys 0.61.2",
  "winit",
  "x11rb",
@@ -1729,6 +1730,7 @@ dependencies = [
  "notify",
  "pacha-core",
  "serde_json",
+ "thiserror 2.0.21",
  "windows-sys 0.61.2",
 ]
 
@@ -1739,6 +1741,7 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

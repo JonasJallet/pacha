@@ -2,6 +2,7 @@ use std::fmt::Display;
 
 use pacha_puppet::builtin;
 use pacha_puppet::coat::Coats;
+use pacha_puppet::error::PuppetError;
 use pacha_puppet::paint::{Painter, render_groups};
 use pacha_puppet::skin::Model;
 
@@ -123,6 +124,10 @@ fn the_drawings() {
     assert_eq!(
         told(render_groups(drawing, &["g"], 1e9)),
         "a drawing of no size"
+    );
+    assert_eq!(
+        PuppetError::NotThreeLayers.to_string(),
+        "three layers expected"
     );
 }
 

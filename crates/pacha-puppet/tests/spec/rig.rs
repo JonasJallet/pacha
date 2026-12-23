@@ -99,17 +99,37 @@ fn a_faulty_file_is_refused_with_the_reason() {
     assert!(Model::parse(rig, ok).is_ok());
 
     let unknown_part = r#"{"rest":"sit","poses":{"sit":{"zzz":{"r":1}}}}"#;
-    assert!(Model::parse(rig, unknown_part).unwrap_err().contains("zzz"));
+    assert!(
+        Model::parse(rig, unknown_part)
+            .unwrap_err()
+            .to_string()
+            .contains("zzz")
+    );
 
     let no_rest = r#"{"rest":"upright","poses":{"sit":{}}}"#;
-    assert!(Model::parse(rig, no_rest).unwrap_err().contains("upright"));
+    assert!(
+        Model::parse(rig, no_rest)
+            .unwrap_err()
+            .to_string()
+            .contains("upright")
+    );
 
     let bad_ease = r#"{"rest":"sit","poses":{"sit":{}},"animations":{"x":{"ease":"bounce","tracks":{"a":{"r":[0,1]}}}}}"#;
-    assert!(Model::parse(rig, bad_ease).unwrap_err().contains("bounce"));
+    assert!(
+        Model::parse(rig, bad_ease)
+            .unwrap_err()
+            .to_string()
+            .contains("bounce")
+    );
 
     let orphan =
         r#"{"canvas":[10,10],"ground":9,"parts":[{"id":"a","parent":"ghost","pivot":[0,0]}]}"#;
-    assert!(Model::parse(orphan, ok).unwrap_err().contains("ghost"));
+    assert!(
+        Model::parse(orphan, ok)
+            .unwrap_err()
+            .to_string()
+            .contains("ghost")
+    );
 
     let cycle = r#"{"canvas":[10,10],"ground":9,"parts":[{"id":"a","parent":"b","pivot":[0,0]},{"id":"b","parent":"a","pivot":[0,0]}]}"#;
     assert!(Model::parse(cycle, ok).is_err());

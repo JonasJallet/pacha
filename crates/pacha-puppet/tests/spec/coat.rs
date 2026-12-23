@@ -84,7 +84,7 @@ fn an_unknown_role_is_refused() {
     let error = coats()
         .dress(r#"<path fill="@violet@"/>"#, "taupe")
         .unwrap_err();
-    assert!(error.contains("violet"), "{error}");
+    assert!(error.to_string().contains("violet"), "{error}");
 }
 
 #[test]

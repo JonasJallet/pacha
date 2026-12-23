@@ -159,7 +159,7 @@ fn unreadable_settings_are_not_touched() {
         let home = Home::new();
         home.write(broken);
         let error = install(&home.setup(), false).unwrap_err();
-        assert_ne!(error, "");
+        assert_ne!(error.to_string(), "");
         assert_eq!(
             std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(),
             broken
@@ -255,7 +255,7 @@ fn if_the_settings_change_during_the_operation_nothing_is_written() {
     home.write(EXISTING);
     let path = home.0.join(".claude/settings.json");
     let error = write_back(&path, "what was read before", &json!({"a": 1})).unwrap_err();
-    assert!(error.contains("changed"), "{error}");
+    assert!(error.to_string().contains("changed"), "{error}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), EXISTING);
 }
 
@@ -286,7 +286,7 @@ fn hooks_of_an_unexpected_shape_abort_without_overwriting_anything() {
         let home = Home::new();
         home.write(odd);
         let error = install(&home.setup(), false).unwrap_err();
-        assert!(error.contains("unexpected"), "{error}");
+        assert!(error.to_string().contains("unexpected"), "{error}");
         assert_eq!(
             std::fs::read_to_string(home.0.join(".claude/settings.json")).unwrap(),
             odd,

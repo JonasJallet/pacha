@@ -3,6 +3,7 @@ use eframe::egui;
 use pacha_core::brain::Action;
 use pacha_core::conductor::ViewPrefs;
 use pacha_core::languages;
+use pacha_desk::error::DeskError;
 use pacha_puppet::builtin;
 use pacha_puppet::coat::Coats;
 
@@ -276,17 +277,15 @@ fn the_closing_steps() {
 #[test]
 fn a_startup_request_without_effect_is_said() {
     let fr = Texts::new("fr");
-    assert_eq!(startup_note(&fr, true, true, Ok("launched".into())), None);
-    assert_eq!(startup_note(&fr, false, false, Ok("nothing".into())), None);
+    assert_eq!(startup_note(&fr, true, true, None), None);
+    assert_eq!(startup_note(&fr, false, false, None), None);
     assert_eq!(
-        startup_note(&fr, true, false, Err("refused".into())).as_deref(),
-        Some("refused")
+        startup_note(&fr, true, false, Some(&DeskError::StartupRefused)).as_deref(),
+        Some("the registry refused the startup entry")
     );
-    let silent =
-        startup_note(&Texts::new("fr"), true, false, Ok("launched".into())).expect("a note");
+    let silent = startup_note(&Texts::new("fr"), true, false, None).expect("a note");
     assert!(silent.contains("pas pris"), "{silent}");
-    let silent =
-        startup_note(&Texts::new("en"), true, false, Ok("launched".into())).expect("a note");
+    let silent = startup_note(&Texts::new("en"), true, false, None).expect("a note");
     assert!(silent.contains("did not accept"), "{silent}");
 }
 

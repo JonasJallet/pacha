@@ -17,6 +17,7 @@ macro_rules! eprintln {
 }
 
 mod cli;
+mod error;
 mod floor;
 mod fonts;
 mod hook;

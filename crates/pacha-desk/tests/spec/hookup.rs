@@ -86,7 +86,9 @@ fn a_program_under_usr_with_another_name_is_copied_as_the_cat() {
     )
     .unwrap_err();
     assert!(
-        error.starts_with("copying /usr/nowhere/pacha-dev: "),
+        error
+            .to_string()
+            .starts_with("copying /usr/nowhere/pacha-dev: "),
         "{error}"
     );
     assert_eq!(home.read(), serde_json::json!({}));
@@ -134,7 +136,7 @@ fn hooking_up_with_unreadable_settings_touches_nothing() {
         &home.0.join(".config/pacha"),
     )
     .unwrap_err();
-    assert_ne!(error, "");
+    assert_ne!(error.to_string(), "");
     assert_eq!(
         std::fs::read_to_string(&settings).unwrap(),
         "{broken",
@@ -157,6 +159,6 @@ fn hooking_up_without_claude_code_says_so() {
     .unwrap_err();
     let created = empty.join(".claude").exists();
     let _ = std::fs::remove_dir_all(&empty);
-    assert!(error.contains("Claude Code"), "{error}");
+    assert!(error.to_string().contains("Claude Code"), "{error}");
     assert!(!created, "no folder created");
 }

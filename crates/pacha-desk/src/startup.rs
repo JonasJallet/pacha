@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::error::DeskError;
 use crate::paths::XDG;
 use crate::setup;
 
@@ -128,7 +129,7 @@ impl Startup {
         }
     }
 
-    pub fn set(&self, exe: &Path, enable: bool) -> Result<String, String> {
+    pub fn set(&self, exe: &Path, enable: bool) -> Result<String, DeskError> {
         let Some(file) = self.file() else {
             let mut command = Command::new("reg");
             if enable {
@@ -149,11 +150,10 @@ impl Startup {
             let status = hidden(&mut command)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status()
-                .map_err(|error| error.to_string())?;
+                .status()?;
             return match (enable, status.success()) {
                 (true, true) => Ok("starts at login".into()),
-                (true, false) => Err("the registry refused the startup entry".into()),
+                (true, false) => Err(DeskError::StartupRefused),
                 (false, _) => Ok("does not start at login".into()),
             };
         };
@@ -169,7 +169,7 @@ impl Startup {
         if !enable || package {
             return match std::fs::remove_file(&file) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    Err(format!("{}: {error}", file.display()))
+                    Err(DeskError::file(file, error))
                 }
                 _ if enable => Ok("starts at login".into()),
                 _ => Ok("does not start at login".into()),
@@ -212,8 +212,8 @@ impl Startup {
     }
 }
 
-fn write(file: &Path, content: &str) -> Result<(), String> {
-    let folder = file.parent().ok_or("folder not found")?;
-    std::fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-    std::fs::write(file, content).map_err(|error| format!("{}: {error}", file.display()))
+fn write(file: &Path, content: &str) -> Result<(), DeskError> {
+    let folder = file.parent().ok_or(DeskError::NoFolder)?;
+    std::fs::create_dir_all(folder).map_err(|error| DeskError::file(folder, error))?;
+    std::fs::write(file, content).map_err(|error| DeskError::file(file, error))
 }

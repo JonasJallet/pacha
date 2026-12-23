@@ -8,6 +8,7 @@
 
 pub mod anim;
 pub mod coat;
+pub mod error;
 pub mod flags;
 pub mod paint;
 pub mod skin;

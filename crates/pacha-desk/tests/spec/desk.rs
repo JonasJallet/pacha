@@ -206,7 +206,7 @@ fn a_second_start_does_not_pass_for_a_new_cat() {
     assert!(taken.is_some());
     std::thread::sleep(Duration::from_millis(20));
     assert_eq!(
-        paths.take().map(drop),
+        paths.take().map(drop).map_err(|error| error.to_string()),
         Err("the cat is already running (only one at a time)".to_owned())
     );
     assert_eq!(paths.cat(), taken);
@@ -218,16 +218,17 @@ fn a_refused_folder_of_the_exchange_is_named() {
     for name in ["run", "run/events", "run/requests", "run/status"] {
         let scratch = Scratch::new();
         let paths = layout(&scratch);
-        assert_eq!(paths.refused(), None);
+        assert!(paths.refused().is_none());
         assert!(!paths.runtime.exists(), "nothing is created");
         let folder = scratch.0.join(name);
         let elsewhere = scratch.0.join("elsewhere");
         std::fs::create_dir_all(&folder).unwrap();
-        assert_eq!(paths.refused(), None, "{name}");
+        assert!(paths.refused().is_none(), "{name}");
         std::fs::rename(&folder, &elsewhere).unwrap();
         std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
         let told = format!("{}: not a folder of this user", folder.display());
-        assert_eq!(paths.refused(), Some(told));
+        let refused = paths.refused().map(|error| error.to_string());
+        assert_eq!(refused, Some(told));
         std::fs::remove_dir(&elsewhere).unwrap();
         assert!(paths.refused().is_some(), "{name}, a dead link");
     }

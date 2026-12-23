@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use crate::texts::{Texts, languages};
 use eframe::egui;
 use pacha_core::brain::{Action, Board};
+use pacha_desk::error::DeskError;
 use pacha_puppet::flags;
 use serde_json::json;
 
@@ -446,7 +447,8 @@ impl Stage {
         if let Some(enable) = outcome.startup {
             let result = self.startup.set(&self.startup.target(), enable);
             self.read_startup();
-            self.startup_note = startup_note(&self.texts, enable, self.startup_on, result);
+            self.startup_note =
+                startup_note(&self.texts, enable, self.startup_on, result.as_ref().err());
         }
         if let Some(volume) = outcome.volume_draft {
             self.volume_draft = Some(volume);
@@ -517,11 +519,11 @@ pub(super) fn startup_note(
     texts: &Texts,
     wanted: bool,
     now: bool,
-    result: Result<String, String>,
+    error: Option<&DeskError>,
 ) -> Option<String> {
-    match result {
-        Err(error) => Some(error),
-        Ok(_) if wanted != now => Some(texts.get("settings.refused")),
-        Ok(_) => None,
+    match error {
+        Some(error) => Some(error.to_string()),
+        None if wanted != now => Some(texts.get("settings.refused")),
+        None => None,
     }
 }
