@@ -1,5 +1,6 @@
 use super::{
-    Field, Lines, MAX_LINE, SHORT, named, plain, short_first, text_in, unlike_a_field, value_text,
+    Field, Lines, MAX_LINE, QUESTION_ROOM, named, plain, short_first, text_in, unlike_a_field,
+    value_text,
 };
 use crate::js;
 use crate::reader::{Label, Question, Tone, inner, is_object_or_array, is_true};
@@ -143,7 +144,7 @@ pub(super) fn describe_question(card: &mut Lines, data: &Value, said: &[&str]) -
             answers.extend(answer);
             options.extend(others);
         }
-        whole = (js::utf16_len(&question.question) > SHORT)
+        whole = (js::utf16_len(&question.question) > QUESTION_ROOM)
             .then(|| loose_text(inner(Some(entry), "question")));
     }
     let given = card.within(given);

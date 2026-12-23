@@ -3,26 +3,24 @@ use super::{
     Bubble, DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeData, NoticeKind, ReplyBody,
     Verdict, attention_key, decided_key, find, find_mut,
 };
-use crate::card::{SHORT, path_text, unread};
+use crate::card::{FOLDER_ROOM, QUESTION_ROOM, path_text, unread};
 use crate::ids::{RequestId, SessionId};
 use crate::js;
 use crate::reader::{HookEvent, RequestKind, buttons_fit};
 use crate::text::{end_of, one_line, truncate, visible};
 use crate::time::Millis;
 
-const FOLDER_START: usize = 48;
-const FOLDER_END: usize = 47;
-const FOLDER_MAX: usize = FOLDER_START + 1 + FOLDER_END;
 const TOOL_MAX: usize = 80;
 const LOST_MS: Millis = Millis(10_000);
 
 fn folder_shown(cwd: &str) -> String {
     let whole = visible(&path_text(cwd));
-    if js::utf16_len(&whole) <= FOLDER_MAX {
+    let (first, last) = FOLDER_ROOM;
+    if js::utf16_len(&whole) <= first + 1 + last {
         return whole;
     }
-    let start = js::head(&whole, FOLDER_START);
-    let end = end_of(&whole, FOLDER_END);
+    let start = js::head(&whole, first);
+    let end = end_of(&whole, last);
     format!("{start}…{end}")
 }
 
@@ -170,7 +168,7 @@ impl Engine {
                 masked: false,
                 truncated: request.truncated,
             };
-            return Some((truncate(&only.question, SHORT), card));
+            return Some((truncate(&only.question, QUESTION_ROOM), card));
         }
         let key = match request.kind {
             RequestKind::Command => "ask.command",

@@ -438,7 +438,7 @@ fn a_font_of_the_card_is_asked_again_for_a_new_text() {
     assert_eq!(read, shown);
 }
 
-fn cuts(text: &str, letters: u16) -> [Option<String>; 2] {
+fn cuts(text: &str, letters: usize) -> [Option<String>; 2] {
     on_a_screen(&egui::Context::default(), |ctx| {
         let mut around = Letters::new(ctx, egui::FontId::proportional(13.0));
         let text = around.written(text);

@@ -14,8 +14,10 @@ use serde_json::{Map, Value, json};
 const MAX_LINES: usize = 2000;
 const MAX_LINE: usize = 12_000;
 const MOST_FIELDS: usize = 1_000;
-pub(crate) const SHORT: usize = 240;
-const SANDBOX_ROOM: usize = 58;
+const SHORT: usize = 240;
+pub const QUESTION_ROOM: usize = SHORT;
+pub const FLAG_ROOM: usize = 58;
+pub const FOLDER_ROOM: (usize, usize) = (48, 47);
 const CUT_HERE: &str = " …";
 const BEFORE_CUT: usize = MAX_LINE - 2;
 const SEPARATORS: [char; 2] = ['/', '\\'];
@@ -392,10 +394,10 @@ impl Lines {
             };
             let text = visible(&format!("{way}: {}", sandbox_text(value)));
             self.lines.push(Line {
-                text: truncate(&text, SANDBOX_ROOM),
+                text: truncate(&text, FLAG_ROOM),
                 tone: Tone::Removed,
             });
-            let whole = js::utf16_len(&text) <= SANDBOX_ROOM;
+            let whole = js::utf16_len(&text) <= FLAG_ROOM;
             if whole || *way == SANDBOX {
                 self.cut |= !whole;
                 said.push(*way);

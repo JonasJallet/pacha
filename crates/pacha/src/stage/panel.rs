@@ -3,7 +3,9 @@ use std::time::{Duration, Instant};
 use crate::texts::{Texts, languages};
 use eframe::egui;
 use pacha_core::brain::{Action, Board};
-use pacha_core::reader::{Line, RequestKind, Tone, buttons_fit};
+use pacha_core::reader::{
+    FLAG_ROOM, FOLDER_ROOM, Line, QUESTION_ROOM, RequestKind, Tone, buttons_fit,
+};
 use pacha_desk::error::DeskError;
 use pacha_puppet::flags;
 use serde_json::json;
@@ -20,9 +22,6 @@ use crate::veil::{After, Veil};
 
 pub(super) const PANEL_WIDTH: f32 = 300.0;
 const CARD_SIZE: f32 = 13.0;
-const FLAG_LETTERS: u16 = 58;
-const QUESTION_LETTERS: u16 = 240;
-const FOLDER_LETTERS: (u16, u16) = (48, 47);
 
 #[derive(Default)]
 #[expect(
@@ -219,7 +218,7 @@ impl Stage {
         }
         let flags = red_lines(decision, false);
         for flag in decision.lines.iter_mut().take(flags) {
-            if let Some(start) = card.start_of(&flag.text, CARD_SIZE, FLAG_LETTERS) {
+            if let Some(start) = card.start_of(&flag.text, CARD_SIZE, FLAG_ROOM) {
                 flag.text = start;
                 decision.truncated = true;
             }
@@ -233,7 +232,7 @@ impl Stage {
         }
         if decision.kind == RequestKind::Question
             && let Some(question) = bubble.lines.first_mut()
-            && let Some(start) = around.start_of(question, QUESTION_SIZE, QUESTION_LETTERS)
+            && let Some(start) = around.start_of(question, QUESTION_SIZE, QUESTION_ROOM)
         {
             *question = start;
             decision.truncated = true;
@@ -242,7 +241,7 @@ impl Stage {
         decision.name = around.written(&decision.name);
         if let Some(folder) = &mut decision.folder {
             *folder = around.written(folder);
-            if let Some(ends) = around.ends_of(folder, FOLDER_SIZE, FOLDER_LETTERS) {
+            if let Some(ends) = around.ends_of(folder, FOLDER_SIZE, FOLDER_ROOM) {
                 *folder = ends;
             }
         }

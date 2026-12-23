@@ -1,5 +1,5 @@
-pub use crate::card::buttons_fit;
 use crate::card::describe_request;
+pub use crate::card::{FLAG_ROOM, FOLDER_ROOM, QUESTION_ROOM, buttons_fit};
 use crate::ids::{RequestId, SessionId};
 use crate::js;
 use crate::text::{end_of, folder_of, one_line, truncate, visible};

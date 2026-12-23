@@ -164,8 +164,8 @@ impl Letters<'_> {
         galley.rows.iter().map(|row| row.size.x).sum()
     }
 
-    fn room(&self, letters: u16, size: f32) -> f32 {
-        self.width(&ORDINARY.repeat(letters.into()), size)
+    fn room(&self, letters: usize, size: f32) -> f32 {
+        self.width(&ORDINARY.repeat(letters), size)
     }
 
     fn places_to_cut(&self, text: &str) -> Vec<usize> {
@@ -184,7 +184,7 @@ impl Letters<'_> {
         places
     }
 
-    pub(super) fn start_of(&self, text: &str, size: f32, letters: u16) -> Option<String> {
+    pub(super) fn start_of(&self, text: &str, size: f32, letters: usize) -> Option<String> {
         let room = self.room(letters, size);
         if self.width(text, size) <= room {
             return None;
@@ -199,7 +199,7 @@ impl Letters<'_> {
         Some(cut(*last))
     }
 
-    pub(super) fn ends_of(&self, text: &str, size: f32, letters: (u16, u16)) -> Option<String> {
+    pub(super) fn ends_of(&self, text: &str, size: f32, letters: (usize, usize)) -> Option<String> {
         let (first, last) = letters;
         let room = self.room(first + 1 + last, size);
         if self.width(text, size) <= room {
@@ -208,8 +208,8 @@ impl Letters<'_> {
         let places = self.places_to_cut(text);
         let start = |at: usize| text.get(..at).unwrap_or_default();
         let end = |at: usize| text.get(at..).unwrap_or_default();
-        let part = (room - self.width(&CUT.to_string(), size)) / f32::from(first + last);
-        let (left, right) = (part * f32::from(first), part * f32::from(last));
+        let part = (room - self.width(&CUT.to_string(), size)) / (first + last) as f32;
+        let (left, right) = (part * first as f32, part * last as f32);
         let kept = places.partition_point(|at| self.width(start(*at), size) <= left);
         let skipped = places.partition_point(|at| self.width(end(*at), size) > right);
         let start = start(*places.get(kept.saturating_sub(1))?);
