@@ -484,9 +484,11 @@ fn is_windows_path(path: &str) -> bool {
 }
 
 fn leads_from_anywhere(path: &str, folder: &str) -> bool {
-    let home = path
-        .strip_prefix('~')
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '\\']));
+    let home = path.strip_prefix('~').is_some_and(|rest| {
+        rest.is_empty()
+            || rest.starts_with('/')
+            || (rest.starts_with('\\') && is_windows_path(folder))
+    });
     home || (is_windows_path(path) && is_windows_path(folder))
         || (path.starts_with('/') && folder.starts_with('/'))
 }

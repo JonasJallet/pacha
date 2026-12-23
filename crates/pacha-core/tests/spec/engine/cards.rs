@@ -598,6 +598,7 @@ fn a_file_named_from_the_folder_is_shown_with_the_folder() {
         " /etc/hosts",
         "~x",
         "~x/../../.bashrc",
+        "~\\x/../../../.bashrc",
     ] {
         for (tool, input) in [
             (
@@ -631,12 +632,12 @@ fn a_whole_path_or_no_path_leaves_the_folder_of_a_file_unsaid() {
         (UNIX, "/etc/hosts"),
         (UNIX, "~"),
         (UNIX, "~/notes.txt"),
-        (UNIX, "~\\notes.txt"),
         (UNIX, ""),
         (WINDOWS, "C:\\notes.txt"),
         (WINDOWS, "c:/notes.txt"),
         (WINDOWS, "\\\\server\\share\\notes.txt"),
         (WINDOWS, "~/notes.txt"),
+        (WINDOWS, "~\\notes.txt"),
         ("\\\\server\\share", "D:\\notes.txt"),
     ] {
         for tool in ["Edit", "Write"] {
