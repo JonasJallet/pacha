@@ -55,7 +55,7 @@ fn is_hidden(c: char) -> bool {
     )
 }
 
-pub(crate) fn is_symbol(c: char) -> bool {
+pub fn is_symbol(c: char) -> bool {
     matches!(
         c,
         '\u{a9}'

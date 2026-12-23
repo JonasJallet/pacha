@@ -4,6 +4,7 @@ mod card;
 mod cat;
 mod games;
 mod input;
+mod letters;
 mod live;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod messages;

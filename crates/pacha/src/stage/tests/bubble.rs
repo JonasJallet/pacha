@@ -51,6 +51,7 @@ fn decision_bubble(lines: usize, open: bool) -> Bubble {
         pressed_at: None,
         open,
         revealed: false,
+        written: false,
     }
 }
 

@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use pacha_core::brain::Output;
 use pacha_core::engine;
-use pacha_core::reader::Label;
+use pacha_core::reader::{Label, Line, Tone};
 
 use super::live::{Live, after_its_time};
 use super::panel::{after_a_click, does, open, shown};
@@ -349,4 +349,100 @@ fn a_long_card_scrolls() {
     let last = told.last().map(String::as_str);
     let top = "card 18 66 265 61 scrolled 0 of 30";
     assert_eq!(last, Some(top), "the next card starts at its top");
+}
+
+fn card_lines(live: &Live) -> Vec<(String, Tone)> {
+    let decision = live.stage.bubble.as_ref().unwrap().decision.as_ref();
+    let lines = decision.unwrap().lines.iter();
+    Vec::from_iter(lines.map(|line| (line.text.clone(), line.tone)))
+}
+
+fn plain(text: &str) -> Line {
+    let text = text.into();
+    let tone = Tone::Plain;
+    Line { text, tone }
+}
+
+#[test]
+fn a_card_is_rewritten_once_with_what_its_fonts_draw() {
+    let mut asks = card(0);
+    asks.lines = vec!["z\u{335}".into()];
+    let decision = asks.decision.as_mut().unwrap();
+    decision.lines = vec![plain("deplo\u{335}y.sh"), plain("a\u{307} 1\u{301}")];
+    decision.tool = "x\u{335} 1\u{301}".into();
+    decision.name = "y\u{335} a\u{307}".into();
+    let mut live = Live::new();
+    live.show(Output::ShowBubble(asks));
+    assert!(
+        !live.stage.bubble.as_ref().unwrap().written,
+        "not drawn yet"
+    );
+    live.later(0.1);
+    let written = |live: &Live| {
+        let bubble = live.stage.bubble.as_ref().unwrap();
+        let decision = bubble.decision.as_ref().unwrap();
+        let around = [&bubble.lines[0], &decision.tool, &decision.name].map(String::clone);
+        (card_lines(live), around, bubble.written)
+    };
+    let lines = ["deplo‹U+0335›y.sh", "a‹U+0307› 1\u{301}"];
+    let around = ["z\u{335}", "x‹U+0335› 1‹U+0301›", "y‹U+0335› a\u{307}"];
+    let shown = (
+        lines.map(|text| (text.to_owned(), Tone::Plain)).into(),
+        around.map(str::to_owned),
+        true,
+    );
+    assert_eq!(written(&live), shown);
+
+    let kept = |live: &mut Live| {
+        let decision = live.stage.bubble.as_mut().unwrap().decision.as_mut();
+        decision.unwrap().name = "y\u{335}".into();
+        live.later(0.1);
+        written(live).1[2].clone()
+    };
+    assert_eq!(kept(&mut live), "y\u{335}", "asked only once");
+
+    live.show(Output::ShowBubble(message(7)));
+    live.later(0.1);
+    let bubble = live.stage.bubble.as_ref().unwrap();
+    assert!(!bubble.written, "a sentence of the cat has no card");
+}
+
+#[test]
+fn a_question_is_written_out_with_its_labels() {
+    let mut asks = question(&["O\u{335}ui", "Non 1\u{301}"]);
+    asks.lines = vec!["De\u{335}ployer ?".into(), "1\u{301}".into()];
+    let mut live = armed(asks);
+    let bubble = live.stage.bubble.as_ref().unwrap();
+    assert_eq!(bubble.lines, ["De‹U+0335›ployer ?", "1‹U+0301›"]);
+    assert_eq!(card_lines(&live), []);
+    for (shown, sent) in [
+        ("O‹U+0335›ui", "O\u{335}ui"),
+        ("Non 1‹U+0301›", "Non 1\u{301}"),
+    ] {
+        let answer = format!(r#"{{"type":"answer","requestId":"r1","label":"{sent}"}}"#);
+        let told = after_a_click(&mut live, shown);
+        assert_eq!(told, does(&[&answer], "bubble"), "{shown}");
+    }
+}
+
+#[test]
+fn a_label_that_grew_too_wide_loses_its_button() {
+    let mut live = armed(question(&["O\u{335}ui bien sur", "Non a\u{307}"]));
+    let muted = |texts: &[&str]| {
+        Vec::from_iter(texts.iter().map(|text| (String::from(*text), Tone::Muted)))
+    };
+    let shown = muted(&["O‹U+0335›ui bien sur", "Non a‹U+0307›"]);
+    assert_eq!(card_lines(&live), shown);
+    live.told(&[""]);
+    live.later(0.1);
+    let told = live.told(&["control "]);
+    let seen = |line: &String| line.starts_with("control \"Vu\"");
+    assert!(told.iter().all(seen), "no answer left: {told:?}");
+    let decision = live.stage.bubble.as_ref().unwrap().decision.as_ref();
+    assert_eq!(decision.unwrap().choices, []);
+    let told = after_a_click(&mut live, "Vu");
+    assert_eq!(told, does(&[SEEN], "bubble"));
+
+    let live = armed(question(&["O\u{335}ui", "Non", "Plus tard", "Jamais"]));
+    assert_eq!(card_lines(&live), [], "four labels had no button before");
 }

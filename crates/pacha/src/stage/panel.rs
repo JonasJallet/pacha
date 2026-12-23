@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use crate::texts::{Texts, languages};
 use eframe::egui;
 use pacha_core::brain::{Action, Board};
+use pacha_core::reader::{Line, RequestKind, Tone, buttons_fit};
 use pacha_desk::error::DeskError;
 use pacha_puppet::flags;
 use serde_json::json;
@@ -10,6 +11,7 @@ use serde_json::json;
 use super::board::{Renaming, TableView, board_holds, keep_renaming, table};
 use super::bubble::{ARM_SECONDS, Bubble, armed, speech};
 use super::input::{button_events, quiet_keys};
+use super::letters::Letters;
 use super::settings::{PageView, mascot_pixmap, settings};
 use super::widgets::{PanelIcons, icon_scale, panel_icons};
 use super::window::{EARS, TOP, overlay};
@@ -142,6 +144,7 @@ impl Stage {
             self.load_flags(ctx);
             self.load_mascot(ctx);
         }
+        self.write_out_the_card(ctx);
         let shown = Shown {
             menu,
             page: (menu && self.page).then(|| self.page_view()),
@@ -196,6 +199,39 @@ impl Stage {
         if outcome.quit {
             self.quit = true;
         }
+    }
+
+    fn write_out_the_card(&mut self, ctx: &egui::Context) {
+        let Some(bubble) = self.bubble.as_mut().filter(|bubble| !bubble.written) else {
+            return;
+        };
+        let Some(decision) = &mut bubble.decision else {
+            return;
+        };
+        let mut card = Letters::new(ctx, egui::FontId::monospace(13.0));
+        let mut around = Letters::new(ctx, egui::FontId::proportional(13.0));
+        for line in &mut decision.lines {
+            line.text = card.written(&line.text);
+        }
+        decision.tool = around.written(&decision.tool);
+        decision.name = around.written(&decision.name);
+        if decision.kind == RequestKind::Question {
+            for line in &mut bubble.lines {
+                *line = around.written(line);
+            }
+        }
+        let labels = decision.choices.clone();
+        for label in &mut decision.choices {
+            label.shown = around.written(&label.shown);
+        }
+        if buttons_fit(&labels) && !buttons_fit(&decision.choices) {
+            decision.choices.clear();
+            decision.lines.extend(labels.iter().map(|label| Line {
+                text: card.written(&label.shown),
+                tone: Tone::Muted,
+            }));
+        }
+        bubble.written = true;
     }
 
     fn panel_spot(&self, anchor: egui::Rect) -> Spot {

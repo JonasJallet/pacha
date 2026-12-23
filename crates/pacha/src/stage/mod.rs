@@ -31,6 +31,7 @@ mod commands;
 mod games;
 mod input;
 mod launch;
+mod letters;
 mod motion;
 mod panel;
 mod place;

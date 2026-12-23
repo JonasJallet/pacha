@@ -13,6 +13,10 @@ use super::widgets::{
 };
 
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one bubble, not the phases of one thing"
+)]
 pub(super) struct Bubble {
     pub(super) id: u64,
     pub(super) session: Option<SessionId>,
@@ -24,6 +28,7 @@ pub(super) struct Bubble {
     pub(super) pressed_at: Option<f64>,
     pub(super) open: bool,
     pub(super) revealed: bool,
+    pub(super) written: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +120,7 @@ pub(super) fn read_bubble(bubble: engine::Bubble) -> Bubble {
         pressed_at: None,
         open: false,
         revealed: false,
+        written: false,
     }
 }
 
