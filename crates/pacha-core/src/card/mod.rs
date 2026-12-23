@@ -7,9 +7,10 @@ use crate::reader::{
     FIELDS_ALWAYS_KEPT, Line, Request, RequestKind, SANDBOX, Tone, WAYS_OUT_OF_THE_SANDBOX, inner,
     is_object_or_array, string,
 };
-use crate::text::{exact, truncate, visible, written_out};
+use crate::text::{exact, told_apart, truncate, visible, written_out};
 use questions::describe_question;
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
 
 const MAX_LINES: usize = 2000;
 const MAX_LINE: usize = 12_000;
@@ -233,22 +234,25 @@ fn around_the_text(given: Vec<Given<'_>>) -> (Vec<Field>, Vec<Field>) {
 
 struct Half<'a> {
     key: &'static str,
-    text: &'a str,
+    text: Cow<'a, str>,
     sign: &'static str,
     tone: Tone,
 }
 
 fn halves_of<'a>(edit: &'a Value, known: &[&str]) -> Vec<Half<'a>> {
-    HALVES
+    let given: Vec<_> = HALVES
         .into_iter()
         .filter(|(key, ..)| known.contains(key))
-        .filter_map(|(key, sign, tone)| {
-            text_in(edit, key).map(|text| Half {
-                key,
-                text,
-                sign,
-                tone,
-            })
+        .filter_map(|half| text_in(edit, half.0).map(|text| (half, text)))
+        .collect();
+    let texts: Vec<&str> = given.iter().map(|(_, text)| *text).collect();
+    let halves = given.iter().zip(told_apart(&texts));
+    halves
+        .map(|(((key, sign, tone), _), text)| Half {
+            key,
+            text,
+            sign,
+            tone: *tone,
         })
         .collect()
 }
@@ -384,7 +388,7 @@ impl Lines {
             }
             missing = room == 0;
             let followed = later > 0 || index + 1 < halves.len();
-            let kept = self.add_text(half.text, [half.sign; 2], half.tone, room, followed);
+            let kept = self.add_text(&half.text, [half.sign; 2], half.tone, room, followed);
             share.spend(kept);
         }
         if missing && later > 0 {

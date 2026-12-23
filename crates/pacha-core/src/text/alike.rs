@@ -4,6 +4,7 @@ use super::{belongs_after, is_hidden, is_kana, is_skin_tone, written_out};
 
 const CODE: &str = "‹U+";
 const CODE_END: char = '›';
+const CODE_OF_A_TAB: &str = "‹U+0009›";
 const IDEOGRAPHIC_BLANK: char = '\u{3000}';
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,7 +33,7 @@ fn is_ascii_blank(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n')
 }
 
-fn is_rare_blank(c: char) -> bool {
+pub(super) fn is_rare_blank(c: char) -> bool {
     matches!(c, '\u{a0}' | '\u{202f}' | IDEOGRAPHIC_BLANK)
 }
 
@@ -152,7 +153,8 @@ pub(super) fn written(text: &str, rule: Rule) -> String {
     let mut out = String::with_capacity(text.len());
     let mut wide_blanks = (0, false);
     let mut start = 0;
-    for piece in text.split_inclusive(is_ascii_blank) {
+    let pieces = text.split_inclusive(is_ascii_blank);
+    for piece in pieces.flat_map(|piece| piece.split_inclusive(CODE_OF_A_TAB)) {
         let mixed = if piece.is_ascii() {
             Vec::new()
         } else {
@@ -310,6 +312,10 @@ fn sign_close_to(c: char) -> Option<char> {
     })
 }
 
+pub(super) fn sign_like(c: char) -> Option<char> {
+    sign_drawn_like(c).or_else(|| sign_close_to(c))
+}
+
 fn letter_of_the_card(c: char) -> Option<char> {
     Some(match c {
         '\u{417}' => '3',
@@ -413,6 +419,6 @@ fn letter_close_to(c: char) -> Option<char> {
     })
 }
 
-fn letter_like(c: char, rule: Rule) -> Option<char> {
+pub(super) fn letter_like(c: char, rule: Rule) -> Option<char> {
     letter_of_the_card(c).or_else(|| letter_close_to(c).filter(|_| rule == Rule::Exact))
 }

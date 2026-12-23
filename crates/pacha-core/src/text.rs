@@ -1,6 +1,8 @@
 mod alike;
+mod twins;
 
 pub use alike::code_length;
+pub(crate) use twins::told_apart;
 
 use crate::js;
 use alike::{Rule, written};
