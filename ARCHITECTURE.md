@@ -38,7 +38,7 @@ The same word can name two things, and the module says which: `Action` (brain, e
 
 The way back: a click becomes an `Action`, `Cat::action` passes it to the brain, and an answer to a permission leaves through `Host::reply` as `requests/<id>.json`, where the waiting hook reads it. The conductor first asks `Host::process_info` whether that hook is still there, before the card as before the answer: an answer that nobody waits for is told as lost.
 
-Where a text becomes safe to show: the core passes what comes from a session once through a rule of `text`, where it comes in, for the lines of a card, every bubble and the board: `exact` or `exact_name` for what is run or opened, `visible` for what is read ([the rules](DEVELOPMENT.md#answering-from-the-bubble)). In `crates/pacha-core/src/text/`, `alike.rs` applies them, `signs.rs` and `letters.rs` hold the lists, `address.rs` finds the host of an address, and `twins.rs` compares the two halves of an edit. The window then replaces, on a card only, what its fonts do not draw (`stage/letters.rs`).
+Where a text becomes safe to show: the core passes what comes from a session once through a rule of `text`, where it comes in, for the lines of a card, every bubble and the board ([the rules](DEVELOPMENT.md#answering-from-the-bubble)). `text.rs` knows what cannot be seen. In `text/`, `alike.rs` applies the rules, `signs.rs` and `letters.rs` hold the lists, `address.rs` finds the host of an address, and `twins.rs` compares the two halves of an edit. The window then replaces, on a card only, what its fonts do not draw (`stage/letters.rs`).
 
 ## One frame of the window
 
