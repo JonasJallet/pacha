@@ -261,9 +261,9 @@ The tests of the workspace, by crate:
 
 | Crate | Tests | What they hold |
 | :-- | --: | :-- |
-| `pacha-core` | 1,563 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,531) and beside the code (32). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
-| `pacha` | 350 | The window without a screen, the commands, the texts, the ball (331), and the hook as a real process, in `crates/pacha/tests/hook.rs` (19). |
-| `pacha-desk` | 185 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
+| `pacha-core` | 1,583 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,550) and beside the code (33). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
+| `pacha` | 356 | The window without a screen, the commands, the texts, the ball (336), and the hook as a real process, in `crates/pacha/tests/hook.rs` (20). |
+| `pacha-desk` | 188 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
 | `pacha-puppet` | 48 | The drawing against the mock-up's values, the coats, the flags, the icons. |
 
 `tests/shell/run.sh` starts a second GNOME Shell, apart from your session (separate bus, settings and folders), capped at 900 MB and in time (`PACHA_TEST_TIMEOUT`, 90 s by default), one at a time. `--screens=…` gives it several virtual screens, `PACHA_TEST_KEEP=1` keeps its working folder. There the cat has a fake sound player that writes the sounds down instead of playing them, and its startup files are only written into the bench's temporary folders: your real settings are never touched.
@@ -290,10 +290,10 @@ Coming from 0.9, a user can notice that:
 In the files and logs:
 
 - `state.json` and `health.json` no longer hold what a permission asks for. 0.9 wrote the command in both.
-- Times written to disk are whole milliseconds (see [the switch](#the-switch-0100), point 2).
+- Times written to disk are whole milliseconds (see [the switch](#the-switch-100), point 2).
 - A key shaped like an index (`"0"`, `"12"`) in a file read back and rewritten (`prefs.json`, `names.json`) keeps its place, where 0.9 sorted it first. Real session ids are UUIDs with dashes.
 - A lone half of a surrogate pair (`\ud800`) in a file read back and rewritten, or made by cutting `lastError` at 300 units (`health.json`), is written as U+FFFD, where 0.9 wrote it escaped.
-- The depth of JSON has a fixed bound (see [the switch](#the-switch-0100), point 3).
+- The depth of JSON has a fixed bound (see [the switch](#the-switch-100), point 3).
 
 ### What the brain's caller does
 
@@ -326,13 +326,13 @@ Also the caller's:
 - A `Host::watch` that fails returns `cannot watch <folder>`, the message of 0.9 (`watch.rs` adds its reason after a colon; `Memory` says `simulated failure: watch <folder>`).
 - `read_bounded` and `read_tail` cut in the host's unit (`Memory` in UTF-16 units, the real desk in bytes, then `from_utf8_lossy`), and `has_setup` is `true` for the real desk.
 
-## The switch (0.10.0)
+## The switch (1.0.0)
 
-0.10.0 ships the Rust brain, and the program no longer embeds QuickJS. Apart from what a user can notice, listed above, the product follows what QuickJS and `host.js` did, except in these places:
+1.0.0 ships the Rust brain, and the program no longer embeds QuickJS. Apart from what a user can notice, listed above, the product follows what QuickJS and `host.js` did, except in these places:
 
 1. **`view: create` and `view: applySettings`** in the trace carry only `height`, `marginRight` and `marginBottom`, no longer the whole merged settings map. The window reads no more, and the Shell scenarios read nothing there.
 2. **Times written to disk are whole milliseconds** (`state.json`, `seenAt` in `names.json`, `health.json`, the marker); the JavaScript desk gave fractional ones. 0.9 files are read back (`files_left_by_0_9_2_are_read`): a fractional `seenAt` is kept as it is (`f64`), a fractional time in `state.json` is floored (`Millis::from_f64`). Going back to 0.9 works too: 0.9.2 reads a whole-number time like any number. `crates/pacha-core/tests/data/read-by-0.9/` holds `state.json`, `names.json` and `prefs.json` as a stopped brain left them and 0.9 read them back, and `a_stopped_brain_leaves_the_bytes_0_9_reads` (`crates/pacha-core/tests/spec/conductor/downgrade.rs`) compares the brain's files with them byte for byte: when it fails, what 0.9 would read has changed, so check a return to 0.9 by hand before freezing new bytes.
-3. **The depth of JSON has a fixed bound,** `JSON_DEPTH` = 600, where QuickJS's depended on its stack. Past it, the file counts as broken in both cases (between 601 and 4,581 levels, 0.9.2 read a file whole and 0.10.0 counts it as broken: an event is salvaged as partial, and a request is filed without `pacha_request`, so it gets no card, only the plain permission bubble, which can name the tool but has no command and no answer button). `JSON.parse` in QuickJS reads up to 4,581 levels under the brain's limits (48 MiB, 512 KiB stack); the Rust bound is 600. The rule: the largest hundred, at most 4,500, for which every depth test passes with its thread temporarily set to 320 KiB, then never below 128. 320 KiB is 5/8 of 512 KiB, which leaves room for the 32 bytes of shadow space the Windows x64 calling convention reserves per call and for its stack probes; the committed tests run in a 512 KiB thread, half of Windows' 1 MiB main thread. The tests of `crates/pacha-core/tests/spec/depth.rs` prove the bound, the last one running a whole brain fed settings, prefs, names, state, a personal language file, the Claude Code status file, a registry entry, a deep `AskUserQuestion` and a deep non-Bash `PermissionRequest`, each at the bound, plus a live settings reload. The hook reads requests with the same bound (`request::read_payload`): in 0.9.2, a request deeper than 128 levels got no card.
+3. **The depth of JSON has a fixed bound,** `JSON_DEPTH` = 600, where QuickJS's depended on its stack. Past it, the file counts as broken in both cases (between 601 and 4,581 levels, 0.9.2 read a file whole and 1.0.0 counts it as broken: an event is salvaged as partial, and a request is filed without `pacha_request`, so it gets no card, only the plain permission bubble, which can name the tool but has no command and no answer button). `JSON.parse` in QuickJS reads up to 4,581 levels under the brain's limits (48 MiB, 512 KiB stack); the Rust bound is 600. The rule: the largest hundred, at most 4,500, for which every depth test passes with its thread temporarily set to 320 KiB, then never below 128. 320 KiB is 5/8 of 512 KiB, which leaves room for the 32 bytes of shadow space the Windows x64 calling convention reserves per call and for its stack probes; the committed tests run in a 512 KiB thread, half of Windows' 1 MiB main thread. The tests of `crates/pacha-core/tests/spec/depth.rs` prove the bound, the last one running a whole brain fed settings, prefs, names, state, a personal language file, the Claude Code status file, a registry entry, a deep `AskUserQuestion` and a deep non-Bash `PermissionRequest`, each at the bound, plus a live settings reload. The hook reads requests with the same bound (`request::read_payload`): in 0.9.2, a request deeper than 128 levels got no card.
 4. **`list` no longer returns the size,** which the conductor never read.
 5. **`ppid` is read on 32 bits.** A Linux pid fits in 22 bits, macOS's and Windows' in 32.
 6. **The wake-up is counted in whole milliseconds** from wall-clock deadlines, instead of monotonic alarms with a fractional delay. The brain already rounds the director's deadline up: the wake-up is never early.
