@@ -7,24 +7,22 @@ use super::signs::{pair_like, sign_like};
 
 const WIDE_BLANKS: [char; 2] = ['\t', '\u{3000}'];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
     Blank,
-    Sign,
+    Sign(char),
     Letter,
 }
-
-const KINDS: [Kind; 3] = [Kind::Blank, Kind::Sign, Kind::Letter];
 
 fn is_blank(c: char) -> bool {
     matches!(c, ' ' | '\t') || is_rare_blank(c)
 }
 
 fn read_as(c: char) -> Option<(Kind, char, Option<char>)> {
-    let sign = |sign| (Kind::Sign, sign, None);
+    let sign = |sign| (Kind::Sign(sign), sign, None);
     let letter = |letter| (Kind::Letter, letter, None);
     pair_like(c)
-        .map(|(one, other)| (Kind::Sign, one, Some(other)))
+        .map(|(one, other)| (Kind::Sign(one), one, Some(other)))
         .or_else(|| sign_like(c).map(sign))
         .or_else(|| letter_like(c).map(letter))
         .or_else(|| letter_of_another_number(c).map(letter))
@@ -34,7 +32,7 @@ fn kind_of(c: char) -> Option<Kind> {
     if c != ' ' && is_blank(c) {
         Some(Kind::Blank)
     } else if c == EMOJI_MARK {
-        Some(Kind::Sign)
+        Some(Kind::Sign(c))
     } else {
         read_as(c).map(|(kind, ..)| kind)
     }
@@ -44,14 +42,20 @@ fn one_bar(c: char) -> char {
     if matches!(c, 'I' | 'l' | '1') { '|' } else { c }
 }
 
-fn folded(line: &str, kept: Option<Kind>) -> String {
-    let keeps_blanks = kept == Some(Kind::Blank);
+#[derive(Default)]
+struct Folded {
+    text: String,
+    places: HashMap<Kind, Vec<(usize, char)>>,
+}
+
+fn folded(line: &str, keeps_blanks: bool) -> Folded {
     let line = if keeps_blanks {
         line
     } else {
         line.trim_end_matches(is_blank)
     };
-    let mut out = String::with_capacity(line.len());
+    let mut folded = Folded::default();
+    let out = &mut folded.text;
     let mut before = None;
     let mut letters = line.chars().peekable();
     while let Some(c) = letters.next() {
@@ -69,17 +73,23 @@ fn folded(line: &str, kept: Option<Kind>) -> String {
                 room
             };
             out.extend(std::iter::repeat_n(' ', room));
-        } else if kind_of(c).is_none_or(|kind| Some(kind) == kept) {
+        } else if is_blank(c) {
+            out.push(c);
+        } else if let Some(kind) = kind_of(c) {
+            let places = folded.places.entry(kind).or_default();
+            places.push((out.len(), c));
+            if let Some((_, one, other)) = read_as(c) {
+                out.extend([Some(one), other].into_iter().flatten().map(one_bar));
+            }
+        } else {
             out.push(one_bar(c));
-        } else if let Some((_, one, other)) = read_as(c) {
-            out.extend([Some(one), other].into_iter().flatten().map(one_bar));
         }
         before = Some(c);
     }
-    out
+    folded
 }
 
-fn told(line: &str, rule: Rule, apart: &[Kind]) -> String {
+fn told(line: &str, rule: Rule, apart: &HashSet<Kind>) -> String {
     let end = line.trim_end_matches(is_blank).len();
     written_apart(line, rule, |at, c| {
         let kind = if c == ' ' {
@@ -97,23 +107,25 @@ struct Group<'a> {
 }
 
 impl Group<'_> {
-    fn apart(&self) -> Vec<Kind> {
+    fn apart(&self) -> HashSet<Kind> {
+        let mut apart = HashSet::new();
         let [old, new] = &self.halves;
         if old.is_empty() || new.is_empty() || old == new {
-            return Vec::new();
+            return apart;
         }
         let mut lines = old.union(new);
         let Some(first) = lines.next() else {
-            return Vec::new();
+            return apart;
         };
-        let sides = KINDS.map(|kind| folded(first, Some(kind)));
-        let mut apart = Vec::new();
+        let blanks = folded(first, true).text;
+        let first = folded(first, false).places;
         for line in lines {
-            for (kind, side) in KINDS.into_iter().zip(&sides) {
-                if !apart.contains(&kind) && *side != folded(line, Some(kind)) {
-                    apart.push(kind);
-                }
+            if folded(line, true).text != blanks {
+                apart.insert(Kind::Blank);
             }
+            let other = folded(line, false).places;
+            let kinds = first.keys().chain(other.keys());
+            apart.extend(kinds.filter(|kind| first.get(kind) != other.get(kind)));
         }
         apart
     }
@@ -123,7 +135,7 @@ pub(crate) fn told_apart(halves: [Option<&str>; 2], rule: Rule) -> [Option<Strin
     let mut groups: HashMap<String, Group<'_>> = HashMap::new();
     for (index, half) in halves.into_iter().enumerate() {
         for line in half.into_iter().flat_map(|half| half.split('\n')) {
-            let group = groups.entry(folded(line, None)).or_default();
+            let group = groups.entry(folded(line, false).text).or_default();
             if let Some(lines) = group.halves.get_mut(index) {
                 lines.insert(line);
             }
@@ -132,7 +144,8 @@ pub(crate) fn told_apart(halves: [Option<&str>; 2], rule: Rule) -> [Option<Strin
     let apart = groups
         .into_iter()
         .map(|(read, group)| (read, group.apart()));
-    let apart: HashMap<String, Vec<Kind>> = apart.filter(|(_, kinds)| !kinds.is_empty()).collect();
+    let apart: HashMap<String, HashSet<Kind>> =
+        apart.filter(|(_, kinds)| !kinds.is_empty()).collect();
     halves.map(|half| {
         let half = half?;
         if apart.is_empty() {
@@ -140,7 +153,7 @@ pub(crate) fn told_apart(halves: [Option<&str>; 2], rule: Rule) -> [Option<Strin
         }
         let shown = half
             .split('\n')
-            .map(|line| match apart.get(&folded(line, None)) {
+            .map(|line| match apart.get(&folded(line, false).text) {
                 Some(kinds) => told(line, rule, kinds),
                 None => written(line, rule),
             });

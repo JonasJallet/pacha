@@ -106,6 +106,58 @@ fn a_line_with_no_other_reading_stays_as_it_is() {
 }
 
 #[test]
+fn a_wide_sign_that_reads_as_ascii_in_the_other_half_is_written_out() {
+    for (old, new, shown) in [
+        (
+            "p = \"~/tools\"",
+            "p = \"〜/tools\"",
+            "+ p = \"‹U+301C›/tools\"",
+        ),
+        (
+            "p = \"～/tools\"",
+            "p = \"〜/tools\"",
+            "+ p = \"‹U+301C›/tools\"",
+        ),
+        ("./tools", ".ノtools", "+ .‹U+30CE›tools"),
+        ("./tools", ".ﾉtools", "+ .‹U+FF89›tools"),
+        ("./tools", ".丿tools", "+ .‹U+4E3F›tools"),
+        ("a < b", "a く b", "+ a ‹U+304F› b"),
+        ("a = b", "a ニ b", "+ a ‹U+30CB› b"),
+        ("a = b", "a ﾆ b", "+ a ‹U+FF86› b"),
+        ("a = b", "a 二 b", "+ a ‹U+4E8C› b"),
+        ("{a,b}", "{a、b}", "+ {a‹U+3001›b}"),
+        ("a.b", "a。b", "+ a‹U+3002›b"),
+    ] {
+        assert_eq!(halves(old, new)[1], shown, "{old:?} into {new:?}");
+    }
+}
+
+#[test]
+fn only_the_signs_that_differ_are_written_out() {
+    for (old, new, shown) in [
+        (
+            "ノートを開く,次に保存する。",
+            "ノートを開く、次に保存する。",
+            [
+                "- ノートを開く,次に保存する。",
+                "+ ノートを開く‹U+3001›次に保存する。",
+            ],
+        ),
+        ("ノ/", "/ノ", ["- ‹U+30CE›/", "+ /‹U+30CE›"]),
+        ("l’a – b", "l’a - b", ["- l’a ‹U+2013› b", "+ l’a - b"]),
+        ("a‥b‖", "a..b‖", ["- a‹U+2025›b‖", "+ a..b‖"]),
+        ("a‥b、", "a..b、", ["- a‹U+2025›b、", "+ a..b、"]),
+        (
+            "ノートを開く",
+            "ノートを読む",
+            ["- ノートを開く", "+ ノートを読む"],
+        ),
+    ] {
+        assert_eq!(halves(old, new), shown, "{old:?} into {new:?}");
+    }
+}
+
+#[test]
 fn each_pair_of_a_multi_edit_is_compared_alone() {
     let request = card(
         "MultiEdit",
