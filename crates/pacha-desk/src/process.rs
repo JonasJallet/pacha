@@ -1,6 +1,15 @@
+#[cfg(target_os = "linux")]
+use std::path::Path;
 use std::process::Command;
+#[cfg(unix)]
+use std::process::Output;
 
 use pacha_core::reader::{ProcStat, ProcState};
+
+#[cfg(unix)]
+const NOBODY: i32 = 1;
+#[cfg(target_os = "macos")]
+const LAST_PID: u64 = 99_999;
 
 pub fn hidden(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
@@ -14,7 +23,7 @@ pub fn hidden(command: &mut Command) -> &mut Command {
 
 pub fn process_info(pid: u64) -> Option<ProcStat> {
     #[cfg(target_os = "linux")]
-    return process_info_by_proc(pid);
+    return process_info_in(Path::new("/proc"), pid);
     #[cfg(all(unix, not(target_os = "linux")))]
     return process_info_by_ps(pid);
     #[cfg(windows)]
@@ -43,17 +52,26 @@ fn parent(field: Option<&str>) -> Option<f64> {
 
 #[cfg(unix)]
 pub fn process_info_by_ps(pid: u64) -> Option<ProcStat> {
+    #[cfg(target_os = "macos")]
+    if pid > LAST_PID {
+        return Some(gone());
+    }
     let output = std::process::Command::new("ps")
         .args(["-o", "stat=", "-o", "ppid=", "-p", &pid.to_string()])
         .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
         .output()
         .ok()?;
+    parse_ps(&output)
+}
+
+#[cfg(unix)]
+pub fn parse_ps(output: &Output) -> Option<ProcStat> {
     let text = String::from_utf8_lossy(&output.stdout);
     let mut fields = text.split_whitespace();
     let Some(state) = fields.next() else {
-        return Some(gone());
+        let absent = output.status.code() == Some(NOBODY) && output.stderr.is_empty();
+        return absent.then(gone);
     };
     let state = match state.chars().next() {
         Some('T' | 't') => ProcState::Stopped,
@@ -68,10 +86,13 @@ pub fn process_info_by_ps(pid: u64) -> Option<ProcStat> {
 }
 
 #[cfg(target_os = "linux")]
-fn process_info_by_proc(pid: u64) -> Option<ProcStat> {
-    let stat = match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+pub fn process_info_in(proc: &Path, pid: u64) -> Option<ProcStat> {
+    let stat = match std::fs::read_to_string(proc.join(pid.to_string()).join("stat")) {
         Ok(stat) => stat,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(gone()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return proc.join("self/stat").exists().then(gone);
+        }
+        Err(error) if error.raw_os_error() == Some(libc::ESRCH) => return Some(gone()),
         Err(_) => return None,
     };
     parse_stat(&stat)

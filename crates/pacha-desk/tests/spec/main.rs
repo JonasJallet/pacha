@@ -21,6 +21,8 @@ mod install;
 #[cfg(target_os = "linux")]
 #[expect(clippy::unwrap_used, reason = "a failed step fails the test")]
 mod messages;
+#[cfg(unix)]
+mod process;
 mod program;
 mod request;
 mod sound;

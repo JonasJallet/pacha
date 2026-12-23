@@ -77,6 +77,31 @@ fn opening_the_menu_it_forgets_a_session_whose_program_is_gone() {
 }
 
 #[test]
+fn a_session_whose_program_cannot_be_looked_up_stays_until_a_look_succeeds() {
+    let mut brain = boot(with_a);
+    advance(&mut brain, 20_000);
+    brain.host_mut().set_process(101, None);
+    let mut opened = |days: i64| {
+        advance(&mut brain, days * 86_400_000);
+        act(&mut brain, Action::MenuOpened);
+        let seen = outputs(&mut brain);
+        last_board(&seen).map(|board| board.view.sessions.len())
+    };
+    assert_eq!(opened(0), Some(1));
+    assert_eq!(opened(30), Some(1), "a month later");
+    brain
+        .host_mut()
+        .set_process(101, Some(process(ProcState::Missing)));
+    act(&mut brain, Action::MenuOpened);
+    let seen = outputs(&mut brain);
+    assert_eq!(
+        last_board(&seen).map(|board| board.view.sessions.len()),
+        Some(0)
+    );
+    brain.stop(brain.host().time());
+}
+
+#[test]
 fn asked_to_say_hello_it_says_hello() {
     let mut brain = boot(|_| {});
     send(&mut brain, 1, "hello", None);
