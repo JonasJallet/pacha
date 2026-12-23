@@ -16,10 +16,7 @@ const CUT_HERE: &str = " …";
 const BEFORE_CUT: usize = MAX_LINE - 2;
 const SANDBOX: &str = "dangerouslyDisableSandbox";
 const PATHS: [&str; 3] = ["file_path", "notebook_path", "path"];
-const OF_A_WRITE: [&str; 2] = ["file_path", "content"];
-const OF_AN_EDIT: [&str; 4] = ["file_path", "old_string", "new_string", "replace_all"];
-const OF_A_LIST_OF_EDITS: [&str; 2] = ["file_path", "edits"];
-const OF_ONE_OF_ITS_EDITS: [&str; 3] = ["old_string", "new_string", "replace_all"];
+const FIELDS_OF_ONE_EDIT: [&str; 3] = ["old_string", "new_string", "replace_all"];
 const HALVES: [(&str, &str, Tone); 2] = [
     ("old_string", "- ", Tone::Removed),
     ("new_string", "+ ", Tone::Added),
@@ -71,8 +68,11 @@ fn path_text(path: &str) -> String {
     name_text(&out)
 }
 
-fn main_fields(tool: Option<&str>, data: &Value) -> &'static [&'static str] {
+fn known_fields(tool: Option<&str>, data: &Value) -> &'static [&'static str] {
     match tool {
+        Some("Write") => &["file_path", "content"],
+        Some("Edit") => &["file_path", "old_string", "new_string", "replace_all"],
+        Some("MultiEdit") => &["file_path", "edits"],
         Some("WebFetch") => &["url"],
         Some("WebSearch") => &["query"],
         Some("Read") => &["file_path"],
@@ -117,6 +117,12 @@ struct Given<'a> {
     rank: Option<usize>,
 }
 
+impl Given<'_> {
+    fn is_the_file(&self) -> bool {
+        self.name == "file_path"
+    }
+}
+
 struct Field {
     text: String,
     tone: Tone,
@@ -140,7 +146,7 @@ impl Field {
 fn named<'a>(
     data: &'a Value,
     prefix: &str,
-    own: &[&str],
+    known: &[&str],
     skip: &[&str],
     quiet: &[&str],
 ) -> Vec<Given<'a>> {
@@ -154,8 +160,8 @@ fn named<'a>(
         .map(|(key, value)| Given {
             name: format!("{prefix}{}", key.replace(':', &colon)),
             value,
-            own: own.contains(&key.as_str()),
-            rank: own
+            own: known.contains(&key.as_str()),
+            rank: known
                 .iter()
                 .chain(&FIELDS_ALWAYS_KEPT)
                 .position(|kept| prefix.is_empty() && *kept == key),
@@ -182,7 +188,7 @@ fn around_the_text(given: Vec<Given<'_>>) -> (Vec<Field>, Vec<Field>) {
     let (own, others): (Vec<_>, Vec<_>) = given.into_iter().partition(|given| given.own);
     let (before, after): (Vec<_>, Vec<_>) = by_rank(own)
         .into_iter()
-        .partition(|given| given.rank == Some(0) || has_nothing_to_read(given.value));
+        .partition(|given| given.is_the_file() || has_nothing_to_read(given.value));
     let mut after: Vec<Field> = after.iter().map(field).collect();
     after.extend(by_length(&others, Tone::Muted));
     (before.iter().map(field).collect(), after)
@@ -195,9 +201,10 @@ struct Half<'a> {
     tone: Tone,
 }
 
-fn halves_of(edit: &Value) -> Vec<Half<'_>> {
+fn halves_of<'a>(edit: &'a Value, known: &[&str]) -> Vec<Half<'a>> {
     HALVES
         .into_iter()
+        .filter(|(key, ..)| known.contains(key))
         .filter_map(|(key, sign, tone)| {
             text_in(edit, key).map(|text| Half {
                 key,
@@ -406,40 +413,36 @@ fn questions_of(data: &Value) -> Vec<Question> {
     }
 }
 
-fn describe_command(card: &mut Lines, data: &Value, command: &str) {
+fn describe_command(card: &mut Lines, data: &Value, known: &[&str], command: &str) {
     let mut skip = vec!["command"];
     skip.extend(card.sandbox(data));
-    let given = named(data, "", &[], &skip, &[SANDBOX, "run_in_background"]);
+    let given = named(data, "", known, &skip, &[SANDBOX, "run_in_background"]);
     let fields = by_length(&card.within(given), Tone::Muted);
     card.body(command, fields.len());
     card.fields(&fields, 0);
 }
 
-fn describe_edit(card: &mut Lines, data: &Value, is_list: bool) {
+fn describe_edit(card: &mut Lines, data: &Value, known: &[&str]) {
     let quiet = ["replace_all"];
     let path = path_of(data);
     let edits = inner(Some(data), "edits")
         .and_then(Value::as_array)
-        .filter(|edits| is_list && !edits.is_empty());
-    let (own, mut halves): (&[&str], _) = if is_list {
-        (&OF_A_LIST_OF_EDITS, Vec::new())
-    } else {
-        (&OF_AN_EDIT, halves_of(data))
-    };
+        .filter(|edits| known.contains(&"edits") && !edits.is_empty());
+    let mut halves = halves_of(data, known);
     let mut skip = Vec::from_iter(card.sandbox(data));
     skip.extend(path.map(|(key, _)| key));
     skip.extend(halves.iter().map(|half| half.key));
     skip.extend(edits.map(|_| "edits"));
-    let mut fields = named(data, "", own, &skip, &quiet);
+    let mut fields = named(data, "", known, &skip, &quiet);
     for (index, edit) in edits.into_iter().flatten().enumerate() {
         let name = format!("edits.{index}");
         if edit.as_object().is_some_and(|edit| !edit.is_empty()) {
-            let own = halves_of(edit);
+            let own = halves_of(edit, &FIELDS_OF_ONE_EDIT);
             let skip: Vec<&str> = own.iter().map(|half| half.key).collect();
             fields.extend(named(
                 edit,
                 &format!("{name}."),
-                &OF_ONE_OF_ITS_EDITS,
+                &FIELDS_OF_ONE_EDIT,
                 &skip,
                 &quiet,
             ));
@@ -460,13 +463,13 @@ fn describe_edit(card: &mut Lines, data: &Value, is_list: bool) {
     card.fields(&after, 0);
 }
 
-fn describe_write(card: &mut Lines, data: &Value) {
+fn describe_write(card: &mut Lines, data: &Value, known: &[&str]) {
     let path = path_of(data);
     let content = text_in(data, "content");
     let mut skip = Vec::from_iter(card.sandbox(data));
     skip.extend(path.map(|(key, _)| key));
     skip.extend(content.map(|_| "content"));
-    let given = named(data, "", &OF_A_WRITE, &skip, &[]);
+    let given = named(data, "", known, &skip, &[]);
     let (before, after) = around_the_text(card.within(given));
     let body = usize::from(content.is_some());
     card.path(path, before.len() + body + after.len());
@@ -477,9 +480,9 @@ fn describe_write(card: &mut Lines, data: &Value) {
     card.fields(&after, 0);
 }
 
-fn describe_other(card: &mut Lines, data: &Value, main: &[&str], tone: Tone) {
+fn describe_other(card: &mut Lines, data: &Value, known: &[&str], tone: Tone) {
     let skip = Vec::from_iter(card.sandbox(data));
-    let given = card.within(named(data, "", main, &skip, &[]));
+    let given = card.within(named(data, "", known, &skip, &[]));
     let (first, others): (Vec<_>, Vec<_>) =
         given.into_iter().partition(|given| given.rank.is_some());
     let mut fields: Vec<Field> = by_rank(first)
@@ -519,21 +522,22 @@ pub(crate) fn describe_request(
         lines: Vec::new(),
         cut: clipped,
     };
+    let known = known_fields(tool, data);
     let command = text_in(data, "command").filter(|_| tool == Some("Bash"));
     let kind = if let Some(command) = command {
-        describe_command(&mut card, data, command);
+        describe_command(&mut card, data, known, command);
         RequestKind::Command
     } else if matches!(tool, Some("Edit" | "MultiEdit")) {
-        describe_edit(&mut card, data, tool == Some("MultiEdit"));
+        describe_edit(&mut card, data, known);
         if card.lines.is_empty() {
             describe_other(&mut card, data, &[], Tone::Muted);
         }
         RequestKind::Edit
     } else if tool == Some("Write") {
-        describe_write(&mut card, data);
+        describe_write(&mut card, data, known);
         RequestKind::Write
     } else {
-        describe_other(&mut card, data, main_fields(tool, data), Tone::Plain);
+        describe_other(&mut card, data, known, Tone::Plain);
         RequestKind::Other
     };
     Request {
