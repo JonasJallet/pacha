@@ -1,7 +1,7 @@
 use crate::js;
 use crate::reader::{
-    FIELDS_ALWAYS_KEPT, Line, Question, Request, RequestKind, Tone, WAYS_OUT_OF_THE_SANDBOX, inner,
-    is_object_or_array, is_true, string,
+    FIELDS_ALWAYS_KEPT, Line, Question, Request, RequestKind, SANDBOX, Tone,
+    WAYS_OUT_OF_THE_SANDBOX, inner, is_object_or_array, is_true, string,
 };
 use crate::text::{one_line, truncate, visible, written_out};
 use serde_json::{Map, Value, json};
@@ -14,7 +14,6 @@ const SHORT: usize = 240;
 const SANDBOX_ROOM: usize = 58;
 const CUT_HERE: &str = " …";
 const BEFORE_CUT: usize = MAX_LINE - 2;
-const SANDBOX: &str = WAYS_OUT_OF_THE_SANDBOX[0];
 const PATHS: [&str; 3] = ["file_path", "notebook_path", "path"];
 const FIELDS_OF_ONE_EDIT: [&str; 3] = ["old_string", "new_string", "replace_all"];
 const HALVES: [(&str, &str, Tone); 2] = [

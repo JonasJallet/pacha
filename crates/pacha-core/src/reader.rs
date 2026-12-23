@@ -12,8 +12,9 @@ const BACKSLASH: u16 = 0x5c;
 const MAX_FIELD: usize = 400;
 const MAX_MESSAGE: usize = 4000;
 const MAX_COMMAND: usize = 40;
+pub(crate) const SANDBOX: &str = "dangerouslyDisableSandbox";
 pub const WAYS_OUT_OF_THE_SANDBOX: [&str; 4] = [
-    "dangerouslyDisableSandbox",
+    SANDBOX,
     "wantsUnfiltered",
     "wantsLocalPorts",
     "allowed_domains",

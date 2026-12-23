@@ -205,11 +205,7 @@ fn outline_input(fields: &Map<String, Value>) -> Map<String, Value> {
     let mut kept = Map::new();
     for key in WAYS_OUT_OF_THE_SANDBOX {
         if let Some(flag) = fields.get(key) {
-            let flag = match flag {
-                Value::Array(_) | Value::Object(_) => Value::from(CUT),
-                other => short(other, OUTLINE_FLAG),
-            };
-            kept.insert(key.to_owned(), flag);
+            kept.insert(key.to_owned(), short(flag, OUTLINE_FLAG));
         }
     }
     for key in FIELDS_ALWAYS_KEPT {

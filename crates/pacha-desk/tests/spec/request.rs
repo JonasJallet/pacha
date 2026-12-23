@@ -424,6 +424,10 @@ fn the_names_of_a_request_that_cannot_be_shortened_are_clipped() {
     }
 }
 
+fn nested(depth: usize) -> Value {
+    (0..depth).fold(json!(1), |inner, _| json!([inner]))
+}
+
 #[test]
 fn every_way_out_of_the_sandbox_survives_every_shortening() {
     let mut many: Value = (0..30_000)
@@ -440,7 +444,21 @@ fn every_way_out_of_the_sandbox_survives_every_shortening() {
         for (value, kept) in [
             (json!(true), json!(true)),
             (json!("x".repeat(300_000)), json!(cut("x", 50))),
-            (json!([1, 2]), json!("…")),
+            (json!([1, 2]), json!("[1,2]")),
+            (json!({"a": ["b"]}), json!(r#"{"a":["b"]}"#)),
+            (
+                json!(["docs.rs", "evil.example"]),
+                json!(r#"["docs.rs","evil.example"]"#),
+            ),
+            (
+                json!(vec!["a.example"; 30_000]),
+                json!(format!("[{}…", r#""a.example","#.repeat(4))),
+            ),
+            (
+                json!(["x".repeat(300_000)]),
+                json!(format!("[\"{}…", "x".repeat(47))),
+            ),
+            (nested(590), json!(cut("[", 50))),
         ] {
             let huge = json!({("k".repeat(300_000)): 1, sandbox: value});
             assert_eq!(
