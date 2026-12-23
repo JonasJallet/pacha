@@ -10,6 +10,10 @@ const BLANKS: [char; 3] = ['\u{a0}', '\u{202f}', '\u{3000}'];
 const NEVER_DRAWN: char = '\u{1ab0}';
 const MOST_MARKS: usize = 4;
 const MOST_GROUPS: usize = 2_000;
+const ORDINARY: &str = "n";
+const CUT: char = '…';
+const CODE: &str = "‹U+";
+const CODE_END: char = '›';
 
 type Ink = ([u16; 2], [u16; 2], f32);
 
@@ -18,6 +22,15 @@ enum Kind {
     Drawn,
     Missing,
     Mark,
+}
+
+fn code_length(text: &str) -> usize {
+    let digits = text.strip_prefix(CODE).and_then(|after| {
+        let (digits, _) = after.split_once(CODE_END)?;
+        let is_code = (4..=6).contains(&digits.len());
+        (is_code && digits.bytes().all(|digit| digit.is_ascii_hexdigit())).then_some(digits)
+    });
+    digits.map_or(0, |digits| CODE.len() + digits.len() + CODE_END.len_utf8())
 }
 
 pub(super) struct Letters<'a> {
@@ -130,5 +143,69 @@ impl Letters<'_> {
             self.write(line, &mut out);
         }
         out
+    }
+
+    fn width(&self, text: &str, size: f32) -> f32 {
+        let font = egui::FontId::new(size, self.font.family.clone());
+        let color = egui::Color32::BLACK;
+        let galley = self
+            .ctx
+            .fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font, color));
+        galley.rows.iter().map(|row| row.size.x).sum()
+    }
+
+    fn room(&self, letters: u16, size: f32) -> f32 {
+        self.width(&ORDINARY.repeat(letters.into()), size)
+    }
+
+    fn places_to_cut(&self, text: &str) -> Vec<usize> {
+        let mut free_from = 0;
+        let mut places = Vec::new();
+        for (at, c) in text.char_indices() {
+            if at < free_from {
+                continue;
+            }
+            if self.kinds.get(&c) != Some(&Kind::Mark) {
+                places.push(at);
+            }
+            free_from = at + code_length(text.get(at..).unwrap_or_default());
+        }
+        places.push(text.len());
+        places
+    }
+
+    pub(super) fn start_of(&self, text: &str, size: f32, letters: u16) -> Option<String> {
+        let room = self.room(letters, size);
+        if self.width(text, size) <= room {
+            return None;
+        }
+        let places = self.places_to_cut(text);
+        let cut = |at: usize| {
+            let start = text.get(..at).unwrap_or_default().trim_end();
+            format!("{start}{CUT}")
+        };
+        let fits = places.partition_point(|at| self.width(&cut(*at), size) <= room);
+        let last = places.get(fits.saturating_sub(1))?;
+        Some(cut(*last))
+    }
+
+    pub(super) fn ends_of(&self, text: &str, size: f32, letters: (u16, u16)) -> Option<String> {
+        let (first, last) = letters;
+        let room = self.room(first + 1 + last, size);
+        if self.width(text, size) <= room {
+            return None;
+        }
+        let places = self.places_to_cut(text);
+        let start = |at: usize| text.get(..at).unwrap_or_default();
+        let end = |at: usize| text.get(at..).unwrap_or_default();
+        let part = (room - self.width(&CUT.to_string(), size)) / f32::from(first + last);
+        let (left, right) = (part * f32::from(first), part * f32::from(last));
+        let kept = places.partition_point(|at| self.width(start(*at), size) <= left);
+        let skipped = places.partition_point(|at| self.width(end(*at), size) > right);
+        let start = start(*places.get(kept.saturating_sub(1))?);
+        let end = end(*places.get(skipped)?);
+        let start = start.rsplit_once(CUT).map_or(start, |(start, _)| start);
+        let end = end.split_once(CUT).map_or(end, |(_, end)| end);
+        Some(format!("{start}{CUT}{end}"))
     }
 }

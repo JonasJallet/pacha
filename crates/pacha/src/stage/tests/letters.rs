@@ -338,3 +338,72 @@ fn a_font_of_the_card_is_asked_again_for_a_new_text() {
     ];
     assert_eq!(read, shown);
 }
+
+fn cuts(text: &str, letters: u16) -> [Option<String>; 2] {
+    on_a_screen(&egui::Context::default(), |ctx| {
+        let mut around = Letters::new(ctx, egui::FontId::proportional(13.0));
+        let text = around.written(text);
+        [
+            around.start_of(&text, 13.0, letters),
+            around.ends_of(&text, 13.0, (letters / 2, letters / 2 - 1)),
+        ]
+    })
+}
+
+#[test]
+fn a_text_is_cut_by_its_width_and_never_inside_a_letter() {
+    let thai = "‹U+0E01›";
+    for (letter, start, end, shown) in [
+        ("n", 18, (9, 8), "n"),
+        ("i", 43, (23, 20), "i"),
+        ("W", 11, (5, 5), "W"),
+        ("W\u{302}", 11, (5, 5), "W\u{302}"),
+        ("\u{26a0}\u{fe0f}", 10, (5, 4), "\u{26a0}\u{fe0f}"),
+        ("\u{e01}", 2, (1, 1), thai),
+        ("\u{1face}", 2, (1, 1), "‹U+1FACE›"),
+    ] {
+        let cut = [
+            format!("{}…", shown.repeat(start)),
+            format!("{}…{}", shown.repeat(end.0), shown.repeat(end.1)),
+        ];
+        assert_eq!(cuts(&letter.repeat(60), 20), cut.map(Some), "{letter:?}");
+    }
+    for text in ["‹U+0E01", "‹U+0E0Z›", "‹U+E01›", "‹U+0E01E01›"] {
+        let [start, _] = cuts(&format!("{text}{}", "n".repeat(60)), 6);
+        let is_open = |start: String| start.starts_with("‹U+") && !start.contains('›');
+        assert!(start.is_some_and(is_open), "{text} is not a code");
+    }
+}
+
+#[test]
+fn a_text_that_fits_is_never_cut() {
+    for text in [
+        "n".repeat(20),
+        "W".repeat(12),
+        "\u{e01}".repeat(2),
+        "a … b".into(),
+    ] {
+        assert_eq!(cuts(&text, 20), [None, None], "{text}");
+    }
+    let wider = "n".repeat(21);
+    assert!(cuts(&wider, 20).iter().all(Option::is_some));
+}
+
+#[test]
+fn a_text_that_is_cut_twice_has_one_mark() {
+    let wide = "W".repeat(12);
+    for (text, start, ends) in [
+        (format!("nnn…{wide}"), "nnn…WWWWWWWW…", "nnn…WWWWW"),
+        (format!("{wide}…nnn"), "WWWWWWWWWWW…", "WWWWW…nnn"),
+        (
+            format!("nnn    {wide}{wide}"),
+            "nnn    WWWWWWWW…",
+            "nnn    WWW…WWWWW",
+        ),
+    ] {
+        let cut = [start, ends].map(|text| Some(text.to_owned()));
+        assert_eq!(cuts(&text, 20), cut, "{text}");
+    }
+    let [start, _] = cuts(&format!("nnn{}", " ".repeat(80)), 20);
+    assert_eq!(start.as_deref(), Some("nnn…"), "no blank before the mark");
+}

@@ -9,7 +9,9 @@ use pacha_puppet::flags;
 use serde_json::json;
 
 use super::board::{Renaming, TableView, board_holds, keep_renaming, table};
-use super::bubble::{ARM_SECONDS, Bubble, armed, speech};
+use super::bubble::{
+    ARM_SECONDS, Bubble, FOLDER_SIZE, QUESTION_SIZE, armed, red_at_the_top, speech,
+};
 use super::input::{button_events, quiet_keys};
 use super::letters::Letters;
 use super::settings::{PageView, mascot_pixmap, settings};
@@ -19,6 +21,10 @@ use super::{Stage, note};
 use crate::veil::{After, Veil};
 
 pub(super) const PANEL_WIDTH: f32 = 300.0;
+const CARD_SIZE: f32 = 13.0;
+const FLAG_LETTERS: u16 = 58;
+const QUESTION_LETTERS: u16 = 240;
+const FOLDER_LETTERS: (u16, u16) = (48, 47);
 
 #[derive(Default)]
 #[expect(
@@ -208,10 +214,17 @@ impl Stage {
         let Some(decision) = &mut bubble.decision else {
             return;
         };
-        let mut card = Letters::new(ctx, egui::FontId::monospace(13.0));
+        let mut card = Letters::new(ctx, egui::FontId::monospace(CARD_SIZE));
         let mut around = Letters::new(ctx, egui::FontId::proportional(13.0));
         for line in &mut decision.lines {
             line.text = card.written(&line.text);
+        }
+        let flags = red_at_the_top(decision);
+        for flag in decision.lines.iter_mut().take(flags) {
+            if let Some(start) = card.start_of(&flag.text, CARD_SIZE, FLAG_LETTERS) {
+                flag.text = start;
+                decision.truncated = true;
+            }
         }
         let tool = around.written(&decision.tool);
         for line in &mut bubble.lines {
@@ -220,10 +233,20 @@ impl Stage {
                 _ => line.replacen(&decision.tool, &tool, 1),
             };
         }
+        if decision.kind == RequestKind::Question
+            && let Some(question) = bubble.lines.first_mut()
+            && let Some(start) = around.start_of(question, QUESTION_SIZE, QUESTION_LETTERS)
+        {
+            *question = start;
+            decision.truncated = true;
+        }
         decision.tool = tool;
         decision.name = around.written(&decision.name);
         if let Some(folder) = &mut decision.folder {
             *folder = around.written(folder);
+            if let Some(ends) = around.ends_of(folder, FOLDER_SIZE, FOLDER_LETTERS) {
+                *folder = ends;
+            }
         }
         let labels = decision.choices.clone();
         for label in &mut decision.choices {

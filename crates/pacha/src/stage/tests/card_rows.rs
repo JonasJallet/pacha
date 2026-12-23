@@ -8,10 +8,10 @@ use pacha_core::reader::{RequestKind, Tone};
 use super::bubble::{clicked, decision_bubble, drawn, line};
 use super::card::armed;
 use super::panel::{after_a_click, does};
-use super::samples::masked_card;
+use super::samples::{card, masked_card};
 use super::{shapes_of, texts_in, written};
 use crate::stage::bubble::{
-    Bubble, CARD_CLOSED, CARD_FILL, CARD_MOST, CARD_OPEN, card_view, red_lines, speech,
+    Bubble, CARD_CLOSED, CARD_FILL, CARD_MOST, CARD_OPEN, card_view, read_bubble, red_lines, speech,
 };
 use crate::stage::widgets::MUTED;
 use crate::texts::Texts;
@@ -28,12 +28,36 @@ fn shapes(bubble: &Bubble) -> Vec<egui::Shape> {
     shapes_in(bubble, "fr")
 }
 
-fn text_of(shapes: &[egui::Shape], start: &str) -> Option<(egui::Pos2, Arc<egui::Galley>)> {
+pub(super) fn text_of(
+    shapes: &[egui::Shape],
+    start: &str,
+) -> Option<(egui::Pos2, Arc<egui::Galley>)> {
     shapes.iter().find_map(|shape| match shape {
         egui::Shape::Text(text) if text.galley.text().starts_with(start) => {
             Some((text.pos, text.galley.clone()))
         }
         _ => None,
+    })
+}
+
+pub(super) fn is_seen(shapes: &[egui::Shape], line: &str) -> bool {
+    let frame = frame_of(shapes);
+    let inside = frame.shrink(1.0).x_range();
+    let bands = shapes.iter().filter_map(|shape| match shape {
+        egui::Shape::Rect(rect) if rect.rect.x_range() == inside => Some(rect.rect.top()),
+        _ => None,
+    });
+    let end = bands.fold(frame.bottom(), f32::min);
+    let rows = shapes.iter().filter_map(|shape| match shape {
+        egui::Shape::Text(text) => Some((text.pos, &text.galley.rows)),
+        _ => None,
+    });
+    let found = rows
+        .flat_map(|(from, rows)| rows.iter().map(move |row| (from, row)))
+        .find(|(_, row)| row.glyphs.iter().map(|glyph| glyph.chr).eq(line.chars()));
+    found.is_some_and(|(from, row)| {
+        let place = row.rect().translate(from.to_vec2());
+        frame.top() <= place.top() && place.bottom() <= end + 1.0
     })
 }
 
@@ -153,6 +177,12 @@ fn the_command_is_seen_under_every_way_out_of_the_sandbox() {
             let bubble = with_lines(&lines, is_open);
             assert_eq!(rows_shown(&bubble), rows, "{name}, open {is_open}");
             assert_eq!(offers_the_rest(&bubble), more, "{name}, open {is_open}");
+            let command = lines.iter().any(|(text, _)| text == "npm test");
+            assert_eq!(
+                is_seen(&shapes(&bubble), "npm test"),
+                command,
+                "{name}, open {is_open}"
+            );
         }
     }
 }
@@ -321,7 +351,12 @@ fn a_long_folder_goes_on_under_itself_down_to_its_end() {
 
 #[test]
 fn a_card_that_could_not_be_read_says_so() {
-    let mut bubble = decision_bubble(0, false);
+    let unread = |truncated, masked| {
+        let mut asks = card(0);
+        let decision = asks.decision.as_mut().unwrap();
+        (decision.truncated, decision.masked) = (truncated, masked);
+        read_bubble(asks)
+    };
     for (language, sentence) in [
         (
             "fr",
@@ -334,17 +369,15 @@ fn a_card_that_could_not_be_read_says_so() {
         ),
     ] {
         for (truncated, masked) in [(true, false), (true, true), (false, false)] {
-            let decision = bubble.decision.as_mut().unwrap();
-            (decision.truncated, decision.masked) = (truncated, masked);
             let name = format!("{language}, cut {truncated}, masked {masked}");
-            let mut told = texts_in(&shapes_in(&bubble, language));
+            let mut told = texts_in(&shapes_in(&unread(truncated, masked), language));
             told.retain(|line| line.color == MUTED && !line.text.starts_with('·'));
             let wanted = truncated.then(|| written(sentence, 11.5, MUTED));
             assert_eq!(told, Vec::from_iter(wanted), "{name}");
         }
     }
-    let decision = bubble.decision.as_mut().unwrap();
-    (decision.truncated, decision.masked) = (true, false);
+    let mut bubble = unread(true, false);
+    bubble.armed_since = Some(-1.0);
     let allow = Action::Decide {
         request_id: "r1".into(),
         value: Verdict::Allow,
@@ -354,9 +387,9 @@ fn a_card_that_could_not_be_read_says_so() {
 
 #[test]
 fn a_cut_card_says_so_under_its_buttons() {
-    let mut bubble = decision_bubble(12, false);
-    bubble.decision.as_mut().unwrap().truncated = true;
-    let shapes = shapes(&bubble);
+    let mut asks = card(12);
+    asks.decision.as_mut().unwrap().truncated = true;
+    let shapes = shapes(&read_bubble(asks));
     let top = |start: &str| text_of(&shapes, start).unwrap().0.y;
     let cut = Texts::new("fr").get("bubble.cut");
     assert!(top("Tout voir") < top(&cut) && top(&cut) < top("Valider"));

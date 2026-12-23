@@ -42,7 +42,11 @@ pub(super) struct Decision {
     pub(super) choices: Vec<Label>,
     pub(super) masked: bool,
     pub(super) truncated: bool,
+    pub(super) unread: bool,
 }
+
+pub(super) const QUESTION_SIZE: f32 = 15.0;
+pub(super) const FOLDER_SIZE: f32 = 11.5;
 
 pub(super) const CARD_CLOSED: usize = 3;
 pub(super) const CARD_OPEN: usize = 8;
@@ -52,6 +56,7 @@ pub(super) const CARD_FILL: egui::Color32 = egui::Color32::from_rgb(0xf4, 0xed, 
 pub(super) const CARD_EDGE: egui::Color32 = egui::Color32::from_rgb(0xe6, 0xda, 0xd1);
 
 pub(super) fn decision(card: DecisionCard) -> Decision {
+    let unread = card.truncated && card.lines.is_empty();
     Decision {
         request_id: card.request_id,
         kind: card.kind,
@@ -62,6 +67,7 @@ pub(super) fn decision(card: DecisionCard) -> Decision {
         choices: card.choices.unwrap_or_default(),
         masked: card.masked,
         truncated: card.truncated,
+        unread,
     }
 }
 
@@ -86,6 +92,13 @@ pub(super) fn card_scrolls(rows: usize, open: bool, red: usize) -> bool {
 
 pub(super) fn red_lines(decision: &Decision, hidden: bool) -> usize {
     if hidden || decision.kind != RequestKind::Command {
+        return 0;
+    }
+    red_at_the_top(decision)
+}
+
+pub(super) fn red_at_the_top(decision: &Decision) -> usize {
+    if !matches!(decision.kind, RequestKind::Command | RequestKind::Other) {
         return 0;
     }
     let is_red = |line: &&Line| line.tone == Tone::Removed;
@@ -272,7 +285,7 @@ fn step_in(galley: &mut Arc<egui::Galley>) {
 }
 
 fn show_folder(ui: &mut egui::Ui, folder: &str) {
-    let font = egui::FontId::proportional(11.5);
+    let font = egui::FontId::proportional(FOLDER_SIZE);
     let width = ui.available_width() - STEP_IN;
     let mut job = egui::text::LayoutJob::simple(folder.to_owned(), font, MUTED, width);
     job.wrap.break_anywhere = true;
@@ -340,7 +353,7 @@ fn fade_the_end(ui: &egui::Ui, rect: egui::Rect) {
 }
 
 fn say_what_is_missing(ui: &mut egui::Ui, decision: &Decision, texts: &Texts) {
-    let note = texts.get(if decision.lines.is_empty() {
+    let note = texts.get(if decision.unread {
         "bubble.unread"
     } else {
         "bubble.cut"
@@ -577,7 +590,7 @@ fn card_title(ui: &mut egui::Ui, decision: &Decision, texts: &Texts) {
 fn show_lines(ui: &mut egui::Ui, bubble: &Bubble) {
     for (index, line) in bubble.lines.iter().enumerate() {
         if index == 0 {
-            let text = egui::RichText::new(line).size(15.0).color(INK);
+            let text = egui::RichText::new(line).size(QUESTION_SIZE).color(INK);
             let width = ui.available_width() - if bubble.actions { 0.0 } else { CROSS };
             ui.allocate_ui(egui::vec2(width, 0.0), |ui| {
                 ui.add(egui::Label::new(text).wrap())

@@ -1,6 +1,7 @@
 mod board;
 mod bubble;
 mod card;
+mod card_cuts;
 mod card_rows;
 mod cat;
 mod games;
