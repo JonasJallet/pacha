@@ -446,14 +446,12 @@ fn the_ground_keeps_the_round_corners_of_the_frame() {
     }
 }
 
-#[test]
-fn the_fade_of_the_ground_leaves_the_edge_of_the_frame() {
-    let still = asked("Bash", &json!({"command": numbered("step", 8)}), true);
-    let long = asked("Bash", &json!({"command": numbered("step", 30)}), true);
+fn leaves_the_edge_of_the_frame(still: &Bubble, long: &Bubble, low_room: u8, name: &str) {
     for density in DENSITIES {
-        let still = picture(&still, 0.0, density);
+        let still = picture(still, 0.0, density);
         for down in [0.0, 150.0, DOWN_TO_THE_END] {
-            let shown = picture(&long, down, density);
+            let shown = picture(long, down, density);
+            let name = format!("{name}, {density} pixels a point, {down} down");
             let frame = inside_of(&shown).expand(1.0);
             let same = inside_of(&still).expand(1.0);
             assert!(frame.min.distance(same.min) + frame.max.distance(same.max) < 0.1);
@@ -462,19 +460,42 @@ fn the_fade_of_the_ground_leaves_the_edge_of_the_frame() {
                 let y = frame.top() + (step as f32 + 0.5) / density;
                 for spot in sides.map(|x| egui::pos2(x, y)) {
                     let [color, edge] = [shown.at(spot), still.at(spot)];
-                    let name = format!("{density} pixels a point, {down} down, {spot:?}");
-                    assert!(is_close(color, edge, 8), "{name}: {color:?}, {edge:?}");
+                    assert!(
+                        is_close(color, edge, 8),
+                        "{name}, {spot:?}: {color:?}, {edge:?}"
+                    );
                 }
             }
+            for step in 0..(frame.width() * density) as usize {
+                let x = frame.left() + (step as f32 + 0.5) / density;
+                let spot = egui::pos2(x, frame.top() + 0.5 / density);
+                let [color, edge] = [shown.at(spot), still.at(spot)];
+                assert!(
+                    is_close(color, edge, 16),
+                    "{name}, {spot:?}: {color:?}, {edge:?}"
+                );
+            }
             for (right, low) in CORNERS {
+                let room = if low { low_room } else { 16 };
                 let still = corner(&still, right, low);
                 for (color, edge) in corner(&shown, right, low).iter().zip(still) {
-                    let name = format!("{density} pixels a point, {down} down, {right} {low}");
-                    assert!(is_close(*color, edge, 16), "{name}: {color:?}, {edge:?}");
+                    assert!(
+                        is_close(*color, edge, room),
+                        "{name}, right {right}, low {low}: {color:?}, {edge:?}"
+                    );
                 }
             }
         }
     }
+}
+
+#[test]
+fn the_fade_leaves_the_edge_of_the_frame() {
+    let still = asked("Bash", &json!({"command": numbered("step", 8)}), true);
+    let long = asked("Bash", &json!({"command": numbered("step", 30)}), true);
+    leaves_the_edge_of_the_frame(&still, &long, 16, "a light ground");
+    let [still, long] = [still, long].map(|bubble| without_a_ground(&bubble));
+    leaves_the_edge_of_the_frame(&still, &long, 10, "the ground of the card");
 }
 
 #[test]

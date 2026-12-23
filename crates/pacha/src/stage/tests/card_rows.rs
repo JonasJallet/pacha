@@ -217,7 +217,7 @@ fn the_red_rows_count_for_a_tool_that_can_run_something() {
 pub(super) fn fades(shapes: &[egui::Shape]) -> bool {
     shapes.iter().any(|shape| {
         matches!(shape, egui::Shape::Rect(rect)
-            if rect.fill == CARD_FILL && rect.corner_radius.sw == 7 && rect.corner_radius.nw == 0)
+            if rect.fill == CARD_FILL && rect.corner_radius == egui::CornerRadius::same(7))
     })
 }
 

@@ -299,12 +299,6 @@ fn show_text(
     }
 }
 
-fn painter_on(ui: &egui::Ui, inside: egui::Rect, ground: egui::Color32) -> egui::Painter {
-    let around = ui.clip_rect();
-    let within = if ground == PAPER { inside } else { around };
-    ui.painter().with_clip_rect(within)
-}
-
 fn fade_the_edges(
     ui: &egui::Ui,
     text: &ShownText,
@@ -322,14 +316,16 @@ fn fade_the_edges(
         if hidden > 0.0 {
             let shade = ground.gamma_multiply((hidden / size).min(1.0) * strength);
             let shades = [shade, egui::Color32::TRANSPARENT];
-            let fade = egui::Shape::gradient_rect(edge, inwards, shades);
-            painter_on(ui, inside, ground).add(fade);
+            let around = ui.clip_rect();
+            let within = if ground == PAPER { inside } else { around };
+            let painter = ui.painter().with_clip_rect(within);
+            painter.add(egui::Shape::gradient_rect(edge, inwards, shades));
         }
     }
 }
 
 fn fade_the_end(ui: &egui::Ui, rect: egui::Rect, ground: egui::Color32) {
-    let painter = painter_on(ui, rect, ground);
+    let painter = ui.painter().with_clip_rect(rect);
     for step in 0..6 {
         let top = rect.bottom() - 22.0 + step as f32 * 3.0;
         let band = egui::Rect::from_min_max(
@@ -339,17 +335,8 @@ fn fade_the_end(ui: &egui::Ui, rect: egui::Rect, ground: egui::Color32) {
         painter.rect_filled(band, 0.0, ground.gamma_multiply(0.15 + 0.15 * step as f32));
     }
     let last = rect.with_min_y(rect.bottom() - 6.0);
-    if ground == PAPER {
-        let painter = painter.with_clip_rect(last);
-        painter.rect_filled(rect, INNER_ROUND, ground);
-    } else {
-        let round = egui::CornerRadius {
-            sw: INNER_ROUND,
-            se: INNER_ROUND,
-            ..Default::default()
-        };
-        painter.rect_filled(last, round, ground);
-    }
+    let end = painter.with_clip_rect(last);
+    end.rect_filled(rect, INNER_ROUND, ground);
     let (middle, low) = (rect.center().x, rect.bottom() - 2.0);
     let arrow = [(-5.0, -3.0), (0.0, 0.0), (5.0, -3.0)];
     painter.line(
