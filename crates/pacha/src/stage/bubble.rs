@@ -284,6 +284,18 @@ fn step_in(galley: &mut Arc<egui::Galley>) {
     }
 }
 
+fn mark_what_goes_on(ui: &egui::Ui, from: egui::Pos2, galley: &egui::Galley) {
+    for pair in galley.rows.windows(2) {
+        let [before, row] = pair else { continue };
+        if before.ends_with_newline {
+            continue;
+        }
+        let place = row.rect().translate(from.to_vec2());
+        let line = egui::Rect::from_x_y_ranges(from.x + 4.0..=from.x + 6.0, place.y_range());
+        ui.painter().rect_filled(line, 0.0, SOFT);
+    }
+}
+
 fn show_folder(ui: &mut egui::Ui, folder: &str) {
     let font = egui::FontId::proportional(FOLDER_SIZE);
     let width = ui.available_width() - STEP_IN;
@@ -291,7 +303,8 @@ fn show_folder(ui: &mut egui::Ui, folder: &str) {
     job.wrap.break_anywhere = true;
     let mut galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
     step_in(&mut galley);
-    ui.add(egui::Label::new(galley).selectable(false));
+    let label = ui.add(egui::Label::new(galley.clone()).selectable(false));
+    mark_what_goes_on(ui, label.rect.min, &galley);
 }
 
 fn show_text(
@@ -318,7 +331,8 @@ fn show_text(
             egui::scroll_area::ScrollBarVisibility::AlwaysHidden
         })
         .show(ui, |ui| {
-            ui.add(egui::Label::new(galley.clone()).selectable(false));
+            let label = ui.add(egui::Label::new(galley.clone()).selectable(false));
+            mark_what_goes_on(ui, label.rect.min, galley);
         });
     (
         area.state.clamped_offset().y,
@@ -349,6 +363,12 @@ fn fade_the_end(ui: &egui::Ui, rect: egui::Rect) {
             ..Default::default()
         },
         CARD_FILL,
+    );
+    let (middle, low) = (rect.center().x, rect.bottom() - 2.0);
+    let arrow = [(-5.0, -3.0), (0.0, 0.0), (5.0, -3.0)];
+    painter.line(
+        arrow.map(|(x, y)| egui::pos2(middle + x, low + y)).into(),
+        egui::Stroke::new(1.5, MUTED),
     );
 }
 

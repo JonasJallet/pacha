@@ -524,11 +524,15 @@ fn a_card_scrolls_as_soon_as_it_holds_more_than_it_shows() {
     assert!(card_scrolls(CARD_OPEN + 1, true, 0));
 }
 
-fn wheeled(bubble: &Bubble, delta: f32) -> Option<CardScroll> {
+pub(super) fn after_the_wheel(
+    bubble: &Bubble,
+    delta: f32,
+) -> (Option<CardScroll>, Vec<egui::Shape>) {
     let texts = Texts::new("fr");
     let ctx = egui::Context::default();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let mut scroll: Option<CardScroll> = None;
+    let mut shapes = Vec::new();
     for step in 0..60 {
         let events = match (step, scroll) {
             (1, Some(card)) => vec![egui::Event::PointerMoved(card.area.center())],
@@ -551,8 +555,14 @@ fn wheeled(bubble: &Bubble, delta: f32) -> Option<CardScroll> {
             },
         );
         output.textures_delta.clear();
+        shapes = output.shapes;
     }
-    scroll
+    let shapes = shapes.into_iter().map(|clipped| clipped.shape);
+    (scroll, shapes.collect())
+}
+
+fn wheeled(bubble: &Bubble, delta: f32) -> Option<CardScroll> {
+    after_the_wheel(bubble, delta).0
 }
 
 #[test]
