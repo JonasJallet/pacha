@@ -1,7 +1,8 @@
-use crate::error::PuppetError;
 use std::collections::HashMap;
 
 use serde::Deserialize;
+
+use crate::error::PuppetError;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Values {

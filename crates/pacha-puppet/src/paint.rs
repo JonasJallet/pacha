@@ -1,7 +1,7 @@
-use crate::error::PuppetError;
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 use resvg::usvg;
 
+use crate::error::PuppetError;
 use crate::skin::{Layer, Model, Values};
 
 pub const BADGE_AT: (f32, f32) = (320.0, 98.0);

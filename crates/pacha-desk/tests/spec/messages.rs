@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use pacha_core::engine::ReplyBody;
 use pacha_core::host::{Host, HostError};
 use pacha_core::ids::RequestId;
+use pacha_desk::DeskError;
 use pacha_desk::desk::hook_up;
-use pacha_desk::error::DeskError;
 use pacha_desk::files::{private_folder, write_text};
 use pacha_desk::request::write_reply;
 use pacha_desk::setup::{

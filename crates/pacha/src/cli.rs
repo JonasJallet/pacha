@@ -526,6 +526,20 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_setting_that_cannot_be_saved_says_why() {
+        let root = std::env::temp_dir().join(format!("pacha-remember-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut paths = Paths::from_env(&root, |_| None);
+        paths.config = root.join("file");
+        std::fs::write(&paths.config, "").unwrap();
+        let refused = remember(&paths, "quiet", true).unwrap_err();
+        assert_eq!(refused.to_string(), "File exists (os error 17)");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn the_status_names_our_bar_and_no_other() {
         let ours = "'/usr/bin/pacha' statusline";

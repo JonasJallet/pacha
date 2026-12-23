@@ -12,3 +12,5 @@ pub mod setup;
 pub mod sound;
 pub mod startup;
 pub mod watch;
+
+pub use error::DeskError;

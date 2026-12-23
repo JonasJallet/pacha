@@ -1,8 +1,8 @@
 use std::fmt::Display;
 
+use pacha_puppet::PuppetError;
 use pacha_puppet::builtin;
 use pacha_puppet::coat::Coats;
-use pacha_puppet::error::PuppetError;
 use pacha_puppet::paint::{Painter, render_groups};
 use pacha_puppet::skin::Model;
 

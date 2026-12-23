@@ -32,7 +32,11 @@ fn every_message_of_the_program_is_kept() {
         play(Some(player.clone()), "meow"),
         "/nonexistent/player: No such file or directory (os error 2)"
     );
-    assert_eq!(play(Some(player), "bark"), "unknown sound: bark");
+    assert_eq!(play(Some(player.clone()), "bark"), "unknown sound: bark");
+    assert_eq!(
+        told(Voice::new(file.clone(), Some(player)).play("meow")),
+        "File exists (os error 17)"
+    );
     let mut silent = Voice::in_memory(root.join("sounds"));
     assert_eq!(told(silent.play("bark")), "unknown sound");
 

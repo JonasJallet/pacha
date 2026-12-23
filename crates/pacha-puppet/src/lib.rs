@@ -13,6 +13,7 @@ pub mod flags;
 pub mod paint;
 pub mod skin;
 
+pub use error::PuppetError;
 pub use resvg::tiny_skia;
 
 pub mod builtin {
