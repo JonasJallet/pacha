@@ -1,4 +1,7 @@
+mod alike;
+
 use crate::js;
+use alike::{Rule, written};
 use serde_json::Value;
 
 const EMOJI_MARK: char = '\u{fe0f}';
@@ -141,17 +144,11 @@ pub fn written_out(c: char) -> String {
 }
 
 pub fn visible(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c == '\t' {
-            out.push_str("  ");
-        } else if is_hidden(c) && (is_skin_tone(c) || !belongs_after(&out, c)) {
-            out.push_str(&written_out(c));
-        } else {
-            out.push(c);
-        }
-    }
-    out
+    written(text, Rule::Read)
+}
+
+pub fn exact(text: &str) -> String {
+    written(text, Rule::Exact)
 }
 
 pub(crate) fn end_of(text: &str, units: usize) -> &str {

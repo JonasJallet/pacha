@@ -26,6 +26,19 @@ fn a_permission_request_puts_the_session_on_hold_with_the_tool_and_the_command()
 }
 
 #[test]
+fn the_tool_of_a_permission_request_is_told_exactly() {
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(
+        &HookEvent {
+            tool: Some("mcp__x\u{a0}: y".to_owned()),
+            ..hook(A, "PermissionRequest")
+        },
+        T0,
+    );
+    assert_eq!(session(&engine, A, T0).unwrap().detail, "mcp__x‹U+00A0›: y");
+}
+
+#[test]
 fn a_permission_notification_is_enough_without_a_prior_request() {
     let mut engine = new_engine(json!({}));
     engine.hook_event(

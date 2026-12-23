@@ -238,6 +238,32 @@ fn the_name_and_the_tool_of_a_card_are_written_out() {
 }
 
 #[test]
+fn the_tool_and_the_folder_of_a_card_are_shown_exactly() {
+    let request = Request {
+        kind: RequestKind::Other,
+        ..command()
+    };
+    let event = HookEvent {
+        cwd: Some("/home/x/shop\u{a0}: x".to_owned()),
+        ..ask(A, "r1", request, "mcp__x\u{a0}: y")
+    };
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&event, T0);
+    let shown = bubbles(&advance(&mut engine, shown_at()));
+    let card = shown[0].decision.as_ref().unwrap();
+    assert_eq!(card.tool, "mcp__x‹U+00A0›: y");
+    assert_eq!(card.name, "shop‹U+00A0›: x");
+    assert_eq!(
+        card.folder.as_deref(),
+        Some("/home/x/shop‹U+00A0›‹U+003A› x")
+    );
+    assert_eq!(
+        engine.view(shown_at()).sessions[0].folder,
+        "shop‹U+00A0›: x"
+    );
+}
+
+#[test]
 fn a_new_request_hides_any_bubble_of_its_session_at_once() {
     let mut engine = new_engine(json!({"forgottenMs": 60_000}));
     engine.registry_record(&idle_since(A, 101, T0), T0);

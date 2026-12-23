@@ -7,7 +7,7 @@ use crate::reader::{
     FIELDS_ALWAYS_KEPT, Line, Request, RequestKind, SANDBOX, Tone, WAYS_OUT_OF_THE_SANDBOX, inner,
     is_object_or_array, string,
 };
-use crate::text::{truncate, visible, written_out};
+use crate::text::{exact, truncate, visible, written_out};
 use questions::describe_question;
 use serde_json::{Map, Value, json};
 
@@ -27,6 +27,8 @@ const HALVES: [(&str, &str, Tone); 2] = [
     ("old_string", "- ", Tone::Removed),
     ("new_string", "+ ", Tone::Added),
 ];
+const NO_MARGIN: [&str; 2] = [""; 2];
+const FIELD_MARGIN: [&str; 2] = ["", "  "];
 
 fn entries(data: &Value) -> Vec<(String, &Value)> {
     match data {
@@ -81,10 +83,9 @@ fn unlike_a_field(text: &str) -> String {
 }
 
 pub(crate) fn path_text(path: &str) -> String {
-    unlike_a_field(path)
-        .split_inclusive(SEPARATORS)
-        .map(component_text)
-        .collect()
+    let pieces = unlike_a_field(path);
+    let pieces = pieces.split_inclusive(SEPARATORS).map(component_text);
+    exact(&pieces.collect::<String>())
 }
 
 fn known_fields(tool: Option<&str>, data: &Value) -> &'static [&'static str] {
@@ -151,8 +152,13 @@ struct Field {
 
 impl Field {
     fn new(given: &Given<'_>, tone: Tone) -> Field {
-        let name = name_text(&given.name);
-        let value = value_text(given.value).replace('\n', "\n  ");
+        let name = exact(&name_text(&given.name));
+        let value = value_text(given.value);
+        let value = if FIELDS_ALWAYS_KEPT.contains(&given.name.as_str()) {
+            exact(&value)
+        } else {
+            value
+        };
         Field {
             text: format!("{name}: {value}"),
             tone,
@@ -282,7 +288,7 @@ impl Lines {
     fn add_text(
         &mut self,
         text: &str,
-        sign: &str,
+        [first, others]: [&str; 2],
         tone: Tone,
         room: usize,
         followed: bool,
@@ -292,8 +298,9 @@ impl Lines {
         while kept < room
             && let Some(piece) = pieces.next()
         {
+            let margin = if kept == 0 { first } else { others };
+            let shown = format!("{margin}{}", visible(piece));
             kept += 1;
-            let shown = visible(&format!("{sign}{piece}"));
             let goes_on = pieces.peek().is_some();
             let stops = goes_on && kept == room;
             let cut = stops || js::utf16_len(&shown) > MAX_LINE;
@@ -340,7 +347,7 @@ impl Lines {
         for field in fields {
             let room = share.allowance();
             let followed = share.waiting > 0 || field.text.split('\n').count() > room;
-            let kept = self.add_text(&field.text, "", field.tone, room, followed);
+            let kept = self.add_text(&field.text, FIELD_MARGIN, field.tone, room, followed);
             share.spend(kept);
         }
     }
@@ -350,7 +357,7 @@ impl Lines {
             room: self.room(),
             waiting: later + 1,
         };
-        self.add_text(text, "", Tone::Plain, share.allowance(), later > 0);
+        self.add_text(text, NO_MARGIN, Tone::Plain, share.allowance(), later > 0);
     }
 
     fn halves(&mut self, halves: &[Half<'_>], later: usize) {
@@ -377,7 +384,7 @@ impl Lines {
             }
             missing = room == 0;
             let followed = later > 0 || index + 1 < halves.len();
-            let kept = self.add_text(half.text, half.sign, half.tone, room, followed);
+            let kept = self.add_text(half.text, [half.sign; 2], half.tone, room, followed);
             share.spend(kept);
         }
         if missing && later > 0 {
@@ -392,7 +399,7 @@ impl Lines {
             else {
                 continue;
             };
-            let text = visible(&format!("{way}: {}", sandbox_text(value)));
+            let text = exact(&format!("{way}: {}", sandbox_text(value)));
             self.lines.push(Line {
                 text: truncate(&text, FLAG_ROOM),
                 tone: Tone::Removed,
@@ -408,7 +415,7 @@ impl Lines {
 
     fn path(&mut self, path: Option<(&str, &str)>, later: usize) {
         if let Some((_, path)) = path {
-            self.add_text(&path_text(path), "", Tone::Muted, 1, later > 0);
+            self.add_text(&path_text(path), NO_MARGIN, Tone::Muted, 1, later > 0);
         }
     }
 }
@@ -418,7 +425,7 @@ fn describe_command(card: &mut Lines, data: &Value, known: &[&str], said: &[&str
     let quiet = [&WAYS_OUT_OF_THE_SANDBOX[..], &["run_in_background"]].concat();
     let given = named(data, "", known, &skip, &quiet);
     let fields = by_length(&card.within(given), Tone::Muted);
-    card.body(command, fields.len());
+    card.body(&exact(command), fields.len());
     card.fields(&fields, 0);
 }
 

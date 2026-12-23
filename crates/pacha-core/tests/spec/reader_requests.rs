@@ -300,7 +300,7 @@ fn control_and_bidi_characters_are_escaped_and_their_neighbours_are_not() {
         ('\u{7f}', "a‹U+007F›b"),
         ('\u{85}', "a‹U+0085›b"),
         ('\u{9f}', "a‹U+009F›b"),
-        ('\u{a0}', "a\u{a0}b"),
+        ('\u{a0}', "a‹U+00A0›b"),
         ('\u{2028}', "a\u{2028}b"),
         ('\u{2029}', "a\u{2029}b"),
         ('\u{202a}', "a‹U+202A›b"),
@@ -308,7 +308,7 @@ fn control_and_bidi_characters_are_escaped_and_their_neighbours_are_not() {
         ('\u{202c}', "a‹U+202C›b"),
         ('\u{202d}', "a‹U+202D›b"),
         ('\u{202e}', "a‹U+202E›b"),
-        ('\u{202f}', "a\u{202f}b"),
+        ('\u{202f}', "a‹U+202F›b"),
         ('\u{2065}', "a‹U+2065›b"),
         ('\u{2066}', "a‹U+2066›b"),
         ('\u{2067}', "a‹U+2067›b"),
@@ -317,6 +317,10 @@ fn control_and_bidi_characters_are_escaped_and_their_neighbours_are_not() {
         ('\u{206a}', "a‹U+206A›b"),
     ];
     assert_each_shown(cases);
+    assert_eq!(content_shown("1\u{9f}b"), ["1‹U+009F›b"]);
+    assert_eq!(content_shown("1\u{a0}b"), ["1\u{a0}b"]);
+    assert_eq!(content_shown("1\u{202e}b"), ["1‹U+202E›b"]);
+    assert_eq!(content_shown("1\u{202f}b"), ["1\u{202f}b"]);
 }
 
 fn command_shown(command: &str) -> Vec<String> {
@@ -324,6 +328,15 @@ fn command_shown(command: &str) -> Vec<String> {
         "hook_event_name": "PermissionRequest",
         "tool_name": "Bash",
         "tool_input": {"command": command},
+    })));
+    request.lines.into_iter().map(|entry| entry.text).collect()
+}
+
+fn content_shown(content: &str) -> Vec<String> {
+    let request = request_of(&hook(json!({
+        "hook_event_name": "PermissionRequest",
+        "tool_name": "Write",
+        "tool_input": {"content": content},
     })));
     request.lines.into_iter().map(|entry| entry.text).collect()
 }
@@ -435,6 +448,8 @@ fn a_character_without_width_is_written_out() {
         ('\u{e0fff}', "a‹U+E0FFF›b"),
         ('\u{e1000}', "a\u{e1000}b"),
     ]);
+    assert_eq!(content_shown("a\u{200f}b"), ["a‹U+200F›b"]);
+    assert_eq!(content_shown("a\u{2010}b"), ["a\u{2010}b"]);
     assert_eq!(command_shown("ﾊ\u{ff9f}"), ["ﾊ\u{ff9f}"]);
     assert_eq!(command_shown("ﾊ\u{ffa0}"), ["ﾊ‹U+FFA0›"]);
 }
@@ -442,19 +457,22 @@ fn a_character_without_width_is_written_out() {
 #[test]
 fn a_rare_blank_space_is_written_out_and_a_common_one_is_not() {
     assert_each_shown(&[
-        ('\u{a0}', "a\u{a0}b"),
+        ('\u{a0}', "a‹U+00A0›b"),
         ('\u{1fff}', "a\u{1fff}b"),
         ('\u{2000}', "a‹U+2000›b"),
         ('\u{2005}', "a‹U+2005›b"),
         ('\u{200a}', "a‹U+200A›b"),
-        ('\u{202f}', "a\u{202f}b"),
+        ('\u{202f}', "a‹U+202F›b"),
         ('\u{205e}', "a\u{205e}b"),
         ('\u{205f}', "a‹U+205F›b"),
         ('\u{27ff}', "a\u{27ff}b"),
         ('\u{2800}', "a‹U+2800›b"),
         ('\u{2801}', "a\u{2801}b"),
-        ('\u{3000}', "a\u{3000}b"),
+        ('\u{3000}', "a‹U+3000›b"),
     ]);
+    for text in ["5\u{a0}a", "5\u{202f}a", "字\u{3000}a"] {
+        assert_eq!(content_shown(text), [text]);
+    }
 }
 
 #[test]

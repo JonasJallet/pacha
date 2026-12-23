@@ -523,7 +523,7 @@ fn a_path_cannot_read_like_a_field() {
         ("host:", "host‹U+003A›"),
         ("a:\tb", "a‹U+003A›  b"),
         ("a:\nb", "a‹U+003A›‹U+000A›b"),
-        ("a:\u{a0}b", "a‹U+003A›\u{a0}b"),
+        ("a:\u{a0}b", "a‹U+003A›‹U+00A0›b"),
         ("a: b:: c", "a‹U+003A› b:‹U+003A› c"),
         (r"C:\Users", r"C:\Users"),
         ("a:b", "a:b"),

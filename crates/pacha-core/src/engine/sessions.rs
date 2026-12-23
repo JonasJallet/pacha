@@ -1,7 +1,7 @@
 use super::{Engine, Entry, Session, SessionState, attention_key, find_mut, waits};
 use crate::card::on_one_line;
 use crate::ids::{Nickname, SessionId};
-use crate::text::{button_text, folder_of, one_line, truncate, visible};
+use crate::text::{button_text, exact, folder_of, one_line, truncate, visible};
 use crate::time::Millis;
 
 const NAME_MAX: usize = 32;
@@ -25,10 +25,10 @@ impl Engine {
             .filter(|digits| {
                 !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
             });
-        let plain = on_one_line(&match number {
+        let plain = exact(&on_one_line(&match number {
             Some(number) if twin => format!("{folder} {number}"),
             _ => folder,
-        });
+        }));
         if self.env.discreet {
             return truncate(&visible(&plain), NAME_MAX);
         }
