@@ -8,7 +8,7 @@ You need Rust (`rustup`). The scripts look for `cargo` in `~/.cargo/bin` (`CARGO
 
 ```bash
 tools/cargo-capped.sh build --release -p pacha    # cargo under a memory cap (3 GiB), one build at a time
-target/release/pacha                              # started from a terminal, it detaches and gives the prompt back
+target/release/pacha                              # started from a terminal, it says which folder or file stops it, or detaches and gives the prompt back
 target/release/pacha run                          # or in the foreground, to see its messages (PACHA_TRACE=1: its trace)
 tools/package-deb.sh                              # the package: dist/pacha_<version>_amd64.deb
 ```
@@ -29,8 +29,9 @@ The code is written for all three systems. Outside Linux, **it has never been ru
 - `install`: on Windows, the event script is written without a shell, and the status line is not wrapped (no quota, no context).
 - Autostart: the registry "Run" key (Windows), `~/Library/LaunchAgents` (macOS).
 - Sounds: `PlaySound` from memory on Windows, `afplay -v` on macOS.
+- The terminal on Windows: the release build has no console of its own. `pacha start`, `pacha status` and the other commands attach to the terminal's to answer, `pacha` alone and `pacha run` do not: what they say is lost.
 
-Expected limits: the cat's whole window receives the mouse, clicking it can give it the keyboard, an unsigned executable triggers a warning (SmartScreen, Gatekeeper). On GitHub, `.github/workflows/check.yml` lints and tests the program on all three systems, and `build.yml` builds it for each release.
+Expected limits: the cat's whole window receives the mouse, clicking it can give it the keyboard, an unsigned executable triggers a warning (SmartScreen, Gatekeeper). On GitHub, `.github/workflows/check.yml` lints and tests the program on all three systems, and `build.yml` checks the dependencies, then builds it for each release, with a `copyright` file beside each program.
 
 </details>
 
@@ -49,18 +50,55 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
 Claude Code's `PermissionRequest` hook is the only synchronous one (`pacha hook --wait`, no `async`, `timeout` 600 s). A connection made before 0.7.0 calls plain `pacha hook`, which never waits, and the bubble keeps only “Seen”.
 
 1. `pacha hook --wait` tags the event with a request id (`pacha_request`), drops it in `events/` as usual, then waits up to 590 s for `requests/<id>.json` in the runtime folder. `PACHA_REQUEST_WAIT_MS` shortens the wait for the tests.
-2. The brain keeps the request with its session and shows a decision bubble.
-3. After a click, `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`).
+2. The brain looks up the hook's process, whose number is in the request id. If it is there, the brain keeps the request with its session and shows a decision bubble. If it is gone, the bubble has no card.
+3. After a click, the brain looks again, then writes the answer, and `pacha hook` prints Claude Code's decision (`allow`, `deny` with `interrupt`, or the menu's `answers`). If the hook is gone, or if the answer cannot be written, the bubble says for 10 s that the answer did not reach Claude, and the session counts in the badge again.
+
+`tag_payload` cuts each text of `tool_input` at 12,000 characters. When the whole is still over 250,000, it drops the permission suggestions, then shortens by steps, down to 500 characters a text and 100 items a list. The command, the paths, the URL and every request to leave the sandbox always stay, cut if they must be. A text or a list that was cut ends with “…”, and the card says that the request is cut. When no step is enough, those fields and the first twenty stay.
+
+At each start, the brain removes what an interrupted exchange left: in `requests/`, the answers that no hook took (`r<number>-<hexadecimal>.json`) and their temporary files, in the runtime folder, `events/` and `status/`, the temporary files at least 10 s old. A file of another name stays.
 
 When the hook does not wait, or stops waiting:
 
 - It waits only for the cat that was running when the request came: if that cat stops, or another one takes its place, it gives up. It also gives up when nobody has read the request after 10 s.
 - With no cat running, it leaves the event only in a folder that the system clears at logout (`XDG_RUNTIME_DIR`), and a permission request then loses its details.
-- It writes nothing when the exchange folder is refused: not a folder of this user, or placed in a folder that anyone can change. The folders are open to their owner only (0700).
+- It writes nothing when the exchange folder is refused (see [below](#what-the-cat-does-not-protect-from)).
 
 The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. That happens when the session moves on (answer given where it runs) or ends, when the card is marked seen, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision, removes its event if nobody read it and, if a cat runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request.
 
-The card writes a character that cannot be seen as its code (`‹U+001B›`), a skin tone included, except U+FE0F right after a symbol, and says when it is cut. A press on an answer or on “Seen” must begin at least 0.5 s after the card is on screen, and the delay starts again each time the card comes back (after the board, a game, carrying) or is revealed in discreet mode.
+The exception is a request whose hook looks gone when the cat reads it: it gets neither a card nor `gone`. If that hook is alive all the same, for example in a container that shares the folder, nobody tells it, and it can wait up to 590 s. An answer that could not be written leaves its hook waiting in the same way.
+
+What the card says is decided in `crates/pacha-core/src/card/`, in this order:
+
+- **What leaves the sandbox**, in red, for any value but `false`: `dangerouslyDisableSandbox`, and for Bash `wantsUnfiltered`, `wantsLocalPorts` and `allowed_domains`.
+- **A command**: the command, then the other fields, the short ones first (one line, 240 units at most).
+- **An edit, a written file**: the file, then the old text after `- ` and the new one after `+ `, or the content, then the other fields. An empty text and `replace_all` come before the change.
+- **Another tool**: its main fields (`known_fields`), then the short ones, then the long ones.
+- **A question**: its text when the bubble cannot hold it whole, then each answer with what it means, in the order of the buttons, then the rest.
+
+A field is written `name: value`, even when it is empty or `null`. Only these are left out, when they are `false`: the four sandbox fields and `run_in_background` of a command, `replace_all` of an edit, `multiSelect` of a question. A card holds 2,000 lines of 12,000 units and 1,000 fields, a line is reserved for each field, and the card says when something is cut. `ExitPlanMode` never has a card.
+
+The folder of the request, never the session's, stands above the card of a command and of another tool: whole up to 96 units, else its first 48, “…”, and its last 47.
+
+A question has a card when it is alone, takes one answer and offers two or three, outside discreet mode. The button shows a cleaned label and sends the exact one, and the hook refuses an answer that was not offered. When a label is wider than 14 columns, the card has no answer button: the answers are read on it and given where the session runs.
+
+The window (`crates/pacha/src/stage/bubble.rs`) lays the card out:
+
+- 3 rows, 8 once opened. Red rows make the card of a command or of another tool taller, so that 2 rows stay under them, 8 once opened, 16 in all at most: the command is seen under them.
+- It scrolls row by row, and fades above a grey chevron when it goes on.
+- The rest of a line too long for the card is set in (`STEP_IN`), with a line in the margin.
+- A request that could not be read has no text, and the bubble says so.
+
+A character that cannot be seen is written as its code (`‹U+001B›`): controls, direction marks, characters without width, skin tones, and Hebrew and Arabic letters, which turn the reading order around. Only a mark in its place stays: U+FE0F right after a symbol, a Japanese voicing mark right after a kana. On a button, in the name of a session and in the last sentence of Claude, what joins or tints an emoji is removed instead. On a card, the window also writes as its code a character that none of its fonts draws, then cuts again what became too long (`letters.rs`). Elsewhere such a character is drawn as a box.
+
+A press on an answer or on “Seen” must begin at least 0.5 s after the card is on screen, and the delay starts again each time the card comes back (after the board, a game, carrying) or is revealed in discreet mode. “Connect”, “Update” and “Later” wait the same half second.
+
+### What the cat does not protect from
+
+Any program of the same account can drop events and answers in the exchange folder, and any program on the same X11 display can read the bubbles and click in them: the cat runs with your rights, and defends against neither. The package is not signed.
+
+On Linux and macOS, it keeps other accounts out: the four exchange folders (`pacha`, `events`, `requests`, `status`) are open to their owner only (0700), the files it writes there too (0600), and a folder that is a link, belongs to someone else, or sits in a folder that anyone can change (without a sticky bit) is refused. On Windows, it only checks that they are folders.
+
+One refused folder among the four stops everything: the hook leaves the request to the terminal, the cat does not start, nothing in them is read, written or removed. `pacha status` names the folder at fault and says why: remove the link, or close the folder it names, then start the cat again.
 
 ### The cat's drawing
 
@@ -97,7 +135,7 @@ Adding a language, with a two-letter code (here `de`):
    - the names listed in `languages_in_their_order_with_their_own_name`, `texts.rs`,
    - the controls of the settings page listed in `every_view_keeps_its_place_and_its_height`, `stage/tests/panel.rs`: one more flag,
    - the number of pictures in `the_page_loads_its_pictures_once`, `stage/tests/page.rs`.
-6. The window draws with egui's own fonts, plus one Japanese system font: a script that neither covers needs work in `crates/pacha/src/fonts.rs`.
+6. The window draws with egui's own fonts, two of them for emoji, plus one Japanese system font: a script that neither covers needs work in `crates/pacha/src/fonts.rs`.
 7. Outside the program: the desktop entries of `tools/package-deb.sh` (`Comment[de]`, `GenericName[de]`), the README, which names the languages and counts the flags, and the check of `tests/shell/native-settings.js` that names the three flags: it still passes, without looking at the new one.
 
 ## Sounds
@@ -140,6 +178,11 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 - On Linux, the program goes through X11 (XWayland in a Wayland session): that is where a window chooses its place and stays in front of the others.
 - The end of a permission wait is read from Claude Code's registry, which is not documented.
 - On a real Claude Code session, a hook has answered a permission and a question, but it was a test hook, not the cat. Reading the notification follows the documentation. Sessions from VS Code and from the desktop app have not been checked on a real session yet.
+- The cat looks up the process of the hook before it shows a card. A hook in a container that shares the exchange folder looks gone: no card, the question is only asked where the session runs. A process number taken over by another program looks alive: the bubble can then say “Allowed” although nobody waits.
+- When the system cannot say whether a program still runs (Linux without `/proc`, `ps` failing on macOS, access refused on Windows), the cat takes it for alive, so a session that ended without a word stays on the board until a later look succeeds or its record in Claude Code's `sessions/` folder is removed.
+- On a disk that shows every folder as open to anyone (a Windows drive under WSL, some network shares), the exchange folder is refused: with your home folder there and no `XDG_RUNTIME_DIR`, the cat does not start.
+- A hook that runs as another user, such as root in a container, finds a folder that is not its own and leaves: its events never reach the cat.
+- Some emoji are in none of the fonts: a box in a bubble, their code on a card.
 - Discreet mode is switched by hand.
 - On Windows and macOS, during a yarn game, the cat's whole window rectangle takes clicks, not only the cat.
 
@@ -182,9 +225,9 @@ The tests of the workspace, by crate:
 
 | Crate | Tests | What they hold |
 | :-- | --: | :-- |
-| `pacha-core` | 1,414 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,383) and beside the code (31). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
-| `pacha` | 266 | The window without a screen, the commands, the texts, the ball (247), and the hook as a real process, in `crates/pacha/tests/hook.rs` (19). |
-| `pacha-desk` | 157 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
+| `pacha-core` | 1,496 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,464) and beside the code (32). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
+| `pacha` | 332 | The window without a screen, the commands, the texts, the ball (313), and the hook as a real process, in `crates/pacha/tests/hook.rs` (19). |
+| `pacha-desk` | 173 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
 | `pacha-puppet` | 48 | The drawing against the mock-up's values, the coats, the flags, the icons. |
 
 `tests/shell/run.sh` starts a second GNOME Shell, apart from your session (separate bus, settings and folders), capped at 900 MB and in time (`PACHA_TEST_TIMEOUT`, 90 s by default), one at a time. `--screens=…` gives it several virtual screens, `PACHA_TEST_KEEP=1` keeps its working folder. There the cat has a fake sound player that writes the sounds down instead of playing them, and its startup files are only written into the bench's temporary folders: your real settings are never touched.
@@ -196,9 +239,20 @@ Coming from 0.9, a user can notice that:
 - After an answer, the next session's card shows on time even if the mouse stays where it clicked, and a permission bubble without a card no longer stays under the mouse when a card waits behind it. In 0.9 that card waited until the mouse moved, up to 590 s.
 - On a card, a click on “Seen” begun in the first half second is ignored. 0.9 took it.
 - A game started while the cat lands begins when the landing ends. In 0.9 the ball of yarn froze, and the laser ran during the landing then stopped.
+- A card shows every field of the request, the empty ones included, and what leaves the sandbox comes first. 0.9 left out the empty fields, and those of a command, an edit or a written file that it did not know.
+- A card shows the folder a command runs in, and a question's card says what each answer means. 0.9 showed neither.
+- A character that cannot be seen is written `‹U+202E›`, where 0.9 wrote `\u202e`, and many more are written so: those without width, skin tones, Hebrew and Arabic letters.
+- A request over 250,000 characters gets a shortened card that says so. 0.9 cut the file in the middle, and the card had buttons but no text.
+- The rest of a line too long for the card is set in, with a line in the margin, and a chevron says that the card goes on.
+- The bubble says when an answer did not reach Claude. 0.9 said it was done, whatever became of it.
+- “Connect”, “Update” and “Later” wait for the first half second to pass. 0.9 took the click at once.
+- `pacha start` waits for the cat to run before it says so, and `pacha` and `pacha start` name a folder that stops it. 0.9 said “The cat is started again.” as soon as it had launched it.
+- An exchange folder that is a link, or that anyone can replace, is refused and the cat does not start. 0.9 did not look.
+- Many emoji are drawn, in one colour. 0.9 had no emoji font.
 
 In the files and logs:
 
+- `state.json` and `health.json` no longer hold what a permission asks for. 0.9 wrote the command in both.
 - Times written to disk are whole milliseconds (see [the switch](#the-switch-0100), point 2).
 - A key shaped like an index (`"0"`, `"12"`) in a file read back and rewritten (`prefs.json`, `names.json`) keeps its place, where 0.9 sorted it first. Real session ids are UUIDs with dashes.
 - A lone half of a surrogate pair (`\ud800`) in a file read back and rewritten, or made by cutting `lastError` at 300 units (`health.json`), is written as U+FFFD, where 0.9 wrote it escaped.
@@ -237,18 +291,18 @@ Also the caller's:
 
 ## The switch (0.10.0)
 
-0.10.0 ships the Rust brain, and the program no longer embeds QuickJS. The product follows what QuickJS and `host.js` did, except in these places:
+0.10.0 ships the Rust brain, and the program no longer embeds QuickJS. Apart from what a user can notice, listed above, the product follows what QuickJS and `host.js` did, except in these places:
 
 1. **`view: create` and `view: applySettings`** in the trace carry only `height`, `marginRight` and `marginBottom`, no longer the whole merged settings map. The window reads no more, and the Shell scenarios read nothing there.
 2. **Times written to disk are whole milliseconds** (`state.json`, `seenAt` in `names.json`, `health.json`, the marker); the JavaScript desk gave fractional ones. 0.9 files are read back (`files_left_by_0_9_2_are_read`): a fractional `seenAt` is kept as it is (`f64`), a fractional time in `state.json` is floored (`Millis::from_f64`). Going back to 0.9 works too: 0.9.2 reads a whole-number time like any number. `crates/pacha-core/tests/data/read-by-0.9/` holds `state.json`, `names.json` and `prefs.json` as a stopped brain left them and 0.9 read them back, and `a_stopped_brain_leaves_the_bytes_0_9_reads` (`crates/pacha-core/tests/spec/conductor/downgrade.rs`) compares the brain's files with them byte for byte: when it fails, what 0.9 would read has changed, so check a return to 0.9 by hand before freezing new bytes.
-3. **The depth of JSON has a fixed bound,** `JSON_DEPTH` = 600, where QuickJS's depended on its stack. Past it, the file counts as broken in both cases (between 601 and 4,581 levels, 0.9.2 read a file whole and 0.10.0 counts it as broken: an event is salvaged as partial, and a request is filed without `pacha_request`, so it gets no card, only the plain permission bubble with no tool, no command and no buttons). `JSON.parse` in QuickJS reads up to 4,581 levels under the brain's limits (48 MiB, 512 KiB stack); the Rust bound is 600. The rule: the largest hundred, at most 4,500, for which every depth test passes with its thread temporarily set to 320 KiB, then never below 128. 320 KiB is 5/8 of 512 KiB, which leaves room for the 32 bytes of shadow space the Windows x64 calling convention reserves per call and for its stack probes; the committed tests run in a 512 KiB thread, half of Windows' 1 MiB main thread. The tests of `crates/pacha-core/tests/spec/depth.rs` prove the bound, the last one running a whole brain fed settings, prefs, names, state, a personal language file, the Claude Code status file, a registry entry, a deep `AskUserQuestion` and a deep non-Bash `PermissionRequest`, each at the bound, plus a live settings reload. The hook reads requests with the same bound (`request::read_payload`): 0.9.2 filed a request deeper than 128 levels without its `pacha_request`, so it got no card, only the plain permission bubble. It now gets a card that can answer, up to `JSON_DEPTH`.
+3. **The depth of JSON has a fixed bound,** `JSON_DEPTH` = 600, where QuickJS's depended on its stack. Past it, the file counts as broken in both cases (between 601 and 4,581 levels, 0.9.2 read a file whole and 0.10.0 counts it as broken: an event is salvaged as partial, and a request is filed without `pacha_request`, so it gets no card, only the plain permission bubble, which can name the tool but has no command and no answer button). `JSON.parse` in QuickJS reads up to 4,581 levels under the brain's limits (48 MiB, 512 KiB stack); the Rust bound is 600. The rule: the largest hundred, at most 4,500, for which every depth test passes with its thread temporarily set to 320 KiB, then never below 128. 320 KiB is 5/8 of 512 KiB, which leaves room for the 32 bytes of shadow space the Windows x64 calling convention reserves per call and for its stack probes; the committed tests run in a 512 KiB thread, half of Windows' 1 MiB main thread. The tests of `crates/pacha-core/tests/spec/depth.rs` prove the bound, the last one running a whole brain fed settings, prefs, names, state, a personal language file, the Claude Code status file, a registry entry, a deep `AskUserQuestion` and a deep non-Bash `PermissionRequest`, each at the bound, plus a live settings reload. The hook reads requests with the same bound (`request::read_payload`): 0.9.2 filed a request deeper than 128 levels without its `pacha_request`, so it got no card, only the plain permission bubble. It now gets a card that can answer, up to `JSON_DEPTH`.
 4. **`list` no longer returns the size,** which the conductor never read.
 5. **`ppid` is read on 32 bits.** A Linux pid fits in 22 bits, macOS's and Windows' in 32.
 6. **The wake-up is counted in whole milliseconds** from wall-clock deadlines, instead of monotonic alarms with a fractional delay. The brain already rounds the director's deadline up: the wake-up is never early.
 
 ### Gaps kept
 
-- The brain counts and cuts text in UTF-16 units, as 0.9 did: the files it writes and the place where a text is cut stay the same.
+- The brain counts and cuts text in UTF-16 units, as 0.9 did.
 - `HostError` is a message, not a type of its own for each failure: its text is what `health.json` keeps.
 - The number of a bubble is a plain `u64`, where sessions and requests have a type (`SessionId`, `RequestId`).
 
@@ -270,7 +324,7 @@ cargo deny check                          # the dependencies: advisories, licenc
 The lints are set once for the workspace, in `Cargo.toml`: clippy's `pedantic` group, no `unwrap`, `expect`, `panic` or indexing outside the tests, and `unsafe` refused. Where the code departs from them, an `#[expect(…, reason = "…")]` says why, and it turns into an error the day it is no longer needed. What remains:
 
 - The whole of `pacha` and of `pacha-puppet`: casts between integers and floats, the pixel geometry being in `f32`.
-- `Stage`, `Game` and `Outcome` in the window, and three structures of the core: many booleans, because they are independent facts and not the steps of one thing.
+- `Stage`, `Game`, `Bubble` and `Outcome` in the window, and three structures of the core: many booleans, because they are independent facts and not the steps of one thing.
 - `unsafe`, in the system modules only (see [ARCHITECTURE.md](ARCHITECTURE.md#unsafe)).
 - Exact comparisons of floats, where the brain compares numbers as 0.9 did.
 - A few single functions, each with its reason.

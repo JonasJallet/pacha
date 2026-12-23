@@ -19,11 +19,11 @@ How the program is cut, and the way an event takes through it. Building, tests a
 A crate depends only on those below it. `pacha-puppet` depends on no other crate of the workspace.
 
 - **`crates/pacha-core/`** decides everything: sessions, bubbles, quota, the cat's moves, the games, the settings. It reads neither the clock, nor a file, nor the environment: the time comes with each call, the rest through the `Host` trait (`host.rs`). Its `clippy.toml` refuses those calls. The languages (`languages.rs`) are embedded when it is compiled.
-- **`crates/pacha-desk/`** is the system. `Desk` (`desk.rs`) implements `Host`: files, folders, watches, processes, the time zone. `Cat` (`cat.rs`) runs the brain and gives it the time. It also holds the connection to Claude Code (`setup/`), the requests and their answers (`request.rs`) and the sounds (`sound.rs`). It draws nothing.
+- **`crates/pacha-desk/`** is the system. `Desk` (`desk.rs`) implements `Host`: files, folders, watches, processes, the time zone. `ensure_private_folder` makes the folders of the exchange and refuses one that others could change. `Cat` (`cat.rs`) runs the brain and gives it the time. It also holds the connection to Claude Code (`setup/`), the requests and their answers (`request.rs`) and the sounds (`sound.rs`). It draws nothing.
 - **`crates/pacha-puppet/`** draws: the parts (`skin.rs`), their movements (`anim.rs`), the painting (`paint.rs`), the coats (`coat.rs`), the flags (`flags.rs`). It knows nothing of sessions or windows.
-- **`crates/pacha/`** is the program: the commands (`cli.rs`), the hook (`hook.rs`), the status line (`statusline.rs`) and the window (`stage/`). The window decides nothing about the sessions: it shows what the brain says and reports what the user does. It keeps its own screen matters: how the cat falls, when the board closes by itself, the half second before a card takes a press.
+- **`crates/pacha/`** is the program: the commands (`cli.rs`), the start and what prevents it (`start.rs`), the hook (`hook.rs`), the status line (`statusline.rs`) and the window (`stage/`). The window decides nothing about the sessions: it shows what the brain says and reports what the user does. It keeps its own screen matters: how the cat falls, when the board closes by itself, the half second before a card, or the offer to connect, takes a press.
 
-Inside the core: `brain` is the way in, `conductor` starts, rereads the disk and counts failures, `engine` holds the sessions and the bubbles, `director` moves the cat, `reader` reads what Claude Code leaves, `card` writes what a permission asks for, `js` keeps JavaScript's rules for numbers, text and JSON (0.9 was written in it), `memory` is a `Host` in memory for the tests.
+Inside the core: `brain` is the way in, `conductor` starts, rereads the disk and counts failures, `engine` holds the sessions and the bubbles, `director` moves the cat, `reader` reads what Claude Code leaves, `card` writes what a permission asks for (`card/mod.rs`) and what a question offers (`card/questions.rs`), `text` writes as its code a character that cannot be seen, `js` keeps JavaScript's rules for numbers, text and JSON (0.9 was written in it), `memory` is a `Host` in memory for the tests.
 
 The same word can name two things, and the module says which: `Action` (brain, engine), `Pose` (engine, director), `Entry` (`host.rs`, engine), `Later` (conductor, director), `Stage` (brain, window).
 
@@ -36,7 +36,9 @@ The same word can name two things, and the module says which: `Action` (brain, e
 5. The engine decides, the director follows with the cat's moves. The result waits as `Output`s: views (a bubble, the board's content, the settings) and commands for the cat.
 6. `Stage::step` applies them, the views first, and the window draws.
 
-The way back: a click becomes an `Action`, `Cat::action` passes it to the brain, and an answer to a permission leaves through `Host::reply` as `requests/<id>.json`, where the waiting hook reads it.
+The way back: a click becomes an `Action`, `Cat::action` passes it to the brain, and an answer to a permission leaves through `Host::reply` as `requests/<id>.json`, where the waiting hook reads it. The conductor first asks `Host::process_info` whether that hook is still there, before the card as before the answer: an answer that nobody waits for is told as lost.
+
+Where a text becomes safe to show: the core passes what comes from a session through `text::visible`, for the lines of a card, every bubble and the board. The window then replaces, on a card only, what its fonts do not draw (`letters.rs`).
 
 ## One frame of the window
 
@@ -53,6 +55,7 @@ The way back: a click becomes an `Action`, `Cat::action` passes it to the brain,
 | `games.rs` | the laser and the ball of yarn on screen |
 | `panel.rs` | the second window: a bubble, the board or the settings |
 | `bubble.rs`, `board.rs`, `settings.rs` | what the panel shows |
+| `letters.rs` | on a card, the code of a character that no font draws |
 | `widgets.rs` | balloon, buttons, colours |
 | `prefs.rs` | the preferences the window uses |
 | `place.rs` | screens, and where the window goes |
@@ -78,6 +81,8 @@ At the 5th error the cat says that it is not feeling well, at the 25th it stops.
 | runtime: `$XDG_RUNTIME_DIR/pacha`, else `~/.cache/pacha` | `events/`, `status/`, `requests/`, `state.json`, `health.json`, `overflow` |
 | settings: `$XDG_CONFIG_HOME/pacha`, else `~/.config/pacha` | `prefs.json`, `settings.json`, `language-<code>.json`, `stop`, `claude-dir`, `statusline-original` |
 | state: `$XDG_STATE_HOME/pacha`, else `~/.local/state/pacha` | `names.json`, `pacha.lock`, `starting`, `sounds/` |
+
+Nothing of a permission request stays once it is read: `state.json` is written without it, `health.json` without the details of the sessions. An answer left in `requests/` is removed at the next start, with the old temporary files and `health.json`.
 
 Three sets of frozen files hold what must not move:
 
