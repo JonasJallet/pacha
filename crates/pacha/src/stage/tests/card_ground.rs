@@ -471,7 +471,7 @@ fn leaves_the_edge_of_the_frame(still: &Bubble, long: &Bubble, low_room: u8, nam
                 let spot = egui::pos2(x, frame.top() + 0.5 / density);
                 let [color, edge] = [shown.at(spot), still.at(spot)];
                 assert!(
-                    is_close(color, edge, 16),
+                    is_close(color, edge, 8),
                     "{name}, {spot:?}: {color:?}, {edge:?}"
                 );
             }

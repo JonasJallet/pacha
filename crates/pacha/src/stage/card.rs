@@ -309,6 +309,7 @@ fn fade_the_edges(
     let top = text.area.with_max_y(text.area.top() + size);
     let bottom = text.area.with_min_y(text.area.bottom() - size);
     let hidden_below = text.content - text.height - text.offset;
+    let painter = ui.painter().with_clip_rect(inside);
     for (hidden, edge, inwards, ground) in [
         (text.offset, top, egui::Direction::TopDown, above),
         (hidden_below, bottom, egui::Direction::BottomUp, below),
@@ -316,9 +317,6 @@ fn fade_the_edges(
         if hidden > 0.0 {
             let shade = ground.gamma_multiply((hidden / size).min(1.0) * strength);
             let shades = [shade, egui::Color32::TRANSPARENT];
-            let around = ui.clip_rect();
-            let within = if ground == PAPER { inside } else { around };
-            let painter = ui.painter().with_clip_rect(within);
             painter.add(egui::Shape::gradient_rect(edge, inwards, shades));
         }
     }
