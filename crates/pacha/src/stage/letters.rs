@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use eframe::egui;
 use pacha_core::text::{code_length, is_symbol, written_out};
 
-use super::bubble::CARD_EDGE_ROOM;
+use super::card::CARD_EDGE_ROOM;
 
 const EMOJI_MARK: char = '\u{fe0f}';
 const LETTER: char = 'a';

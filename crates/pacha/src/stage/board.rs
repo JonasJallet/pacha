@@ -4,7 +4,7 @@ use pacha_core::brain::{Action, Board};
 use pacha_core::engine::{QuotaLine, QuotaView, SessionLine, SessionState};
 use pacha_core::ids::{Nickname, SessionId};
 
-use super::bubble::CARD_EDGE;
+use super::card::CARD_EDGE;
 use super::panel::Outcome;
 use super::widgets::{
     CALM, INFO, INK, MUTED, PILL, PILL_HOVER, PanelIcons, ROUND, ROW_HOVER, SELECTION, URGENT,

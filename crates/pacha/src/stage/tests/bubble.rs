@@ -10,9 +10,10 @@ use super::samples::{board_of, bubble, label, message};
 use super::{Written, press, shapes_of, texts_in, waiting, without_clips, written};
 use crate::stage::board::{TableView, table};
 use crate::stage::bubble::{
-    Bubble, CARD_CLOSED, CARD_OPEN, accepts, allow_enabled, armed, card_scrolls, card_view,
-    choices, close_action, decision, header_widths, more_below, read_bubble, speech,
+    Bubble, accepts, allow_enabled, armed, choices, close_action, decision, header_widths,
+    read_bubble, speech,
 };
+use crate::stage::card::{CARD_CLOSED, CARD_OPEN, card_scrolls, card_view, more_below};
 use crate::stage::panel::CardScroll;
 use crate::stage::widgets::{
     INK, MUTED, PAPER, QUIT, TAIL, WIRED, panel_icons, tail_base, tail_points,

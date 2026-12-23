@@ -8,7 +8,8 @@ use super::bubble::{clipped_after_the_wheel, decision_bubble};
 use super::card_rows::{frame_of, with_lines};
 use super::samples::masked_card;
 use super::{clipped_shapes_of, without_clips};
-use crate::stage::bubble::{Bubble, CARD_CLOSED, CARD_OPEN, read_bubble, speech};
+use crate::stage::bubble::{Bubble, read_bubble, speech};
+use crate::stage::card::{CARD_CLOSED, CARD_OPEN};
 use crate::stage::widgets::SOFT;
 use crate::texts::Texts;
 

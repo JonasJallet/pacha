@@ -12,7 +12,8 @@ use pacha_puppet::flags;
 use serde_json::json;
 
 use super::board::{Renaming, TableView, board_holds, keep_renaming, table};
-use super::bubble::{ARM_SECONDS, Bubble, FOLDER_SIZE, QUESTION_SIZE, armed, red_lines, speech};
+use super::bubble::{ARM_SECONDS, Bubble, QUESTION_SIZE, armed, speech};
+use super::card::{FOLDER_SIZE, red_lines};
 use super::input::{button_events, quiet_keys};
 use super::letters::Letters;
 use super::settings::{PageView, mascot_pixmap, settings};

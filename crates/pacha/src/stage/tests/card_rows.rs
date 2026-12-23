@@ -10,9 +10,8 @@ use super::card::armed;
 use super::panel::{after_a_click, does};
 use super::samples::{card, masked_card};
 use super::{shapes_of, texts_in, written};
-use crate::stage::bubble::{
-    Bubble, CARD_CLOSED, CARD_FILL, CARD_MOST, CARD_OPEN, card_view, read_bubble, red_lines, speech,
-};
+use crate::stage::bubble::{Bubble, read_bubble, speech};
+use crate::stage::card::{CARD_CLOSED, CARD_FILL, CARD_MOST, CARD_OPEN, card_view, red_lines};
 use crate::stage::widgets::MUTED;
 use crate::texts::Texts;
 

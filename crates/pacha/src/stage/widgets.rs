@@ -4,7 +4,7 @@ use eframe::egui;
 use pacha_puppet::builtin;
 use pacha_puppet::paint::{ICON_IDS, render_groups};
 
-use super::bubble::{CARD_EDGE, CARD_FILL};
+use super::card::{CARD_EDGE, CARD_FILL};
 use super::panel::PANEL_WIDTH;
 
 pub(super) const TAIL: f32 = 12.0;

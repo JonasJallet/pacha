@@ -5,7 +5,7 @@ use eframe::egui;
 use pacha_core::text::visible;
 
 use super::card_accents::ACCENTS;
-use crate::stage::bubble::CARD_EDGE_ROOM;
+use crate::stage::card::CARD_EDGE_ROOM;
 use crate::stage::letters::Letters;
 
 pub(super) fn on_a_screen<T>(ctx: &egui::Context, read: impl Fn(&egui::Context) -> T) -> T {

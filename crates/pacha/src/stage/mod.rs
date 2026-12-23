@@ -26,6 +26,7 @@ use crate::yarn::BallView;
 
 mod board;
 mod bubble;
+mod card;
 mod cat;
 mod commands;
 mod games;
