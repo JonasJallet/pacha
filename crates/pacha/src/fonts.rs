@@ -4,6 +4,8 @@ use std::sync::Arc;
 use eframe::egui;
 use eframe::epaint::text::Blob;
 
+const FIRST_EMOJI_FONT: &str = "NotoEmoji-Regular";
+
 fn is_font(bytes: &[u8]) -> bool {
     matches!(
         bytes.get(..4),
@@ -81,28 +83,36 @@ pub(crate) fn japanese() -> Option<(PathBuf, Blob, u32)> {
         .find_map(|(path, index)| from_path(&path, index).map(|(blob, index)| (path, blob, index)))
 }
 
-pub(crate) fn install(ctx: &egui::Context) -> Option<PathBuf> {
-    let (path, blob, index) = japanese()?;
+fn with_japanese(blob: Blob, index: u32) -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
         "japanese".into(),
         Arc::new(egui::FontData::from_blob(blob, index)),
     );
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        fonts
-            .families
-            .entry(family)
-            .or_default()
-            .push("japanese".into());
+        let faces = fonts.families.entry(family).or_default();
+        let place = faces
+            .iter()
+            .position(|name| name == FIRST_EMOJI_FONT)
+            .unwrap_or(faces.len());
+        faces.insert(place, "japanese".into());
     }
-    ctx.set_fonts(fonts);
+    fonts
+}
+
+pub(crate) fn install(ctx: &egui::Context) -> Option<PathBuf> {
+    let (path, blob, index) = japanese()?;
+    ctx.set_fonts(with_japanese(blob, index));
     Some(path)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{face, from_path, is_font, japanese};
+    use super::{face, from_path, is_font, japanese, with_japanese};
+    use eframe::egui::{FontDefinitions, FontFamily, FontId};
+    use eframe::epaint::text::{Fonts, TextOptions};
     use std::path::Path;
+    use std::sync::Arc;
 
     #[test]
     fn a_missing_file_is_not_a_font() {
@@ -175,5 +185,42 @@ mod tests {
                 "the whole file, no partial copy"
             );
         }
+    }
+
+    #[test]
+    fn an_emoji_has_a_drawing_on_the_card_and_on_its_buttons() {
+        let found = japanese().map(|(_, blob, index)| with_japanese(blob, index));
+        for definitions in [Some(FontDefinitions::default()), found]
+            .into_iter()
+            .flatten()
+        {
+            let mut fonts = Fonts::new(TextOptions::default(), definitions);
+            for family in [FontFamily::Proportional, FontFamily::Monospace] {
+                let font = FontId::new(13.5, family);
+                for emoji in ['✅', '❤', '👍', '👨', '💻'] {
+                    assert!(fonts.has_glyph(&font, emoji), "{emoji} in {font:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_emoji_fonts_draw_only_what_no_other_font_draws() {
+        let fonts = with_japanese(Arc::new(*b"\0\x01\0\0"), 0);
+        let shared = [
+            "Ubuntu-Light",
+            "egui-icons",
+            "japanese",
+            "NotoEmoji-Regular",
+            "emoji-icon-font",
+        ];
+        assert_eq!(fonts.families[&FontFamily::Proportional], shared);
+        let (first, others) = fonts.families[&FontFamily::Monospace]
+            .split_first()
+            .unwrap();
+        assert_eq!(
+            (first.as_str(), others),
+            ("Hack", &shared.map(String::from)[..])
+        );
     }
 }

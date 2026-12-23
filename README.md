@@ -51,7 +51,7 @@ That's it. Pacha is in your applications menu, and it starts with your session. 
 - **Starting with the session** is set up for everyone by the package (`/etc/xdg/autostart`). The switch in Settings turns it off for you alone (a `~/.config/autostart/pacha.desktop` that masks it), turning it on again restores the default.
 - **Uninstall**, in this order: first `pacha uninstall`, which removes the cat from Claude Code's settings and restores your original status line, then `sudo apt remove pacha`. In the other order, Claude Code would keep calling a program that is gone, and your status line would stay empty. Your settings from before the connection are also kept next to them: `~/.claude/settings.json.before-pacha-*`.
 
-The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (the cat's head), the autostart entry, its licence, the sound credits and the licences of everything built into the program (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. About 3 MB, 9 MB once installed.
+The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (the cat's head), the autostart entry, its licence, the sound credits and the licences of everything built into the program (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. About 4 MB, 10 MB once installed.
 
 ## What it shows
 

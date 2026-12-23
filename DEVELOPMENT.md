@@ -131,7 +131,7 @@ Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing o
 - **Several screens**: nothing more for Pacha, GNOME composes a bigger window during the laser and carrying.
 - **The yarn game** (measured on 2026-12-04 and 2026-12-05, release build, against the laser in the same runs): while the cat runs after the ball, each move of its window makes it draw again at the compositor's pace, so it costs about what the laser costs, even though the windows are small. On the spot, the ball's window stays still and the ball is three layers painted once and turned by the graphics card: juggling 5.4 % + 5.4 %, nibbling 5.1 % + 5.2 to 5.5 %. Asleep against its ball, it costs what the sleeping cat costs: a forgotten game ends there after about 3 minutes.
 - **Memory**: 27 MB of its own (1 MB of it for the layers), stable after a game and a carry.
-- **Size**: a package of about 3 MB, 9 MB installed (253 KB of it sounds). **Building** the release build: 1 min 30 s and 2.2 GiB the first time, 40 s to 1 min afterwards.
+- **Size**: a package of about 4 MB, 10 MB installed (253 KB of it sounds, 743 KB the two emoji fonts). **Building** the release build: 1 min 30 s and 2.2 GiB the first time, 40 s to 1 min afterwards.
 - `{"life": "calm"}` spaces out idle movements, `{"life": "frozen"}` removes them.
 
 ## Known limits

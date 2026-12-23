@@ -68,6 +68,8 @@ check "the Apache licence is given whole" \
 check "QuickJS is no longer compiled into the program" '! grep -q "Fabrice Bellard" "$copyright"'
 check "the fonts drawn by the program come with their licences" \
     'grep -q "UBUNTU FONT LICENCE Version 1.0" "$copyright" && grep -q "SIL OPEN FONT LICENSE" "$copyright" && grep -q "BITSTREAM VERA LICENSE" "$copyright" && grep -q "Copyright 2013 Google Inc." "$copyright"'
+check "the emoji fonts are listed, the MIT licence of the second one too" \
+    'grep -q "^NotoEmoji-Regular.ttf in epaint_default_fonts " "$copyright" && grep -q "^emoji-icon-font.ttf in epaint_default_fonts " "$copyright" && grep -q "^--- .*(fonts/emoji-icon-font-mit-license.txt)" "$copyright"'
 check "every file belongs to root" '[[ -z $(dpkg-deb -c "$package" | awk "\$2 != \"root/root\"") ]]'
 
 autostart="$files/etc/xdg/autostart/pacha.desktop"

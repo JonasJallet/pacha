@@ -1701,6 +1701,7 @@ name = "pacha"
 version = "0.10.0"
 dependencies = [
  "eframe",
+ "egui",
  "libc",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
