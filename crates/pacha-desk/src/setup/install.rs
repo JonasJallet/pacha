@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -42,7 +43,6 @@ pub fn write_back(path: &Path, raw_before: &str, settings: &Value) -> Result<(),
         std::process::id()
     ));
     let finish = || -> std::io::Result<()> {
-        use std::io::Write;
         let permissions = std::fs::metadata(&real)?.permissions();
         match std::fs::remove_file(&temporary) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
@@ -251,7 +251,19 @@ fn keep_original(setup: &Setup, original: &str) -> Result<(), DeskError> {
 
 fn create(path: &Path, settings: &Value) -> Result<(), DeskError> {
     let text = serde_json::to_string_pretty(settings)? + "\n";
-    std::fs::write(path, text).map_err(|error| DeskError::file(path, error))
+    let target = std::fs::read_link(path)
+        .ok()
+        .zip(path.parent())
+        .map_or_else(|| path.to_path_buf(), |(to, folder)| folder.join(to));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::AlreadyExists => DeskError::Moved,
+            _ => DeskError::file(path, error),
+        })
 }
 
 pub fn install(setup: &Setup, dry: bool) -> Result<Vec<String>, DeskError> {
@@ -421,4 +433,22 @@ pub fn uninstall(setup: &Setup) -> Result<Vec<String>, DeskError> {
         let _ = std::fs::remove_file(setup.original_file());
     }
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_that_appeared_in_the_meantime_are_not_replaced() {
+        let folder = std::env::temp_dir().join(format!("pacha-create-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("settings.json");
+        std::fs::write(&path, "written by another").unwrap();
+        let told = create(&path, &Value::Null);
+        let kept = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(matches!(told, Err(DeskError::Moved)), "{told:?}");
+        assert_eq!(kept, "written by another");
+    }
 }

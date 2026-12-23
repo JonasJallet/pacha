@@ -249,6 +249,18 @@ fn permissions_and_symlink_are_kept() {
     assert_eq!(ours(&written, "Stop"), 1);
 }
 
+#[cfg(unix)]
+#[test]
+fn settings_that_are_a_link_to_nothing_yet_are_created_where_it_leads() {
+    let home = Home::new();
+    let path = home.setup().settings;
+    std::os::unix::fs::symlink("../elsewhere.json", &path).unwrap();
+    install(&home.setup(), false).unwrap();
+    assert!(path.symlink_metadata().unwrap().file_type().is_symlink());
+    assert!(home.0.join("elsewhere.json").is_file());
+    assert_eq!(ours(&home.read(), "Stop"), 1);
+}
+
 #[test]
 fn if_the_settings_change_during_the_operation_nothing_is_written() {
     let home = Home::new();
