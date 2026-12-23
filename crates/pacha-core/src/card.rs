@@ -1,7 +1,7 @@
 use crate::js;
 use crate::reader::{
-    FIELDS_ALWAYS_KEPT, Line, Question, Request, RequestKind, Tone, inner, is_object_or_array,
-    is_true, string,
+    FIELDS_ALWAYS_KEPT, Line, Question, Request, RequestKind, Tone, WAYS_OUT_OF_THE_SANDBOX, inner,
+    is_object_or_array, is_true, string,
 };
 use crate::text::{one_line, truncate, visible, written_out};
 use serde_json::{Map, Value, json};
@@ -14,7 +14,7 @@ const SHORT: usize = 240;
 const SANDBOX_ROOM: usize = 58;
 const CUT_HERE: &str = " …";
 const BEFORE_CUT: usize = MAX_LINE - 2;
-const SANDBOX: &str = "dangerouslyDisableSandbox";
+const SANDBOX: &str = WAYS_OUT_OF_THE_SANDBOX[0];
 const PATHS: [&str; 3] = ["file_path", "notebook_path", "path"];
 const FIELDS_OF_ONE_EDIT: [&str; 3] = ["old_string", "new_string", "replace_all"];
 const HALVES: [(&str, &str, Tone); 2] = [
@@ -77,10 +77,12 @@ fn known_fields(tool: Option<&str>, data: &Value) -> &'static [&'static str] {
         Some("WebSearch") => &["query"],
         Some("Read") => &["file_path"],
         Some("Grep" | "Glob") => &["path"],
-        Some("NotebookEdit") if text_in(data, "edit_mode") == Some("replace") => {
-            &["notebook_path", "new_source"]
-        }
-        Some("NotebookEdit") => &["notebook_path", "edit_mode", "new_source"],
+        Some("NotebookEdit") => match inner(Some(data), "edit_mode") {
+            Some(mode) if mode != "replace" => {
+                &["notebook_path", "edit_mode", "cell_id", "new_source"]
+            }
+            _ => &["notebook_path", "new_source"],
+        },
         _ => &[],
     }
 }
@@ -354,15 +356,25 @@ impl Lines {
         }
     }
 
-    fn sandbox(&mut self, data: &Value) -> Option<&'static str> {
-        let value = inner(Some(data), SANDBOX).filter(|value| **value != Value::Bool(false))?;
-        let said = visible(&format!("{SANDBOX}: {}", sandbox_text(value)));
-        self.cut |= js::utf16_len(&said) > SANDBOX_ROOM;
-        self.lines.push(Line {
-            text: truncate(&said, SANDBOX_ROOM),
-            tone: Tone::Removed,
-        });
-        Some(SANDBOX)
+    fn sandbox<'a>(&mut self, data: &Value, ways: &[&'a str]) -> Vec<&'a str> {
+        let mut said = Vec::new();
+        for way in ways {
+            let Some(value) = inner(Some(data), way).filter(|value| **value != Value::Bool(false))
+            else {
+                continue;
+            };
+            let text = visible(&format!("{way}: {}", sandbox_text(value)));
+            self.lines.push(Line {
+                text: truncate(&text, SANDBOX_ROOM),
+                tone: Tone::Removed,
+            });
+            let whole = js::utf16_len(&text) <= SANDBOX_ROOM;
+            if whole || *way == SANDBOX {
+                self.cut |= !whole;
+                said.push(*way);
+            }
+        }
+        said
     }
 
     fn path(&mut self, path: Option<(&str, &str)>, later: usize) {
@@ -413,23 +425,23 @@ fn questions_of(data: &Value) -> Vec<Question> {
     }
 }
 
-fn describe_command(card: &mut Lines, data: &Value, known: &[&str], command: &str) {
-    let mut skip = vec!["command"];
-    skip.extend(card.sandbox(data));
-    let given = named(data, "", known, &skip, &[SANDBOX, "run_in_background"]);
+fn describe_command(card: &mut Lines, data: &Value, known: &[&str], said: &[&str], command: &str) {
+    let skip = [said, &["command"]].concat();
+    let quiet = [&WAYS_OUT_OF_THE_SANDBOX[..], &["run_in_background"]].concat();
+    let given = named(data, "", known, &skip, &quiet);
     let fields = by_length(&card.within(given), Tone::Muted);
     card.body(command, fields.len());
     card.fields(&fields, 0);
 }
 
-fn describe_edit(card: &mut Lines, data: &Value, known: &[&str]) {
+fn describe_edit(card: &mut Lines, data: &Value, known: &[&str], said: &[&str]) {
     let quiet = ["replace_all"];
     let path = path_of(data);
     let edits = inner(Some(data), "edits")
         .and_then(Value::as_array)
         .filter(|edits| known.contains(&"edits") && !edits.is_empty());
     let mut halves = halves_of(data, known);
-    let mut skip = Vec::from_iter(card.sandbox(data));
+    let mut skip = said.to_vec();
     skip.extend(path.map(|(key, _)| key));
     skip.extend(halves.iter().map(|half| half.key));
     skip.extend(edits.map(|_| "edits"));
@@ -463,10 +475,10 @@ fn describe_edit(card: &mut Lines, data: &Value, known: &[&str]) {
     card.fields(&after, 0);
 }
 
-fn describe_write(card: &mut Lines, data: &Value, known: &[&str]) {
+fn describe_write(card: &mut Lines, data: &Value, known: &[&str], said: &[&str]) {
     let path = path_of(data);
     let content = text_in(data, "content");
-    let mut skip = Vec::from_iter(card.sandbox(data));
+    let mut skip = said.to_vec();
     skip.extend(path.map(|(key, _)| key));
     skip.extend(content.map(|_| "content"));
     let given = named(data, "", known, &skip, &[]);
@@ -480,9 +492,8 @@ fn describe_write(card: &mut Lines, data: &Value, known: &[&str]) {
     card.fields(&after, 0);
 }
 
-fn describe_other(card: &mut Lines, data: &Value, known: &[&str], tone: Tone) {
-    let skip = Vec::from_iter(card.sandbox(data));
-    let given = card.within(named(data, "", known, &skip, &[]));
+fn describe_other(card: &mut Lines, data: &Value, known: &[&str], said: &[&str], tone: Tone) {
+    let given = card.within(named(data, "", known, said, &[]));
     let (first, others): (Vec<_>, Vec<_>) =
         given.into_iter().partition(|given| given.rank.is_some());
     let mut fields: Vec<Field> = by_rank(first)
@@ -523,21 +534,27 @@ pub(crate) fn describe_request(
         cut: clipped,
     };
     let known = known_fields(tool, data);
+    let ways: &[&str] = if tool == Some("Bash") {
+        &WAYS_OUT_OF_THE_SANDBOX
+    } else {
+        &[SANDBOX]
+    };
+    let said = card.sandbox(data, ways);
     let command = text_in(data, "command").filter(|_| tool == Some("Bash"));
     let kind = if let Some(command) = command {
-        describe_command(&mut card, data, known, command);
+        describe_command(&mut card, data, known, &said, command);
         RequestKind::Command
     } else if matches!(tool, Some("Edit" | "MultiEdit")) {
-        describe_edit(&mut card, data, known);
+        describe_edit(&mut card, data, known, &said);
         if card.lines.is_empty() {
-            describe_other(&mut card, data, &[], Tone::Muted);
+            describe_other(&mut card, data, &[], &said, Tone::Muted);
         }
         RequestKind::Edit
     } else if tool == Some("Write") {
-        describe_write(&mut card, data, known);
+        describe_write(&mut card, data, known, &said);
         RequestKind::Write
     } else {
-        describe_other(&mut card, data, known, Tone::Plain);
+        describe_other(&mut card, data, known, &said, Tone::Plain);
         RequestKind::Other
     };
     Request {

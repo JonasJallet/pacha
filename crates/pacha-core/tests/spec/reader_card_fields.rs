@@ -103,7 +103,7 @@ fn a_notebook_says_first_that_a_cell_is_deleted_or_inserted() {
         let lines = card("NotebookEdit", &input).lines;
         lines.into_iter().map(|line| line.text).collect::<Vec<_>>()
     };
-    let code = ["new_source: a", "  b", "cell_id: c1"];
+    let code = ["new_source: a", "  b"];
     for (mode, said) in [
         (json!("delete"), "edit_mode: delete"),
         (json!("insert"), "edit_mode: insert"),
@@ -113,11 +113,11 @@ fn a_notebook_says_first_that_a_cell_is_deleted_or_inserted() {
         (json!(null), "edit_mode: null"),
         (json!(["replace"]), r#"edit_mode: ["replace"]"#),
     ] {
-        let wanted = [&["notebook_path: /n", said], &code[..]].concat();
+        let wanted = [&["notebook_path: /n", said, "cell_id: c1"], &code[..]].concat();
         assert_eq!(shown(Some(mode.clone()), 0), wanted);
         assert_eq!(shown(Some(mode), 3_000)[..5], wanted);
     }
-    let ordinary = [&["notebook_path: /n"], &code[..]].concat();
+    let ordinary = [&["notebook_path: /n"], &code[..], &["cell_id: c1"]].concat();
     assert_eq!(shown(None, 0), ordinary);
     let last = [&ordinary[..], &["edit_mode: replace"]].concat();
     assert_eq!(shown(Some(json!("replace")), 0), last);
@@ -278,5 +278,111 @@ fn thousands_of_fields_leave_room_for_what_the_tool_does() {
         let shown = [&request.lines[at].text, &request.lines[at + 1].text];
         assert_eq!(shown, wanted, "{tool}");
         assert!(request.truncated, "{tool}");
+    }
+}
+
+const WAYS_OUT: [&str; 4] = [
+    "dangerouslyDisableSandbox",
+    "wantsUnfiltered",
+    "wantsLocalPorts",
+    "allowed_domains",
+];
+
+#[test]
+fn a_bash_request_says_every_way_out_of_the_sandbox_before_its_command() {
+    for way in WAYS_OUT {
+        for (value, said) in [
+            (json!(true), "true"),
+            (json!(["docs.rs"]), r#"["docs.rs"]"#),
+            (json!([]), "[]"),
+            (json!({}), "{}"),
+            (json!(null), "null"),
+            (json!(""), r#""""#),
+            (json!("false"), r#""false""#),
+            (json!("a\nb"), "a‹U+000A›b"),
+        ] {
+            let input = json!({"description": "d", "command": "npm test", way: value});
+            let request = card("Bash", &input);
+            let said = format!("{way}: {said}");
+            assert_eq!(
+                request.lines,
+                [
+                    line(&said, Tone::Removed),
+                    line("npm test", Tone::Plain),
+                    line("description: d", Tone::Muted),
+                ]
+            );
+            assert!(!request.truncated, "{said}");
+        }
+        let silent = card("Bash", &json!({"command": "ls", way: false}));
+        assert_eq!(silent.lines, [line("ls", Tone::Plain)], "{way}");
+        let bare = card("Bash", &json!({"note": 1, way: true}));
+        let said = format!("{way}: true");
+        assert_eq!(
+            bare.lines,
+            [line(&said, Tone::Removed), line("note: 1", Tone::Plain)]
+        );
+        let bare = card("Bash", &json!({way: false}));
+        assert_eq!(bare.lines, [line(&format!("{way}: false"), Tone::Plain)]);
+    }
+}
+
+#[test]
+fn the_ways_out_of_the_sandbox_keep_their_order_and_their_place() {
+    let mut input = with_fields(json!({"command": "npm test"}), 3_000);
+    for way in WAYS_OUT.iter().rev() {
+        input[*way] = json!(true);
+    }
+    let lines = card("Bash", &input).lines;
+    let mut wanted = WAYS_OUT
+        .map(|way| line(&format!("{way}: true"), Tone::Removed))
+        .to_vec();
+    wanted.push(line("npm test", Tone::Plain));
+    wanted.push(line("k0: 1", Tone::Muted));
+    assert_eq!(lines[..6], wanted);
+    assert_eq!(lines.len(), 1_005);
+}
+
+#[test]
+fn another_tool_shows_the_ways_out_of_bash_as_ordinary_fields() {
+    let input = json!({
+        "wantsLocalPorts": true, "allowed_domains": ["docs.rs"], "wantsUnfiltered": false,
+        "query": "q", "file_path": "/a", "content": "x", "old_string": "x",
+    });
+    for (tool, tone) in [
+        ("WebSearch", Tone::Plain),
+        ("Write", Tone::Muted),
+        ("Edit", Tone::Muted),
+        ("mcp__x__y", Tone::Plain),
+    ] {
+        let lines = card(tool, &input).lines;
+        for text in [
+            "wantsLocalPorts: true",
+            r#"allowed_domains: ["docs.rs"]"#,
+            "wantsUnfiltered: false",
+        ] {
+            assert!(lines[1..].contains(&line(text, tone)), "{tool}: {text}");
+        }
+    }
+}
+
+#[test]
+fn hosts_cut_on_their_first_line_are_all_shown_after_the_command() {
+    let first = r#"allowed_domains: ["docs.rs","crates.io","static.rust-lang"#;
+    for (last, whole) in [("lan", true), ("lang", false)] {
+        let hosts = json!(["docs.rs", "crates.io", format!("static.rust-{last}")]);
+        let input = json!({"command": "ls", "timeout": 5, "allowed_domains": hosts});
+        let request = card("Bash", &input);
+        let said = format!("allowed_domains: {hosts}");
+        assert_eq!(request.lines[1], line("ls", Tone::Plain));
+        if whole {
+            assert_eq!(request.lines[0], line(&said, Tone::Removed));
+            assert_eq!(js::utf16_len(&said), 58);
+        } else {
+            assert_eq!(request.lines[0], line(&format!("{first}…"), Tone::Removed));
+            assert_eq!(request.lines[3], line(&said, Tone::Muted));
+        }
+        assert_eq!(request.lines.len(), if whole { 3 } else { 4 });
+        assert!(!request.truncated, "{last}");
     }
 }

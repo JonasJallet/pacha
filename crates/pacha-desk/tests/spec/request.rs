@@ -329,6 +329,13 @@ fn tagged(input: &Value, suggestions: &Value) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
+const WAYS_OUT: [&str; 4] = [
+    "dangerouslyDisableSandbox",
+    "wantsUnfiltered",
+    "wantsLocalPorts",
+    "allowed_domains",
+];
+
 fn cut(letter: &str, length: usize) -> String {
     letter.repeat(length - 1) + "…"
 }
@@ -418,26 +425,29 @@ fn the_names_of_a_request_that_cannot_be_shortened_are_clipped() {
 }
 
 #[test]
-fn the_way_out_of_the_sandbox_survives_every_shortening() {
-    let sandbox = "dangerouslyDisableSandbox";
+fn every_way_out_of_the_sandbox_survives_every_shortening() {
     let mut many: Value = (0..30_000)
         .map(|index| (format!("k{index}"), json!(1)))
         .collect();
-    many[sandbox] = json!(true);
+    for sandbox in WAYS_OUT {
+        many[sandbox] = json!(true);
+    }
     let sent = tagged(&many, &json!([]));
-    assert_eq!(sent["tool_input"].as_object().unwrap().len(), 1_002);
+    assert_eq!(sent["tool_input"].as_object().unwrap().len(), 1_005);
     assert_eq!(sent["pacha_clipped"], true);
-    assert_eq!(sent["tool_input"][sandbox], true);
-    for (value, kept) in [
-        (json!(true), json!(true)),
-        (json!("x".repeat(300_000)), json!(cut("x", 50))),
-        (json!([1, 2]), json!("…")),
-    ] {
-        let huge = json!({("k".repeat(300_000)): 1, sandbox: value});
-        assert_eq!(
-            tagged(&huge, &json!([]))["tool_input"],
-            json!({sandbox: kept, (cut_name()): 1})
-        );
+    for sandbox in WAYS_OUT {
+        assert_eq!(sent["tool_input"][sandbox], true, "{sandbox}");
+        for (value, kept) in [
+            (json!(true), json!(true)),
+            (json!("x".repeat(300_000)), json!(cut("x", 50))),
+            (json!([1, 2]), json!("…")),
+        ] {
+            let huge = json!({("k".repeat(300_000)): 1, sandbox: value});
+            assert_eq!(
+                tagged(&huge, &json!([]))["tool_input"],
+                json!({sandbox: kept, (cut_name()): 1})
+            );
+        }
     }
 }
 
@@ -557,15 +567,19 @@ fn the_last_resort_holds_at_its_largest() {
     for key in named.iter().rev() {
         input[*key] = json!(long);
     }
-    input["dangerouslyDisableSandbox"] = json!(long);
+    for key in WAYS_OUT.iter().rev() {
+        input[*key] = json!(long);
+    }
     let input = shortened(&input);
     let fields = input.as_object().unwrap();
-    assert_eq!(fields.len(), 26);
+    assert_eq!(fields.len(), 29);
     let order: Vec<&str> = fields.keys().map(String::as_str).collect();
-    assert_eq!(order[0], "dangerouslyDisableSandbox");
-    assert_eq!(order[1..6], named);
-    assert_eq!(input["dangerouslyDisableSandbox"], cut("\u{1}", 50));
-    for (name, value) in fields.iter().skip(1) {
+    assert_eq!(order[..4], WAYS_OUT);
+    assert_eq!(order[4..9], named);
+    for key in WAYS_OUT {
+        assert_eq!(input[key], cut("\u{1}", 50), "{key}");
+    }
+    for (name, value) in fields.iter().skip(4) {
         assert_eq!(value, &json!(cut("\u{1}", 500)));
         if !named.contains(&name.as_str()) {
             assert_eq!(name.chars().count(), 100);

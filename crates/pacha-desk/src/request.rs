@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use pacha_core::ids::RequestId;
-use pacha_core::reader::FIELDS_ALWAYS_KEPT;
+use pacha_core::reader::{FIELDS_ALWAYS_KEPT, WAYS_OUT_OF_THE_SANDBOX};
 use serde_json::{Map, Value};
 
 use crate::error::DeskError;
@@ -30,7 +30,6 @@ const OUTLINE_FLAG: usize = 50;
 const OUTLINE_FIELDS: usize = 20;
 const OUTLINE_NAME: usize = 100;
 const OUTLINE_VALUE: usize = 500;
-const SANDBOX: &str = "dangerouslyDisableSandbox";
 const CUT: &str = "…";
 const PERMISSION: &str = "PermissionRequest";
 const DENIED: &str = "Denied from the Pacha bubble.";
@@ -109,7 +108,7 @@ fn clip_text(text: &mut String, most: usize) -> bool {
 }
 
 fn always_kept(key: &str) -> bool {
-    key == SANDBOX || FIELDS_ALWAYS_KEPT.contains(&key)
+    WAYS_OUT_OF_THE_SANDBOX.contains(&key) || FIELDS_ALWAYS_KEPT.contains(&key)
 }
 
 fn exceeds(value: &Value, text: usize, items: usize) -> bool {
@@ -204,12 +203,14 @@ fn outline(given: &Map<String, Value>) -> Map<String, Value> {
 
 fn outline_input(fields: &Map<String, Value>) -> Map<String, Value> {
     let mut kept = Map::new();
-    if let Some(flag) = fields.get(SANDBOX) {
-        let flag = match flag {
-            Value::Array(_) | Value::Object(_) => Value::from(CUT),
-            other => short(other, OUTLINE_FLAG),
-        };
-        kept.insert(SANDBOX.to_owned(), flag);
+    for key in WAYS_OUT_OF_THE_SANDBOX {
+        if let Some(flag) = fields.get(key) {
+            let flag = match flag {
+                Value::Array(_) | Value::Object(_) => Value::from(CUT),
+                other => short(other, OUTLINE_FLAG),
+            };
+            kept.insert(key.to_owned(), flag);
+        }
     }
     for key in FIELDS_ALWAYS_KEPT {
         if let Some(value) = fields.get(key) {
