@@ -627,7 +627,8 @@ fn only_a_symbol_keeps_the_mark_of_an_emoji() {
         ('\u{1f000}', '\u{1f0ff}'),
         ('\u{1f170}', '\u{1f171}'),
         ('\u{1f17e}', '\u{1f17f}'),
-        ('\u{1f200}', '\u{1faff}'),
+        ('\u{1f200}', '\u{1f3fa}'),
+        ('\u{1f400}', '\u{1faff}'),
     ] {
         let beside = |code: Option<u32>| code.and_then(char::from_u32).unwrap();
         assert!(kept(first) && kept(last), "{first:?} to {last:?}");

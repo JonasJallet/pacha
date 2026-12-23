@@ -60,7 +60,7 @@ When the hook does not wait, or stops waiting:
 
 The brain never keeps a request whose bubble is neither shown nor queued: it writes `gone`. That happens when the session moves on (answer given where it runs) or ends, when the card is marked seen, when a permission bubble without a card closes, in quiet mode, when the request arrives just after its session ended, when it expires (`requestWaitMs`) and when the cat stops. On `gone`, or with no answer in time, the hook prints no decision, removes its event if nobody read it and, if a cat runs, drops a `RequestEnd` event, which removes a bubble still waiting for that request.
 
-The card writes a character that cannot be seen as its code (`‹U+001B›`), except the mark that follows an emoji (U+FE0F), and says when it is cut. A press on an answer or on “Seen” must begin at least 0.5 s after the card is on screen, and the delay starts again each time the card comes back (after the board, a game, carrying) or is revealed in discreet mode.
+The card writes a character that cannot be seen as its code (`‹U+001B›`), except the one mark an emoji may carry (U+FE0F or a skin tone), and says when it is cut. A press on an answer or on “Seen” must begin at least 0.5 s after the card is on screen, and the delay starts again each time the card comes back (after the board, a game, carrying) or is revealed in discreet mode.
 
 ### The cat's drawing
 

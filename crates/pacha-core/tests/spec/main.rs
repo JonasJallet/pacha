@@ -6,6 +6,7 @@ mod engine;
 mod host;
 mod ids;
 mod js;
+mod marks;
 mod named;
 mod reader;
 mod reader_card_attacks;

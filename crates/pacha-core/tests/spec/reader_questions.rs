@@ -268,7 +268,32 @@ fn a_button_with_an_emoji_sends_what_was_written() {
         ("👨\u{200d}💻 Coder", "👨💻 Coder", true),
         ("👨🏽\u{200d}💻 Coder", "👨🏽💻 Coder", true),
         ("❤\u{fe0f}\u{200d}🔥 Oser", "❤\u{fe0f}🔥 Oser", true),
-        ("1\u{fe0f}\u{20e3} Un", "1‹U+FE0F›‹U+20E3› Un", false),
+        ("👍\u{1f3fb} abcdefghijk", "👍\u{1f3fb} abcdefghijk", true),
+        (
+            "👍\u{1f3fb} abcdefghijkl",
+            "👍\u{1f3fb} abcdefghijkl",
+            false,
+        ),
+        ("Oui\u{1f3fb}", "Oui‹U+1F3FB›", true),
+        ("👨\u{200d}\u{1f3fb}", "👨‹U+200D›‹U+1F3FB›", false),
+        (
+            "👨\u{1f3fb}\u{1f3fc}\u{200d}💻",
+            "👨\u{1f3fb}‹U+1F3FC›‹U+200D›💻",
+            false,
+        ),
+        ("1\u{fe0f}\u{20e3} Un", "1 Un", true),
+        ("0\u{fe0f}\u{20e3}9\u{fe0f}\u{20e3}", "09", true),
+        ("#\u{fe0f}\u{20e3} Un", "# Un", true),
+        ("*\u{fe0f}\u{20e3} Un", "* Un", true),
+        ("1\u{20e3} Un", "1 Un", true),
+        ("1\u{fe0f} Un", "1 Un", true),
+        ("1\u{fe0f}\u{fe0f}", "1‹U+FE0F›", true),
+        ("1\u{20e3}\u{20e3}", "1‹U+20E3›", true),
+        ("1\u{20e3}\u{fe0f}", "1‹U+FE0F›", true),
+        ("/\u{fe0f}", "/‹U+FE0F›", true),
+        (":\u{20e3}", ":‹U+20E3›", true),
+        ("a\u{20e3}", "a‹U+20E3›", true),
+        ("1\u{fe0f}\u{20e3}\u{200d}💻", "1‹U+200D›💻", true),
         ("👨\u{200d}", "👨‹U+200D›", true),
         ("👨\u{200d}rm", "👨‹U+200D›rm", true),
         ("a\u{200d}💻", "a‹U+200D›💻", true),
@@ -293,13 +318,22 @@ fn a_button_with_an_emoji_sends_what_was_written() {
 }
 
 #[test]
-fn the_card_writes_the_joiner_that_a_button_leaves_out() {
+fn the_card_writes_what_a_button_leaves_out() {
     let request = card(
         "AskUserQuestion",
         &json!({"questions": [{
             "question": "?",
-            "options": [{"label": "👨\u{200d}💻 Coder", "description": "x"}, {"label": "Non"}],
+            "options": [
+                {"label": "👨\u{200d}💻 Coder", "description": "x"},
+                {"label": "1\u{fe0f}\u{20e3} Un", "description": "y"},
+            ],
         }]}),
     );
-    assert_eq!(request.lines, [line("👨‹U+200D›💻 Coder: x", Tone::Muted)]);
+    assert_eq!(
+        request.lines,
+        [
+            line("👨‹U+200D›💻 Coder: x", Tone::Muted),
+            line("1‹U+FE0F›‹U+20E3› Un: y", Tone::Muted),
+        ]
+    );
 }

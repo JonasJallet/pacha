@@ -4,7 +4,7 @@ use crate::reader::{
     WAYS_OUT_OF_THE_SANDBOX, inner, is_object_or_array, is_true, string,
 };
 use crate::text::{
-    EMOJI_MARK, is_symbol, one_line, truncate, visible, without_joiners, written_out,
+    button_text, is_symbol, marks_a_symbol, one_line, truncate, visible, written_out,
 };
 use serde_json::{Map, Value, json};
 
@@ -418,7 +418,7 @@ fn wide(letter: char) -> bool {
 }
 
 fn columns(letter: char) -> usize {
-    if letter == EMOJI_MARK {
+    if marks_a_symbol(letter) {
         0
     } else if wide(letter) || is_symbol(letter) {
         2
@@ -436,7 +436,7 @@ pub fn buttons_fit(labels: &[Label]) -> bool {
 
 fn label_of(option: &Value) -> Option<Label> {
     let sent = text_in(option, "label")?;
-    let shown = truncate(&one_line(&visible(&without_joiners(sent))), MAX_LABEL);
+    let shown = truncate(&one_line(&visible(&button_text(sent))), MAX_LABEL);
     (!shown.is_empty()).then(|| Label {
         shown,
         sent: sent.to_owned(),

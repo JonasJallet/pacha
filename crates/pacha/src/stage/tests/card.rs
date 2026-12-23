@@ -181,6 +181,7 @@ fn a_button_shows_one_text_and_sends_another() {
         ("⚠\u{fe0f} Forcer", "⚠\u{fe0f} Forcer"),
         ("❤\u{fe0f} Garder", "❤\u{fe0f} Garder"),
         ("👨💻 Coder", "👨\u{200d}💻 Coder"),
+        ("1 Un", "1\u{fe0f}\u{20e3} Un"),
     ] {
         let answer = format!(r#"{{"type":"answer","requestId":"r1","label":"{sent}"}}"#);
         let mut live = asks([(shown, sent), ("Non", "Non")]);

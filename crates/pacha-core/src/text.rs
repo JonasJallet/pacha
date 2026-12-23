@@ -1,8 +1,9 @@
 use crate::js;
 use serde_json::Value;
 
-pub(crate) const EMOJI_MARK: char = '\u{fe0f}';
+const EMOJI_MARK: char = '\u{fe0f}';
 const JOINER: char = '\u{200d}';
+const KEYCAP: char = '\u{20e3}';
 
 pub fn one_line(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -36,8 +37,11 @@ fn is_hidden(c: char) -> bool {
             | '\u{2000}'..='\u{200f}'
             | '\u{202a}'..='\u{202e}'
             | '\u{205f}'..='\u{206f}'
+            | '\u{20dd}'..='\u{20de}'
             | '\u{20e3}'
             | '\u{2800}'
+            | '\u{302a}'..='\u{302f}'
+            | '\u{3099}'..='\u{309a}'
             | '\u{3164}'
             | '\u{fb1d}'..='\u{fe0f}'
             | '\u{fe70}'..='\u{feff}'
@@ -46,6 +50,7 @@ fn is_hidden(c: char) -> bool {
             | '\u{10800}'..='\u{10fff}'
             | '\u{1d173}'..='\u{1d17a}'
             | '\u{1e800}'..='\u{1efff}'
+            | '\u{1f3fb}'..='\u{1f3ff}'
             | '\u{e0000}'..='\u{e0fff}'
     )
 }
@@ -74,23 +79,48 @@ pub(crate) fn is_symbol(c: char) -> bool {
             | '\u{1f000}'..='\u{1f0ff}'
             | '\u{1f170}'..='\u{1f171}'
             | '\u{1f17e}'..='\u{1f17f}'
-            | '\u{1f200}'..='\u{1faff}'
+            | '\u{1f200}'..='\u{1f3fa}'
+            | '\u{1f400}'..='\u{1faff}'
     )
 }
 
-fn ends_with_a_symbol(text: &str) -> bool {
-    text.chars().next_back().is_some_and(is_symbol)
+pub(crate) fn marks_a_symbol(c: char) -> bool {
+    matches!(c, EMOJI_MARK | '\u{1f3fb}'..='\u{1f3ff}')
 }
 
-pub(crate) fn without_joiners(text: &str) -> String {
+fn is_kana(c: char) -> bool {
+    matches!(
+        c,
+        '\u{3041}'..='\u{3096}'
+            | '\u{309d}'..='\u{309f}'
+            | '\u{30a1}'..='\u{30ff}'
+            | '\u{31f0}'..='\u{31ff}'
+            | '\u{ff66}'..='\u{ff9d}'
+    )
+}
+
+fn ends_with(text: &str, kind: fn(char) -> bool) -> bool {
+    text.chars().next_back().is_some_and(kind)
+}
+
+fn belongs_after(text: &str, mark: char) -> bool {
+    (marks_a_symbol(mark) && ends_with(text, is_symbol))
+        || (matches!(mark, '\u{3099}'..='\u{309a}') && ends_with(text, is_kana))
+}
+
+pub(crate) fn button_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut letters = text.chars().peekable();
     while let Some(c) = letters.next() {
         let joins = c == JOINER
-            && ends_with_a_symbol(out.strip_suffix(EMOJI_MARK).unwrap_or(&out))
+            && ends_with(out.strip_suffix(marks_a_symbol).unwrap_or(&out), is_symbol)
             && letters.peek().copied().is_some_and(is_symbol);
         if !joins {
             out.push(c);
+        }
+        if matches!(c, '0'..='9' | '#' | '*') {
+            letters.next_if_eq(&EMOJI_MARK);
+            letters.next_if_eq(&KEYCAP);
         }
     }
     out
@@ -105,7 +135,7 @@ pub fn visible(text: &str) -> String {
     for c in text.chars() {
         if c == '\t' {
             out.push_str("  ");
-        } else if is_hidden(c) && !(c == EMOJI_MARK && ends_with_a_symbol(&out)) {
+        } else if is_hidden(c) && !belongs_after(&out, c) {
             out.push_str(&written_out(c));
         } else {
             out.push(c);
