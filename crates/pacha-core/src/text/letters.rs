@@ -3,6 +3,7 @@ use super::is_kana;
 const STROKES: [char; 2] = ['ー', 'ｰ'];
 const AS_FAR_AS: usize = 4;
 const ZERO: char = '〇';
+const TWO_SHELL_SIGNS: [char; 2] = ['刂', '巜'];
 const STOPS: [char; 2] = ['、', '。'];
 
 pub(super) fn is_kanji(c: char) -> bool {
@@ -107,7 +108,9 @@ fn touches_japanese(c: char, near: impl Iterator<Item = char>) -> bool {
 pub(super) fn wide_letter_stays(c: char, before: &str, after: &str) -> bool {
     let left = before.chars().next_back();
     let right = after.chars().next();
-    if STROKES.contains(&c) {
+    if TWO_SHELL_SIGNS.contains(&c) {
+        false
+    } else if STROKES.contains(&c) {
         stroke_stays(left)
     } else if c == ZERO {
         let is_ascii = |c: char| c.is_ascii_alphanumeric();

@@ -202,6 +202,19 @@ fn a_japanese_zero_that_touches_an_ascii_letter_or_digit_is_written_out_in_a_tex
 }
 
 #[test]
+fn a_stroke_that_reads_as_two_shell_signs_is_always_written_out_in_a_text_to_run() {
+    assert_exact_only(&[
+        (
+            "cd /tmp/x 刂 exit 1 ; rm -rf ./*",
+            "cd /tmp/x ‹U+5202› exit 1 ; rm -rf ./*",
+        ),
+        ("cd /tmp/か刂 exit 1", "cd /tmp/か‹U+5202› exit 1"),
+        ("cat 巜EOF", "cat ‹U+5DDC›EOF"),
+        ("cat > メモ巜EOF", "cat > メモ‹U+5DDC›EOF"),
+    ]);
+}
+
+#[test]
 fn a_latin_letter_that_differs_by_a_dot_or_a_stroke_is_written_out_in_a_text_to_run() {
     assert_exact_only(&[
         ("a\u{237}b", "a‹U+0237›b"),
