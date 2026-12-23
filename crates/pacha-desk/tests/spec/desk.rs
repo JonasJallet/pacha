@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::common::{Scratch, alone, layout, quiet_desk};
 use pacha_core::host::{Change, ChangeKind, Host, Kind};
@@ -11,7 +11,7 @@ use pacha_core::time::Millis;
 use pacha_desk::clock;
 use pacha_desk::desk::Desk;
 use pacha_desk::files::{retrying, write_text};
-use pacha_desk::paths::Paths;
+use pacha_desk::paths::{Paths, told_apart};
 use serde_json::Value;
 
 fn wait_for(desk: &mut Desk, name: &str, kind: ChangeKind) -> Vec<Change> {
@@ -179,6 +179,22 @@ fn two_cats_in_a_row_are_told_apart() {
     let _second = paths.take().unwrap();
     let b = paths.cat().expect("the second cat");
     assert_ne!(a, b);
+}
+
+#[test]
+fn two_cats_in_the_same_tick_of_a_coarse_disk_are_told_apart() {
+    let at = |milliseconds| UNIX_EPOCH + Duration::from_millis(milliseconds);
+    for tick in [1, 2] {
+        let kept = |date: SystemTime| {
+            let seconds = date.duration_since(UNIX_EPOCH).unwrap().as_secs();
+            UNIX_EPOCH + Duration::from_secs(seconds / tick * tick)
+        };
+        let (first, second) = (kept(at(10_200)), kept(at(10_900)));
+        assert_eq!(first, second);
+        let moved = told_apart(first, second).map(kept).expect("another date");
+        assert_ne!(moved, first, "a disk that keeps {tick} s");
+    }
+    assert_eq!(told_apart(at(10_200), at(10_900)), None);
 }
 
 #[test]

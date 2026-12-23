@@ -64,11 +64,7 @@ impl Home {
 
     fn hold(&self) -> std::fs::File {
         let lock = std::fs::File::create(self.state().join("pacha.lock")).unwrap();
-        let start = Instant::now();
-        while lock.try_lock().is_err() {
-            assert!(start.elapsed() < Duration::from_secs(2), "the lock is free");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        lock.try_lock().unwrap();
         lock
     }
 
@@ -358,9 +354,7 @@ fn the_hook_leaves_when_another_cat_takes_over() {
     let start = Instant::now();
     let child = home.hook(20000, &permission());
     home.events_written(1);
-    drop(lock);
-    let next = home.hold();
-    next.set_modified(std::time::SystemTime::now() + Duration::from_secs(5))
+    lock.set_modified(std::time::SystemTime::now() + Duration::from_secs(5))
         .unwrap();
     assert_eq!(output(child), "");
     assert!(
@@ -405,6 +399,7 @@ fn an_exchange_folder_that_is_a_link_gets_nothing() {
             inside => home.runtime().join(inside),
         };
         let elsewhere = home.0.join("elsewhere");
+        std::fs::create_dir_all(home.runtime().join("status")).unwrap();
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::rename(&folder, &elsewhere).unwrap();
         std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
@@ -417,6 +412,24 @@ fn an_exchange_folder_that_is_a_link_gets_nothing() {
         let kept = home.runtime().join("status").join(format!("{id}.json"));
         assert!(!kept.exists(), "{name}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_full_exchange_is_noted_without_following_a_link() {
+    let home = Home::new();
+    let _lock = home.hold();
+    for index in 0..300 {
+        std::fs::write(home.events().join(format!("{index}.json")), "{}").unwrap();
+    }
+    let mine = home.0.join("mine");
+    std::fs::write(&mine, "mine").unwrap();
+    let overflow = home.runtime().join("overflow");
+    std::os::unix::fs::symlink(&mine, &overflow).unwrap();
+    assert_eq!(output(home.hook(20000, &permission())), "");
+    assert_eq!(std::fs::read_to_string(&mine).unwrap(), "mine");
+    assert!(std::fs::symlink_metadata(&overflow).unwrap().is_file());
+    assert_eq!(home.event_files().len(), 300);
 }
 
 #[cfg(unix)]

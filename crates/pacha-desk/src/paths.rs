@@ -11,6 +11,14 @@ pub const NAME: &str = "pacha";
 pub const LOCK: &str = "pacha.lock";
 const LOCK_TRIES: usize = 10;
 const LOCK_PAUSE: Duration = Duration::from_millis(30);
+const COARSEST_TICK: Duration = Duration::from_secs(2);
+
+pub fn told_apart(before: SystemTime, after: SystemTime) -> Option<SystemTime> {
+    if before != after {
+        return None;
+    }
+    after.checked_add(COARSEST_TICK)
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Paths {
@@ -127,7 +135,14 @@ impl Paths {
             tries += 1;
             std::thread::sleep(LOCK_PAUSE);
         }
+        let date = || lock.metadata().and_then(|lock| lock.modified());
+        let before = date();
         let _ = lock.set_modified(SystemTime::now());
+        if let (Ok(before), Ok(after)) = (before, date())
+            && let Some(later) = told_apart(before, after)
+        {
+            let _ = lock.set_modified(later);
+        }
         Ok(lock)
     }
 
