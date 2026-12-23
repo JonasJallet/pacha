@@ -9,9 +9,7 @@ use pacha_puppet::flags;
 use serde_json::json;
 
 use super::board::{Renaming, TableView, board_holds, keep_renaming, table};
-use super::bubble::{
-    ARM_SECONDS, Bubble, FOLDER_SIZE, QUESTION_SIZE, armed, red_at_the_top, speech,
-};
+use super::bubble::{ARM_SECONDS, Bubble, FOLDER_SIZE, QUESTION_SIZE, armed, red_lines, speech};
 use super::input::{button_events, quiet_keys};
 use super::letters::Letters;
 use super::settings::{PageView, mascot_pixmap, settings};
@@ -219,7 +217,7 @@ impl Stage {
         for line in &mut decision.lines {
             line.text = card.written(&line.text);
         }
-        let flags = red_at_the_top(decision);
+        let flags = red_lines(decision, false);
         for flag in decision.lines.iter_mut().take(flags) {
             if let Some(start) = card.start_of(&flag.text, CARD_SIZE, FLAG_LETTERS) {
                 flag.text = start;

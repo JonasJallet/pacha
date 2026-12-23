@@ -188,7 +188,7 @@ fn the_command_is_seen_under_every_way_out_of_the_sandbox() {
 }
 
 #[test]
-fn only_the_red_rows_of_a_command_count() {
+fn the_red_rows_count_for_a_tool_that_can_run_something() {
     let mut bubble = with_lines(&under_four_red(10), false);
     for (kind, masked, revealed, red, rows) in [
         (RequestKind::Command, false, false, 4, 6),
@@ -196,7 +196,8 @@ fn only_the_red_rows_of_a_command_count() {
         (RequestKind::Command, true, true, 4, 6),
         (RequestKind::Edit, false, false, 0, 3),
         (RequestKind::Write, false, false, 0, 3),
-        (RequestKind::Other, false, false, 0, 3),
+        (RequestKind::Other, false, false, 4, 6),
+        (RequestKind::Other, true, false, 0, 1),
     ] {
         let decision = bubble.decision.as_mut().unwrap();
         (decision.kind, decision.masked) = (kind, masked);
@@ -352,7 +353,7 @@ fn a_line_too_long_never_starts_again_at_the_edge() {
             assert!(card.rows.len() > 2, "{name}");
             let scrolls = card.rows.len() > if open { CARD_OPEN } else { CARD_CLOSED };
             let bar = if scrolls { 12.0 } else { 0.0 };
-            let right = frame_of(&shapes).width() - 10.0 - bar;
+            let right = frame_of(&shapes).width() - 12.0 - bar;
             for row in &card.rows {
                 assert!(row.pos.x + row.size.x <= right, "{name}");
             }
@@ -452,9 +453,9 @@ fn a_card_that_could_not_be_read_says_so() {
     for (language, sentence) in [
         (
             "fr",
-            "Je n’ai pas pu lire cette demande, regarde dans le terminal.",
+            "Je n'ai pas pu lire cette demande, regarde dans le terminal.",
         ),
-        ("en", "I couldn't read this request, look at the terminal."),
+        ("en", "I couldn't read this request. Look at the terminal."),
         (
             "ja",
             "このリクエストを読み取れませんでした。ターミナルを確認してください。",

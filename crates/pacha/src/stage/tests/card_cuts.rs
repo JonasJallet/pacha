@@ -69,14 +69,41 @@ fn the_command_is_seen_under_flags_of_any_letters() {
                 let mut lines = Vec::from_iter(WAYS_OUT.iter().take(count).map(flag));
                 lines.push(line("npm test", Tone::Plain));
                 lines.extend((0..10).map(|index| line(&format!("line {index}"), Tone::Muted)));
-                for open in [false, true] {
-                    let live = on_a_small_screen(&asks_with(lines.clone()), open, japanese);
-                    let name = format!("{count} of {letter}, open {open}, japanese {japanese}");
+                let mut asks = asks_with(lines);
+                for (kind, open) in [
+                    (RequestKind::Command, false),
+                    (RequestKind::Command, true),
+                    (RequestKind::Other, false),
+                    (RequestKind::Other, true),
+                ] {
+                    asks.decision.as_mut().unwrap().kind = kind;
+                    let live = on_a_small_screen(&asks, open, japanese);
+                    let name =
+                        format!("{kind:?}, {count} of {letter}, open {open}, japanese {japanese}");
                     assert!(is_seen(&live.panel_drawn, "npm test"), "{name}");
                 }
             }
         }
     }
+}
+
+#[test]
+fn a_masked_card_is_cut_before_it_is_shown() {
+    let flag = format!("wantsUnfiltered: {}", WITHOUT_A_DRAWING.repeat(41));
+    let mut asks = asks_with(vec![
+        line(&flag, Tone::Removed),
+        line(&flag, Tone::Removed),
+        line("npm test", Tone::Plain),
+    ]);
+    asks.decision.as_mut().unwrap().masked = true;
+    let mut live = on_a_small_screen(&asks, false, false);
+    let note = Texts::new("fr").get("bubble.cut");
+    assert!(text_of(&live.panel_drawn, &note).is_none(), "masked");
+    live.later(0.6);
+    live.click("Afficher");
+    live.unveil();
+    assert!(is_seen(&live.panel_drawn, "npm test"));
+    assert!(text_of(&live.panel_drawn, &note).is_some(), "shown");
 }
 
 #[test]

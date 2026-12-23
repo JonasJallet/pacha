@@ -293,7 +293,7 @@
     "bubble.show": "Show",
     "bubble.hide": "Hide",
     "bubble.cut": "… the rest is in the terminal",
-    "bubble.unread": "I couldn't read this request, look at the terminal.",
+    "bubble.unread": "I couldn't read this request. Look at the terminal.",
     "bubble.question": "question",
     "common.close": "Close",
     "table.title": "Sessions",

@@ -91,14 +91,8 @@ pub(super) fn card_scrolls(rows: usize, open: bool, red: usize) -> bool {
 }
 
 pub(super) fn red_lines(decision: &Decision, hidden: bool) -> usize {
-    if hidden || decision.kind != RequestKind::Command {
-        return 0;
-    }
-    red_at_the_top(decision)
-}
-
-pub(super) fn red_at_the_top(decision: &Decision) -> usize {
-    if !matches!(decision.kind, RequestKind::Command | RequestKind::Other) {
+    let can_run = matches!(decision.kind, RequestKind::Command | RequestKind::Other);
+    if hidden || !can_run {
         return 0;
     }
     let is_red = |line: &&Line| line.tone == Tone::Removed;

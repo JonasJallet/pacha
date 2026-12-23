@@ -18,6 +18,7 @@ pub(super) const ALLOW: &str = r#"{"type":"decide","requestId":"r1","value":"all
 const DENY: &str = r#"{"type":"decide","requestId":"r1","value":"deny"}"#;
 pub(super) const SEEN: &str = r#"{"type":"seen","sessionId":"s1"}"#;
 const CLOSED: &str = r#"{"type":"bubbleClosed","id":7}"#;
+const LATER: &str = r#"{"type":"hookupLater"}"#;
 
 pub(super) fn armed(shown: engine::Bubble) -> Live {
     let mut live = Live::new();
@@ -68,13 +69,14 @@ fn an_answer_waits_half_a_second_after_its_card_is_seen() {
     let answer = |label: &str| format!(r#"{{"type":"answer","requestId":"r1","label":"{label}"}}"#);
     let (red, blue) = (answer("Rouge"), answer("Bleu"));
     let colors = || question(&["Rouge", "Bleu"]);
-    for (shown, label, line) in [
-        (card(1), "Valider", ALLOW),
-        (card(1), "Refuser", DENY),
-        (card(1), "Vu", SEEN),
-        (colors(), "Rouge", &red),
-        (colors(), "Bleu", &blue),
-        (colors(), "Vu", SEEN),
+    for (shown, label, lines, end) in [
+        (card(1), "Valider", vec![ALLOW], "bubble"),
+        (card(1), "Refuser", vec![DENY], "bubble"),
+        (card(1), "Vu", vec![SEEN], "bubble"),
+        (colors(), "Rouge", vec![&red], "bubble"),
+        (colors(), "Bleu", vec![&blue], "bubble"),
+        (colors(), "Vu", vec![SEEN], "bubble"),
+        (later_choice(7), "Plus tard", vec![LATER, CLOSED], "nothing"),
     ] {
         let mut live = seen_after_the_board(shown);
         let told = after_a_click(&mut live, label);
@@ -88,7 +90,7 @@ fn an_answer_waits_half_a_second_after_its_card_is_seen() {
             "« {label} » pressed too early, released in time"
         );
         let told = after_a_click(&mut live, label);
-        assert_eq!(told, does(&[line], "bubble"), "« {label} » in time");
+        assert_eq!(told, does(&lines, end), "« {label} » in time");
     }
 
     let mut live = seen_after_the_board(card(1));
@@ -121,7 +123,6 @@ fn an_answer_waits_half_a_second_after_its_card_is_seen() {
 fn each_answer_of_a_card_does_one_thing() {
     let red = r#"{"type":"answer","requestId":"r1","label":"Rouge"}"#;
     let blue = r#"{"type":"answer","requestId":"r1","label":"Bleu"}"#;
-    let later = r#"{"type":"hookupLater"}"#;
     let colors = || question(&["Rouge", "Bleu"]);
     for (shown, label, lines, end) in [
         (card(1), "Refuser", vec![DENY], "bubble"),
@@ -130,7 +131,7 @@ fn each_answer_of_a_card_does_one_thing() {
         (colors(), "Rouge", vec![red], "bubble"),
         (colors(), "Vu", vec![SEEN], "bubble"),
         (bubble(7), "Vu", vec![SEEN], "bubble"),
-        (later_choice(7), "Plus tard", vec![later, CLOSED], "nothing"),
+        (later_choice(7), "Plus tard", vec![LATER, CLOSED], "nothing"),
         (masked_card(), "Refuser", vec![DENY], "bubble"),
         (masked_card(), "Valider", vec![], "bubble"),
     ] {
@@ -264,11 +265,12 @@ fn hidden_by_a_laser_game(live: &mut Live) {
 fn waits_again_after(leaves: fn(&mut Live)) {
     let colors = question(&["Rouge", "Bleu"]);
     let red = r#"{"type":"answer","requestId":"r1","label":"Rouge"}"#;
-    for (shown_card, label, line) in [
-        (card(1), "Vu", SEEN),
-        (card(1), "Valider", ALLOW),
-        (card(1), "Refuser", DENY),
-        (colors, "Rouge", red),
+    for (shown_card, label, lines, end) in [
+        (card(1), "Vu", vec![SEEN], "bubble"),
+        (card(1), "Valider", vec![ALLOW], "bubble"),
+        (card(1), "Refuser", vec![DENY], "bubble"),
+        (colors, "Rouge", vec![red], "bubble"),
+        (later_choice(7), "Plus tard", vec![LATER, CLOSED], "nothing"),
     ] {
         let mut live = armed(shown_card);
         leaves(&mut live);
@@ -283,7 +285,7 @@ fn waits_again_after(leaves: fn(&mut Live)) {
         let told = after_a_click(&mut live, label);
         assert_eq!(told, does(&[], "bubble"), "« {label} » nearly armed");
         let told = after_a_click(&mut live, label);
-        assert_eq!(told, does(&[line], "bubble"), "« {label} » later");
+        assert_eq!(told, does(&lines, end), "« {label} » later");
     }
 }
 
