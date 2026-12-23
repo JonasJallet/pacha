@@ -9,10 +9,10 @@ fn cut(fields: &str) -> HookEvent {
 }
 
 #[test]
-fn a_cut_event_keeps_seven_fields_and_leaves_the_others_blank() {
+fn a_cut_event_keeps_eight_fields_and_leaves_the_others_blank() {
     let source = concat!(
-        r#"{"session_id":"s1","hook_event_name":"Stop","cwd":"/a","session_title":"T","#,
-        r#""notification_type":"n","error":"e","pacha_request":"r1","source":"x","reason":"x","#,
+        r#"{"pacha_request":"r1","session_id":"s1","hook_event_name":"Stop","cwd":"/a","#,
+        r#""session_title":"T","notification_type":"n","error":"e","source":"x","reason":"x","#,
         r#""message":"x","tool_name":"x","error_details":"x","tool_input":{"command":"x"},"#,
         r#""background_tasks":[{}],"last_assistant_message":"x"#
     );
@@ -23,6 +23,7 @@ fn a_cut_event_keeps_seven_fields_and_leaves_the_others_blank() {
             cwd: owned("/a"),
             title: owned("T"),
             notification_type: owned("n"),
+            tool: owned("x"),
             error: owned("e"),
             partial: true,
             request_id: Some("r1".into()),
@@ -34,7 +35,12 @@ fn a_cut_event_keeps_seven_fields_and_leaves_the_others_blank() {
 #[test]
 fn a_field_of_a_cut_event_longer_than_its_limit_is_left_out() {
     let kept = |name: &str, count: usize| {
-        let event = cut(&format!(r#""{name}":"{}""#, letters(count)));
+        let field = format!(r#""{name}":"{}""#, letters(count));
+        let event = if name == "pacha_request" {
+            event_of(&format!(r#"{{{field},"session_id":"s1","x":""#))
+        } else {
+            cut(&field)
+        };
         let texts = [
             Some(event.event).filter(|name| !name.is_empty()),
             event.cwd,
@@ -56,6 +62,21 @@ fn a_field_of_a_cut_event_longer_than_its_limit_is_left_out() {
         assert_eq!(kept(name, most), [letters(most)], "{name}");
         assert_eq!(kept(name, most + 1), Vec::<String>::new(), "{name}");
     }
+}
+
+#[test]
+fn a_cut_event_keeps_the_name_of_its_tool() {
+    let tool = |count: usize| cut(&format!(r#""tool_name":"{}""#, letters(count))).tool;
+    assert_eq!(tool(80), Some(letters(80)));
+    assert_eq!(tool(81), None);
+}
+
+#[test]
+fn only_the_tag_at_the_head_of_a_cut_event_is_read() {
+    let head = r#"{"pacha_request":"r1","session_id":"s1","x":""#;
+    assert_eq!(event_of(head).request_id, Some("r1".into()));
+    let inside = r#"{"session_id":"s1","tool_input":{"pacha_request":"r1"},"x":""#;
+    assert_eq!(event_of(inside).request_id, None);
 }
 
 #[test]

@@ -83,6 +83,7 @@ fn a_permission_request_shows_a_decision_bubble_with_its_card() {
             kind: RequestKind::Command,
             tool: "Bash".to_owned(),
             name: "test".to_owned(),
+            folder: Some("/home/x/Dev/test".to_owned()),
             lines: vec![Line {
                 text: "git push".to_owned(),
                 tone: Tone::Plain,

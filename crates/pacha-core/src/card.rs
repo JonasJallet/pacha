@@ -57,7 +57,7 @@ fn name_text(name: &str) -> String {
     format!("{margin}{}", on_one_line(rest))
 }
 
-fn path_text(path: &str) -> String {
+pub(crate) fn path_text(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     let mut rest = path.chars().peekable();
     while let Some(c) = rest.next() {
@@ -619,6 +619,20 @@ fn describe_other(card: &mut Lines, data: &Value, known: &[&str], said: &[&str],
     card.fields(&fields, 0);
 }
 
+pub(crate) fn unread(tool: Option<&str>) -> Request {
+    let kind = match tool {
+        Some("AskUserQuestion") => RequestKind::Question,
+        Some("ExitPlanMode") => RequestKind::Plan,
+        _ => RequestKind::Other,
+    };
+    Request {
+        kind,
+        lines: Vec::new(),
+        questions: Vec::new(),
+        truncated: true,
+    }
+}
+
 pub(crate) fn describe_request(
     tool: Option<&str>,
     input: Option<&Value>,
@@ -635,10 +649,8 @@ pub(crate) fn describe_request(
         .unwrap_or(&made);
     if tool == Some("ExitPlanMode") {
         return Request {
-            kind: RequestKind::Plan,
-            lines: Vec::new(),
-            questions: Vec::new(),
             truncated: false,
+            ..unread(tool)
         };
     }
     let mut card = Lines {

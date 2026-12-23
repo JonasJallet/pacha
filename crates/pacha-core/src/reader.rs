@@ -2,7 +2,7 @@ pub use crate::card::buttons_fit;
 use crate::card::describe_request;
 use crate::ids::{RequestId, SessionId};
 use crate::js;
-use crate::text::{folder_of, one_line};
+use crate::text::{folder_of, one_line, truncate, visible};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -173,6 +173,10 @@ pub(crate) fn text(value: Option<&Value>, max: usize) -> Option<String> {
     }
 }
 
+fn marked_text(value: Option<&Value>, max: usize) -> Option<String> {
+    string(value).map(|text| truncate(text, max))
+}
+
 pub(crate) fn number(value: Option<&Value>) -> Option<f64> {
     match value {
         Some(Value::Number(number)) => number.as_f64().filter(|number| number.is_finite()),
@@ -336,7 +340,16 @@ pub fn last_ai_title(text: &str) -> Option<String> {
 
 fn field(units: &[u16], name: &str, most: usize) -> Option<String> {
     let key = quoted_key(name);
-    let (begin, end) = (0..units.len()).find_map(|at| quoted_at(units, at, &key, 0, most))?;
+    let found = (0..units.len()).find_map(|at| quoted_at(units, at, &key, 0, most))?;
+    decoded(units, found)
+}
+
+fn tag(units: &[u16]) -> Option<String> {
+    let found = quoted_at(units, 1, &quoted_key("pacha_request"), 0, 64)?;
+    decoded(units, found)
+}
+
+fn decoded(units: &[u16], (begin, end): (usize, usize)) -> Option<String> {
     let raw = raw_text(units, begin, end)?;
     match js::parse(&format!("\"{raw}\"")) {
         Some(Value::String(decoded)) => Some(decoded),
@@ -375,8 +388,9 @@ fn salvage(source: &str) -> Option<Hook> {
         cwd: field(&units, "cwd", 1000),
         title: field(&units, "session_title", 200),
         notification_type: field(&units, "notification_type", 60),
+        tool: field(&units, "tool_name", 80),
         error: field(&units, "error", 60),
-        request_id: filled(field(&units, "pacha_request", 64)),
+        request_id: filled(tag(&units)),
         partial: true,
         ..blank_event(session_id)
     }))
@@ -457,14 +471,14 @@ pub fn parse_hook(source: &str) -> Option<Hook> {
     Some(Hook::Event(HookEvent {
         event: text(data.get("hook_event_name"), 60).unwrap_or_default(),
         session_id,
-        cwd: text(data.get("cwd"), 1000),
+        cwd: marked_text(data.get("cwd"), 1000),
         title: text(data.get("session_title"), 200),
         source: text(data.get("source"), 40),
         reason: text(data.get("reason"), 40),
         notification_type: text(data.get("notification_type"), 60),
         message: text(data.get("message"), MAX_FIELD),
-        tool: text(data.get("tool_name"), 80),
-        tool_detail: js::head(&one_line(&describe_tool(input)), MAX_FIELD).to_owned(),
+        tool: marked_text(data.get("tool_name"), 80),
+        tool_detail: js::head(&one_line(&visible(&describe_tool(input))), MAX_FIELD).to_owned(),
         last_message: string(data.get("last_assistant_message"))
             .map(|message| js::tail(message, MAX_MESSAGE).to_owned()),
         background_tasks,

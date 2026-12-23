@@ -34,13 +34,11 @@ fn every_field_of_an_event_is_cut_at_its_own_length() {
         &[
             ("hook_event_name", Some(&event.event), 60),
             ("session_id", Some(event.session_id.as_str()), 80),
-            ("cwd", event.cwd.as_deref(), 1000),
             ("session_title", event.title.as_deref(), 200),
             ("source", event.source.as_deref(), 40),
             ("reason", event.reason.as_deref(), 40),
             ("notification_type", event.notification_type.as_deref(), 60),
             ("message", event.message.as_deref(), 400),
-            ("tool_name", event.tool.as_deref(), 80),
             ("tool_input", Some(&event.tool_detail), 400),
             ("error", event.error.as_deref(), 60),
             ("error_details", event.error_details.as_deref(), 400),
@@ -51,6 +49,8 @@ fn every_field_of_an_event_is_cut_at_its_own_length() {
             ),
         ],
     );
+    assert_eq!(event.tool, Some(format!("{}…", &text[..79])), "tool_name");
+    assert_eq!(event.cwd, Some(format!("{}…", &text[..999])), "cwd");
     let last = event.last_message.as_deref();
     assert_eq!(
         last.map(js::utf16_len),
@@ -58,6 +58,29 @@ fn every_field_of_an_event_is_cut_at_its_own_length() {
         "last_assistant_message"
     );
     assert!(last == Some(&text[1000..]), "last_assistant_message");
+}
+
+#[test]
+fn an_event_says_when_its_tool_or_its_folder_is_cut() {
+    let read = |tool: usize, cwd: usize| {
+        let event = event_of(
+            &json!({"session_id": "s1", "tool_name": letters(tool), "cwd": letters(cwd)})
+                .to_string(),
+        );
+        (event.tool.unwrap(), event.cwd.unwrap())
+    };
+    assert_eq!(read(80, 1000), (letters(80), letters(1000)));
+    let cut = |count: usize| format!("{}…", letters(count));
+    assert_eq!(read(81, 1001), (cut(79), cut(999)));
+}
+
+#[test]
+fn the_detail_of_an_event_writes_out_what_is_hidden() {
+    let detail =
+        |command: &str| event_of(&hook(json!({"tool_input": {"command": command}}))).tool_detail;
+    assert_eq!(detail("a\u{feff}b\u{202e}\nc"), "a‹U+FEFF›b‹U+202E› c");
+    let long = letters(398);
+    assert_eq!(detail(&format!("{long}\u{202e}c")), format!("{long}‹U"));
 }
 
 #[test]

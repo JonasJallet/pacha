@@ -1,6 +1,6 @@
 use super::{Engine, Entry, Session, SessionState, attention_key, find_mut, waits};
 use crate::ids::{Nickname, SessionId};
-use crate::text::{folder_of, one_line, truncate};
+use crate::text::{folder_of, one_line, truncate, visible};
 use crate::time::Millis;
 
 const NAME_MAX: usize = 32;
@@ -29,10 +29,10 @@ impl Engine {
             _ => folder,
         };
         if self.env.discreet {
-            return truncate(&plain, NAME_MAX);
+            return truncate(&visible(&plain), NAME_MAX);
         }
         if let Some(nickname) = self.nicknames.get(&session.id) {
-            return nickname.to_string();
+            return visible(nickname.as_str());
         }
         let shown = session
             .given_name
@@ -40,7 +40,7 @@ impl Engine {
             .or(session.title.as_deref())
             .or(session.ai_title.as_deref())
             .unwrap_or(&plain);
-        truncate(shown, NAME_MAX)
+        truncate(&visible(shown), NAME_MAX)
     }
 
     pub fn set_nickname(&mut self, session_id: &SessionId, nickname: Option<Nickname>) {

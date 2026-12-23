@@ -1,7 +1,7 @@
 use crate::engine::{BubbleKind, Choice, ChoiceAction, Engine, Mood, NoticeKind};
 use crate::js::present;
 use crate::settings::Remind;
-use crate::text::{fill, one_line, truncate};
+use crate::text::{fill, one_line, truncate, visible};
 use crate::time::Millis;
 
 const DETAIL_MAX: usize = 90;
@@ -45,7 +45,7 @@ impl Engine {
     }
 
     pub(super) fn quote(&self, detail: &str) -> Vec<String> {
-        let clean = one_line(detail);
+        let clean = one_line(&visible(detail));
         if clean.is_empty() || self.env.discreet {
             return Vec::new();
         }

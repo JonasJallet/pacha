@@ -3,7 +3,7 @@ use super::{
     SessionState, View, attention_mood, waits,
 };
 use crate::js::round_half_up;
-use crate::text::{fill, folder_of};
+use crate::text::{fill, folder_of, visible};
 use crate::time::{Millis, format_duration};
 
 impl Engine {
@@ -157,7 +157,7 @@ impl Engine {
             } else {
                 self.nicknames.get(&session.id).cloned()
             },
-            folder: folder_of(session.cwd.as_deref().unwrap_or_default()),
+            folder: visible(&folder_of(session.cwd.as_deref().unwrap_or_default())),
             state: session.state,
             label: self.label(session),
             since: session.since,
@@ -169,7 +169,7 @@ impl Engine {
             detail: if self.env.discreet {
                 String::new()
             } else {
-                session.detail.clone()
+                visible(&session.detail)
             },
             background: session.background,
             context_pct: session.context_pct.map(round_half_up),

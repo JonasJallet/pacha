@@ -1,8 +1,9 @@
 use super::{
-    A, B, T0, bash, hook, new_engine, record, reminding, session, sick, stamp, status, stop, utc,
+    A, B, T0, bash, discreet, hook, new_engine, record, reminding, session, sick, stamp, status,
+    stop, utc,
 };
 use pacha_core::engine::{Action, Badge, BadgeTone, Engine, EnvironmentChange, Mood, Pose};
-use pacha_core::ids::SessionId;
+use pacha_core::ids::{Nickname, SessionId};
 use pacha_core::reader::{HookEvent, ProcStat, ProcState, RegistryEntry, Status};
 use pacha_core::time::Millis;
 use serde_json::json;
@@ -217,6 +218,44 @@ fn in_discreet_mode_the_panel_shows_the_folder_and_no_detail() {
     let line = session(&engine, A, T0).unwrap();
     assert_eq!(line.name, "test");
     assert_eq!(line.detail, "");
+}
+
+#[test]
+fn the_board_writes_out_names_and_keeps_the_nickname() {
+    let mut engine = new_engine(json!({}));
+    let event = HookEvent {
+        cwd: Some("/home/x/\u{202e}d".to_owned()),
+        ..bash(A, "\u{61c}")
+    };
+    engine.hook_event(&event, T0);
+    let line = session(&engine, A, T0).unwrap();
+    assert_eq!(line.name, "‹U+202E›d");
+    engine.set_nickname(&A.into(), Nickname::read("a\u{5d0}"));
+    let line = session(&engine, A, T0).unwrap();
+    assert_eq!(line.name, "a‹U+05D0›");
+    assert_eq!(
+        line.nickname.as_ref().map(Nickname::as_str),
+        Some("a\u{5d0}")
+    );
+    assert_eq!(line.folder, "‹U+202E›d");
+    assert_eq!(line.detail, "Bash : ‹U+061C›");
+    engine.set_environment(&discreet(true), T0);
+    let line = session(&engine, A, T0).unwrap();
+    assert_eq!(line.name, "‹U+202E›d");
+}
+
+#[test]
+fn a_name_is_written_out_before_it_is_cut() {
+    let mut engine = new_engine(json!({}));
+    let event = HookEvent {
+        cwd: Some(format!("/home/x/{}\u{202e}", "x".repeat(31))),
+        ..hook(A, "UserPromptSubmit")
+    };
+    engine.hook_event(&event, T0);
+    let cut = format!("{}…", "x".repeat(31));
+    assert_eq!(session(&engine, A, T0).unwrap().name, cut);
+    engine.set_environment(&discreet(true), T0);
+    assert_eq!(session(&engine, A, T0).unwrap().name, cut);
 }
 
 #[test]

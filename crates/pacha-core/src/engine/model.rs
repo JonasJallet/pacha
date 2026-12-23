@@ -196,6 +196,8 @@ pub struct HeldRequest {
     pub id: RequestId,
     pub kind: RequestKind,
     pub tool: String,
+    #[serde(skip)]
+    pub cwd: Option<String>,
     pub lines: Vec<Line>,
     pub questions: Vec<Question>,
     pub truncated: bool,

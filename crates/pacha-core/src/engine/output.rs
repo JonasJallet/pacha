@@ -15,6 +15,10 @@ use super::model::{NoticeKind, SessionState};
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a bubble is made once, when it is shown, so its size costs nothing"
+)]
 pub enum Effect {
     ReadStatus {
         session_id: SessionId,
@@ -152,6 +156,7 @@ pub struct DecisionCard {
     pub kind: RequestKind,
     pub tool: String,
     pub name: String,
+    pub folder: Option<String>,
     pub lines: Vec<Line>,
     pub choices: Option<Vec<Label>>,
     pub masked: bool,

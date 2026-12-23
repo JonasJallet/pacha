@@ -24,6 +24,7 @@ pub(super) fn card() -> DecisionCard {
         kind: RequestKind::Command,
         tool: "Bash".to_owned(),
         name: "pacha".to_owned(),
+        folder: None,
         lines: Vec::new(),
         choices: Some(vec![label("Oui"), label("Non")]),
         masked: true,
@@ -141,6 +142,7 @@ fn a_bubble_is_written_with_the_keys_of_javascript() {
             "choices": [{"label": "Plus tard", "action": {"type": "hookupLater"}}],
             "decision": {
                 "requestId": "r1", "kind": "command", "tool": "Bash", "name": "pacha",
+                "folder": null,
                 "lines": [], "choices": [{"shown": "Oui", "sent": "Oui"}, {"shown": "Non", "sent": "Non"}], "masked": true, "truncated": false
             }
         }),
@@ -266,6 +268,7 @@ fn the_state_is_written_with_the_keys_of_javascript() {
             id: "r1".into(),
             kind: RequestKind::Other,
             tool: String::new(),
+            cwd: None,
             lines: Vec::new(),
             questions: Vec::new(),
             truncated: false,

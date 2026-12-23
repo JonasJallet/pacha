@@ -11,6 +11,7 @@ use super::{
 };
 use crate::ids::SessionId;
 use crate::js::utf16_len;
+use crate::text::visible;
 use crate::time::Millis;
 use compose::named_session;
 use phrases::reminders;
@@ -298,7 +299,10 @@ impl Engine {
         }
     }
 
-    pub(super) fn show(&mut self, key: &str, priority: u8, content: Content, at: Millis) {
+    pub(super) fn show(&mut self, key: &str, priority: u8, mut content: Content, at: Millis) {
+        for line in &mut content.lines {
+            *line = visible(line);
+        }
         let duration = self.duration(&content);
         let hide_at = content.until.or(duration.map(|duration| at + duration));
         let decision = content.decision.is_some();

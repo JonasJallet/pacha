@@ -1,10 +1,11 @@
+use super::answers::confirmed;
 use super::{
-    A, T0, advance, bubbles, command, discreet, hook, new_engine, question, replies, settings,
-    shown_at,
+    A, T0, advance, bubbles, command, discreet, hook, new_engine, question, record, replies,
+    session, settings, shown_at,
 };
 use crate::reader::line;
 use pacha_core::engine::{Action, Bubble, DecisionCard, Effect, Engine, ReplyBody, Verdict};
-use pacha_core::reader::{HookEvent, Line, Request, RequestKind, Tone};
+use pacha_core::reader::{HookEvent, Line, RegistryEntry, Request, RequestKind, Tone};
 use pacha_core::time::Millis;
 use serde_json::json;
 
@@ -18,11 +19,13 @@ fn request(kind: RequestKind, lines: Vec<Line>) -> Request {
 }
 
 fn card(kind: RequestKind, tool: &str, lines: Vec<Line>) -> DecisionCard {
+    let runs_somewhere = matches!(kind, RequestKind::Command | RequestKind::Other);
     DecisionCard {
         request_id: "r1".into(),
         kind,
         tool: tool.to_owned(),
         name: "test".to_owned(),
+        folder: runs_somewhere.then(|| "/home/x/Dev/test".to_owned()),
         lines,
         choices: None,
         masked: false,
@@ -30,16 +33,31 @@ fn card(kind: RequestKind, tool: &str, lines: Vec<Line>) -> DecisionCard {
     }
 }
 
-fn ask(engine: &mut Engine, request: Request, tool: &str, detail: &str) -> Vec<Bubble> {
-    let event = HookEvent {
+fn asking(request: Request, tool: &str, detail: &str) -> HookEvent {
+    HookEvent {
         tool: Some(tool.to_owned()),
         tool_detail: detail.to_owned(),
         request_id: Some("r1".into()),
         request: Some(request),
         ..hook(A, "PermissionRequest")
-    };
-    engine.hook_event(&event, T0);
+    }
+}
+
+fn ask(engine: &mut Engine, request: Request, tool: &str, detail: &str) -> Vec<Bubble> {
+    engine.hook_event(&asking(request, tool, detail), T0);
     bubbles(&advance(engine, shown_at()))
+}
+
+fn asked_from(cwd: Option<&str>, request: Request) -> HookEvent {
+    HookEvent {
+        cwd: cwd.map(str::to_owned),
+        ..asking(request, "Tool", "x")
+    }
+}
+
+fn shown_card(engine: &mut Engine) -> Option<DecisionCard> {
+    let shown = bubbles(&advance(engine, shown_at()));
+    shown.into_iter().next()?.decision
 }
 
 fn decide(engine: &mut Engine, value: Verdict, at: Millis) {
@@ -228,4 +246,96 @@ fn a_request_end_without_an_id_changes_nothing() {
     assert!(engine.bubble_shown());
     decide(&mut engine, Verdict::Allow, shown_at() + Millis(2000));
     assert_eq!(replies(&engine.drain_effects()), [reply(ReplyBody::Allow)]);
+}
+
+#[test]
+fn a_card_says_in_which_folder_its_command_runs() {
+    let xs = |count: usize| "x".repeat(count);
+    let folders = [
+        (
+            Some("/home/x/Dev/shop".to_owned()),
+            Some("/home/x/Dev/shop".to_owned()),
+        ),
+        (
+            Some(format!("/home/demo/{}", xs(60))),
+            Some(format!("…{}", xs(47))),
+        ),
+        (Some(format!("/{}", xs(47))), Some(format!("/{}", xs(47)))),
+        (Some(format!("/{}", xs(48))), Some(format!("…{}", xs(47)))),
+        (
+            Some(format!("/\u{202e}{}", xs(46))),
+            Some(format!("…›{}", xs(46))),
+        ),
+        (
+            Some("/a\n/\u{feff}b".to_owned()),
+            Some("/a‹U+000A›/‹U+FEFF›b".to_owned()),
+        ),
+        (Some("/a: b".to_owned()), Some("/a‹U+003A› b".to_owned())),
+        (Some("/a  b".to_owned()), Some("/a  b".to_owned())),
+        (Some(String::new()), None),
+        (None, None),
+    ];
+    let folder = |cwd: Option<&str>, request: Request| {
+        let mut engine = new_engine(json!({}));
+        engine.hook_event(&asked_from(cwd, request), T0);
+        shown_card(&mut engine).unwrap().folder
+    };
+    for (cwd, shown) in folders {
+        let cwd = cwd.as_deref();
+        for kind in [RequestKind::Command, RequestKind::Other] {
+            assert_eq!(
+                folder(cwd, request(kind, Vec::new())),
+                shown,
+                "{kind:?} {cwd:?}"
+            );
+        }
+        for kind in [RequestKind::Edit, RequestKind::Write] {
+            assert_eq!(
+                folder(cwd, request(kind, Vec::new())),
+                None,
+                "{kind:?} {cwd:?}"
+            );
+        }
+        assert_eq!(folder(cwd, question()), None, "{cwd:?}");
+    }
+}
+
+#[test]
+fn the_folder_of_a_card_is_the_one_its_command_was_asked_from() {
+    let start = "/home/x/Dev/shop";
+    let below = "/home/x/Dev/shop/sub";
+    for cwd in [Some(below), None] {
+        let started = |entry: RegistryEntry| RegistryEntry {
+            cwd: Some(start.to_owned()),
+            ..entry
+        };
+        let mut engine = new_engine(json!({}));
+        engine.registry_record(&started(record(A, 111)), T0);
+        engine.hook_event(&asked_from(cwd, command()), T0);
+        engine.registry_record(&started(confirmed(A, 111, T0)), T0);
+        assert_eq!(session(&engine, A, T0).unwrap().folder, "shop");
+        assert_eq!(shown_card(&mut engine).unwrap().folder.as_deref(), cwd);
+    }
+}
+
+#[test]
+fn a_card_with_nothing_to_hide_is_not_masked() {
+    for (kind, runs) in [
+        (RequestKind::Command, true),
+        (RequestKind::Other, true),
+        (RequestKind::Edit, false),
+        (RequestKind::Write, false),
+    ] {
+        for (lines, hides) in [
+            (Vec::new(), false),
+            (vec![line("git push", Tone::Plain)], true),
+        ] {
+            let mut engine = new_engine(json!({}));
+            engine.set_environment(&discreet(true), T0);
+            engine.hook_event(&asking(request(kind, lines), "Tool", "x"), T0);
+            let card = shown_card(&mut engine).unwrap();
+            assert_eq!(card.masked, hides, "{kind:?}");
+            assert_eq!(card.folder.is_some(), hides && runs, "{kind:?}");
+        }
+    }
 }

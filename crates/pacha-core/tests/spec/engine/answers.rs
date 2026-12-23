@@ -8,8 +8,8 @@ use super::{
 };
 use crate::reader::label;
 use pacha_core::engine::{
-    Action, Bubble, BubbleClose, BubbleKind, DecisionCard, Effect, Engine, EnvironmentChange, Mood,
-    ReplyBody, Verdict,
+    Action, Bubble, BubbleClose, BubbleKind, Command, DecisionCard, Effect, Engine,
+    EnvironmentChange, Mood, ReplyBody, Verdict,
 };
 use pacha_core::reader::{
     HookEvent, Label, Line, Question, RegistryEntry, Request, RequestKind, Tone,
@@ -158,11 +158,82 @@ fn a_request_without_its_details_shows_a_card_of_the_other_kind() {
             kind: RequestKind::Other,
             tool: String::new(),
             name: "test".to_owned(),
+            folder: Some("/home/x/Dev/test".to_owned()),
             lines: Vec::new(),
             choices: None,
             masked: false,
-            truncated: false,
+            truncated: true,
         })
+    );
+}
+
+#[test]
+fn a_request_too_broken_to_read_keeps_its_kind_and_says_so() {
+    let unread = |tool: &str| {
+        let event = HookEvent {
+            request: None,
+            ..ask(A, "r1", command(), tool)
+        };
+        let mut engine = new_engine(json!({}));
+        engine.hook_event(&event, T0);
+        let shown = bubbles(&advance(&mut engine, shown_at()));
+        assert_eq!(shown.len(), 1, "{tool}");
+        let card = shown[0].decision.clone();
+        card.map(|card| (card.kind, card.truncated))
+    };
+    assert_eq!(unread("AskUserQuestion"), None);
+    assert_eq!(unread("ExitPlanMode"), None);
+    assert_eq!(unread("Bash"), Some((RequestKind::Other, true)));
+}
+
+#[test]
+fn a_bubble_without_a_card_writes_out_what_is_hidden() {
+    let said = |engine: &mut Engine| {
+        let lines = bubbles(&advance(engine, shown_at()))[0].lines.join("\n");
+        for hidden in ['\u{61c}', '\u{feff}', '\u{202e}'] {
+            assert!(!lines.contains(hidden), "{lines:?}");
+        }
+        lines
+    };
+    let mut engine = new_engine(json!({}));
+    let event = HookEvent {
+        title: Some("shop\u{202e}".to_owned()),
+        ..bash(A, ": '\u{61c}\u{feff}'; sh x # txt.eton tac")
+    };
+    engine.hook_event(&event, T0);
+    let lines = said(&mut engine);
+    assert!(lines.contains("shop‹U+202E›"), "{lines}");
+    assert!(lines.contains(": '‹U+061C›‹U+FEFF›'; sh x"), "{lines}");
+    let mut engine = new_engine(json!({}));
+    let long = "x".repeat(81);
+    engine.hook_event(&bash(A, &format!("{long}\u{feff}yyyyy")), T0);
+    let lines = said(&mut engine);
+    assert!(lines.contains(&format!("Bash : {long}‹… »")), "{lines}");
+    let mut engine = new_engine(json!({}));
+    engine.command(Command::HookupFailed, &[("reason", "bad\u{202e}path")], T0);
+    let lines = said(&mut engine);
+    assert!(lines.contains("bad‹U+202E›path"), "{lines}");
+}
+
+#[test]
+fn the_name_and_the_tool_of_a_card_are_written_out() {
+    let request = Request {
+        kind: RequestKind::Other,
+        ..command()
+    };
+    let event = HookEvent {
+        title: Some("shop\u{202e}".to_owned()),
+        ..ask(A, "r1", request, "mcp__\u{202e}x\u{feff}y")
+    };
+    let mut engine = new_engine(json!({}));
+    engine.hook_event(&event, T0);
+    let shown = bubbles(&advance(&mut engine, shown_at()));
+    let card = shown[0].decision.as_ref().unwrap();
+    assert_eq!(card.name, "shop‹U+202E›");
+    assert_eq!(card.tool, "mcp__‹U+202E›x‹U+FEFF›y");
+    assert_eq!(
+        shown[0].lines,
+        ["Je peux utiliser mcp__‹U+202E›x‹U+FEFF›y ?"]
     );
 }
 
@@ -344,6 +415,7 @@ fn a_question_card_keeps_its_kind_and_tool_and_its_lines() {
             kind: RequestKind::Question,
             tool: "AskUserQuestion".to_owned(),
             name: "test".to_owned(),
+            folder: None,
             lines,
             choices: Some(vec![label("Oui"), label("Non")]),
             masked: false,

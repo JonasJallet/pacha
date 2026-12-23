@@ -3,11 +3,22 @@ use super::{
     DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeData, NoticeKind, ReplyBody, Verdict,
     attention_key, decided_key, find, find_mut,
 };
-use crate::card::SHORT;
+use crate::card::{SHORT, path_text, unread};
 use crate::ids::{RequestId, SessionId};
-use crate::reader::{HookEvent, Request, RequestKind, buttons_fit};
-use crate::text::truncate;
+use crate::js;
+use crate::reader::{HookEvent, RequestKind, buttons_fit};
+use crate::text::{one_line, truncate, visible};
 use crate::time::Millis;
+
+const FOLDER_MAX: usize = 48;
+
+fn folder_shown(cwd: &str) -> String {
+    let whole = visible(&path_text(cwd));
+    if js::utf16_len(&whole) <= FOLDER_MAX {
+        return whole;
+    }
+    format!("…{}", js::tail(&whole, FOLDER_MAX - 1))
+}
 
 impl Engine {
     pub(super) fn hold(&mut self, event: &HookEvent, request_id: &RequestId, at: Millis) {
@@ -22,12 +33,10 @@ impl Engine {
             self.hand_back(request_id);
             return;
         }
-        let request = event.request.clone().unwrap_or(Request {
-            kind: RequestKind::Other,
-            lines: Vec::new(),
-            questions: Vec::new(),
-            truncated: false,
-        });
+        let request = event
+            .request
+            .clone()
+            .unwrap_or_else(|| unread(event.tool.as_deref()));
         let settle = self.settings.settle_ms;
         let Some(session) = find_mut(&mut self.sessions, id) else {
             return;
@@ -36,6 +45,7 @@ impl Engine {
             id: request_id.clone(),
             kind: request.kind,
             tool: event.tool.clone().unwrap_or_default(),
+            cwd: event.cwd.clone(),
             lines: request.lines,
             questions: request.questions,
             truncated: request.truncated,
@@ -112,6 +122,7 @@ impl Engine {
             return None;
         }
         let name = self.name(session);
+        let tool = one_line(&visible(&request.tool));
         if request.kind == RequestKind::Question {
             let [only] = request.questions.as_slice() else {
                 return None;
@@ -122,8 +133,9 @@ impl Engine {
             let card = DecisionCard {
                 request_id: request.id.clone(),
                 kind: request.kind,
-                tool: request.tool.clone(),
+                tool,
                 name,
+                folder: None,
                 lines: request.lines.clone(),
                 choices: buttons_fit(&only.labels).then(|| only.labels.clone()),
                 masked: false,
@@ -137,14 +149,20 @@ impl Engine {
             RequestKind::Write => "ask.write",
             RequestKind::Question | RequestKind::Plan | RequestKind::Other => "ask.other",
         };
+        let runs_somewhere = matches!(request.kind, RequestKind::Command | RequestKind::Other);
+        let bare = request.lines.is_empty();
+        let folder = js::present(request.cwd.as_deref())
+            .filter(|_| runs_somewhere && !(self.env.discreet && bare))
+            .map(folder_shown);
         let card = DecisionCard {
             request_id: request.id.clone(),
             kind: request.kind,
-            tool: request.tool.clone(),
+            tool,
             name,
+            folder,
             lines: request.lines.clone(),
             choices: None,
-            masked: self.env.discreet,
+            masked: self.env.discreet && !bare,
             truncated: request.truncated,
         };
         let line = self.phrase(key, &[("tool", &card.tool)]);
