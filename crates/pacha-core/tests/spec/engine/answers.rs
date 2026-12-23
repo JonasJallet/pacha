@@ -48,7 +48,15 @@ fn only_the_first_verdict_of_a_card_is_sent() {
         for second in [Verdict::Allow, Verdict::Deny] {
             let mut engine = shown_command();
             engine.action(&decide("r1", first), LATER);
-            engine.drain_effects();
+            let body = match first {
+                Verdict::Allow => ReplyBody::Allow,
+                Verdict::Deny => ReplyBody::Deny,
+            };
+            assert_eq!(
+                replies(&engine.drain_effects()),
+                [reply("r1", body)],
+                "{first:?}"
+            );
             engine.action(&decide("r1", second), LATER);
             assert_eq!(engine.drain_effects(), [], "{first:?}, then {second:?}");
         }

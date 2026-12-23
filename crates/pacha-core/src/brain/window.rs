@@ -19,6 +19,12 @@ pub struct WindowSettings {
     pub margin_bottom: f64,
 }
 
+impl Default for WindowSettings {
+    fn default() -> Self {
+        WindowSettings::read(&Map::new())
+    }
+}
+
 impl WindowSettings {
     pub fn read(settings: &Map<String, Value>) -> WindowSettings {
         let number =

@@ -227,11 +227,8 @@ impl Stage {
             game.wall = wall;
             self.dirty = true;
             if self.trace {
-                let told = match side {
-                    Some(Side::Left) => "\"left\"",
-                    Some(Side::Right) => "\"right\"",
-                    None => "null",
-                };
+                let told =
+                    side.map_or_else(|| "null".to_owned(), |side| format!("\"{}\"", side.name()));
                 note(&format!("game: wall {told}"));
                 if let Some(tilt) = tilt.filter(|_| turned) {
                     note(&format!(

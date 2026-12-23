@@ -17,7 +17,7 @@ use crate::floor::{Area, Home};
 use eframe::egui;
 use pacha_core::brain::{Board, Output, WindowSettings};
 use pacha_core::director::CatCommand;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::veil::Veil;
 use crate::voice::Voice;
@@ -220,7 +220,7 @@ impl Stage {
             area_reads: 0,
             work_cache: None,
             asked: [0; 3],
-            look: Look::from(&WindowSettings::read(&Map::new())),
+            look: Look::from(&WindowSettings::default()),
             pixmap: None,
             sprites: None,
             layer_textures: Vec::new(),

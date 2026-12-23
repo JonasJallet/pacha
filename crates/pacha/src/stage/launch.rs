@@ -6,7 +6,6 @@ use pacha_desk::paths::Paths;
 use pacha_desk::sound;
 use pacha_puppet::builtin;
 use pacha_puppet::skin::Model;
-use serde_json::Map;
 
 use super::window::{Look, overlay};
 use super::{Stage, note};
@@ -19,7 +18,7 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), String> {
     }
     let instance = paths.take()?;
     let model = Arc::new(Model::parse(builtin::RIG, builtin::MOVES)?);
-    let look = Look::from(&WindowSettings::read(&Map::new()));
+    let look = Look::from(&WindowSettings::default());
     let reader = sound::pick(
         std::env::var_os("PACHA_SOUND_PLAYER").map(std::path::PathBuf::from),
         sound::on_path,
