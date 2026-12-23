@@ -1,6 +1,7 @@
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pacha_desk::paths::Paths;
 use pacha_desk::setup;
@@ -9,6 +10,7 @@ use crate::cli::{refusal, shown};
 
 const PAUSE: Duration = Duration::from_millis(50);
 const LOOKS: u32 = 200;
+const LEAVES_WITHIN: Duration = Duration::from_secs(5);
 
 pub(crate) fn hindrance(paths: &Paths) -> Option<String> {
     if let Some(error) = refusal(paths) {
@@ -62,8 +64,23 @@ fn launch(paths: &Paths, program: &mut Command, looks: u32) -> Result<&'static s
     }
 }
 
+fn stop_file(paths: &Paths) -> PathBuf {
+    paths.config.join("stop")
+}
+
+fn has_left(paths: &Paths, within: Duration) -> bool {
+    let asked = Instant::now();
+    while paths.running() {
+        if asked.elapsed() >= within {
+            return false;
+        }
+        std::thread::sleep(PAUSE);
+    }
+    true
+}
+
 fn lift_the_stop(paths: &Paths) -> Result<(), String> {
-    let stop = paths.config.join("stop");
+    let stop = stop_file(paths);
     match std::fs::remove_file(&stop) {
         Err(error) if stop.exists() => Err(format!(
             "The stop cannot be lifted ({}: {error}).",
@@ -73,7 +90,24 @@ fn lift_the_stop(paths: &Paths) -> Result<(), String> {
     }
 }
 
-fn restart(paths: &Paths, program: &mut Command) -> Result<&'static str, String> {
+fn ask_to_stop(paths: &Paths, within: Duration) -> Result<&'static str, String> {
+    std::fs::create_dir_all(&paths.config)
+        .and_then(|()| std::fs::write(stop_file(paths), ""))
+        .map_err(|error| error.to_string())?;
+    if !has_left(paths, within) {
+        return Err("The cat was told to stop and is still running. \
+                    It stops as soon as it can."
+            .into());
+    }
+    Ok("The cat is stopped and will not start again before \"pacha start\".")
+}
+
+fn restart(paths: &Paths, program: &mut Command, within: Duration) -> Result<&'static str, String> {
+    if stop_file(paths).exists() && !has_left(paths, within) {
+        return Err("The cat was told to stop and is still running. \
+                    Try \"pacha start\" again in a moment."
+            .into());
+    }
     lift_the_stop(paths)?;
     if paths.running() {
         return Ok("The cat is already running.");
@@ -84,10 +118,18 @@ fn restart(paths: &Paths, program: &mut Command) -> Result<&'static str, String>
     launch(paths, program, LOOKS)
 }
 
+pub(crate) fn stop(paths: &Paths) -> i32 {
+    say(ask_to_stop(paths, LEAVES_WITHIN))
+}
+
 pub(crate) fn start(paths: &Paths) -> i32 {
     let told = setup::current()
         .map_err(|error| error.to_string())
-        .and_then(|program| restart(paths, &mut Command::new(program)));
+        .and_then(|program| restart(paths, &mut Command::new(program), LEAVES_WITHIN));
+    say(told)
+}
+
+fn say(told: Result<&'static str, String>) -> i32 {
     match told {
         Ok(told) => {
             println!("{told}");
@@ -105,7 +147,7 @@ pub(crate) fn start(paths: &Paths) -> i32 {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     struct Home(PathBuf);
 
@@ -178,7 +220,7 @@ mod tests {
         std::fs::create_dir_all(&paths.state).unwrap();
         close(&paths.state, 0o500);
         let told = hindrance(&paths);
-        let answer = restart(&paths, &mut program);
+        let answer = restart(&paths, &mut program, LEAVES_WITHIN);
         close(&paths.state, 0o700);
         let expected = format!(
             "A file cannot be written, the cat cannot start \
@@ -246,7 +288,7 @@ mod tests {
         let mut program = Command::new("touch");
         program.arg(&launched);
         let mut start = || {
-            let told = restart(&paths, &mut program);
+            let told = restart(&paths, &mut program, LEAVES_WITHIN);
             assert!(!launched.exists(), "{told:?}");
             told
         };
@@ -276,5 +318,96 @@ mod tests {
 
         let _cat = paths.take().unwrap();
         assert_eq!(start(), Ok("The cat is already running."));
+    }
+
+    fn leaves_after(delay: Duration, cat: std::fs::File) -> std::thread::JoinHandle<()> {
+        std::thread::spawn(move || {
+            std::thread::sleep(delay);
+            drop(cat);
+        })
+    }
+
+    const A_WHILE: Duration = Duration::from_millis(200);
+    const STOPPED: &str = "The cat is stopped and will not start again before \"pacha start\".";
+
+    #[test]
+    fn a_stop_is_told_once_the_cat_has_left() {
+        let home = Home::new("stop");
+        let paths = home.paths();
+        let stop = paths.config.join("stop");
+        let asked = Instant::now();
+        assert_eq!(ask_to_stop(&paths, LEAVES_WITHIN), Ok(STOPPED));
+        assert!(asked.elapsed() < LEAVES_WITHIN, "no cat, no wait");
+        assert!(stop.exists());
+
+        let leaving = leaves_after(A_WHILE, paths.take().unwrap());
+        let asked = Instant::now();
+        assert_eq!(ask_to_stop(&paths, LEAVES_WITHIN), Ok(STOPPED));
+        assert!(!paths.running(), "the prompt comes back once it has left");
+        assert!(asked.elapsed() < LEAVES_WITHIN, "and no later");
+        assert!(stop.exists());
+        leaving.join().unwrap();
+
+        std::fs::remove_file(&stop).unwrap();
+        let _cat = paths.take().unwrap();
+        let told = "The cat was told to stop and is still running. \
+                    It stops as soon as it can.";
+        assert_eq!(ask_to_stop(&paths, A_WHILE), Err(told.into()));
+        assert!(stop.exists(), "the cat can still read it");
+    }
+
+    #[test]
+    fn a_stop_that_cannot_be_written_says_why() {
+        let home = Home::new("stop-refused");
+        let paths = home.paths();
+        std::fs::create_dir_all(paths.config.parent().unwrap()).unwrap();
+        std::fs::write(&paths.config, "").unwrap();
+        let told = ask_to_stop(&paths, LEAVES_WITHIN);
+        assert_eq!(told, Err("File exists (os error 17)".into()));
+    }
+
+    #[test]
+    fn a_cat_told_to_stop_leaves_before_another_one_starts() {
+        let home = Home::new("stop-start");
+        let paths = home.paths();
+        let marker = paths.for_brain().marker;
+        let stop = paths.config.join("stop");
+        let launched = home.0.join("launched");
+        let boots = format!(
+            "[ -e '{}' ] || : > '{}'; sleep 0.2; printf 2 > \"$1\"; sleep 1",
+            stop.display(),
+            launched.display()
+        );
+        std::fs::create_dir_all(&paths.config).unwrap();
+        std::fs::write(&stop, "").unwrap();
+
+        let cat = paths.take().unwrap();
+        std::fs::write(&marker, "1").unwrap();
+        let told = restart(&paths, &mut stand_in(&boots, &paths), A_WHILE);
+        let still = "The cat was told to stop and is still running. \
+                     Try \"pacha start\" again in a moment.";
+        assert_eq!(told, Err(still.into()));
+        assert!(stop.exists(), "the cat can still read it");
+        assert!(!launched.exists(), "nothing is launched");
+
+        let (done, over) = std::sync::mpsc::channel::<()>();
+        let next = std::thread::spawn({
+            let (paths, launched) = (home.paths(), launched.clone());
+            move || {
+                std::thread::sleep(A_WHILE);
+                drop(cat);
+                while !launched.exists() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let _cat = paths.take().unwrap();
+                let _ = over.recv();
+            }
+        });
+        let told = restart(&paths, &mut stand_in(&boots, &paths), LEAVES_WITHIN);
+        assert_eq!(told, Ok("The cat is started again."));
+        assert!(launched.exists(), "once the stop is lifted");
+        assert!(!stop.exists());
+        drop(done);
+        next.join().unwrap();
     }
 }

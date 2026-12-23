@@ -409,20 +409,7 @@ pub(crate) fn gesture(paths: &Paths, version: &str, command: &str, args: &[Strin
         "home" => send(paths, "home", ""),
         "quiet" => on_off(paths, "quiet", args.first()),
         "discreet" => on_off(paths, "discreet", args.first()),
-        "stop" => {
-            let made = std::fs::create_dir_all(&paths.config)
-                .and_then(|()| std::fs::write(paths.config.join("stop"), ""));
-            match made {
-                Ok(()) => {
-                    println!("The cat stops and will not start again before \"pacha start\".");
-                    0
-                }
-                Err(error) => {
-                    eprintln!("{error}");
-                    1
-                }
-            }
-        }
+        "stop" => crate::start::stop(paths),
         "start" => crate::start::start(paths),
         _ => return None,
     })

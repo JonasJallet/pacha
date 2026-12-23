@@ -281,6 +281,7 @@ Coming from 0.9, a user can notice that:
 - The rest of a line too long for the card is set in, with a line in the margin, and a chevron says that the card goes on.
 - The bubble says when an answer did not reach Claude. 0.9 said it was done, whatever became of it.
 - `pacha start` waits for the cat to run before it says so, and `pacha` and `pacha start` name a folder that stops it. 0.9 said “The cat is started again.” as soon as it had launched it.
+- `pacha stop` says that the cat is stopped once it has left, and exits with 1 if it is still there after 5 seconds. 0.9 answered at once, and a `pacha start` right after it started nothing.
 - An exchange folder that is a link, or that anyone can replace, is refused and the cat does not start. 0.9 did not look.
 - Many emoji are drawn, in one colour. 0.9 had no emoji font.
 
