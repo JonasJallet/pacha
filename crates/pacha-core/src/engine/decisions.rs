@@ -7,7 +7,7 @@ use crate::card::{SHORT, path_text, unread};
 use crate::ids::{RequestId, SessionId};
 use crate::js;
 use crate::reader::{HookEvent, RequestKind, buttons_fit};
-use crate::text::{one_line, truncate, visible};
+use crate::text::{end_of, one_line, truncate, visible};
 use crate::time::Millis;
 
 const FOLDER_START: usize = 48;
@@ -21,7 +21,7 @@ fn folder_shown(cwd: &str) -> String {
         return whole;
     }
     let start = js::head(&whole, FOLDER_START);
-    let end = js::tail(&whole, FOLDER_END);
+    let end = end_of(&whole, FOLDER_END);
     format!("{start}…{end}")
 }
 

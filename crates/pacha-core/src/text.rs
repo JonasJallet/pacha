@@ -145,6 +145,13 @@ pub fn visible(text: &str) -> String {
     out
 }
 
+pub(crate) fn end_of(text: &str, units: usize) -> &str {
+    let end = js::tail(text, units);
+    let before = text.strip_suffix(end).unwrap_or_default();
+    end.strip_prefix(|mark| belongs_after(before, mark))
+        .unwrap_or(end)
+}
+
 fn as_float(count: usize) -> f64 {
     i64::try_from(count).map_or(f64::INFINITY, js::exact_f64)
 }

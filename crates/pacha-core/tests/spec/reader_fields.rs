@@ -61,6 +61,28 @@ fn every_field_of_an_event_is_cut_at_its_own_length() {
 }
 
 #[test]
+fn the_end_of_a_long_message_never_starts_with_a_mark_without_its_symbol() {
+    for (symbol, mark, belongs) in [
+        ("⚠", "\u{fe0f}", true),
+        ("👍", "\u{1f3fd}", true),
+        ("か", "\u{3099}", true),
+        ("a", "\u{fe0f}", false),
+        ("a", "\u{1f3fd}", false),
+    ] {
+        let rest = letters(4000 - js::utf16_len(mark));
+        let message = format!("{symbol}{mark}{rest}");
+        let event =
+            event_of(&json!({"session_id": "s1", "last_assistant_message": message}).to_string());
+        let kept = if belongs {
+            rest
+        } else {
+            format!("{mark}{rest}")
+        };
+        assert!(event.last_message == Some(kept), "{symbol}{mark}");
+    }
+}
+
+#[test]
 fn an_event_says_when_its_tool_or_its_folder_is_cut() {
     let read = |tool: usize, cwd: usize| {
         let event = event_of(

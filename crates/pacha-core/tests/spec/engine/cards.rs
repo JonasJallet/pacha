@@ -380,6 +380,37 @@ fn a_line_break_in_the_name_of_a_folder_is_written_out_in_a_plain_bubble() {
 }
 
 #[test]
+fn the_end_of_a_long_folder_never_starts_with_a_mark_without_its_symbol() {
+    let starts = format!("/{}", "a".repeat(47));
+    let ends = |count: usize| "c".repeat(count);
+    for (before, end) in [
+        (format!("⚠\u{fe0f}{}", ends(46)), ends(46)),
+        (
+            format!("⚠\u{fe0f}{}", ends(45)),
+            format!("⚠\u{fe0f}{}", ends(45)),
+        ),
+        (format!("👍\u{1f3fb}{}", ends(45)), ends(45)),
+        (format!("👍\u{1f3ff}{}", ends(46)), ends(46)),
+        (format!("か\u{3099}{}", ends(46)), ends(46)),
+        (format!("ハ\u{309a}{}", ends(46)), ends(46)),
+        (
+            format!("ハ\u{309a}{}", ends(45)),
+            format!("ハ\u{309a}{}", ends(45)),
+        ),
+        (
+            format!("a\u{fe0f}{}", ends(39)),
+            format!("‹U+FE0F›{}", ends(39)),
+        ),
+    ] {
+        let mut engine = new_engine(json!({}));
+        let cwd = format!("{starts}bbbb{before}");
+        engine.hook_event(&asked_from(Some(&cwd), command()), T0);
+        let folder = shown_card(&mut engine).unwrap().folder;
+        assert_eq!(folder, Some(format!("{starts}…{end}")), "{before}");
+    }
+}
+
+#[test]
 fn the_folder_of_a_card_is_the_one_its_command_was_asked_from() {
     let start = "/home/x/Dev/shop";
     let below = "/home/x/Dev/shop/sub";

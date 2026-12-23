@@ -2,7 +2,7 @@ pub use crate::card::buttons_fit;
 use crate::card::describe_request;
 use crate::ids::{RequestId, SessionId};
 use crate::js;
-use crate::text::{folder_of, one_line, truncate, visible};
+use crate::text::{end_of, folder_of, one_line, truncate, visible};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -531,7 +531,7 @@ pub fn parse_hook(source: &str) -> Option<Hook> {
         tool: marked_text(data.get("tool_name"), 80),
         tool_detail: js::head(&one_line(&visible(&describe_tool(input))), MAX_FIELD).to_owned(),
         last_message: string(data.get("last_assistant_message"))
-            .map(|message| js::tail(message, MAX_MESSAGE).to_owned()),
+            .map(|message| end_of(message, MAX_MESSAGE).to_owned()),
         background_tasks,
         background_agents,
         error: text(data.get("error"), 60),
