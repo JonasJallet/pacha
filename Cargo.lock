@@ -1698,7 +1698,7 @@ dependencies = [
 
 [[package]]
 name = "pacha"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "eframe",
  "egui",
@@ -1717,7 +1717,7 @@ dependencies = [
 
 [[package]]
 name = "pacha-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1725,7 +1725,7 @@ dependencies = [
 
 [[package]]
 name = "pacha-desk"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "libc",
  "notify",
@@ -1737,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "pacha-puppet"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "resvg",
  "serde",
