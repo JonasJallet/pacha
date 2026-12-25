@@ -11,6 +11,7 @@ out="${PACHA_PACKAGE_OUT:-$here/dist}"
 binary="${PACHA_BINARY:-}"
 missing=()
 [[ -n $binary ]] || command -v cc > /dev/null || missing+=(build-essential)
+command -v objdump > /dev/null || missing+=(binutils)
 python3 -I -c 'import PIL.Image' 2> /dev/null || missing+=(python3-pil)
 reads_svg='imports.gi.GdkPixbuf.Pixbuf.get_formats().some(format => format.get_mime_types().includes("image/svg+xml"))'
 gjs -c "if (!$reads_svg) throw new Error()" 2> /dev/null || missing+=(gjs gir1.2-gdkpixbuf-2.0 librsvg2-common)
@@ -111,7 +112,9 @@ while read -r path; do
     package=$(owner "$path") || { echo "No package provides $path." >&2; exit 1; }
     packages+=("$package")
 done <<< "$paths"
-depends=$(printf '%s\n' "${packages[@]}" | sort -u | paste -sd, | sed 's/,/, /g')
+glibc=$(LC_ALL=C objdump -p "$binary" | awk '$2 == "0x00" && $4 ~ /^GLIBC_[0-9.]+$/ {print substr($4, 7)}' | sort -uV | tail -1)
+[[ -n $glibc ]] || { echo "The glibc that $binary needs could not be read." >&2; exit 1; }
+depends=$(printf '%s\n' "${packages[@]}" | sort -u | sed "s/^libc6$/libc6 (>= $glibc)/" | paste -sd, | sed 's/,/, /g')
 
 size=$(du -sk "$root" | cut -f1)
 install -d "$root/DEBIAN"

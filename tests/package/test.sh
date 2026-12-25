@@ -89,6 +89,9 @@ check "Architecture: amd64" '[[ $(field Architecture) == amd64 ]]'
 check "Maintainer without a personal name or address" '[[ $(field Maintainer) == "pacha <pacha@localhost>" ]]'
 check "Depends lists the C library and the display" \
     '[[ $(field Depends) == *libc6* && $(field Depends) == *libegl1* && $(field Depends) == *libxkbcommon0* ]]'
+glibc=$(LC_ALL=C objdump -T "$files/usr/bin/pacha" | awk '$2 != "w" && match($0, /GLIBC_[0-9.]+/) {print substr($0, RSTART + 6, RLENGTH - 6)}' | sort -uV | tail -1)
+check "Depends asks for the glibc the program needs" \
+    '[[ -n $glibc && ", $(field Depends)," == *", libc6 (>= $glibc),"* ]]'
 check "Recommends offers a sound player" '[[ $(field Recommends) == *pipewire-bin* ]]'
 check "Installed-Size is given" '[[ $(field Installed-Size) =~ ^[0-9]+$ ]]'
 check "no install script" \
