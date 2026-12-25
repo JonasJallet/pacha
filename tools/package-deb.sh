@@ -82,8 +82,6 @@ install -d "$root/usr/share/doc/pacha"
     echo
     cat "$here/LICENSE"
     echo
-    echo "The cat is drawn after a meme that belongs to its author: its look is not covered by this licence."
-    echo
     cat "$here/data/sounds/SOURCES.md"
     echo
     python3 -I "$here/tools/notices.py" "$here"

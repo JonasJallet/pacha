@@ -58,8 +58,6 @@ jobs:
           {
             cat LICENSE
             echo
-            echo "The cat is drawn after a meme that belongs to its author: its look is not covered by this licence."
-            echo
             cat data/sounds/SOURCES.md
             echo
             CARGO=cargo python3 -I -X utf8 tools/notices.py . | tr -d '\r'
