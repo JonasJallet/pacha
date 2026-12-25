@@ -34,7 +34,7 @@ You can pet it, play laser with it, let it play with a ball of yarn, and pick it
 </tr>
 </table>
 
-<sub>Animations rendered from the cat's drawing (`tools/draw.py gifs`). Personal use: Pacha is drawn after a meme that belongs to its author.</sub>
+<sub>Animations rendered from the cat's drawing (`tools/draw.py gifs`).</sub>
 
 ## Install
 
@@ -177,4 +177,4 @@ What the cat never does by itself: block or slow down a session, answer or appro
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE), © 2026 Jonas Jallet. The cat is drawn after a meme that belongs to its author: its look is not covered by this licence.
+The code is under the [MIT licence](LICENSE), © 2026 Jonas Jallet.
