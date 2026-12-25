@@ -17,6 +17,7 @@ step "Workspace: program and Rust core" "$root/tools/cargo-capped.sh" test
 step "Program: build" "$root/tools/cargo-capped.sh" build -p pacha
 step "Program: commands (fake home folder)" "$root/tests/native/test.sh"
 step ".deb package (unpacked, not installed)" "$root/tests/package/test.sh"
+step "apt repository (temporary folder, throwaway keys)" "$root/tests/apt/test.sh"
 if [[ ${1:-} != --no-shell ]]; then
     step "Test Shell: the program" env PACHA_TEST_TIMEOUT=120 \
         "$root/tests/shell/run.sh" "$root/tests/shell/native.js" --x11=pacha

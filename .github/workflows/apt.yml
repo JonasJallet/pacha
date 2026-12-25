@@ -1,0 +1,112 @@
+name: apt
+
+on:
+  workflow_dispatch: {}
+  release:
+    types: [released]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apt
+  cancel-in-progress: false
+
+jobs:
+  repository:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.make.outputs.version }}
+    steps:
+      - name: Checkout (actions/checkout v7.0.1)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install --yes apt-utils gpg gpgv
+      - name: Package of the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern 'pacha_*_amd64.deb' --dir release
+      - name: Repository
+        id: make
+        env:
+          PACHA_APT_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          tools/apt-repository.sh release/pacha_*_amd64.deb site
+          echo "version=$(dpkg-deb --field release/pacha_*_amd64.deb Version)" >> "$GITHUB_OUTPUT"
+      - name: Upload (actions/upload-pages-artifact v5.0.1)
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        with:
+          path: site
+
+  install:
+    needs: repository
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04", "debian:12", "debian:13"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.system }}
+    timeout-minutes: 15
+    steps:
+      - name: Download (actions/download-artifact v8.0.2)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: github-pages
+      - name: Install
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          mkdir /srv/pacha
+          tar -xf artifact.tar -C /srv/pacha
+          sed "s|^URIs: .*|URIs: file:/srv/pacha/apt|" /srv/pacha/pacha.sources > /etc/apt/sources.list.d/pacha.sources
+          apt-get update
+          apt-get install --yes --no-install-recommends pacha
+      - name: Start
+        env:
+          VERSION: ${{ needs.repository.outputs.version }}
+        run: pacha --version && test "$(pacha --version)" = "pacha $VERSION"
+
+  deploy:
+    needs: install
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Deploy (actions/deploy-pages v5.0.1)
+        id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+
+  online:
+    needs: [repository, deploy]
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install as the README says
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          VERSION: ${{ needs.repository.outputs.version }}
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends ca-certificates wget
+          for attempt in {1..30}; do
+            wget -O /etc/apt/sources.list.d/pacha.sources https://jonasjallet.github.io/pacha/pacha.sources || true
+            apt-get update || true
+            [[ $(apt-cache policy pacha | sed -n 's/^ *Candidate: //p') != "$VERSION" ]] || break
+            sleep 30
+          done
+          apt-get install --yes --no-install-recommends pacha
+          pacha --version
+          [[ $(pacha --version) == "pacha $VERSION" ]]

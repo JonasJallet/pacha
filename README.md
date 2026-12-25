@@ -38,18 +38,21 @@ You can pet it, play laser with it, let it play with a ball of yarn, and pick it
 
 ## Install
 
-On Ubuntu 22.04 or later, or Debian 12 or later (amd64), a package, like any other application. Download `pacha_1.1.1_amd64.deb` from the [latest release](https://github.com/JonasJallet/pacha/releases/latest), then, in the folder where it is:
+On Ubuntu 22.04 or later, or Debian 12 or later (amd64), a package, like any other application, from Pacha's own apt repository:
 
 ```bash
-sudo apt install ./pacha_1.1.1_amd64.deb
+sudo wget -O /etc/apt/sources.list.d/pacha.sources https://jonasjallet.github.io/pacha/pacha.sources
+sudo apt update
+sudo apt install pacha
 ```
 
-That's it. Pacha is in your applications menu, and it starts with your session. The package, the command and the folders are all called `pacha`.
+That's it. New versions then come with the updates of your system. Pacha is in your applications menu, and it starts with your session. The package, the command and the folders are all called `pacha`.
 
 - **Connect** adds the cat to Claude Code's hooks and status line (`~/.claude/settings.json`). The file is backed up first, the order of your keys is kept, and nothing is written if the file has an unexpected shape: the bubble then tells you why. **Later** never asks again, the button stays in Settings until it is done, then a green pill reads “Connected to Claude Code”.
 - **Starting with the session** is set up for everyone by the package (`/etc/xdg/autostart`). The switch in Settings turns it off for you alone (a `~/.config/autostart/pacha.desktop` that masks it), turning it on again restores the default.
+- **Without the repository**, download the package from the [latest release](https://github.com/JonasJallet/pacha/releases/latest) and give it to `sudo apt install ./` followed by its name. You then watch for new versions yourself. The three commands above can be run later, over it.
 - **After an update**, restart the cat: `pacha stop && pacha start`. Until then, the old cat stays on the screen, with its old card.
-- **Uninstall**, in this order: `pacha uninstall`, which removes the cat from Claude Code's settings and restores your original status line, `pacha stop`, which takes it off the screen, then `sudo apt remove pacha`, which also takes the start at login away. With the package removed first, Claude Code would keep calling a program that is gone, and your status line would stay empty. Your settings from before the connection are also kept next to them: `~/.claude/settings.json.before-pacha-*`. If you install Pacha again later, start it once from its icon in the applications menu, then connect it in Settings: its bubble does not ask a second time.
+- **Uninstall**, in this order: `pacha uninstall`, which removes the cat from Claude Code's settings and restores your original status line, `pacha stop`, which takes it off the screen, then `sudo apt remove pacha`, which also takes the start at login away, and `sudo rm /etc/apt/sources.list.d/pacha.sources`, which forgets the repository. With the package removed first, Claude Code would keep calling a program that is gone, and your status line would stay empty. Your settings from before the connection are also kept next to them: `~/.claude/settings.json.before-pacha-*`. If you install Pacha again later, start it once from its icon in the applications menu, then connect it in Settings: its bubble does not ask a second time.
 
 The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (the cat's head), the autostart entry, its licence, the sound credits and the licences of everything built into the program (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. About 4 MB, 10 MB once installed.
 

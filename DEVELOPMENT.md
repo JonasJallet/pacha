@@ -35,6 +35,22 @@ Expected limits: the cat's whole window receives the mouse, clicking it can give
 
 </details>
 
+### The apt repository
+
+`https://jonasjallet.github.io/pacha` holds the package of the latest release and what `apt` needs to find it. `.github/workflows/apt.yml` makes it again at each release, or by hand (`gh workflow run apt.yml`): `tools/apt-repository.sh` writes and signs it, the cat is installed from it on Ubuntu 22.04, 24.04 and 26.04 and on Debian 12 and 13, then it goes online, and the cat is installed once more from its address, with the commands of the README. If one system refuses it, the old one stays online.
+
+`pacha.sources` names the address and carries the public key: it is the only file a user adds, and `apt` trusts that key for this repository only. The key is used for nothing else, and never expires. Its public half is `data/apt/pacha.asc`. Its secret half is the secret `APT_SIGNING_KEY` of the `github-pages` environment, which only `main` and the `v*` tags can read, with a copy off GitHub, which never shows a secret again. To make a key, from this repository:
+
+```bash
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-generate-key "Pacha apt repository" ed25519 sign never
+gpg --armor --export > data/apt/pacha.asc
+(umask 077 && gpg --armor --export-secret-keys > ~/pacha-apt-secret-key.asc)    # the copy to keep
+gh secret set APT_SIGNING_KEY --env github-pages < ~/pacha-apt-secret-key.asc
+```
+
+A lost or stolen key is replaced the same way. Everyone who added the repository must then fetch `pacha.sources` again: until they do, `apt` refuses the updates.
+
 ## How it is made
 
 [ARCHITECTURE.md](ARCHITECTURE.md) gives the four crates, the way an event takes, the frame of the window and its modules, and where an error becomes a message. This section adds the rules that the code follows.
@@ -118,7 +134,7 @@ A press on an answer or on “Seen” must begin at least 0.5 s after the card i
 
 ### What the cat does not protect from
 
-Any program of the same account can drop events and answers in the exchange folder, and any program on the same X11 display can read the bubbles and click in them: the cat runs with your rights, and defends against neither. The package is not signed.
+Any program of the same account can drop events and answers in the exchange folder, and any program on the same X11 display can read the bubbles and click in them: the cat runs with your rights, and defends against neither. The package is not signed, the apt repository that serves it is.
 
 On Linux and macOS, it keeps other accounts out: the four exchange folders (`pacha`, `events`, `requests`, `status`) are open to their owner only (0700), the files it writes there too (0600), and a folder that is a link, belongs to someone else, or sits in a folder that anyone can change (without a sticky bit) is refused. A folder of yours that was left open is closed before anything is written in it. On Windows, it only checks that they are folders.
 
@@ -233,6 +249,7 @@ tools/cargo-capped.sh test                  # the whole workspace
 tools/cargo-capped.sh test -p pacha-core    # one crate
 tests/native/test.sh              # the program's commands, without a screen, in a fake home folder
 tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed, and the licences it carries
+tests/apt/test.sh                 # the apt repository, with throwaway keys and packages: read by apt from a temporary folder, without sudo
 tools/check-targets.sh            # type check for Windows and macOS
 
 tests/shell/run.sh tests/shell/native.js --x11=pacha              # the program, its idle cost, the Japanese font
