@@ -106,6 +106,7 @@ jobs:
           "$HOME/.cargo/bin/rustup" toolchain install
       - name: Build
         run: |
+          "$HOME/.cargo/bin/cargo" fetch --locked
           RUSTFLAGS="--remap-path-prefix=$HOME=/build" CFLAGS="-ffile-prefix-map=$HOME=/build" \
             "$HOME/.cargo/bin/cargo" build --release --locked -p pacha
       - name: Package
