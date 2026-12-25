@@ -177,6 +177,10 @@ check "the address is the one of GitHub Pages" \
     'grep -qx "URIs: https://jonasjallet.github.io/pacha/apt" "$work/here/site/pacha.sources"'
 check "the README gives this address" \
     'grep -q "^sudo wget -O /etc/apt/sources.list.d/pacha.sources https://jonasjallet.github.io/pacha/pacha.sources$" "$root/README.md"'
+published=$(GNUPGHOME="$work/owner" gpg --batch --show-keys --with-colons "$root/data/apt/pacha.asc" 2> /dev/null)
+check "the published key only signs, and carries no address" \
+    '[[ $(grep -c "^pub:" <<< "$published") -eq 1 && $(cut -d: -f1,12 <<< "$published" | grep "^pub:") == pub:scSC && $published == *"Pacha apt repository"* && $published != *@* ]]'
+check "its secret half is not in this repository" '! git -C "$root" grep -q -e "BEGIN PGP PRIVATE" -- ":!tests/apt/test.sh"'
 publish "$second" owner owner "$one"
 code=$?
 check "an existing folder is left alone" \
