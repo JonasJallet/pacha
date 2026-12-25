@@ -9,7 +9,7 @@
 It tells you which session is waiting for your permission, which one has finished, and where your quota and context stand.<br>
 You can pet it, play laser with it, let it play with a ball of yarn, and pick it up to drop it somewhere else, even on another screen.
 
-`Linux` · `Rust` · `.deb package` · `English, French, Japanese` · `v1.1.0`
+`Linux` · `Rust` · `.deb package` · `English, French, Japanese` · `v1.1.1`
 
 </div>
 
@@ -38,10 +38,10 @@ You can pet it, play laser with it, let it play with a ball of yarn, and pick it
 
 ## Install
 
-On Ubuntu 22.04 or later, or Debian 12 or later (amd64), a package, like any other application. Download `pacha_1.1.0_amd64.deb` from the [latest release](https://github.com/JonasJallet/pacha/releases/latest), then, in the folder where it is:
+On Ubuntu 22.04 or later, or Debian 12 or later (amd64), a package, like any other application. Download `pacha_1.1.1_amd64.deb` from the [latest release](https://github.com/JonasJallet/pacha/releases/latest), then, in the folder where it is:
 
 ```bash
-sudo apt install ./pacha_1.1.0_amd64.deb
+sudo apt install ./pacha_1.1.1_amd64.deb
 ```
 
 That's it. Pacha is in your applications menu, and it starts with your session. The package, the command and the folders are all called `pacha`.
