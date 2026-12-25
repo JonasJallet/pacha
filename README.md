@@ -38,11 +38,10 @@ You can pet it, play laser with it, let it play with a ball of yarn, and pick it
 
 ## Install
 
-On Ubuntu or Debian, a package, like any other application. You build it from this repository (you need [Rust](https://rustup.rs), then `sudo apt install build-essential python3-pil gjs gir1.2-gdkpixbuf-2.0 librsvg2-common`):
+On Ubuntu 22.04 or later, or Debian 12 or later (amd64), a package, like any other application. Download `pacha_1.1.0_amd64.deb` from the [latest release](https://github.com/JonasJallet/pacha/releases/latest), then, in the folder where it is:
 
 ```bash
-tools/package-deb.sh                              # the package: dist/pacha_<version>_amd64.deb
-sudo apt install ./dist/pacha_1.1.0_amd64.deb
+sudo apt install ./pacha_1.1.0_amd64.deb
 ```
 
 That's it. Pacha is in your applications menu, and it starts with your session. The package, the command and the folders are all called `pacha`.
@@ -53,6 +52,8 @@ That's it. Pacha is in your applications menu, and it starts with your session. 
 - **Uninstall**, in this order: `pacha uninstall`, which removes the cat from Claude Code's settings and restores your original status line, `pacha stop`, which takes it off the screen, then `sudo apt remove pacha`, which also takes the start at login away. With the package removed first, Claude Code would keep calling a program that is gone, and your status line would stay empty. Your settings from before the connection are also kept next to them: `~/.claude/settings.json.before-pacha-*`. If you install Pacha again later, start it once from its icon in the applications menu, then connect it in Settings: its bubble does not ask a second time.
 
 The package installs the program (`/usr/bin/pacha`), its menu entry, its icon (the cat's head), the autostart entry, its licence, the sound credits and the licences of everything built into the program (`/usr/share/doc/pacha/copyright`). No script runs at install time: nothing is written to home folders. About 4 MB, 10 MB once installed.
+
+To build it yourself, from this repository, you need [Rust](https://rustup.rs), then `sudo apt install build-essential python3-pil gjs gir1.2-gdkpixbuf-2.0 librsvg2-common`. `tools/package-deb.sh` makes `dist/pacha_<version>_amd64.deb`, which installs on a system as recent as yours, or newer.
 
 ## What it shows
 
