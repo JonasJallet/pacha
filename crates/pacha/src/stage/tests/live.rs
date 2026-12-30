@@ -20,6 +20,7 @@ use super::press;
 use crate::floor::{Area, Home, home_after, terrain};
 use crate::stage::board::Renaming;
 use crate::stage::cat::Spot;
+use crate::stage::clock::Clock;
 use crate::stage::games::{Game, Yarn};
 use crate::stage::motion::Motion;
 use crate::stage::theme::Theme;
@@ -252,9 +253,7 @@ impl Live {
             drawn.draw(ctx, viewport);
         });
         let mut frame = eframe::Frame::_new_kittest();
-        self.stage.epoch = Instant::now()
-            .checked_sub(Duration::from_secs_f64(at))
-            .unwrap();
+        self.stage.clock = Clock::At(at);
         let mut output = self
             .ctx
             .run_ui(input, |ui| self.stage.frame_ui(ui, &mut frame));

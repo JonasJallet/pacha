@@ -26,6 +26,7 @@ mod board;
 mod bubble;
 mod card;
 mod cat;
+mod clock;
 mod commands;
 mod games;
 mod input;
@@ -46,6 +47,7 @@ mod window;
 use actor::Actor;
 use board::{Renaming, bubble_waits};
 use bubble::{Bubble, read_bubble};
+use clock::Clock;
 use games::{Game, Yarn, offer_refused};
 use input::{Pass, Rub};
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -118,7 +120,7 @@ struct Stage {
     parting: Option<Parting>,
     born: Option<f64>,
     dirty: bool,
-    epoch: Instant,
+    clock: Clock,
     #[cfg(all(unix, not(target_os = "macos")))]
     outline: Outline,
     rendered: Option<(u32, u32)>,
@@ -263,7 +265,7 @@ impl Stage {
             parting: None,
             born: None,
             dirty: true,
-            epoch: Instant::now(),
+            clock: Clock::start(),
             #[cfg(all(unix, not(target_os = "macos")))]
             outline: Outline::default(),
             rendered: None,
@@ -319,7 +321,7 @@ impl Stage {
     }
 
     fn time(&self) -> f64 {
-        self.epoch.elapsed().as_secs_f64()
+        self.clock.now()
     }
 
     fn apply_view(&mut self, output: Output, ctx: &egui::Context) {
