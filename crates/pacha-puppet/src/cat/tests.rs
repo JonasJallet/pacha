@@ -1,6 +1,8 @@
 use super::moves::Repeats;
 use super::raster::Raster;
 use super::*;
+use crate::builtin::COATS;
+use crate::coat::{Coats, DEFAULT_COAT};
 use resvg::tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Transform};
 
 const POSTURES: [Posture; 9] = [
@@ -157,6 +159,50 @@ fn the_paws_stay_where_they_land_while_it_walks() {
         assert!(steps > 0, "{act:?} touches the ground");
         let most = if act == Act::Gallop { 3.0 } else { 0.5 };
         assert!(far < most, "{act:?} slides by {far:.2} in an image");
+    }
+}
+
+#[test]
+fn a_cat_that_turns_round_as_it_runs_keeps_its_face_clear() {
+    let outfit = Coats::parse(COATS)
+        .unwrap()
+        .outfit(DEFAULT_COAT, Pattern::Spots)
+        .unwrap();
+    let side = 512.0;
+    let view = View {
+        x: side / 2.0,
+        y: side - 100.0,
+        scale: 1.0,
+    };
+    for right in [false, true] {
+        for step in 0..8 {
+            let mut cat = Cat::new(Act::Stand, 5);
+            cat.right = !right;
+            cat.play(Act::Gallop, true);
+            run(&mut cat, 1.0 + 0.05 * f64::from(step), |_| {});
+            cat.face(right);
+            run(&mut cat, 0.4, |cat| {
+                let stance = cat.stance();
+                let squash = stance.pose.squash as f32;
+                let place = Transform::from_translate(view.x as f32, view.y as f32)
+                    .pre_scale(1.0 / squash.sqrt(), squash);
+                let mut whole = Pixmap::new(side as u32, side as u32).unwrap();
+                let mut alone = whole.clone();
+                draw(&mut whole, cat, &outfit, view);
+                paint::draw_head(&mut alone, stance, &outfit, place);
+                let head = Skeleton::new(stance).head;
+                let (x, y) = (view.x + head.x, view.y + head.y);
+                let pixels = whole.pixels().iter().zip(alone.pixels()).enumerate();
+                let hidden = pixels.filter(|(index, (one, other))| {
+                    let (across, down) = (index % side as usize, index / side as usize);
+                    let far = (across as f64 - x).hypot(down as f64 - y);
+                    far < 50.0 && one.green().abs_diff(other.green()) > 30
+                });
+                let hidden = hidden.count();
+                let face = stance.face;
+                assert!(hidden < 20, "step {step}, turned to {face:.2}: {hidden}");
+            });
+        }
     }
 }
 

@@ -15,6 +15,7 @@ pub(super) const EDGE: f64 = 12.0;
 pub(super) const LINE: f64 = 5.0;
 const PAD: Rgb = [0xee, 0x8e, 0x9e];
 const TAIL_LINKS: f64 = 34.0;
+const OUT_OF_REACH: f64 = 75.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
@@ -504,11 +505,19 @@ impl<'a> Painter<'a> {
         brush.restore(kept);
     }
 
+    fn behind_the_head(&self, leg: &Leg) -> f64 {
+        let pose = &self.stance.pose;
+        (pose.head_f - pose.foot(leg.paw).f) * self.skeleton.frame.across
+    }
+
     fn paws_over_head(&self, brush: &mut Brush<'_>) {
         let chin = self.skeleton.head.y + 60.0;
         for leg in self.legs {
             let top = leg.dots.iter().map(|dot| dot.y).fold(f64::MAX, f64::min);
             if leg.paw == Paw::FarHind || leg.height <= 62.0 || top - 15.0 >= chin {
+                continue;
+            }
+            if leg.paw == Paw::NearHind && self.behind_the_head(leg) > OUT_OF_REACH {
                 continue;
             }
             if leg.paw.is_near() {
