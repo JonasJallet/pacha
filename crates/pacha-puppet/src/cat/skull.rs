@@ -25,11 +25,12 @@ const BALLS: [(Point, f64); 7] = [
     ([0.0, 18.0, 57.0], 24.0),
 ];
 
-const EAR_FOOT: Point = [70.0, -18.0, -21.0];
-const EAR_TIP: Point = [63.0, -92.0, -4.0];
-const EAR_INSIDE: Point = [13.0, -55.0, 11.0];
-const EAR_BEHIND: Point = [44.0, -38.0, -40.0];
-const EAR_HINGE: Flat = (42.0, -36.0);
+const EAR: Point = [40.0, -40.0, -8.0];
+const EAR_TALL: f64 = 43.0;
+const EAR_LEAN: f64 = 16.0;
+const EAR_DEEP: f64 = 5.0;
+const EAR_BELLY: f64 = 1.12;
+const EAR_SEAM: f64 = 2.4;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Turned {
@@ -73,8 +74,12 @@ fn ray(index: usize) -> Flat {
     (cos, sin)
 }
 
+fn toward(a: Flat, b: Flat, share: f64) -> Flat {
+    (lerp(a.0, b.0, share), lerp(a.1, b.1, share))
+}
+
 fn halfway(a: Flat, b: Flat) -> Flat {
-    (f64::midpoint(a.0, b.0), f64::midpoint(a.1, b.1))
+    toward(a, b, 0.5)
 }
 
 impl Outline {
@@ -111,6 +116,12 @@ impl Outline {
         let index = at.floor() as usize;
         let ray = |index: usize| self.rays.get(index % RAYS).copied().unwrap_or_default();
         lerp(ray(index), ray(index + 1), at - at.floor())
+    }
+
+    fn rim(&self, angle: f64, inside: f64) -> Flat {
+        let (y, x) = angle.sin_cos();
+        let reach = self.reach((x, y)) - inside;
+        (x * reach, y * reach)
     }
 }
 
@@ -367,100 +378,91 @@ fn is_inside(line: &[Flat], (x, y): Flat) -> bool {
 #[derive(Debug, Clone)]
 pub(super) struct Ear {
     pub(super) skin: Option<Path>,
+    pub(super) root: Option<Path>,
     pub(super) inner: Option<Path>,
-    pub(super) sides: Option<Path>,
     pub(super) near: f64,
     pub(super) seen: f64,
 }
 
 impl Ear {
     pub(super) fn new(side: f64, angle: f64, turned: &Turned, outline: &Outline) -> Ear {
-        let (sin, cos) = angle.to_radians().sin_cos();
-        let tip = {
-            let [x, y, z] = EAR_TIP;
-            let (dx, dy) = (x - EAR_HINGE.0, y - EAR_HINGE.1);
-            let [x, y, _] = turned.point([
-                side * (EAR_HINGE.0 + dx * cos - dy * sin),
-                EAR_HINGE.1 + dx * sin + dy * cos,
-                z - sin.abs() * 26.0,
-            ]);
-            (x, y)
+        const CENTRE: Flat = (0.0, 0.0);
+        let [x, y, z] = EAR;
+        let [x, y, near] = turned.point([side * x, y, z]);
+        let at = y.atan2(x);
+        let yaw = turned.sin.atan2(turned.cos);
+        let (sin, cos) = (yaw - 0.45 * turned.sin).sin_cos();
+        let wide = (57.0 * cos - side * 32.0 * sin).hypot(37.0) / 68.0;
+        let half = clamp(wide, 0.66, 1.06) * 0.35;
+        let outward = if turned.cos < 0.0 { -side } else { side };
+        let foot = |half: f64, inside: f64| {
+            (
+                outline.rim(at + outward * half, inside),
+                outline.rim(at - outward * half, inside),
+            )
         };
-        let [foot, inside, behind] = [EAR_FOOT, EAR_INSIDE, EAR_BEHIND].map(|[x, y, z]| {
-            let [x, y, _] = turned.point([side * x, y, z]);
-            let length = x.hypot(y);
-            let far = outline.reach((x, y)) - 8.0;
-            if length > far {
-                (x * far / length, y * far / length)
-            } else {
-                (x, y)
-            }
-        });
-        let area = -side
-            * ((tip.0 - foot.0) * (inside.1 - foot.1) - (tip.1 - foot.1) * (inside.0 - foot.0))
-            / 3300.0;
-        let heart = (
-            (foot.0 * 0.9 + tip.0 + inside.0 * 1.1) / 3.0,
-            (foot.1 + tip.1 + inside.1) / 3.0,
+        let (outer, inner) = foot(half, EAR_DEEP);
+        let base = halfway(outer, inner);
+        let lean = side * EAR_LEAN * cos + 3.0 * sin;
+        let rise = -(EAR_TALL * EAR_TALL - lean * lean).sqrt();
+        let tall = 0.98 * (1.0 - 0.3 * turned.nod_sin.abs()) * (1.0 - 0.08 * turned.sin.abs());
+        let (tilt_sin, tilt_cos) = (angle.to_radians() * side).sin_cos();
+        let tip = (
+            base.0 + (lean * tilt_cos - rise * tilt_sin) * tall,
+            base.1 + (lean * tilt_sin + rise * tilt_cos) * tall,
         );
-        let toward = |point: Flat, share: f64| {
-            (lerp(point.0, heart.0, share), lerp(point.1, heart.1, share))
-        };
-        let mut sides = Shape::new();
-        taper(&mut sides, tip, foot);
-        taper(&mut sides, tip, inside);
-        let near = clamp((-side * turned.sin - 0.26) / 0.58, 0.0, 1.0);
-        let feet = lerp(0.44, 0.54, near);
+        let buried = |point: Flat| toward(toward(point, base, 0.3), CENTRE, 0.35);
+        let mut whole = leaf(outer, tip, inner);
+        whole.line_to(buried(inner));
+        whole.line_to(buried(outer));
+        whole.close();
+        let (from, to) = foot(half + 0.05, 0.2);
+        let seam = EAR_SEAM * smooth(0.1, 0.45, turned.cos.abs());
+        let mut root = Shape::new();
+        root.move_to(from);
+        root.quad_to(toward(halfway(from, to), CENTRE, 0.3), to);
+        for step in -4..=4 {
+            let along = f64::from(step) / 4.0;
+            let over = seam * (1.0 - along * along);
+            root.line_to(outline.rim(at + outward * half * along, -over));
+        }
+        root.close();
+        let seen = smooth(0.0, 0.5, (yaw + side * 0.25).cos());
+        let above = tip.0.hypot(tip.1) - outline.reach(tip) + EAR_DEEP;
+        let covered = clamp((EAR_DEEP + 1.0) / above.max(12.0), 0.0, 0.8);
         Ear {
-            skin: Shape::polygon(&hull(vec![foot, tip, inside, behind])),
-            inner: Shape::polygon(&[toward(foot, feet), toward(tip, 0.3), toward(inside, feet)]),
-            sides: sides.done(),
+            skin: whole.done(),
+            root: root.done(),
+            inner: pink(
+                toward(outer, tip, covered),
+                tip,
+                toward(inner, tip, covered),
+                seen,
+            ),
             near,
-            seen: smooth(0.08, 0.42, area),
+            seen,
         }
     }
 }
 
-fn hull(mut points: Vec<Flat>) -> Vec<Flat> {
-    points.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    let half = |points: &mut dyn Iterator<Item = Flat>| {
-        let mut half: Vec<Flat> = Vec::new();
-        for point in points {
-            while let [.., before, last] = half.as_slice() {
-                let turn = (last.0 - before.0) * (point.1 - before.1)
-                    - (last.1 - before.1) * (point.0 - before.0);
-                if turn > 0.0 {
-                    break;
-                }
-                half.pop();
-            }
-            half.push(point);
-        }
-        half.pop();
-        half
-    };
-    let mut around = half(&mut points.iter().copied());
-    around.extend(half(&mut points.iter().rev().copied()));
-    around
+fn middle(a: Flat, b: Flat, c: Flat) -> Flat {
+    ((a.0 + b.0 + c.0) / 3.0, (a.1 + b.1 + c.1) / 3.0)
 }
 
-fn taper(shape: &mut Shape, from: Flat, to: Flat) {
-    const WIDE: f64 = 9.5;
-    const THIN: f64 = 3.8;
-    let middle = halfway(from, to);
-    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-    let length = dx.hypot(dy);
-    let length = if length == 0.0 { 1.0 } else { length };
-    let (nx, ny) = (dy / length, -dx / length);
-    for (point, radius) in [(from, WIDE), (middle, WIDE), (to, THIN)] {
-        shape.disc(point, radius);
-    }
-    for (a, r, b, s) in [(from, WIDE, middle, WIDE), (middle, WIDE, to, THIN)] {
-        shape.push_polygon(&[
-            (a.0 + nx * r, a.1 + ny * r),
-            (b.0 + nx * s, b.1 + ny * s),
-            (b.0 - nx * s, b.1 - ny * s),
-            (a.0 - nx * r, a.1 - ny * r),
-        ]);
-    }
+fn leaf(outer: Flat, tip: Flat, inner: Flat) -> Shape {
+    let heart = middle(outer, tip, inner);
+    let belly = |foot: Flat| toward(heart, halfway(foot, tip), EAR_BELLY);
+    let mut shape = Shape::new();
+    shape.move_to(outer);
+    shape.quad_to(belly(outer), tip);
+    shape.quad_to(belly(inner), inner);
+    shape
+}
+
+fn pink(outer: Flat, tip: Flat, inner: Flat, seen: f64) -> Option<Path> {
+    let heart = middle(outer, tip, inner);
+    let small = |point: Flat, share: f64| toward(heart, point, share * seen);
+    let mut shape = leaf(small(outer, 0.56), small(tip, 0.62), small(inner, 0.56));
+    shape.close();
+    shape.done()
 }

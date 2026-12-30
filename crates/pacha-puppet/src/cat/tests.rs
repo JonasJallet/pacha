@@ -1,4 +1,5 @@
 use super::moves::Repeats;
+use super::pose::SIT;
 use super::raster::Raster;
 use super::*;
 use crate::builtin::COATS;
@@ -202,6 +203,83 @@ fn a_cat_that_turns_round_as_it_runs_keeps_its_face_clear() {
                 let face = stance.face;
                 assert!(hidden < 20, "step {step}, turned to {face:.2}: {hidden}");
             });
+        }
+    }
+}
+
+fn close(pixmap: &Pixmap, (x, y): (f64, f64), [red, green, blue]: Rgb) -> bool {
+    let pixel = pixmap.pixel(x as u32, y as u32).unwrap();
+    pixel.red().abs_diff(red) < 12
+        && pixel.green().abs_diff(green) < 12
+        && pixel.blue().abs_diff(blue) < 12
+}
+
+fn pink_of(pixmap: &Pixmap, left: bool) -> (f64, (f64, f64)) {
+    const PINK: Rgb = [0xf2, 0xb4, 0xbb];
+    let (wide, tall) = (pixmap.width(), pixmap.height());
+    let middle = f64::from(wide) / 2.0;
+    let (mut count, mut x, mut y) = (0.0, 0.0, 0.0);
+    for index in 0..wide * (tall / 2 - 70) {
+        let at = (f64::from(index % wide), f64::from(index / wide));
+        if (at.0 < middle) == left && close(pixmap, at, PINK) {
+            count += 1.0;
+            x += at.0;
+            y += at.1;
+        }
+    }
+    (count, (x / count, y / count))
+}
+
+#[test]
+fn the_ears_and_the_head_are_one_whatever_the_turn() {
+    let coats = Coats::parse(COATS).unwrap();
+    let side = 512.0;
+    let middle = side / 2.0;
+    for pattern in [Pattern::Plain, Pattern::Siamese] {
+        let outfit = coats.outfit(DEFAULT_COAT, pattern).unwrap();
+        let mut before: [Option<f64>; 2] = [None; 2];
+        for step in -20..=20 {
+            let turn = f64::from(step) * 0.04;
+            let stance = Stance {
+                pose: Pose { turn: 0.0, ..SIT },
+                glance: Glance {
+                    turn,
+                    ..Glance::default()
+                },
+                ..*Cat::new(Act::Sit, 1).stance()
+            };
+            let head = Skeleton::new(&stance).head;
+            let place = Transform::from_scale(2.0, 2.0).post_translate(
+                (middle - head.x * 2.0) as f32,
+                (middle - head.y * 2.0) as f32,
+            );
+            let mut pixmap = Pixmap::new(side as u32, side as u32).unwrap();
+            paint::draw_head(&mut pixmap, &stance, &outfit, place);
+            let ears = [(true, outfit.left_ear), (false, outfit.right_ear)];
+            for ((left, color), before) in ears.into_iter().zip(&mut before) {
+                let (pink, heart) = pink_of(&pixmap, left);
+                assert!(pink > 200.0, "turned by {turn:.2}: {pink} pink pixels");
+                let change = before.map_or(0.0, |before| (pink - before).abs() / pink);
+                assert!(
+                    change < 0.12,
+                    "turned by {turn:.2}: {change:.2} of the pink"
+                );
+                *before = Some(pink);
+                let down = (0..120).map(|step| {
+                    let share = f64::from(step) / 200.0;
+                    let toward = |from: f64| from + (middle - from) * share;
+                    (toward(heart.0), toward(heart.1))
+                });
+                let fur: Vec<bool> = down
+                    .skip_while(|at| !close(&pixmap, *at, color))
+                    .map(|at| close(&pixmap, at, color))
+                    .collect();
+                let parts = fur.chunk_by(|one, other| one == other).count();
+                assert!(
+                    parts <= 2,
+                    "{pattern:?} turned by {turn:.2}: a line crosses an ear"
+                );
+            }
         }
     }
 }

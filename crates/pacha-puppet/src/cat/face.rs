@@ -6,7 +6,7 @@ use super::curve::{clamp, lerp, smooth};
 use super::outfit::{Outfit, dim, mix};
 use super::paint::LINE;
 use super::skeleton::Skeleton;
-use super::skull::{DARK_PATCH, Ear, Outline, PALE_PATCH, Turned};
+use super::skull::{DARK_PATCH, Ear, Outline, PALE_PATCH, Patch, Turned};
 
 const SIZE: f64 = 0.94;
 const EAR_ROUND: f64 = 9.0;
@@ -24,8 +24,7 @@ pub(super) struct Head<'a> {
     roll: f64,
     turned: Turned,
     outline: Outline,
-    ears: [Ear; 2],
-    left_first: bool,
+    ears: [(Ear, Rgb); 2],
 }
 
 impl<'a> Head<'a> {
@@ -36,16 +35,18 @@ impl<'a> Head<'a> {
         let swap = clamp(0.5 + stance.face * 0.5, 0.0, 1.0);
         let left = lerp(pose.ear_r, pose.ear_l, swap);
         let right = lerp(pose.ear_l, pose.ear_r, swap);
-        let ears = [
-            Ear::new(-1.0, left, &turned, &outline),
-            Ear::new(1.0, right, &turned, &outline),
-        ];
+        let left = Ear::new(-1.0, left, &turned, &outline);
+        let right = Ear::new(1.0, right, &turned, &outline);
+        let left_first = left.near < right.near;
+        let mut ears = [(left, outfit.left_ear), (right, outfit.right_ear)];
+        if !left_first {
+            ears.reverse();
+        }
         Head {
             stance,
             outfit,
             at: (skeleton.head.x, skeleton.head.y),
             roll: stance.roll(),
-            left_first: (stance.yaw() > 0.0) != (turned.cos > 0.0),
             turned,
             outline,
             ears,
@@ -73,62 +74,53 @@ impl<'a> Head<'a> {
         self.enter(brush);
         let outline = self.outline.path.as_ref();
         brush.stroke(outline, color, width * 2.0);
-        for ear in &self.ears {
+        for (ear, _) in &self.ears {
             brush.stroke(ear.skin.as_ref(), color, width * 2.0 + EAR_ROUND);
         }
         brush.restore(kept);
     }
 
-    fn ears(&self) -> [(&Ear, Rgb); 2] {
-        let [left, right] = &self.ears;
-        let left = (left, self.outfit.left_ear);
-        let right = (right, self.outfit.right_ear);
-        if self.left_first {
-            [left, right]
-        } else {
-            [right, left]
-        }
-    }
-
     pub(super) fn draw(&self, brush: &mut Brush<'_>) {
         let kept = brush.save();
         self.enter(brush);
-        for (ear, color) in self.ears() {
-            brush.stroke(ear.skin.as_ref(), self.outfit.ink, LINE * 2.0 + EAR_ROUND);
-            ear_skin(brush, ear, color);
-        }
         let outline = self.outline.path.as_ref();
         brush.stroke(outline, self.outfit.ink, LINE * 2.0);
+        for (ear, color) in &self.ears {
+            let skin = ear.skin.as_ref();
+            brush.stroke(skin, self.outfit.ink, LINE * 2.0 + EAR_ROUND);
+            brush.stroke(skin, *color, EAR_ROUND);
+            brush.fill(skin, *color);
+        }
         brush.fill(outline, self.outfit.head);
-        let around = brush.save();
+        let open = brush.save();
         brush.clip(outline, FillRule::Winding);
-        self.fur(brush);
+        let within = brush.save();
+        self.clip_shade(brush);
+        let shaded = brush.save();
+        let mut everywhere = Shape::new();
+        everywhere.square(200.0);
+        brush.fill(everywhere.done().as_ref(), dim(self.outfit.head));
+        brush.restore(open.clone());
+        self.roots(brush);
+        let patches = self.patches();
+        brush.restore(within.clone());
+        self.marks(brush, &patches, |color| color);
+        brush.restore(shaded);
+        self.marks(brush, &patches, dim);
+        self.roots(brush);
+        brush.restore(open.clone());
+        self.pinks(brush);
+        brush.restore(within);
         self.eyes(brush);
         if self.turned.cos >= -0.2 {
             self.mouth(brush);
         }
-        brush.restore(around);
-        self.near_ears(brush);
+        brush.restore(open);
         self.nose(brush);
         brush.restore(kept);
     }
 
-    fn fur(&self, brush: &mut Brush<'_>) {
-        let patches = self.outfit.back.map(|_| {
-            [
-                (
-                    PALE_PATCH.seen(&self.turned, &self.outline),
-                    self.outfit.left_ear,
-                ),
-                (
-                    DARK_PATCH.seen(&self.turned, &self.outline),
-                    self.outfit.right_ear,
-                ),
-            ]
-        });
-        let patches = patches.as_ref().map_or(&[][..], |patches| &patches[..]);
-        self.marks(brush, patches, |color| color);
-        let kept = brush.save();
+    fn clip_shade(&self, brush: &mut Brush<'_>) {
         let mut crescent = Shape::new();
         crescent.square(200.0);
         let shifted = self.outline.path.clone();
@@ -138,11 +130,14 @@ impl<'a> Head<'a> {
             crescent.add(&shifted);
         }
         brush.clip(crescent.done().as_ref(), FillRule::EvenOdd);
-        let mut everywhere = Shape::new();
-        everywhere.square(200.0);
-        brush.fill(everywhere.done().as_ref(), dim(self.outfit.head));
-        self.marks(brush, patches, dim);
-        brush.restore(kept);
+    }
+
+    fn patches(&self) -> Vec<(Option<Path>, Rgb)> {
+        let (left, right) = (self.outfit.left_ear, self.outfit.right_ear);
+        let seen = |patch: &Patch| patch.seen(&self.turned, &self.outline);
+        self.outfit.back.map_or_else(Vec::new, |_| {
+            vec![(seen(&PALE_PATCH), left), (seen(&DARK_PATCH), right)]
+        })
     }
 
     fn marks(&self, brush: &mut Brush<'_>, patches: &[(Option<Path>, Rgb)], tone: fn(Rgb) -> Rgb) {
@@ -192,28 +187,17 @@ impl<'a> Head<'a> {
         }
     }
 
-    fn near_ears(&self, brush: &mut Brush<'_>) {
-        for (ear, color) in self.ears() {
-            if ear.near <= 0.0 {
-                continue;
-            }
-            let shrunk = (1.07 - 0.5 * ear.near - 0.45 * smooth(0.9, 1.0, ear.near)) as f32;
-            let place = Transform::from_row(shrunk, 0.0, 0.0, shrunk, 0.0, (1.0 - shrunk) * 40.0);
-            let mut outside = Shape::new();
-            outside.square(300.0);
-            if let Some(skull) = self
-                .outline
-                .path
-                .clone()
-                .and_then(|path| path.transform(place))
-            {
-                outside.add(&skull);
-            }
-            let kept = brush.save();
-            brush.clip(outside.done().as_ref(), FillRule::EvenOdd);
-            brush.fill(ear.sides.as_ref(), self.outfit.ink);
-            ear_skin(brush, ear, color);
-            brush.restore(kept);
+    fn roots(&self, brush: &mut Brush<'_>) {
+        for (ear, color) in &self.ears {
+            brush.fill(ear.root.as_ref(), *color);
+        }
+    }
+
+    fn pinks(&self, brush: &mut Brush<'_>) {
+        for (ear, _) in self.ears.iter().filter(|(ear, _)| ear.seen >= 0.1) {
+            let inner = ear.inner.as_ref();
+            brush.stroke(inner, PINK, 5.0 * (ear.seen * 2.0).min(1.0));
+            brush.fill(inner, PINK);
         }
     }
 
@@ -430,18 +414,5 @@ impl Lips {
             ),
             middle: lerp(shut(17.5, 17.2), 15.6, gape),
         }
-    }
-}
-
-fn ear_skin(brush: &mut Brush<'_>, ear: &Ear, color: Rgb) {
-    let skin = ear.skin.as_ref();
-    brush.stroke(skin, color, EAR_ROUND);
-    brush.fill(skin, color);
-    if ear.seen > 0.0 {
-        let inner = ear.inner.as_ref();
-        brush.set_alpha(ear.seen);
-        brush.stroke(inner, PINK, 5.0);
-        brush.fill(inner, PINK);
-        brush.set_alpha(1.0);
     }
 }
