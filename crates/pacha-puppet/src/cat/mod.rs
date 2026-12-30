@@ -57,7 +57,7 @@ const TOUCH_DOWN: f64 = 0.74;
 const BRISK: f64 = 0.35;
 const SLOW: f64 = 0.12;
 const UNSEEN: f64 = 0.02;
-const CROWN: (f64, f64) = (104.0, -98.0);
+const CROWN: (f64, f64) = (107.0, -98.0);
 const CLEAR: f64 = 6.0;
 const SLOPE: f64 = 0.15;
 
