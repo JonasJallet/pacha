@@ -53,7 +53,11 @@ fn a_chase_toward_the_edge_is_sent_again_once_it_becomes_a_run_to_the_wall() {
     let mut director = game(&from(300.0));
     assert_eq!(
         dot(&mut director, Some(1250.0), 300.0, 2000.0),
-        json!([{"type": "face", "right": true}, play("run"), {"type": "move", "x": 1200, "y": 0, "seconds": 3}])
+        json!([
+            {"type": "face", "right": true},
+            play("run", true),
+            {"type": "move", "x": 1200, "y": 0, "seconds": 3}
+        ])
     );
     assert_eq!(
         dot(&mut director, Some(1270.0), 500.0, 2500.0),
@@ -79,7 +83,10 @@ fn a_dot_high_at_the_left_edge_is_climbed_after_on_the_left_wall() {
     let mut director = high_at_the_right_edge(&from(300.0));
     assert_eq!(
         dot(&mut director, Some(50.0), 500.0, 2700.0),
-        json!([play("turn"), {"type": "face", "right": false}, {"type": "move", "x": 100, "y": 0, "seconds": 1.367}])
+        json!([
+            {"type": "face", "right": false},
+            {"type": "move", "x": 100, "y": 0, "seconds": 1.367}
+        ])
     );
     assert_eq!(dot(&mut director, Some(60.0), 480.0, 2800.0), json!([]));
     assert_eq!(
@@ -87,12 +94,12 @@ fn a_dot_high_at_the_left_edge_is_climbed_after_on_the_left_wall() {
         json!([
             stop("run"),
             {"type": "wall", "side": "left"},
-            play("walk"),
-            {"type": "climb", "y": 130, "seconds": 1.182}
+            play("climb", true),
+            {"type": "climb", "y": 130, "seconds": 1.444}
         ])
     );
     assert_eq!(dot(&mut director, Some(70.0), 490.0, 4500.0), json!([]));
-    assert_eq!(director.next_deadline(), Some(1_800_000_005_248.484_9));
+    assert_eq!(director.next_deadline(), Some(1_800_000_005_511.111));
 }
 
 #[test]
@@ -103,10 +110,10 @@ fn a_dot_within_reach_ends_the_run_to_the_wall_in_a_crouch() {
         json!([
             stop("run"),
             {"type": "move", "x": 480, "y": 0, "seconds": 0},
-            pose("crouch", 0.16, "out")
+            pose("crouch", true)
         ])
     );
-    assert_eq!(director.next_deadline(), Some(T0 + 2780.0));
+    assert_eq!(director.next_deadline(), Some(T0 + 3000.0));
 }
 
 #[test]
@@ -117,44 +124,47 @@ fn a_dot_that_barely_moves_leaves_the_climb_alone() {
         json!([
             stop("run"),
             {"type": "leap", "x": 1515, "y": 300, "seconds": 0.45, "peak": 15},
-            play("walk"),
+            play("walk", true),
             {"type": "move", "x": 1590, "y": 300, "seconds": 0.682},
             stop("walk"),
             {"type": "wall", "side": "right"},
-            play("walk"),
-            {"type": "climb", "y": 370, "seconds": 0.636}
+            play("climb", true),
+            {"type": "climb", "y": 370, "seconds": 0.778}
         ])
     );
     assert_eq!(dot(&mut director, Some(1462.0), 402.0, 5000.0), json!([]));
-    assert_eq!(director.next_deadline(), Some(1_800_000_005_434.848_4));
+    assert_eq!(director.next_deadline(), Some(1_800_000_005_576.262_7));
 }
 
 #[test]
 fn the_cat_on_the_wall_catches_each_new_dot_within_reach_even_without_moving() {
     let mut director = high_above_the_ledge();
-    wait(&mut director, 5500.0);
+    wait(&mut director, 5650.0);
     assert_eq!(director.catches(), 1);
-    assert_eq!(dot(&mut director, Some(1458.0), 401.0, 5500.0), json!([]));
+    assert_eq!(dot(&mut director, Some(1458.0), 401.0, 5650.0), json!([]));
     assert_eq!(director.catches(), 1);
-    assert_eq!(director.next_deadline(), Some(1_800_000_005_784.848_4));
+    assert_eq!(director.next_deadline(), Some(1_800_000_005_926.262_7));
     assert_eq!(
-        dot(&mut director, Some(1455.0), 431.0, 5520.0),
-        json!([play("walk"), {"type": "climb", "y": 401, "seconds": 0.282}])
+        dot(&mut director, Some(1455.0), 431.0, 5670.0),
+        json!([
+            play("climb", true),
+            {"type": "climb", "y": 401, "seconds": 0.344}
+        ])
     );
-    assert_eq!(wait(&mut director, 5850.0), json!([stop("walk")]));
+    assert_eq!(wait(&mut director, 6050.0), json!([stop("climb")]));
     assert_eq!(director.catches(), 2);
-    assert_eq!(dot(&mut director, Some(1475.0), 432.0, 5850.0), json!([]));
+    assert_eq!(dot(&mut director, Some(1475.0), 432.0, 6050.0), json!([]));
     assert_eq!(director.catches(), 3);
 }
 
 #[test]
 fn a_dot_given_after_the_clock_went_back_does_not_bring_the_slide_forward() {
     let mut director = high_above_the_ledge();
-    wait(&mut director, 5400.0);
-    director.tick(T0 + 5500.0);
-    assert_eq!(json!(drain(&mut director)), json!([stop("walk")]));
-    assert_eq!(dot(&mut director, Some(1458.0), 401.0, 5450.0), json!([]));
-    assert_eq!(director.next_deadline(), Some(T0 + 5850.0));
+    wait(&mut director, 5550.0);
+    director.tick(T0 + 5650.0);
+    assert_eq!(json!(drain(&mut director)), json!([stop("climb")]));
+    assert_eq!(dot(&mut director, Some(1458.0), 401.0, 5600.0), json!([]));
+    assert_eq!(director.next_deadline(), Some(T0 + 6000.0));
 }
 
 #[test]
@@ -165,15 +175,14 @@ fn a_high_dot_out_of_the_edge_zone_brings_the_cat_down_to_watch_it() {
         dot(&mut director, Some(900.0), 500.0, 3000.0),
         json!([
             {"type": "wall", "side": null},
-            stop("walk"),
+            stop("climb"),
             {"type": "leap", "x": 1200, "y": 0, "seconds": 0.3, "peak": 0}
         ])
     );
     assert_eq!(
         wait(&mut director, 3300.0),
         json!([
-            pose("curious", 0.2, "out"),
-            play("turn"),
+            pose("curious", true),
             {"type": "face", "right": false}
         ])
     );
@@ -187,21 +196,20 @@ fn a_high_dot_at_the_other_edge_brings_the_cat_down_then_to_the_other_wall() {
         dot(&mut director, Some(50.0), 500.0, 3000.0),
         json!([
             {"type": "wall", "side": null},
-            stop("walk"),
+            stop("climb"),
             {"type": "leap", "x": 1200, "y": 0, "seconds": 0.3, "peak": 0}
         ])
     );
     assert_eq!(
         wait(&mut director, 7000.0),
         json!([
-            play("turn"),
             {"type": "face", "right": false},
-            play("run"),
+            play("run", true),
             {"type": "move", "x": 100, "y": 0, "seconds": 3.667},
             stop("run"),
             {"type": "wall", "side": "left"},
-            play("walk"),
-            {"type": "climb", "y": 130, "seconds": 1.182}
+            play("climb", true),
+            {"type": "climb", "y": 130, "seconds": 1.444}
         ])
     );
 }
@@ -214,7 +222,7 @@ fn a_dot_lost_during_the_climb_brings_the_cat_down() {
         dot(&mut director, None, 0.0, 3000.0),
         json!([
             {"type": "wall", "side": null},
-            stop("walk"),
+            stop("climb"),
             {"type": "leap", "x": 1200, "y": 0, "seconds": 0.3, "peak": 0}
         ])
     );
@@ -225,14 +233,17 @@ fn a_dot_lost_during_the_climb_brings_the_cat_down() {
 #[test]
 fn a_dot_lost_by_a_clinging_cat_then_back_during_its_fall_is_not_chased_at_the_landing() {
     let mut director = high_at_the_right_edge(&field2());
-    wait(&mut director, 3900.0);
+    wait(&mut director, 4200.0);
     assert_eq!(
-        dot(&mut director, None, 0.0, 3900.0),
-        json!([{"type": "wall", "side": null}, {"type": "leap", "x": 1200, "y": 0, "seconds": 0.3, "peak": 0}])
+        dot(&mut director, None, 0.0, 4200.0),
+        json!([
+            {"type": "wall", "side": null},
+            {"type": "leap", "x": 1200, "y": 0, "seconds": 0.3, "peak": 0}
+        ])
     );
-    assert_eq!(dot(&mut director, Some(700.0), 0.0, 4000.0), json!([]));
-    assert_eq!(wait(&mut director, 4300.0), json!([]));
-    assert_eq!(director.next_deadline(), Some(T0 + 34_000.0));
+    assert_eq!(dot(&mut director, Some(700.0), 0.0, 4300.0), json!([]));
+    assert_eq!(wait(&mut director, 4600.0), json!([]));
+    assert_eq!(director.next_deadline(), Some(T0 + 34_300.0));
 }
 
 #[test]
@@ -240,11 +251,11 @@ fn a_dot_lost_during_the_watch_ends_it() {
     let mut director = game(&field2());
     assert_eq!(
         dot(&mut director, Some(650.0), 590.0, 2000.0),
-        json!([pose("curious", 0.2, "out"), {"type": "face", "right": false}])
+        json!([pose("curious", true), {"type": "face", "right": false}])
     );
     assert_eq!(
         dot(&mut director, None, 0.0, 4000.0),
-        json!([pose("stand", 0.14, "out")])
+        json!([pose("stand", true)])
     );
     assert_eq!(director.next_deadline(), Some(T0 + 32_000.0));
 }
@@ -252,15 +263,15 @@ fn a_dot_lost_during_the_watch_ends_it() {
 #[test]
 fn a_game_stopped_at_the_very_end_of_the_slide_still_brings_the_cat_down() {
     let mut director = high_at_the_right_edge(&field2());
-    wait(&mut director, 4697.0);
+    wait(&mut director, 4960.0);
     assert_eq!(
-        end(&mut director, 4697.0),
+        end(&mut director, 4960.0),
         json!([
             {"type": "wall", "side": null},
             {"type": "leap", "x": 1200, "y": 0, "seconds": 0.3, "peak": 0},
             {"type": "played", "catches": 0, "x": 1200},
             {"type": "face", "right": false},
-            pose("sit", 0.25, "back")
+            pose("sit", false)
         ])
     );
     assert_eq!(director.next_deadline(), None);
@@ -269,15 +280,15 @@ fn a_game_stopped_at_the_very_end_of_the_slide_still_brings_the_cat_down() {
 #[test]
 fn a_game_stopped_on_a_wall_above_a_high_floor_brings_the_cat_down_to_that_floor() {
     let mut director = high_above_the_ledge();
-    wait(&mut director, 5500.0);
+    wait(&mut director, 5650.0);
     assert_eq!(
-        end(&mut director, 5500.0),
+        end(&mut director, 5650.0),
         json!([
             {"type": "wall", "side": null},
             {"type": "leap", "x": 1590, "y": 300, "seconds": 0.3, "peak": 0},
             {"type": "played", "catches": 1, "x": 1590},
             {"type": "face", "right": false},
-            pose("sit", 0.25, "back")
+            pose("sit", false)
         ])
     );
     assert_eq!(director.attitude(), Some(Attitude::Watch));
@@ -290,7 +301,7 @@ fn a_crouched_cat_stays_put_to_watch_a_dot_gone_too_high() {
     wait(&mut director, 3000.0);
     assert_eq!(
         dot(&mut director, Some(650.0), 590.0, 3000.0),
-        json!([{"type": "move", "x": 750, "y": 0, "seconds": 0}, pose("curious", 0.2, "out")])
+        json!([{"type": "move", "x": 750, "y": 0, "seconds": 0}, pose("curious", true)])
     );
 }
 
@@ -303,7 +314,7 @@ fn a_running_cat_stops_to_watch_a_dot_gone_too_high() {
         json!([
             stop("run"),
             {"type": "move", "x": 955, "y": 0, "seconds": 0},
-            pose("curious", 0.2, "out")
+            pose("curious", true)
         ])
     );
 }
@@ -316,7 +327,7 @@ fn a_cat_running_to_the_wall_stops_to_watch_a_high_dot_gone_from_the_edge() {
         json!([
             stop("run"),
             {"type": "move", "x": 480, "y": 0, "seconds": 0},
-            pose("curious", 0.2, "out")
+            pose("curious", true)
         ])
     );
 }
@@ -326,16 +337,11 @@ fn the_watching_cat_leaps_as_high_as_it_can_then_watches_and_leaps_again() {
     let mut director = game(&field2());
     dot(&mut director, Some(650.0), 590.0, 2000.0);
     let luck = json!([
-        pose("stand", 0.1, "out"),
-        play("pounce"),
         {"type": "leap", "x": 1000, "y": 0, "seconds": 0.75, "peak": 340}
     ]);
     assert_eq!(director.next_deadline(), Some(1_800_000_006_440.453_6));
     assert_eq!(wait(&mut director, 6500.0), luck);
-    assert_eq!(
-        wait(&mut director, 7200.0),
-        json!([pose("curious", 0.2, "out")])
-    );
+    assert_eq!(wait(&mut director, 7200.0), json!([pose("curious", true)]));
     assert_eq!(director.next_deadline(), Some(1_800_000_010_267.777_8));
     assert_eq!(wait(&mut director, 10_300.0), luck);
 }
@@ -347,8 +353,8 @@ fn a_reachable_dot_makes_the_watching_cat_stand_up_and_run() {
     assert_eq!(
         dot(&mut director, Some(600.0), 0.0, 4000.0),
         json!([
-            pose("stand", 0.14, "out"),
-            play("run"),
+            pose("stand", true),
+            play("run", true),
             {"type": "move", "x": 650, "y": 0, "seconds": 1.167}
         ])
     );
@@ -373,8 +379,8 @@ fn a_cat_almost_at_the_wall_stops_before_it_climbs() {
             stop("run"),
             {"type": "move", "x": 1199, "y": 0, "seconds": 0},
             {"type": "wall", "side": "right"},
-            play("walk"),
-            {"type": "climb", "y": 130, "seconds": 1.182}
+            play("climb", true),
+            {"type": "climb", "y": 130, "seconds": 1.444}
         ])
     );
 }

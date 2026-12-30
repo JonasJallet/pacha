@@ -3,10 +3,10 @@ use super::{
     A, B, PATHS, advance, boot, boot_first, count, deliver, hook, kinds, last_board, logged,
     outputs, probe_counts, running, views,
 };
+use pacha_core::basics;
 use pacha_core::brain::{Action, Brain, Input, Output};
 use pacha_core::engine::Mood;
 use pacha_core::host::{ChangeKind, Host, Level};
-use pacha_core::js;
 use pacha_core::memory::{Memory, Operation, T0};
 use pacha_core::time::Millis;
 use serde_json::json;
@@ -212,7 +212,7 @@ fn a_last_error_cut_inside_a_character_ends_with_a_replacement_character() {
         "simulated failure: remove /run/pacha/events/{}\u{FFFD}",
         "x".repeat(255)
     );
-    assert_eq!(js::utf16_len(&cut), 300);
+    assert_eq!(basics::utf16_len(&cut), 300);
     let (alive, errors, last_error) = running(&brain);
     assert_eq!(errors, 1);
     assert_eq!(last_error.as_deref(), Some(cut.as_str()));

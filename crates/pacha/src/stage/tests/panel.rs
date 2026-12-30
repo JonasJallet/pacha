@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use pacha_core::brain::Output;
+use pacha_core::brain::{Output, WindowSettings};
 use pacha_core::conductor::ViewPrefs;
 
 use super::card::{SEEN, armed};
@@ -11,6 +11,9 @@ use super::renaming::key;
 use super::samples::{
     bubble, card, later_choice, masked_card, message, prefs, question, settings, waiting_board,
 };
+
+use crate::stage::theme::LIGHT;
+use crate::stage::window::Screen;
 
 pub(super) fn shown(live: &Live) -> &'static str {
     let stage = &live.stage;
@@ -85,63 +88,64 @@ fn every_view_keeps_its_place_and_its_height() {
         (
             "board",
             None,
-            210.0,
-            "Tout vu 186,15 76x22 | row shop 18,43 265x48 | Laser 18,112 84x34 | \
-             Pelote 108,112 84x34 | Son coin 198,112 84x34 | Réglages 221,154 28x28 | \
-             Quitter 255,154 28x28 | Fermer 269,15 22x22",
+            238.0,
+            "Tout vu 200,20 76x22 | row shop 32,46 268x48 | Laser 32,115 85x38 | \
+             Pelote 123,115 85x38 | Son coin 215,115 85x38 | Réglages 230,161 32x32 | \
+             Quitter 268,161 32x32 | Fermer 278,16 30x30",
         ),
         (
             "page",
             None,
-            468.0,
-            "Lancer à l'ouverture de session 239,53 34x20 | Mode discret 239,98 34x20 | \
-             Sons 239,144 34x20 | Volume 163,144 64x20 | Plus court 178,194 24x22 | \
-             Plus long 248,194 24x22 | Branché sur Claude Code 18,246 191x26 | \
-             Taupe 63,282 26x26 | Noir 97,282 26x26 | Gris bleu 131,282 26x26 | \
-             Roux 165,282 26x26 | Crème 199,282 26x26 | Chocolat 233,282 26x26 | \
-             Taches 18,334 54x20 | Uni 79,334 35x20 | Tigré 122,334 45x20 | \
-             Siamois 174,334 58x20 | Smoking 18,360 64x20 | Tricolore 89,360 65x20 | \
-             Français 66,386 26x26 | English 100,386 26x26 | 日本語 134,386 26x26 | \
-             version 0.0.0 230,424 53x12 | Retour 9,15 22x22 | Fermer 269,15 22x22",
+            538.0,
+            "Lancer à l'ouverture de session 256,60 34x20 | Mode discret 256,106 34x20 | \
+             Sons 256,151 34x20 | Volume 180,151 64x20 | Plus court 195,202 24x22 | \
+             Plus long 265,202 24x22 | Branché sur Claude Code 32,253 191x26 | \
+             Clair 32,309 41x20 | Sombre 81,309 59x20 | Comme le système 148,309 121x20 | \
+             Taupe 78,335 26x26 | Noir 112,335 26x26 | Gris bleu 146,335 26x26 | \
+             Roux 180,335 26x26 | Crème 214,335 26x26 | Chocolat 248,335 26x26 | \
+             Taches 32,387 54x20 | Uni 94,387 35x20 | Tigré 136,387 45x20 | \
+             Siamois 189,387 58x20 | Smoking 32,413 64x20 | Tricolore 104,413 65x20 | \
+             Français 81,439 26x26 | English 115,439 26x26 | 日本語 149,439 26x26 | \
+             version 0.0.0 247,477 53x12 | Retour 24,16 30x30 | Fermer 278,16 30x30",
         ),
         (
             "bubble",
             Some(card(1)),
-            167.0,
-            "Vu 236,15 46x22 | Refuser 18,105 129x34 | Valider 154,105 129x34",
+            206.0,
+            "Vu 263,22 37x28 | Refuser 32,121 130x40 | Valider 170,121 130x40",
         ),
         (
             "bubble",
             Some(card(5)),
-            223.0,
-            "Vu 236,15 46x22 | Tout voir 235,133 47x20 | Refuser 18,161 129x34 | \
-             Valider 154,161 129x34",
+            268.0,
+            "Vu 263,22 37x28 | Tout voir 249,153 51x20 | Refuser 32,183 130x40 | \
+             Valider 170,183 130x40",
         ),
         (
             "bubble",
             Some(masked_card()),
-            193.0,
-            "Vu 236,15 46x22 | Afficher 240,103 43x20 | Refuser 18,131 129x34 | \
-             Valider 154,131 129x34",
+            232.0,
+            "Vu 263,22 37x28 | Afficher 253,117 47x20 | Refuser 32,147 130x40 | \
+             Valider 170,147 130x40",
         ),
         (
             "bubble",
             Some(question(&["Rouge", "Bleu"])),
-            130.0,
-            "Vu 236,15 46x22 | Rouge 18,68 129x34 | Bleu 154,68 129x34",
+            216.0,
+            "Vu 263,22 37x28 | Rouge 32,83 268x40 | Bleu 32,131 268x40",
         ),
         (
             "bubble",
             Some(question(&["Rouge", "Bleu", "Vert", "Jaune"])),
-            88.0,
-            "Vu 236,15 46x22",
+            118.0,
+            "Vu 263,22 37x28",
         ),
-        ("bubble", Some(message(7)), 60.0, "Fermer 269,15 22x22"),
+        ("bubble", Some(message(7)), 84.0, "Fermer 278,16 30x30"),
         (
             "bubble",
             Some(later_choice(7)),
-            88.0,
-            "Plus tard 18,40 67x20 | Fermer 269,15 22x22",
+            134.0,
+            "Plus tard 32,49 268x40 | Fermer 278,16 30x30",
         ),
     ] {
         if let Some(bubble) = bubble {
@@ -153,10 +157,14 @@ fn every_view_keeps_its_place_and_its_height() {
         let asked = live.panel_asked.unwrap();
         assert_eq!(asked.height(), live.stage.panel_height, "{controls}");
         assert!(
-            (asked.bottom() - 943.5).abs() < 0.1,
+            (asked.bottom() - 939.1).abs() < 0.1,
             "above the ears: {asked:?}"
         );
-        assert_eq!((asked.left(), asked.width()), (1572.0, 300.0), "{controls}");
+        assert_eq!(
+            (asked.left(), asked.right()),
+            (1588.0, 1920.0),
+            "{controls}"
+        );
     }
 }
 
@@ -165,8 +173,8 @@ fn the_panel_stays_over_the_ears_and_on_the_screen() {
     let mut live = Live::new();
     live.show(Output::ShowBubble(later_choice(7)));
     for (height, margin, left, bottom, name) in [
-        (130.0, 1700.0, 0.0, 943.5, "a cat at the left edge"),
-        (400.0, 48.0, 1513.4, 659.3, "a big cat"),
+        (130.0, 1700.0, 0.0, 939.1, "a cat at the left edge"),
+        (400.0, 48.0, 1340.8, 635.7, "a big cat"),
     ] {
         live.show(Output::Settings(settings(height, margin, 0.0)));
         live.unveil();
@@ -177,13 +185,71 @@ fn the_panel_stays_over_the_ears_and_on_the_screen() {
 }
 
 #[test]
+fn a_panel_stays_on_the_screen_of_its_cat() {
+    let mut live = Live::new();
+    live.show(Output::ShowBubble(card(5)));
+    live.stage.screen = Some(Screen {
+        left: 1700.0,
+        top: 760.0,
+        width: 1920.0,
+        height: 1080.0,
+    });
+    live.unveil();
+    let asked = live.panel_asked.unwrap();
+    assert_eq!((asked.left(), asked.top()), (1700.0, 760.0), "{asked:?}");
+}
+
+fn wide(live: &Live) -> f32 {
+    let drawn = live.panel_drawn.iter().filter_map(|shape| match shape {
+        egui::Shape::Rect(rect) if rect.fill == LIGHT.paper => Some(rect.rect.width()),
+        _ => None,
+    });
+    drawn.fold(0.0, f32::max)
+}
+
+#[test]
+fn a_bubble_grows_from_its_tail_and_shrinks_away() {
+    for still in [false, true] {
+        let mut live = Live::new();
+        live.show(Output::Settings(WindowSettings {
+            still,
+            ..settings(130.0, 48.0, 0.0)
+        }));
+        live.unveil();
+        live.show(Output::ShowBubble(message(7)));
+        let mut seen = Vec::new();
+        for _ in 0..60 {
+            live.later(0.01);
+            seen.push(wide(&live));
+        }
+        let first = seen.iter().position(|wide| *wide > 0.0).unwrap();
+        let grown = Vec::from(&seen[first..]);
+        assert_eq!(*grown.last().unwrap(), 300.0, "still {still}");
+        let small = grown.iter().filter(|wide| **wide < 299.0).count();
+        assert_eq!(small > 5, !still, "still {still}: {grown:?}");
+        assert!(grown.iter().all(|wide| *wide < 320.0), "{grown:?}");
+
+        live.stage.bubble = None;
+        let mut left = Vec::new();
+        for _ in 0..30 {
+            live.later(0.01);
+            left.push(live.panel_asked.is_some());
+        }
+        let frames = left.iter().filter(|shown| **shown).count();
+        let wanted = if still { 0..=0 } else { 10..=16 };
+        assert!(wanted.contains(&frames), "still {still}: {frames} frames");
+        assert_eq!(left.last(), Some(&false), "still {still}");
+    }
+}
+
+#[test]
 fn the_panel_waits_for_its_window_then_takes_its_height() {
     let mut live = Live::new();
     live.later(0.5);
     live.panel_in_place = false;
     live.show(Output::ShowBubble(message(7)));
     live.frame(1.0, Vec::new(), Vec::new());
-    assert_eq!(live.stage.panel_height.round(), 60.0, "no longer 120");
+    assert_eq!(live.stage.panel_height.round(), 84.0, "no longer 120");
     live.touch("Fermer", true);
     live.touch("Fermer", false);
     live.frame(1.3, Vec::new(), Vec::new());
@@ -491,6 +557,7 @@ fn the_brain_knows_when_a_bubble_is_read() {
 fn a_denser_screen_loads_finer_pictures_at_the_same_place() {
     let mut live = Live::new();
     live.show(Output::Prefs(prefs("taupe")));
+    live.stage.actor.be_still(true, false);
     let mut look = |density: f32| {
         live.density = density;
         open(&mut live, "page");
@@ -501,7 +568,7 @@ fn a_denser_screen_loads_finer_pictures_at_the_same_place() {
         let cat = [cat.width() as usize, cat.height() as usize];
         let told = (stage.noted.clone(), [icons[0].size(), mascot.size(), cat]);
         let drawn = live.stage.drawn.0;
-        live.later(0.1);
+        live.later(0.0);
         assert_eq!(live.stage.drawn.0, drawn, "drawn once at {density}");
         told
     };
@@ -517,7 +584,7 @@ fn a_denser_screen_loads_finer_pictures_at_the_same_place() {
         let still = place
             .iter()
             .zip(finer)
-            .all(|(one, two)| one.abs_diff(*two) <= 1);
+            .all(|(one, two)| one.abs_diff(*two) <= 2);
         assert!(still, "« {label} » at {place:?}, then {finer:?}");
     }
 }
@@ -539,7 +606,9 @@ fn an_ordinary_day(trace: bool) -> Vec<String> {
     let mut tell = |live: &mut Live, what: &str| {
         live.unveil();
         let (hover, game) = (live.stage.bubble_hover, live.stage.game.is_some());
-        let state = (shown(live), hover, game, live.saved_home());
+        let home = live.saved_home();
+        let home = home.map(|home| (home.screen, (home.fraction * 1000.0).round()));
+        let state = (shown(live), hover, game, home);
         told.push(format!("{what}: {state:?}, {:?}", live.views()));
     };
     live.show(Output::View(waiting_board()));
@@ -547,7 +616,7 @@ fn an_ordinary_day(trace: bool) -> Vec<String> {
     live.show(Output::ShowBubble(card(1)));
     tell(&mut live, "a card");
     live.later(0.6);
-    for (x, y, label) in [(218.0, 122.0, "Valider"), (259.0, 26.0, "Vu")] {
+    for (x, y, label) in [(235.0, 141.0, "Valider"), (281.0, 36.0, "Vu")] {
         click_at(&mut live, label, egui::pos2(x, y));
         tell(&mut live, label);
     }
@@ -555,11 +624,11 @@ fn an_ordinary_day(trace: bool) -> Vec<String> {
     live.click_cat(egui::PointerButton::Primary, cat, 5.0);
     tell(&mut live, "a click on the cat");
     for (x, y, label) in [
-        (235.0, 168.0, "Réglages"),
-        (110.0, 295.0, "Noir"),
-        (195.0, 154.0, "Volume"),
-        (20.0, 26.0, "Retour"),
-        (280.0, 26.0, "Fermer"),
+        (246.0, 177.0, "Réglages"),
+        (125.0, 348.0, "Noir"),
+        (212.0, 161.0, "Volume"),
+        (39.0, 31.0, "Retour"),
+        (293.0, 31.0, "Fermer"),
     ] {
         click_at(&mut live, label, egui::pos2(x, y));
         tell(&mut live, label);

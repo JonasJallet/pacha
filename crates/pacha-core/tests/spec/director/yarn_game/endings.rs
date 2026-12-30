@@ -2,8 +2,8 @@ use super::{
     REACH, base, field_ground_at, flat, kind, new_director, path, permission, plain, started, timed,
 };
 use crate::director::{T0, drain, number, of, plays, poses, working};
+use pacha_core::basics;
 use pacha_core::director::{Attitude, Director, DirectorSettings, Field, Life, Scene};
-use pacha_core::js;
 use serde_json::{Value, json};
 
 #[test]
@@ -27,9 +27,12 @@ fn after_yarnawakems_it_curls_up_against_the_ball_and_sleeps_until_stopped() {
         .chain(of(&later, "ball"))
         .collect();
     assert_eq!(moved, Vec::<&Value>::new(), "it no longer moves");
+    let posed = poses(&later);
+    let lying = ["loaf", "doze", "curl", "side", "belly"];
+    assert!(posed.len() > 3, "it changes place in its sleep: {posed:?}");
     assert!(
-        plays(&later).contains(&"snooze"),
-        "it breathes in its sleep"
+        posed.iter().all(|pose| lying.contains(pose)),
+        "it never gets up: {posed:?}"
     );
 }
 
@@ -234,7 +237,7 @@ fn against_a_wall_it_sends_the_ball_back_toward_open_space() {
         let mut farthest = flat().min;
         for command in plain(timed(&mut director, T0 + 1000.0, T0 + 61_000.0)) {
             if kind(&command) == "move" || kind(&command) == "leap" {
-                farthest = js::max(farthest, number(&command, "x"));
+                farthest = basics::max(farthest, number(&command, "x"));
             }
         }
         if farthest < flat().min + 400.0 {

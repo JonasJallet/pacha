@@ -61,6 +61,13 @@ fn each_control_of_the_settings_does_one_thing() {
         ),
         (closing(None), "Plus long", ""),
         (chosen(), "Volume", r#"{"type":"volume","value":50}"#),
+        (chosen(), "Sombre", r#"{"type":"theme","value":"dark"}"#),
+        (chosen(), "Clair", ""),
+        (
+            chosen(),
+            "Comme le système",
+            r#"{"type":"theme","value":"auto"}"#,
+        ),
         (chosen(), "Branché sur Claude Code", ""),
     ] {
         let name = format!("« {label} » with {prefs:?}");

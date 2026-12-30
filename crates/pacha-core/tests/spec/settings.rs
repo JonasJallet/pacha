@@ -1,4 +1,4 @@
-use pacha_core::js;
+use pacha_core::basics;
 use pacha_core::settings::{Phrases, QuotaSteps, Remind, Settings, merge_phrases, merge_settings};
 use pacha_core::time::Millis;
 use serde_json::{Map, Value, json};
@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
     reason = "a shipped data file that does not read is a mistake in the test"
 )]
 pub(crate) fn defaults() -> Map<String, Value> {
-    let parsed = js::parse(include_str!("../../../../data/settings.json")).unwrap();
+    let parsed = basics::parse(include_str!("../../../../data/settings.json")).unwrap();
     parsed.as_object().unwrap().clone()
 }
 
@@ -18,7 +18,7 @@ pub(crate) fn defaults() -> Map<String, Value> {
     reason = "a shipped data file that does not read is a mistake in the test"
 )]
 pub(crate) fn phrases() -> Map<String, Value> {
-    let parsed = js::parse(include_str!("../../../../data/languages/fr.json")).unwrap();
+    let parsed = basics::parse(include_str!("../../../../data/languages/fr.json")).unwrap();
     parsed["phrases"].as_object().unwrap().clone()
 }
 

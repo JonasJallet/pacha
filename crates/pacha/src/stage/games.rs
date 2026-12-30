@@ -6,14 +6,14 @@ use pacha_core::director::{CatCommand, Field};
 use pacha_puppet::builtin;
 use pacha_puppet::paint::yarn_layers;
 
-use super::motion::{MIDDLE, Motion, Tilt};
+use super::motion::{Motion, Tilt, WALL};
 use super::widgets::LASER;
-use super::window::{BELOW, RIGHT, overlay};
+use super::window::{ASIDE, BELOW, BESIDE, overlay};
 use super::{Stage, note};
 use crate::floor::{Area, Home, Terrain, floor_at, game_field_of, terrain};
 use crate::yarn::{
     BALL_RADIUS, Ball, BallView, ball_rect, ball_view, capped_turn, cat_window, on_screens,
-    paint_ball, spin, yarn_field, yarn_points,
+    paint_ball, spin, yarn_field,
 };
 
 const POINTER_GAP: f64 = 0.09;
@@ -27,10 +27,6 @@ pub(super) fn yarn_look(ball: egui::Pos2, anchor: egui::Pos2, window: egui::Pos2
     window + (ball - anchor)
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts of one frame, not the phases of one thing"
-)]
 pub(super) struct Game {
     pub(super) terrain: Terrain,
     pub(super) areas: Vec<Area>,
@@ -38,7 +34,6 @@ pub(super) struct Game {
     pub(super) motion: Motion,
     pub(super) wall: Option<bool>,
     pub(super) tilt: Option<Tilt>,
-    pub(super) right: bool,
     pub(super) dot: Option<egui::Pos2>,
     pub(super) sent: f64,
     #[expect(
@@ -48,8 +43,12 @@ pub(super) struct Game {
     pub(super) unsent: Option<Option<(f32, f32)>>,
     pub(super) over: bool,
     pub(super) carried: Option<(f32, f32)>,
+    pub(super) under: f32,
+    pub(super) taken_at: f64,
+    pub(super) moved_at: f64,
     pub(super) falling: bool,
     pub(super) hand: egui::Pos2,
+    pub(super) taken_by: egui::Pos2,
     pub(super) abandoned: bool,
 }
 
@@ -58,7 +57,6 @@ pub(super) struct Yarn {
     pub(super) areas: Vec<Area>,
     pub(super) origin: f32,
     pub(super) motion: Motion,
-    pub(super) right: bool,
     pub(super) ball: Option<Ball>,
 }
 
@@ -69,7 +67,6 @@ impl Yarn {
             areas,
             origin: here,
             motion: Motion::still((here, ground)),
-            right: false,
             ball: None,
         }
     }
@@ -108,6 +105,19 @@ impl Game {
         self.motion.at(at).0
     }
 
+    pub(super) fn feet(&self, at: f64, scale: f32) -> (f32, f32) {
+        let (x, y) = self.motion.at(at);
+        let Some((right, weight)) = self.lean(at) else {
+            return (x, y);
+        };
+        let wall = if right {
+            self.terrain.width - WALL * scale
+        } else {
+            WALL * scale
+        };
+        (x + (wall - x) * weight, y)
+    }
+
     pub(super) fn gliding(&self, at: f64) -> bool {
         self.motion.gliding(at) || self.tilt.is_some_and(|tilt| !tilt.done(at))
     }
@@ -127,18 +137,16 @@ impl Stage {
             fraction: f64::from(home.fraction),
         });
         self.home = Some(home);
+        self.actor.is_home();
     }
 
     fn game_field(&self) -> Result<(Terrain, f32, f32, Field), &'static str> {
         let anchor = self.anchor.ok_or("no place yet")?;
         let terrain = terrain(&self.areas).ok_or("no screen")?;
-        let scale = self.look.scale(&self.model);
-        let window = self.look.window(&self.model);
-        let here = anchor.left() - terrain.left + MIDDLE * scale;
-        let (low, high) = (
-            MIDDLE * scale,
-            terrain.width - (self.model.canvas.0 - MIDDLE + RIGHT) * scale,
-        );
+        let scale = self.look.scale();
+        let window = self.look.window();
+        let here = anchor.left() - terrain.left + ASIDE * scale;
+        let (low, high) = (BESIDE * scale, terrain.width - BESIDE * scale);
         if high - low < window.x {
             return Err("no room to run");
         }
@@ -168,9 +176,7 @@ impl Stage {
                 return;
             }
         };
-        if let Some(points) = yarn_points(&self.model) {
-            field.yarn_points = Some(yarn_field(&points, self.look.scale(&self.model)));
-        }
+        field.yarn_points = Some(yarn_field(self.look.scale()));
         self.yarn_offered = Some(Yarn::offered(terrain, self.areas.clone(), here, ground));
         self.cat.yarn(Some(field));
         if self.trace {
@@ -204,14 +210,17 @@ impl Stage {
             motion: Motion::still((here, ground)),
             wall: None,
             tilt: None,
-            right: false,
             dot: None,
             sent: 0.0,
             unsent: None,
             over: false,
             carried: None,
+            under: 0.0,
+            taken_at: 0.0,
+            moved_at: 0.0,
             falling: false,
             hand: egui::Pos2::ZERO,
+            taken_by: egui::Pos2::ZERO,
             abandoned: false,
         });
         self.cat.play(Some(field));
@@ -223,11 +232,11 @@ impl Stage {
     pub(super) fn ball_center(&self, at: f64) -> Option<egui::Pos2> {
         self.yarn
             .as_ref()?
-            .ball_center(self.ball_view, at, self.look.scale(&self.model))
+            .ball_center(self.ball_view, at, self.look.scale())
     }
 
     fn ensure_ball_layers(&mut self, ctx: &egui::Context) {
-        let scale = self.look.scale(&self.model) * ctx.pixels_per_point() * 2.0;
+        let scale = self.look.scale() * ctx.pixels_per_point() * 2.0;
         if self
             .ball_layers
             .as_ref()
@@ -264,8 +273,8 @@ impl Stage {
     }
 
     pub(super) fn yarn_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame, at: f64) {
-        let size = self.look.window(&self.model);
-        let middle = self.view(1.0, at).x(&self.model, MIDDLE);
+        let size = self.look.window();
+        let middle = ASIDE * self.look.scale();
         let Some(yarn) = self.yarn.as_ref() else {
             self.yarn_shown = false;
             return;
@@ -292,7 +301,7 @@ impl Stage {
         let Some(ball) = yarn.ball.as_ref() else {
             return;
         };
-        let scale = self.look.scale(&self.model);
+        let scale = self.look.scale();
         let radius = BALL_RADIUS * scale;
         let view = ball_view(
             self.ball_view,

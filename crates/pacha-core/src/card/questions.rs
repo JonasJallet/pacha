@@ -2,20 +2,20 @@ use super::{
     Card, Field, MAX_LINE, QUESTION_ROOM, named, plain, short_first, text_in, unlike_a_field,
     value_text,
 };
-use crate::js;
+use crate::basics;
 use crate::reader::{Label, Question, Tone, inner, is_object_or_array, is_true};
 use crate::text::{button_text, exact, is_symbol, marks_a_symbol, one_line, truncate, visible};
 use serde_json::Value;
 
 const MAX_LABEL: usize = 80;
-const BUTTON: usize = 14;
+const BUTTON: usize = 32;
 const TWO_EM_DASH: char = '\u{2e3a}';
 const THREE_EM_DASH: char = '\u{2e3b}';
 
 fn loose_text(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => String::new(),
-        Some(value) => js::to_js_string(value),
+        Some(value) => basics::to_text(value),
     }
 }
 
@@ -68,7 +68,7 @@ fn question_of(index: usize, entry: &Value) -> Question {
     let text = one_line(&visible(&loose_text(asked)));
     let answerable = index == 0 && asked.is_some_and(Value::is_string);
     Question {
-        question: js::head(&text, MAX_LINE).to_owned(),
+        question: basics::head(&text, MAX_LINE).to_owned(),
         labels: listed(entry, "options")
             .filter(|_| answerable)
             .into_iter()
@@ -146,7 +146,7 @@ pub(super) fn describe_question(card: &mut Card, data: &Value, said: &[&str]) ->
             answers.extend(answer);
             options.extend(others);
         }
-        whole = (js::utf16_len(&question.question) > QUESTION_ROOM)
+        whole = (basics::utf16_len(&question.question) > QUESTION_ROOM)
             .then(|| visible(&loose_text(inner(Some(entry), "question"))));
     }
     let given = card.within(given);

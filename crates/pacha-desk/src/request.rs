@@ -48,7 +48,7 @@ pub fn valid_id(id: &RequestId) -> bool {
 }
 
 pub fn read_payload(text: &str) -> Option<Value> {
-    pacha_core::js::parse_bounded(text)
+    pacha_core::basics::parse_bounded(text)
 }
 
 pub fn tag_payload(payload: &str, id: &RequestId) -> Option<String> {

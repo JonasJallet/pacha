@@ -1,8 +1,8 @@
 use super::{
     BubbleKind, Engine, NoticeData, NoticeKind, QuotaReading, QuotaReadings, context_key, find_mut,
 };
+use crate::basics::{number_to_string, present, round_half_up};
 use crate::ids::SessionId;
-use crate::js::{number_to_string, present, round_half_up};
 use crate::reader::{Limit, Status};
 use crate::settings::QuotaSteps;
 use crate::text::one_line;

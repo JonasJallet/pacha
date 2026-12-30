@@ -13,15 +13,15 @@ pub use config::system_language;
 pub use deadlines::{Deadlines, Serial, Spin, Timer};
 pub use health::Health;
 pub use prefs::{
-    CLOSE_DELAYS, DEFAULT_CLOSE_MS, DEFAULT_SOUND, DEFAULT_VOLUME, Home, VIEW_LANGUAGE, ViewPrefs,
-    close_delay,
+    CLOSE_DELAYS, DEFAULT_CLOSE_MS, DEFAULT_SOUND, DEFAULT_VOLUME, Home, THEMES, VIEW_LANGUAGE,
+    ViewPrefs, close_delay,
 };
 
+use crate::basics;
 use crate::brain::{Board, Creation, Probe, Stage, WindowSettings};
 use crate::engine::{Command, Effect, Engine, EnvironmentChange, ReplyBody};
 use crate::host::{Host, HostError, Kind, Level, Paths, WatchId};
 use crate::ids::{RequestId, SessionId};
-use crate::js;
 use crate::languages;
 use crate::reader::ProcState;
 use crate::settings::{Phrases, Settings, merge_settings};
@@ -108,7 +108,7 @@ pub(crate) struct Conductor<H: Host> {
 fn json_text<T: Serialize>(value: &T) -> Option<String> {
     serde_json::to_value(value)
         .ok()
-        .map(|value| js::stringify(&value))
+        .map(|value| basics::stringify(&value))
 }
 
 fn session_ids(engine: &Engine, now: Millis) -> Vec<SessionId> {
@@ -259,7 +259,7 @@ impl<H: Host> Conductor<H> {
         }
         self.safe = start.marker.is_some();
         self.booted = true;
-        let stamp = js::number_to_string(now.to_f64());
+        let stamp = basics::number_to_string(now.to_f64());
         self.marker
             .queue(MarkerOperation::Write(stamp), &mut self.later);
         self.deadlines
@@ -411,7 +411,7 @@ impl<H: Host> Conductor<H> {
 
     pub(crate) fn on_error(&mut self, stage: &mut Stage, message: &str, now: Millis) {
         self.errors = self.errors.saturating_add(1);
-        let last = js::slice_units(message, ERROR_MAX);
+        let last = basics::slice_units(message, ERROR_MAX);
         if self.errors <= ERRORS_LOGGED {
             let text = format!("[pacha] error {}: {last}", self.errors);
             self.host.log(Level::Warn, &text);
@@ -442,7 +442,7 @@ impl<H: Host> Conductor<H> {
     fn fatal(&mut self, stage: &mut Stage, message: &str, now: Millis) {
         let text = format!("[pacha] cannot start: {message}");
         self.host.log(Level::Error, &text);
-        self.last_error = Some(js::slice_units(message, ERROR_MAX));
+        self.last_error = Some(basics::slice_units(message, ERROR_MAX));
         self.stop(stage, now);
     }
 

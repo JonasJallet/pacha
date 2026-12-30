@@ -1,8 +1,8 @@
 use crate::engine::{
     A, B, C, T0, advance, bubbles, hidden, hook, new_engine, permission, settings, stop,
 };
+use pacha_core::basics;
 use pacha_core::engine::{Action, Bubble, BubbleKind, Command};
-use pacha_core::js;
 use pacha_core::reader::HookEvent;
 use pacha_core::time::Millis;
 use serde_json::json;
@@ -36,7 +36,7 @@ fn a_detail_that_is_too_long_is_cut_in_the_bubble() {
         T0,
     );
     let bubble = bubbles(&advance(&mut engine, T0 + settle))[0].clone();
-    let length = js::utf16_len(&bubble.lines[1]);
+    let length = basics::utf16_len(&bubble.lines[1]);
     assert!(length <= 96, "length {length}");
 }
 

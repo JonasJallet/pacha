@@ -1,14 +1,13 @@
 use pacha_core::director::{
-    Animation, Attitude, CatCommand, Cue, CueKind, CueMood, DirectorSettings, Ease, Field, Life,
-    Pose, Scene, Side, Sound, YarnPoints, sound_for,
+    Animation, Attitude, CatCommand, Cue, CueKind, CueMood, DirectorSettings, Field, Life, Pose,
+    Scene, Side, Sound, Stroll, YarnPoints, sound_for,
 };
 use pacha_core::engine::{
     self, Badge, BadgeTone, Bubble, BubbleKind, Mood, QuotaView, SessionLine, SessionState, View,
 };
 use pacha_core::time::Millis;
 use pacha_core::yarn::{Floor, Point};
-use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use serde_json::json;
 
 fn field() -> Field {
     Field {
@@ -98,44 +97,38 @@ pub(super) fn view(mood: Mood, sick: bool) -> View {
     }
 }
 
-fn keys(table: &Value) -> BTreeSet<String> {
-    table
-        .as_object()
-        .map_or_default(|table| table.keys().cloned().collect())
-}
-
-fn names<T: serde::Serialize>(items: &[T]) -> BTreeSet<String> {
-    items
-        .iter()
-        .filter_map(|item| match serde_json::to_value(item) {
-            Ok(Value::String(name)) => Some(name),
-            _ => None,
-        })
-        .collect()
-}
-
 #[test]
-fn commands_are_written_with_the_keys_of_the_javascript() {
+#[expect(clippy::too_many_lines, reason = "one case per command")]
+fn commands_are_written_with_their_own_keys() {
     let cases = [
         (
             CatCommand::Pose {
-                name: Pose::SitPlay,
-                seconds: 0.3,
-                ease: Ease::Out,
+                name: Pose::Curious,
+                now: true,
             },
-            json!({"type": "pose", "name": "sitPlay", "seconds": 0.3, "ease": "out"}),
+            json!({"type": "pose", "name": "curious", "now": true}),
         ),
         (
             CatCommand::Play {
                 name: Animation::Wiggle,
+                now: false,
             },
-            json!({"type": "play", "name": "wiggle"}),
+            json!({"type": "play", "name": "wiggle", "now": false}),
         ),
         (
             CatCommand::Stop {
-                name: Animation::EarTwitchL,
+                name: Animation::Juggle,
             },
-            json!({"type": "stop", "name": "earTwitchL"}),
+            json!({"type": "stop", "name": "juggle"}),
+        ),
+        (
+            CatCommand::Stroll {
+                gait: Stroll::Trot,
+                far: 230.0,
+                toward: 0.25,
+                rest: Pose::Loaf,
+            },
+            json!({"type": "stroll", "gait": "trot", "far": 230, "toward": 0.25, "rest": "loaf"}),
         ),
         (
             CatCommand::Sound {
@@ -212,7 +205,7 @@ fn commands_are_written_with_the_keys_of_the_javascript() {
 }
 
 #[test]
-fn every_attitude_is_written_with_its_javascript_name() {
+fn every_attitude_is_written_with_its_own_name() {
     assert_eq!(
         serde_json::to_value([
             Attitude::Sleep,
@@ -261,7 +254,7 @@ fn every_attitude_is_written_with_its_javascript_name() {
 }
 
 #[test]
-fn numbers_in_commands_are_written_as_javascript_writes_them() {
+fn numbers_in_commands_are_written_as_briefly_as_they_can_be() {
     assert_eq!(
         serde_json::to_string(&CatCommand::Move {
             x: 400.0,
@@ -286,16 +279,6 @@ fn numbers_in_commands_are_written_as_javascript_writes_them() {
         .unwrap(),
         r#"{"x":null,"y":1.5}"#
     );
-}
-
-#[test]
-fn every_pose_and_animation_is_one_of_the_skin() {
-    let moves: Value =
-        serde_json::from_str(include_str!("../../../../../skins/polite/moves.json")).unwrap();
-    assert_eq!(keys(&moves["poses"]).len(), 13);
-    assert_eq!(keys(&moves["animations"]).len(), 26);
-    assert_eq!(names(Pose::ALL), keys(&moves["poses"]));
-    assert_eq!(names(Animation::ALL), keys(&moves["animations"]));
 }
 
 #[test]

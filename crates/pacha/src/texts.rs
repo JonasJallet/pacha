@@ -260,7 +260,9 @@ mod tests {
             unread,
             [
                 r#"&format!("coat.{id}")"#,
-                r#"&format!("pattern.{id}")"#,
+                r#"&format!("pattern.{}", pattern.id())"#,
+                r#"&format!("theme.{}", theme.id())"#,
+                "label",
                 "label",
             ],
             "a key this test cannot read"

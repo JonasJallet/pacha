@@ -1,4 +1,4 @@
-use crate::js::serialize_number;
+use crate::basics::serialize_number;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -17,6 +17,7 @@ pub struct WindowSettings {
     pub margin_right: f64,
     #[serde(serialize_with = "serialize_number")]
     pub margin_bottom: f64,
+    pub still: bool,
 }
 
 impl Default for WindowSettings {
@@ -33,6 +34,7 @@ impl WindowSettings {
             height: number("height", HEIGHT).clamp(HEIGHT_LOWEST, HEIGHT_HIGHEST),
             margin_right: number("marginRight", MARGIN_RIGHT).max(0.0),
             margin_bottom: number("marginBottom", MARGIN_BOTTOM).max(0.0),
+            still: settings.get("life").and_then(Value::as_str) == Some("frozen"),
         }
     }
 }

@@ -25,6 +25,7 @@ mod messages;
 mod process;
 mod program;
 mod request;
+mod scheme;
 mod sound;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod startup;

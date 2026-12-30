@@ -1,9 +1,12 @@
 use super::{DOZE, base, cue, new_director};
 use crate::director::{
-    NOTHING, T0, advance, calm, count, drain, moves, plays, poses, stops, truthy, working,
+    NOTHING, T0, advance, animation, calm, count, drain, plays, poses, scene, stops, working,
+    yarn_game::timed,
 };
 use pacha_core::director::{CueKind, CueMood, Director, DirectorSettings, Gesture, Life, Scene};
+use pacha_core::engine::{Mood, SessionState};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 #[test]
 fn when_sick_it_sways_sadly_from_time_to_time_and_does_nothing_else() {
@@ -17,27 +20,21 @@ fn when_sick_it_sways_sadly_from_time_to_time_and_does_nothing_else() {
     );
     let commands = advance(&mut director, T0 + 120_000.0);
     assert_eq!(poses(&commands), ["sad"]);
-    let mut unique: Vec<&str> = Vec::new();
-    for play in plays(&commands) {
-        if !unique.contains(&play) {
-            unique.push(play);
-        }
-    }
-    assert_eq!(unique, ["sway"]);
-    let sways = count(&plays(&commands), "sway");
-    assert!((5..=14).contains(&sways), "sways in two minutes: {sways}");
+    let played = plays(&commands);
+    assert!(played.iter().all(|play| *play == "sick"), "{played:?}");
+    assert!(
+        (8..=16).contains(&played.len()),
+        "spells in two minutes: {}",
+        played.len()
+    );
     assert_eq!(
         stops(&commands),
         NOTHING,
-        "a sway ends on its own, nothing loops"
-    );
-    assert!(
-        !truthy(&moves()["animations"]["sway"]["loop"]),
-        "played from time to time, \"sway\" must not be a loop"
+        "a spell ends on its own, nothing loops"
     );
     director.view(&working(), T0 + 121_000.0);
     assert_eq!(
-        count(&plays(&advance(&mut director, T0 + 240_000.0)), "sway"),
+        count(&plays(&advance(&mut director, T0 + 240_000.0)), "sick"),
         0,
         "once healed, it no longer sways"
     );
@@ -65,36 +62,76 @@ fn sick_with_life_frozen_the_sad_pose_without_a_single_move() {
     assert_eq!(director.next_deadline(), None);
 }
 
-#[test]
-fn awake_and_idle_it_blinks_and_swishes_its_tail() {
-    let mut director = new_director(base(), 7);
-    director.view(&working(), T0);
-    let commands = advance(&mut director, T0 + 60000.0);
-    assert_eq!(poses(&commands), ["sit"]);
-    assert!(
-        count(&plays(&commands), "blink") >= 6,
-        "blinks: {}",
-        count(&plays(&commands), "blink")
-    );
-    assert!(
-        count(&plays(&commands), "tailSwish") >= 2,
-        "{:?}",
-        plays(&commands)
-    );
-    assert_eq!(count(&plays(&commands), "snooze"), 0);
+fn moves(commands: &[(f64, Value)]) -> Vec<(f64, String, f64)> {
+    commands
+        .iter()
+        .filter_map(|(at, command)| match command["type"].as_str()? {
+            "play" => {
+                let name = command["name"].as_str()?;
+                Some((*at, name.to_owned(), animation(name)?.lasts()))
+            }
+            "stroll" => {
+                let gait = command["gait"].as_str()?;
+                Some((*at, gait.to_owned(), 0.0))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
-fn asleep_it_breathes_and_does_not_blink() {
+fn while_a_session_works_it_is_never_still_for_long() {
+    for seed in 1..=12 {
+        let mut director = new_director(base(), seed);
+        director.view(&working(), T0);
+        director.drain();
+        let seen = moves(&timed(&mut director, T0, T0 + 600_000.0));
+        let mut free = T0;
+        let mut last = "";
+        for (at, name, lasts) in &seen {
+            let still = at - free;
+            let stroll = ["walk", "trot", "stalk"].contains(&last);
+            let most = if stroll { 14_000.0 } else { 5200.0 };
+            assert!(still <= most, "{still} ms after {last} (seed {seed})");
+            assert_ne!(name, last, "twice in a row (seed {seed})");
+            free = at + lasts;
+            last = name;
+        }
+        let kinds: BTreeSet<&str> = seen.iter().map(|(_, name, _)| name.as_str()).collect();
+        assert!(kinds.len() >= 14, "{kinds:?} (seed {seed})");
+        assert!(kinds.contains("walk"), "it goes for a walk (seed {seed})");
+    }
+}
+
+#[test]
+fn the_more_sessions_work_the_livelier_it_is() {
+    let lively = |sessions: usize| {
+        let mut director = new_director(base(), 7);
+        let busy = vec![SessionState::Busy; sessions];
+        director.view(&scene(&busy, false, Mood::Calm), T0);
+        director.drain();
+        moves(&timed(&mut director, T0, T0 + 1_200_000.0)).len()
+    };
+    let (one, four) = (lively(1), lively(4));
+    assert!(four * 10 > one * 11, "{four} versus {one}");
+}
+
+#[test]
+fn asleep_it_changes_place_dreams_and_never_goes_away() {
     let mut director = new_director(base(), 7);
     director.view(&calm(), T0);
-    let commands = advance(&mut director, T0 + 60000.0);
-    assert!(
-        count(&plays(&commands), "snooze") >= 4,
-        "{:?}",
-        plays(&commands)
+    let commands = advance(&mut director, T0 + 1_800_000.0);
+    let places: BTreeSet<&str> = poses(&commands).into_iter().collect();
+    assert_eq!(
+        places,
+        BTreeSet::from(["belly", "curl", "doze", "loaf", "side"])
     );
-    assert_eq!(count(&plays(&commands), "blink"), 0);
+    let gestures: BTreeSet<&str> = plays(&commands).into_iter().collect();
+    assert_eq!(
+        gestures,
+        BTreeSet::from(["dream", "shift", "sideBat", "sideStretch"])
+    );
+    assert!(!commands.iter().any(|command| command["type"] == "stroll"));
 }
 
 #[test]
@@ -115,7 +152,7 @@ fn life_frozen_when_idle_nothing_moves_and_nothing_is_scheduled() {
         T0 + 600_001.0,
     );
     assert!(
-        plays(&drain(&mut director)).contains(&"waving"),
+        plays(&drain(&mut director)).contains(&"knock"),
         "the useful signals remain"
     );
 }
@@ -138,9 +175,14 @@ fn life_calm_the_same_moves_much_less_often() {
     );
     lively.view(&working(), T0);
     quiet.view(&working(), T0);
-    let many = count(&plays(&advance(&mut lively, T0 + 600_000.0)), "blink");
-    let few = count(&plays(&advance(&mut quiet, T0 + 600_000.0)), "blink");
+    let many = plays(&advance(&mut lively, T0 + 600_000.0)).len();
+    let still = advance(&mut quiet, T0 + 600_000.0);
+    let few = plays(&still).len();
     assert!(few > 5 && few * 2 <= many, "{few} versus {many}");
+    assert!(
+        !still.iter().any(|command| command["type"] == "stroll"),
+        "calm, it stays in its place"
+    );
 }
 
 #[test]
@@ -154,7 +196,7 @@ fn an_unknown_life_setting_means_lively() {
         7,
     );
     director.view(&working(), T0);
-    assert!(count(&plays(&advance(&mut director, T0 + 60000.0)), "blink") >= 6);
+    assert!(plays(&advance(&mut director, T0 + 60000.0)).len() >= 6);
 }
 
 #[test]
@@ -179,7 +221,7 @@ fn configure_changes_the_life_setting_live() {
         },
         T0 + 300_000.0,
     );
-    assert!(plays(&advance(&mut director, T0 + 330_000.0)).contains(&"blink"));
+    assert!(plays(&advance(&mut director, T0 + 330_000.0)).len() >= 3);
 }
 
 #[test]
@@ -221,8 +263,9 @@ fn safe_mode_immediate_poses_no_moves_no_needless_wakeups() {
         ["loaf", "sit", "wave", "happy", "sit", "happy", "sit", "sad"]
     );
     assert!(
-        commands.iter().all(|command| command["seconds"] == 0),
-        "without transitions"
+        commands.iter().all(|command| command["now"].is_boolean()),
+        "{}",
+        json!(commands)
     );
 }
 
@@ -324,12 +367,8 @@ fn after_a_long_absence_late_moves_do_not_all_start_at_once() {
             .is_some_and(|next| next > T0 + 3_600_000.0)
     );
     let commands = advance(&mut director, T0 + 3_660_000.0);
-    let resumed = plays(&commands);
-    assert!(count(&resumed, "blink") >= 6, "life then goes on as usual");
-    assert!(
-        count(&resumed, "tailSwish") <= 8 && count(&resumed, "headTilt") <= 2,
-        "{resumed:?}"
-    );
+    let resumed = plays(&commands).len();
+    assert!((5..=15).contains(&resumed), "{resumed} moves in a minute");
 }
 
 #[test]
@@ -339,5 +378,5 @@ fn a_barely_late_wakeup_still_plays_its_move() {
     director.drain();
     let next = director.next_deadline().unwrap();
     director.tick(next + 250.0);
-    assert_eq!(plays(&drain(&mut director)).len(), 1);
+    assert_eq!(moves(&[(next, drain(&mut director)[0].clone())]).len(), 1);
 }

@@ -135,6 +135,7 @@ impl Stage {
         let announced = self.read_work_areas(&monitors, scale, now);
         let found = less_the_reserved_edges(monitors, scale, &announced);
         let Some((key, found, fraction)) = self.choose_screen(&found, size, scale) else {
+            self.follow_the_walk(window, size, scale);
             return;
         };
         self.put_window(window, size, scale, found, fraction);
@@ -238,6 +239,7 @@ impl Stage {
             self.cat.yarn(None);
             self.yarn = None;
             self.yarn_offered = None;
+            self.actor.put_down();
             if self.trace {
                 note("yarn: the screens changed, the game stops");
             }
@@ -288,19 +290,55 @@ impl Stage {
             fraction,
             strip,
         );
+        self.home_corner = strip.is_none().then_some((x, y));
+        let x = if strip.is_some() {
+            x
+        } else {
+            x + self.away(scale)
+        };
         window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
-        self.placed_at = Some((x, y));
+        self.stand_at((x, y), size, scale);
+        if let Some(room) = self.room().filter(|_| strip.is_none()) {
+            self.actor.stay_in(room);
+        }
         crate::platform::settle(window);
-        let scale = scale as f32;
-        self.anchor = Some(egui::Rect::from_min_size(
-            egui::pos2(x as f32 / scale, y as f32 / scale),
-            egui::vec2(size.width as f32 / scale, size.height as f32 / scale),
-        ));
         if self.trace {
             note(&format!(
                 "window {}x{} placed at {x},{y} (screen {} {}x{})",
                 size.width, size.height, found.area.name, found.size.0, found.size.1
             ));
+        }
+    }
+
+    fn away(&self, scale: f64) -> i32 {
+        (self.actor.offset() * f64::from(self.look.scale()) * scale).round() as i32
+    }
+
+    fn stand_at(&mut self, at: (i32, i32), size: winit::dpi::PhysicalSize<u32>, scale: f64) {
+        let scale = scale as f32;
+        self.placed_at = Some(at);
+        self.anchor = Some(egui::Rect::from_min_size(
+            egui::pos2(at.0 as f32 / scale, at.1 as f32 / scale),
+            egui::vec2(size.width as f32 / scale, size.height as f32 / scale),
+        ));
+    }
+
+    fn follow_the_walk(
+        &mut self,
+        window: &winit::window::Window,
+        size: winit::dpi::PhysicalSize<u32>,
+        scale: f64,
+    ) {
+        if self.game.is_some() || self.yarn.is_some() || self.veil.is_some() {
+            return;
+        }
+        let Some((left, top)) = self.home_corner else {
+            return;
+        };
+        let spot = (left + self.away(scale), top);
+        if self.placed_at != Some(spot) {
+            window.set_outer_position(winit::dpi::PhysicalPosition::new(spot.0, spot.1));
+            self.stand_at(spot, size, scale);
         }
     }
 }

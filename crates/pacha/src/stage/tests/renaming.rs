@@ -10,7 +10,7 @@ use super::samples::{board_of, line};
 use crate::stage::board::{Renaming, TableView, board_holds, bubble_waits, keep_renaming, table};
 use crate::stage::input::quiet_keys;
 use crate::stage::panel::PANEL_WIDTH;
-use crate::stage::widgets::panel_icons;
+use crate::stage::widgets::{SIDE, panel_icons};
 
 pub(super) struct Frame {
     controls: Vec<(String, egui::Rect)>,
@@ -53,7 +53,7 @@ pub(super) fn drive(
     let (ctx, icons) = BOARDS.with(|boards| {
         let mut boards = boards.borrow_mut();
         if !boards.iter().any(|(known, ..)| known == language) {
-            let ctx = egui::Context::default();
+            let ctx = super::context();
             let (handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
             boards.push((language.to_string(), ctx, handles, icons));
         }
@@ -325,7 +325,7 @@ fn the_board_keeps_its_height_and_width_while_renaming() {
         );
         for (label, rect) in &last.controls {
             assert!(
-                rect.right() <= PANEL_WIDTH,
+                rect.right() <= SIDE + PANEL_WIDTH,
                 "{language}: {label} ends at {}",
                 rect.right()
             );
@@ -398,7 +398,7 @@ fn the_field_waits_for_the_keyboard_before_leaving_counts() {
         held: false,
     });
     let texts = Texts::new("fr");
-    let ctx = egui::Context::default();
+    let ctx = super::context();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let view = TableView {
         board: Some(&state),

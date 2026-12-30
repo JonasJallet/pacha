@@ -9,6 +9,7 @@ pub mod paths;
 mod platform;
 pub mod process;
 pub mod request;
+pub mod scheme;
 pub mod setup;
 pub mod sound;
 pub mod startup;

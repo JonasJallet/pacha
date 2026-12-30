@@ -1,9 +1,11 @@
-use super::{DOZE, base, cue, first_idle, new_director};
+use super::{DOZE, base, cue, new_director};
 use crate::director::{
     NOTHING, T0, advance, calm, count, drain, failed, finished, plays, poses, stops, waiting,
     working,
 };
-use pacha_core::director::{Attitude, CueKind, CueMood, DirectorSettings, Field, Gesture, Life};
+use pacha_core::director::{
+    Animation, Attitude, CueKind, CueMood, DirectorSettings, Field, Gesture, Life,
+};
 use serde_json::{Value, json};
 
 #[test]
@@ -38,7 +40,7 @@ fn petted_while_asleep_it_purrs_without_getting_up() {
 }
 
 #[test]
-fn hovered_it_tilts_its_head_asleep_it_twitches_an_ear() {
+fn hovered_it_tilts_its_head_asleep_it_sleeps_on() {
     let mut awake = new_director(
         DirectorSettings {
             life: Life::Frozen,
@@ -49,11 +51,11 @@ fn hovered_it_tilts_its_head_asleep_it_twitches_an_ear() {
     awake.view(&working(), T0);
     awake.drain();
     awake.gesture(Gesture::Hover, T0 + 1000.0);
-    assert_eq!(plays(&drain(&mut awake)), ["headTilt"]);
+    assert_eq!(plays(&drain(&mut awake)), ["tilt"]);
     awake.gesture(Gesture::Hover, T0 + 2000.0);
     assert_eq!(drain(&mut awake), Vec::<Value>::new(), "not twice in a row");
     awake.gesture(Gesture::Hover, T0 + 9000.0);
-    assert_eq!(plays(&drain(&mut awake)), ["headTilt"]);
+    assert_eq!(plays(&drain(&mut awake)), ["tilt"]);
 
     let mut asleep = new_director(
         DirectorSettings {
@@ -65,12 +67,11 @@ fn hovered_it_tilts_its_head_asleep_it_twitches_an_ear() {
     asleep.view(&calm(), T0);
     asleep.drain();
     asleep.gesture(Gesture::Hover, T0 + 1000.0);
-    let joined = plays(&drain(&mut asleep)).join(",");
-    assert!(joined.starts_with("earTwitch"), "{joined:?}");
+    assert_eq!(drain(&mut asleep), Vec::<Value>::new());
 }
 
 #[test]
-fn the_bubble_that_closely_follows_the_failure_does_not_replay_the_droop() {
+fn the_failure_and_the_bubble_that_closely_follows_make_one_sad_gesture() {
     let mut director = new_director(
         DirectorSettings {
             life: Life::Frozen,
@@ -85,7 +86,7 @@ fn the_bubble_that_closely_follows_the_failure_does_not_replay_the_droop() {
     let after = advance(&mut director, T0 + 8000.0);
     let all = [before, after].concat();
     assert_eq!(poses(&all), ["sit", "sad"]);
-    assert_eq!(count(&plays(&all), "droop"), 1, "{:?}", plays(&all));
+    assert_eq!(count(&plays(&all), "sad"), 1, "{:?}", plays(&all));
 }
 
 #[test]
@@ -102,8 +103,8 @@ fn a_second_bubble_with_the_same_mood_is_said_again() {
     let first = advance(&mut director, T0 + 1000.0);
     director.bubble(&cue(2, CueKind::Question, CueMood::Waiting), T0 + 10000.0);
     let second = advance(&mut director, T0 + 11000.0);
-    assert_eq!(count(&plays(&first), "talk"), 1);
-    assert_eq!(count(&plays(&second), "talk"), 1, "it says it again");
+    assert_eq!(count(&plays(&first), "knock"), 1);
+    assert_eq!(count(&plays(&second), "knock"), 1, "it calls again");
     assert_eq!(poses(&second), NOTHING, "without changing pose");
 }
 
@@ -153,93 +154,25 @@ fn while_petted_it_does_not_lie_down_the_wait_resumes_when_the_hand_leaves() {
     );
     let asleep = advance(&mut director, T0 + 2700.0);
     assert_eq!(poses(&asleep), ["loaf"]);
-    assert!(plays(&asleep).contains(&"plop"), "{:?}", plays(&asleep));
 }
 
 #[test]
-fn hovered_just_before_tilting_its_head_on_its_own_it_tilts_it_only_once() {
-    let due = first_idle("headTilt", &working()).unwrap();
+fn hovered_just_before_a_gesture_the_gesture_waits_for_the_tilt_to_end() {
     let mut director = new_director(base(), 7);
     director.view(&working(), T0);
-    advance(&mut director, due - 300.0);
+    director.drain();
+    let due = director.next_deadline().unwrap();
     director.gesture(Gesture::Hover, due - 200.0);
-    assert_eq!(plays(&drain(&mut director)), ["headTilt"]);
-    assert_eq!(
-        count(&plays(&advance(&mut director, due + 4000.0)), "headTilt"),
-        0,
-        "the planned move is postponed"
-    );
-}
-
-#[test]
-fn hovered_just_after_tilting_its_head_on_its_own_it_does_not_do_it_again() {
-    let due = first_idle("headTilt", &working()).unwrap();
-    let mut director = new_director(base(), 7);
-    director.view(&working(), T0);
-    assert_eq!(count(&plays(&advance(&mut director, due)), "headTilt"), 1);
-    director.gesture(Gesture::Hover, due + 400.0);
-    assert_eq!(drain(&mut director), Vec::<Value>::new());
-}
-
-#[test]
-fn asleep_and_hovered_just_before_twitching_an_ear_on_its_own_it_twitches_it_only_once() {
-    let due = first_idle("earTwitch", &calm()).unwrap();
-    let mut director = new_director(base(), 7);
-    director.view(&calm(), T0);
-    advance(&mut director, due - 300.0);
-    director.gesture(Gesture::Hover, due - 200.0);
-    let joined = plays(&drain(&mut director)).join(",");
+    assert_eq!(plays(&drain(&mut director)), ["tilt"]);
     assert!(
-        joined == "earTwitch" || joined == "earTwitchL",
-        "{joined:?}"
-    );
-    assert_eq!(
-        plays(&advance(&mut director, due + 4000.0))
-            .into_iter()
-            .filter(|play| play.starts_with("earTwitch"))
-            .count(),
-        0
+        director
+            .next_deadline()
+            .is_some_and(|next| next >= due - 200.0 + Animation::Tilt.lasts())
     );
 }
 
 #[test]
-fn it_stops_talking_when_changing_attitude() {
-    let mut director = new_director(
-        DirectorSettings {
-            life: Life::Frozen,
-            ..base()
-        },
-        7,
-    );
-    director.view(&waiting(), T0);
-    director.bubble(&cue(1, CueKind::Permission, CueMood::Waiting), T0 + 100.0);
-    advance(&mut director, T0 + 400.0);
-    director.bubble(&cue(2, CueKind::Permission, CueMood::Shouting), T0 + 500.0);
-    let commands = drain(&mut director);
-    assert!(
-        stops(&commands).contains(&"talk"),
-        "{}",
-        Value::from(commands.clone())
-    );
-    let names: Vec<String> = commands
-        .iter()
-        .map(|command| {
-            format!(
-                "{} {}",
-                command["type"].as_str().unwrap_or("undefined"),
-                command["name"].as_str().unwrap_or("undefined")
-            )
-        })
-        .collect();
-    let index = |wanted: &str| names.iter().position(|name| name == wanted);
-    assert!(
-        index("stop talk") < index("pose scream"),
-        "it stops talking before changing pose"
-    );
-}
-
-#[test]
-fn without_having_talked_there_is_nothing_to_silence() {
+fn from_one_state_to_the_next_there_is_nothing_to_stop() {
     let mut director = new_director(
         DirectorSettings {
             life: Life::Frozen,
@@ -261,7 +194,7 @@ fn carried_dangling_no_idle_life_no_game() {
     director.carry(true, T0 + 1000.0);
     let start = drain(&mut director);
     assert_eq!(poses(&start), ["held"]);
-    assert!(plays(&start).contains(&"dangle"), "{}", json!(start));
+    assert_eq!(plays(&start), NOTHING);
     assert_eq!(director.attitude(), Some(Attitude::Held));
     director.gesture(Gesture::Pet, T0 + 1500.0);
     director.play(
@@ -300,9 +233,8 @@ fn dropped_it_crouches_then_sits() {
     director.drain();
     director.carry(false, T0 + 5000.0);
     let landing = drain(&mut director);
-    assert!(stops(&landing).contains(&"dangle"), "{}", json!(landing));
     assert_eq!(poses(&landing), ["crouch"]);
-    let after = advance(&mut director, T0 + 5400.0);
+    let after = advance(&mut director, T0 + 5600.0);
     assert_eq!(poses(&after), ["sit"]);
     assert_eq!(director.attitude(), Some(Attitude::Watch));
 }

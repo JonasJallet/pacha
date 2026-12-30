@@ -1,11 +1,11 @@
 use super::{DOZE, base, cue, new_director};
 use crate::director::{
-    NOTHING, T0, advance, calm, count, drain, failed, finished, plays, poses, scene, stops,
-    waiting, working,
+    NOTHING, T0, advance, calm, count, drain, failed, finished, plays, poses, scene, waiting,
+    working,
 };
 use pacha_core::director::{Attitude, CueKind, CueMood};
 use pacha_core::engine::Mood;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[test]
 fn with_no_session_at_work_the_cat_sleeps() {
@@ -14,7 +14,7 @@ fn with_no_session_at_work_the_cat_sleeps() {
     let commands = drain(&mut director);
     assert_eq!(poses(&commands), ["loaf"]);
     assert_eq!(
-        commands[0]["seconds"], 0,
+        commands[0]["now"], true,
         "at start, it is already lying down"
     );
     assert_eq!(director.attitude(), Some(Attitude::Sleep));
@@ -59,7 +59,34 @@ fn it_waits_for_the_calm_to_last_before_lying_down_again() {
     );
     let commands = advance(&mut director, T0 + 1000.0 + DOZE + 500.0);
     assert_eq!(poses(&commands), ["loaf"]);
-    assert!(plays(&commands).contains(&"plop"));
+}
+
+#[test]
+fn half_of_the_time_it_turns_around_before_lying_down() {
+    let turns = (1..=40)
+        .filter(|seed| {
+            let mut director = new_director(base(), *seed);
+            director.view(&working(), T0);
+            director.view(&calm(), T0 + 1000.0);
+            advance(&mut director, T0 + 1000.0 + DOZE - 1.0);
+            let commands = advance(&mut director, T0 + 1000.0 + DOZE);
+            match commands.as_slice() {
+                [pose] => {
+                    assert_eq!(pose["name"], "loaf");
+                    false
+                }
+                [spin, pose] => {
+                    assert_eq!(
+                        (&spin["name"], &pose["name"]),
+                        (&json!("spin"), &json!("loaf"))
+                    );
+                    true
+                }
+                _ => panic!("{}", json!(commands)),
+            }
+        })
+        .count();
+    assert!((10..=30).contains(&turns), "{turns} times out of 40");
 }
 
 #[test]
@@ -86,37 +113,34 @@ fn a_session_waiting_for_the_user_it_stands_alert() {
 }
 
 #[test]
-fn a_request_bubble_paw_raised_it_calls_then_calls_again_from_time_to_time() {
+fn a_request_bubble_it_knocks_then_calls_less_and_less() {
     let mut director = new_director(base(), 7);
     director.view(&waiting(), T0);
     director.drain();
     director.bubble(&cue(1, CueKind::Permission, CueMood::Waiting), T0 + 100.0);
-    let first = advance(&mut director, T0 + 1500.0);
+    let first = drain(&mut director);
     assert_eq!(poses(&first), ["wave"]);
+    assert_eq!(plays(&first), ["knock"]);
+    let calls = |commands: &[Value]| {
+        let played = plays(commands);
+        count(&played, "wave") + count(&played, "knock")
+    };
+    let early = calls(&advance(&mut director, T0 + 30_100.0));
+    assert!((4..=6).contains(&early), "{early} calls in 30 s");
+    advance(&mut director, T0 + 300_000.0);
+    let late = advance(&mut director, T0 + 420_000.0);
+    assert!((3..=8).contains(&calls(&late)), "{} in 2 min", calls(&late));
     assert!(
-        plays(&first).contains(&"waving") && plays(&first).contains(&"talk"),
-        "{:?}",
-        plays(&first)
+        plays(&late).len() > calls(&late),
+        "between two calls, it does something else"
     );
-    let next = advance(&mut director, T0 + 3000.0);
-    assert!(
-        stops(&next).contains(&"waving"),
-        "it lowers its paw between two calls"
-    );
-    let later = advance(&mut director, T0 + 12000.0);
-    assert!(plays(&later).contains(&"waving"), "it calls again");
 
-    director.bubble_gone(1, T0 + 12500.0);
+    director.bubble_gone(1, T0 + 420_100.0);
     let after = drain(&mut director);
     assert_eq!(
         poses(&after),
         ["alert"],
         "once the bubble is gone, it stays alert"
-    );
-    assert_eq!(
-        count(&plays(&advance(&mut director, T0 + 60000.0)), "waving"),
-        0,
-        "no more calls without a bubble"
     );
 }
 
@@ -138,27 +162,33 @@ fn it_insists_then_shouts() {
     director.bubble(&cue(1, CueKind::Permission, CueMood::Insisting), T0);
     let insist = advance(&mut director, T0 + 1000.0);
     assert_eq!(poses(&insist), ["alert", "wave"]);
-    assert!(plays(&insist).contains(&"hop"));
+    assert_eq!(plays(&insist), ["knock"]);
     director.bubble(&cue(2, CueKind::Permission, CueMood::Shouting), T0 + 2000.0);
-    let scream = advance(&mut director, T0 + 6000.0);
+    let scream = advance(&mut director, T0 + 30_000.0);
     assert_eq!(poses(&scream), ["scream"]);
+    let calls = plays(&scream);
+    assert_eq!(calls.first(), Some(&"meow"));
+    assert!(calls.len() >= 6, "it calls without a break: {calls:?}");
     assert!(
-        count(&plays(&scream), "shake") >= 2,
-        "it shakes several times"
+        calls
+            .iter()
+            .skip(1)
+            .all(|play| ["knock", "wave"].contains(play))
     );
 }
 
 #[test]
-fn good_news_it_jumps_for_joy_then_sits_back_down_to_tell_it() {
+fn good_news_it_jumps_for_joy_then_sits_back_down() {
     let mut director = new_director(base(), 7);
     director.view(&finished(), T0);
     director.drain();
     director.bubble(&cue(1, CueKind::Done, CueMood::Happy), T0);
-    let commands = advance(&mut director, T0 + 3000.0);
-    assert_eq!(poses(&commands), ["happy", "sit"]);
-    assert!(plays(&commands).contains(&"hop") && plays(&commands).contains(&"talk"));
+    let commands = drain(&mut director);
+    assert_eq!(poses(&commands), ["happy"]);
+    assert_eq!(plays(&commands), ["joy", "quiver"]);
+    advance(&mut director, T0 + 3000.0);
     director.bubble_gone(1, T0 + 9000.0);
-    assert_eq!(poses(&drain(&mut director)), NOTHING, "already seated");
+    assert_eq!(poses(&drain(&mut director)), ["sit"]);
     assert_eq!(director.attitude(), Some(Attitude::Pleased));
 }
 
@@ -169,5 +199,5 @@ fn a_failed_session_it_is_sad() {
     director.bubble(&cue(1, CueKind::Failed, CueMood::Error), T0 + 10.0);
     let commands = advance(&mut director, T0 + 1000.0);
     assert_eq!(poses(&commands), ["sad"]);
-    assert!(plays(&commands).contains(&"droop"));
+    assert_eq!(plays(&commands), ["sad"]);
 }

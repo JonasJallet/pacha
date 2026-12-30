@@ -251,7 +251,7 @@ fn the_whole_cat_reads_an_event_on_disk_and_announces_it() {
     );
     assert_eq!(
         commands[0],
-        json!({"type": "pose", "name": "loaf", "seconds": 0, "ease": "inout"})
+        json!({"type": "pose", "name": "loaf", "now": true})
     );
     let Probe::Running {
         alive: true,
@@ -401,7 +401,7 @@ fn a_settings_change_reaches_the_window_typed() {
     });
     assert_eq!(
         first(&views, "applySettings").to_string(),
-        r#"{"height":200,"marginRight":48,"marginBottom":0}"#
+        r#"{"height":200,"marginRight":48,"marginBottom":0,"still":true}"#
     );
     cat.stop();
 }

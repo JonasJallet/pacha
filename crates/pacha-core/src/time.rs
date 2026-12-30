@@ -1,4 +1,4 @@
-use crate::js;
+use crate::basics;
 use crate::text::{Format, fill};
 use serde::Serialize;
 use std::ops::{Add, Sub};
@@ -25,7 +25,7 @@ impl Sub for Millis {
 impl Millis {
     pub fn from_f64(value: f64) -> Millis {
         let floor = value.floor();
-        match js::whole(floor) {
+        match basics::whole(floor) {
             Some(whole) => Millis(whole),
             None if floor > 0.0 => Millis(i64::MAX),
             None if floor < 0.0 => Millis(i64::MIN),
@@ -34,7 +34,7 @@ impl Millis {
     }
 
     pub fn to_f64(self) -> f64 {
-        js::exact_f64(self.0)
+        basics::exact_f64(self.0)
     }
 }
 

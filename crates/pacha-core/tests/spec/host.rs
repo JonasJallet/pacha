@@ -1,6 +1,6 @@
+use pacha_core::basics;
 use pacha_core::engine::ReplyBody;
 use pacha_core::host::{Change, ChangeKind, Entry, Host, HostError, Kind, Paths, WatchId};
-use pacha_core::js;
 use pacha_core::memory::{Memory, Operation, T0};
 use pacha_core::reader::{ProcStat, ProcState};
 use pacha_core::time::Millis;
@@ -40,7 +40,7 @@ fn a_bounded_read_cuts_in_utf16_units() {
     world.put("/notes/f.txt", "ab😀cd");
     let cut = world.read_bounded("/notes/f.txt", 3).unwrap().unwrap();
     assert_eq!(cut, "ab\u{fffd}");
-    assert_eq!(js::utf16_len(&cut), 3);
+    assert_eq!(basics::utf16_len(&cut), 3);
     assert_eq!(
         world.read_bounded("/notes/f.txt", 4),
         Ok(Some("ab😀".to_owned()))
@@ -67,7 +67,7 @@ fn a_tail_read_keeps_the_last_units() {
     world.put("/notes/f.txt", "ab😀cd");
     let cut = world.read_tail("/notes/f.txt", 3).unwrap().unwrap();
     assert_eq!(cut, "\u{fffd}cd");
-    assert_eq!(js::utf16_len(&cut), 3);
+    assert_eq!(basics::utf16_len(&cut), 3);
     assert_eq!(
         world.read_tail("/notes/f.txt", 4),
         Ok(Some("😀cd".to_owned()))

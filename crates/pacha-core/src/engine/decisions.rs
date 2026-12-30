@@ -3,9 +3,9 @@ use super::{
     Bubble, DecisionCard, Effect, Engine, HeldRequest, Mood, NoticeKind, ReplyBody, Verdict,
     agent_key, attention_key, decided_key, find, find_mut, waits,
 };
+use crate::basics;
 use crate::card::{FOLDER_ROOM, QUESTION_ROOM, path_text, unread};
 use crate::ids::{RequestId, SessionId};
-use crate::js;
 use crate::reader::{HookEvent, RequestKind, buttons_fit};
 use crate::text::{end_of, exact_name, one_line, truncate, visible};
 use crate::time::Millis;
@@ -16,10 +16,10 @@ const LOOK_THERE_MS: Millis = Millis(10_000);
 fn folder_shown(cwd: &str) -> String {
     let whole = path_text(cwd);
     let (first, last) = FOLDER_ROOM;
-    if js::utf16_len(&whole) <= first + 1 + last {
+    if basics::utf16_len(&whole) <= first + 1 + last {
         return whole;
     }
-    let start = js::head(&whole, first);
+    let start = basics::head(&whole, first);
     let end = end_of(&whole, last);
     format!("{start}…{end}")
 }
@@ -28,8 +28,8 @@ pub fn folder_has_only_the_cut_mark(shown: &str) -> bool {
     let (first, last) = FOLDER_ROOM;
     shown.split_once('…').is_some_and(|(start, end)| {
         !end.contains('…')
-            && (first - 1..=first).contains(&js::utf16_len(start))
-            && (last - 2..=last).contains(&js::utf16_len(end))
+            && (first - 1..=first).contains(&basics::utf16_len(start))
+            && (last - 2..=last).contains(&basics::utf16_len(end))
     })
 }
 
@@ -211,7 +211,7 @@ impl Engine {
         let runs_somewhere = request.relative_path
             || matches!(request.kind, RequestKind::Command | RequestKind::Other);
         let bare = request.lines.is_empty();
-        let folder = js::present(request.cwd.as_deref())
+        let folder = basics::present(request.cwd.as_deref())
             .filter(|_| runs_somewhere && !(self.env.discreet && bare))
             .map(folder_shown);
         let card = DecisionCard {

@@ -1,11 +1,7 @@
-use std::sync::Arc;
-
 use eframe::egui;
 use pacha_core::brain::WindowSettings;
 use pacha_desk::paths::Paths;
 use pacha_desk::sound;
-use pacha_puppet::builtin;
-use pacha_puppet::skin::Model;
 
 use super::window::{Look, overlay};
 use super::{Stage, note};
@@ -18,21 +14,20 @@ pub(crate) fn run(paths: Paths, version: &'static str) -> Result<(), Failure> {
         return Ok(());
     }
     let instance = paths.take()?;
-    let model = Arc::new(Model::parse(builtin::RIG, builtin::MOVES)?);
     let look = Look::from(&WindowSettings::default());
     let reader = sound::pick(
         std::env::var_os("PACHA_SOUND_PLAYER").map(std::path::PathBuf::from),
         sound::on_path,
     );
     let voice = Voice::new(paths.state.join("sounds"), reader);
-    let options = window_options(look.window(&model));
+    let options = window_options(look.window());
     eframe::run_native(
         "pacha",
         options,
         Box::new(move |creation| {
             let ctx = &creation.egui_ctx;
             dress(ctx);
-            let mut stage = Stage::new(ctx, &paths, version, instance, model, voice)?;
+            let mut stage = Stage::new(ctx, &paths, version, instance, voice)?;
             stage.trace = std::env::var_os("PACHA_TRACE").is_some();
             #[cfg(all(unix, not(target_os = "macos")))]
             stage.connect_to_x11(ctx);
@@ -67,7 +62,7 @@ fn window_options(size: egui::Vec2) -> eframe::NativeOptions {
 }
 
 fn dress(ctx: &egui::Context) {
-    ctx.set_visuals(egui::Visuals::light());
+    super::theme::dress(ctx);
     let japanese = crate::fonts::install(ctx);
     if std::env::var_os("PACHA_TRACE").is_some() {
         note(&format!(

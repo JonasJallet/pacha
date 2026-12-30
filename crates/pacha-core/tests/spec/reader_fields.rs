@@ -1,6 +1,6 @@
 use super::reader::{SESSION, event_of, hook};
+use pacha_core::basics;
 use pacha_core::ids::RequestId;
-use pacha_core::js;
 use pacha_core::reader::{
     Hook, HookEvent, PachaCommand, Status, parse_hook, parse_registry, parse_status,
 };
@@ -12,7 +12,7 @@ pub(super) fn letters(count: usize) -> String {
 
 fn assert_cut(text: &str, fields: &[(&str, Option<&str>, usize)]) {
     for &(name, read, most) in fields {
-        assert_eq!(read.map(js::utf16_len), Some(most), "{name}");
+        assert_eq!(read.map(basics::utf16_len), Some(most), "{name}");
         assert!(read == text.get(..most), "{name}");
     }
 }
@@ -53,7 +53,7 @@ fn every_field_of_an_event_is_cut_at_its_own_length() {
     assert_eq!(event.cwd, Some(format!("{}…", &text[..999])), "cwd");
     let last = event.last_message.as_deref();
     assert_eq!(
-        last.map(js::utf16_len),
+        last.map(basics::utf16_len),
         Some(4000),
         "last_assistant_message"
     );
@@ -69,7 +69,7 @@ fn the_end_of_a_long_message_never_starts_with_a_mark_without_its_symbol() {
         ("a", "\u{fe0f}", false),
         ("a", "\u{1f3fd}", false),
     ] {
-        let rest = letters(4000 - js::utf16_len(mark));
+        let rest = letters(4000 - basics::utf16_len(mark));
         let message = format!("{symbol}{mark}{rest}");
         let event =
             event_of(&json!({"session_id": "s1", "last_assistant_message": message}).to_string());

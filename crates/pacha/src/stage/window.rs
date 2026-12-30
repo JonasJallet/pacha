@@ -1,23 +1,23 @@
 use eframe::egui;
 use pacha_core::brain::WindowSettings;
-use pacha_puppet::skin::Model;
 
-#[cfg(all(unix, not(target_os = "macos")))]
-use super::cat::badge_square;
 use super::{Stage, note};
 use crate::floor::Area;
 use crate::veil::{After, Veil};
 
-pub(super) const TOP: f32 = 70.0;
-pub(super) const RIGHT: f32 = 40.0;
-pub(super) const BELOW: f32 = 14.0;
-pub(super) const EARS: f32 = 30.0;
+pub(super) const ASIDE: f32 = 256.0;
+pub(super) const ABOVE: f32 = 392.0;
+pub(super) const BELOW: f32 = 20.0;
+pub(super) const TALL: f32 = 300.0;
+pub(super) const BESIDE: f32 = 190.0;
+const BEHIND: f32 = 80.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Look {
     pub(super) height: f32,
     pub(super) margin_right: f32,
     pub(super) margin_bottom: f32,
+    pub(super) still: bool,
 }
 
 impl Look {
@@ -26,18 +26,19 @@ impl Look {
             height: settings.height as f32,
             margin_right: settings.margin_right as f32,
             margin_bottom: settings.margin_bottom as f32,
+            still: settings.still,
         }
     }
 
-    pub(super) fn scale(&self, model: &Model) -> f32 {
-        self.height / (model.ground - EARS)
+    pub(super) fn scale(&self) -> f32 {
+        self.height / TALL
     }
 
-    pub(super) fn window(&self, model: &Model) -> egui::Vec2 {
-        let scale = self.scale(model);
+    pub(super) fn window(&self) -> egui::Vec2 {
+        let scale = self.scale();
         egui::vec2(
-            ((model.canvas.0 + RIGHT) * scale).round(),
-            ((model.ground + BELOW + TOP) * scale).round(),
+            (2.0 * ASIDE * scale).round(),
+            ((ABOVE + BELOW) * scale).round(),
         )
     }
 }
@@ -97,12 +98,15 @@ pub(super) fn corner(
     let (width, height) = (window.0 as i32, window.1 as i32);
     let left = found.origin.0 + found.insets.left;
     let usable = (found.size.0 as i32 - found.insets.left - found.insets.right).max(1);
-    let x = match fraction {
-        Some(fraction) => {
-            left + (f64::from(fraction) * f64::from((usable - width).max(0))).round() as i32
-        }
-        None => left + usable - width - (f64::from(look.margin_right) * scale) as i32,
-    };
+    let units = |units: f32| (f64::from(units * look.scale()) * scale).round() as i32;
+    let empty = units(ASIDE - BESIDE);
+    let farthest = usable - width + 2 * empty;
+    let margin = (f64::from(look.margin_right) * scale) as i32;
+    let corner = (farthest - empty + units(BEHIND) - margin).min(farthest);
+    let x = fraction.map_or(corner, |fraction| {
+        (f64::from(fraction) * f64::from(farthest.max(0))).round() as i32
+    });
+    let x = left - empty + x;
     let bottom = found.origin.1 + found.size.1 as i32 - found.insets.bottom;
     (
         x,
@@ -202,74 +206,6 @@ impl Stage {
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         {
             false
-        }
-    }
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    pub(super) fn shape(&mut self, frame: &eframe::Frame, density: f32, at: f64) {
-        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let mut extra = Vec::new();
-        if self.counted_badge().is_some() {
-            let reach = (16.0 * density * (self.look.height / 170.0)).max(12.0);
-            if let Some((left, top, width, height)) = badge_square(
-                &self.model,
-                &self.player.values(at),
-                &self.view(density, at),
-                reach,
-            ) {
-                extra.push(x11rb::protocol::xproto::Rectangle {
-                    x: left as i16,
-                    y: top as i16,
-                    width: width as u16,
-                    height: height as u16,
-                });
-            }
-        }
-        let (Some(shaper), Some(pixmap), Some(window)) = (
-            self.shaper.as_mut(),
-            self.pixmap.as_ref(),
-            frame.winit_window(),
-        ) else {
-            return;
-        };
-        let id = match window.window_handle().map(|handle| handle.as_raw()) {
-            Ok(RawWindowHandle::Xlib(handle)) => handle.window as u32,
-            Ok(RawWindowHandle::Xcb(handle)) => handle.window.get(),
-            _ => return,
-        };
-        let size = window.inner_size();
-        let size = (size.width, size.height);
-        if let Some(game) = self.game.as_ref().filter(|game| !game.over) {
-            let pixels = |value: f32| (value * density).round();
-            let rects: Vec<(i16, i16, u16, u16)> = game
-                .areas
-                .iter()
-                .map(|area| {
-                    let (x, y) = (
-                        pixels(area.left - game.terrain.left),
-                        pixels(area.top - game.terrain.top),
-                    );
-                    (
-                        x as i16,
-                        y as i16,
-                        pixels(area.width) as u16,
-                        pixels(area.height) as u16,
-                    )
-                })
-                .collect();
-            shaper.cover(id, size, &rects);
-            if self.trace {
-                note(&format!("shape: the screens, at {at:.3} s"));
-            }
-            return;
-        }
-        shaper.apply(id, size, pixmap, &extra);
-        if self.trace {
-            note(&format!(
-                "shape: the silhouette {}x{}, at {at:.3} s",
-                pixmap.width(),
-                pixmap.height()
-            ));
         }
     }
 

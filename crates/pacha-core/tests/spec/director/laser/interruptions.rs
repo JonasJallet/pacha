@@ -1,8 +1,10 @@
 use super::{base, field, new_director, started};
 use crate::director::{
-    Lcg, T0, advance, calm, drain, moves, number, of, poses, stops, truthy, working,
+    Lcg, T0, advance, animation, calm, drain, number, of, poses, stops, working,
 };
-use pacha_core::director::{Attitude, Director, DirectorSettings, Field, Gesture, Life, Scene};
+use pacha_core::director::{
+    Attitude, Director, DirectorSettings, Field, Gesture, Life, Pose, Scene,
+};
 use serde_json::{Value, json};
 
 #[test]
@@ -197,17 +199,13 @@ fn during_the_game_every_command_names_a_pose_or_an_animation_of_the_cat() {
         let next = director.next_deadline();
         assert!(next.is_none_or(|next| next > at), "deadline in the past");
     }
-    let moves = moves();
     let field = field();
     for command in &commands {
         let kind = command["type"].as_str().unwrap_or("undefined");
         let name = command["name"].as_str().unwrap_or("undefined");
         match kind {
-            "pose" => assert!(truthy(&moves["poses"][name]), "unknown pose: {name}"),
-            "play" | "stop" => assert!(
-                truthy(&moves["animations"][name]),
-                "unknown animation: {name}"
-            ),
+            "pose" => assert!(Pose::named(name).is_some(), "unknown pose: {name}"),
+            "play" | "stop" => assert!(animation(name).is_some(), "unknown animation: {name}"),
             "move" => assert!(
                 number(command, "x") >= field.min
                     && number(command, "x") <= field.max

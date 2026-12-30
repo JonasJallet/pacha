@@ -5,10 +5,10 @@ use pacha_core::reader::{RequestKind, Tone};
 use super::bubble::{clipped_after_the_wheel, decision_bubble, line};
 use super::card_rows::{fades, signs_of_more};
 use super::samples::label;
+use super::{PAPER, SOFT};
 use super::{clipped_shapes_of, without_clips};
 use crate::stage::bubble::{Bubble, speech};
-use crate::stage::card::{CARD_CLOSED, CARD_OPEN};
-use crate::stage::widgets::{PAPER, SOFT};
+use crate::stage::card::{CARD_CLOSED, CARD_OPEN, ROW};
 use crate::texts::Texts;
 
 pub(super) const ACCENTS: &str = "\u{c9}\u{300} g\u{323}";
@@ -62,7 +62,7 @@ fn a_card_shows_whole_rows_with_all_their_accents() {
             let (_, shapes) = clipped_after_the_wheel(&bubble, -down);
             let (clip, rows) = whole_rows(&shapes);
             let name = format!("{count} rows, open {open}, {down} down");
-            let first = (down / 15.0).round() as usize;
+            let first = (down / ROW).round() as usize;
             let first = first.min(count - wanted);
             let shown = Vec::from_iter(rows.iter().map(|(index, _)| *index));
             assert_eq!(shown, Vec::from_iter(first..first + wanted), "{name}");
@@ -82,13 +82,14 @@ fn a_card_shows_whole_rows_with_all_their_accents() {
 #[test]
 fn nothing_covers_the_last_row_once_it_is_in_its_place() {
     for (open, shown) in [(false, CARD_CLOSED), (true, CARD_OPEN)] {
-        let end = 15.0 * (12 - shown) as f32;
+        let end = ROW * (12 - shown) as f32;
         for (before, goes_on) in [
             (0.0, false),
             (3.0, false),
             (7.0, false),
-            (8.0, true),
-            (15.0, true),
+            (8.0, false),
+            (10.0, true),
+            (18.0, true),
         ] {
             let name = format!("open {open}, {before} before the end");
             let (scroll, shapes) = clipped_after_the_wheel(&with_accents(12, open), before - end);
@@ -114,8 +115,8 @@ fn the_room_for_the_accents_moves_nothing_around_them() {
     for down in [0.0, 100_000.0] {
         let (scroll, shapes) = clipped_after_the_wheel(&bubble, -down);
         let frame = scroll.unwrap().area;
-        let rows = frame.shrink2(egui::vec2(1.0, 8.0));
-        assert_eq!(rows.height(), 15.0 * CARD_OPEN as f32);
+        let rows = frame.shrink2(egui::vec2(0.0, 7.0));
+        assert_eq!(rows.height(), ROW * CARD_OPEN as f32);
         let rects = shapes.iter().filter_map(|clipped| match &clipped.shape {
             egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
             _ => None,
@@ -157,7 +158,7 @@ fn no_accent_is_cut_or_covered_around_a_card() {
         decision.folder = Some(ACCENTS.into());
         decision.choices = vec![label(ACCENTS), label(ACCENTS)];
         let (_, shapes, _) =
-            clipped_shapes_of(|ui, icons| speech(ui, &bubble, 150.0, &texts, icons).controls);
+            clipped_shapes_of(|ui, icons| speech(ui, &bubble, None, 150.0, &texts, icons).controls);
         let filled = |shape: &egui::Shape| match shape {
             egui::Shape::Rect(rect) if rect.fill.is_opaque() => Some((rect.rect, rect.fill)),
             _ => None,

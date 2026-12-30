@@ -44,7 +44,8 @@ fn on_the_first_start_it_creates_its_folders_and_the_view_and_says_hello() {
         WindowSettings {
             height: 130.0,
             margin_right: 48.0,
-            margin_bottom: 0.0
+            margin_bottom: 0.0,
+            still: false,
         }
     );
     assert_eq!(

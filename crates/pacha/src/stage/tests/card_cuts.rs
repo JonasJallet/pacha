@@ -5,6 +5,7 @@ use pacha_core::engine;
 use pacha_core::reader::{Line, RequestKind, Tone};
 
 use super::bubble::line;
+use super::card_ground::over_the_cat;
 use super::card_rows::{is_seen, text_of};
 use super::live::Live;
 use super::samples::{card, label, question};
@@ -240,22 +241,22 @@ fn the_last_words_of_a_japanese_question_can_be_read() {
     let (start, end) = ("本番のデータベースを削除しますか、", "それとも残しますか？");
     let around = (start.chars().count(), end.chars().count());
     for japanese in sets_of_fonts() {
-        for length in [136, 137, 150, 240] {
+        for length in [130, 160, 240] {
             let middle = "漢".repeat(length - around.0 - around.1);
             let mut asks = question(&["Supprimer tout", "Garder", "Plus tard"]);
             asks.lines = vec![format!("{start}{middle}{end}")];
             let mut live = on_a_small_screen(&asks, true, japanese);
             let name = format!("{length} letters, japanese {japanese}");
             let asked = live.stage.bubble.as_ref().unwrap().lines[0].clone();
-            let is_cut = !japanese || length > 136;
+            let is_cut = !japanese || length > 130;
             assert_eq!(asked.ends_with('…'), is_cut, "{name}");
             assert_eq!(notes_of(&live), [""; 0], "{name}");
             if !is_cut {
                 assert_eq!(decision_of(&live).lines, [], "{name}");
                 continue;
             }
-            let top = live.panel_asked.unwrap().top();
-            assert!(top >= 0.0, "{name}: {top}");
+            let over = over_the_cat(&live);
+            assert!(over < 16.0, "{name}: {over}");
             let whole = decision_of(&live).lines[0].text.clone();
             let end = if japanese { end } else { "‹U+304B›？" };
             assert!(whole.ends_with(end), "{name}: {whole}");

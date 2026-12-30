@@ -1,18 +1,17 @@
 use std::sync::LazyLock;
 
+use crate::fonts::BOLD;
 use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
 use pacha_core::conductor::CLOSE_DELAYS;
-use pacha_puppet::builtin;
+use pacha_puppet::cat::Pattern;
 use pacha_puppet::tiny_skia::Pixmap;
 
 use super::panel::Outcome;
 use super::prefs::Prefs;
-use super::widgets::{
-    CALM, EDGE, GROUP, INK, MUTED, PAPER, PILL, PanelIcons, QUIT, RULE, SWITCH_OFF, WIRED,
-    WIRED_FILL, balloon, flag_button, swatch,
-};
+use super::theme::{LIGHT, Palette, Theme, colors, heavier};
+use super::widgets::{PanelIcons, balloon, flag_button, swatch};
 
 pub(super) static CLOSE_CHOICES: LazyLock<Vec<Option<u32>>> =
     LazyLock::new(|| CLOSE_DELAYS.into_iter().map(Some).chain([None]).collect());
@@ -62,7 +61,7 @@ pub(super) fn mascot_pixmap(height: u32) -> Option<Pixmap> {
         (cell_w * CLAUDE_MASCOT[0].len() as f32).ceil() as u32,
         height,
     )?;
-    for (marks, color) in [("#o", CLAUDE_ORANGE), ("o", INK)] {
+    for (marks, color) in [("#o", CLAUDE_ORANGE), ("o", LIGHT.ink)] {
         let mut builder = PathBuilder::new();
         for (row, line) in CLAUDE_MASCOT.iter().enumerate() {
             for (column, mark) in line.chars().enumerate() {
@@ -109,8 +108,8 @@ fn arc(center: egui::Pos2, radius: f32, from: f32, to: f32) -> Vec<egui::Pos2> {
         .collect()
 }
 
-fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, background: egui::Color32) {
-    let stroke = egui::Stroke::new(1.5, MUTED);
+fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, colors: &Palette) {
+    let stroke = egui::Stroke::new(1.5, colors.muted);
     let center = rect.center();
     let at = |x: f32, y: f32| rect.min + egui::vec2(x, y);
     match icon {
@@ -137,10 +136,10 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, background:
                 .collect();
             painter.add(egui::Shape::line(upper, stroke));
             painter.add(egui::Shape::line(lower, stroke));
-            painter.circle_filled(center, 2.1, MUTED);
+            painter.circle_filled(center, 2.1, colors.muted);
             painter.line_segment(
                 [at(2.5, 13.5), at(13.5, 2.5)],
-                egui::Stroke::new(3.2, background),
+                egui::Stroke::new(3.2, colors.field),
             );
             painter.line_segment([at(2.5, 13.5), at(13.5, 2.5)], stroke);
         }
@@ -158,11 +157,11 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, background:
             ));
             painter.add(egui::Shape::line(
                 arc(at(9.0, 8.0), 2.8, -0.9, 0.9),
-                egui::Stroke::new(1.4, MUTED),
+                egui::Stroke::new(1.4, colors.muted),
             ));
             painter.add(egui::Shape::line(
                 arc(at(9.0, 8.0), 5.2, -0.9, 0.9),
-                egui::Stroke::new(1.4, MUTED),
+                egui::Stroke::new(1.4, colors.muted),
             ));
         }
         Icon::Clock => {
@@ -177,9 +176,10 @@ fn paint_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, background:
 }
 
 pub(super) fn switch(ui: &mut egui::Ui, on: bool) -> egui::Response {
+    let colors = colors(ui);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(34.0, 20.0), egui::Sense::click());
     let painter = ui.painter();
-    painter.rect_filled(rect, 10.0, if on { CALM } else { SWITCH_OFF });
+    painter.rect_filled(rect, 10.0, if on { colors.calm } else { colors.switch_off });
     let knob = egui::pos2(
         if on {
             rect.right() - 10.0
@@ -193,7 +193,7 @@ pub(super) fn switch(ui: &mut egui::Ui, on: bool) -> egui::Response {
         8.0,
         egui::Color32::from_black_alpha(45),
     );
-    painter.circle_filled(knob, 8.0, PAPER);
+    painter.circle_filled(knob, 8.0, LIGHT.paper);
     response
 }
 
@@ -203,6 +203,7 @@ fn stepper(
     at_start: bool,
     at_end: bool,
 ) -> (egui::Response, egui::Response) {
+    let colors = colors(ui);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0, 24.0), egui::Sense::hover());
     let shorter =
         egui::Rect::from_min_size(rect.min + egui::vec2(1.0, 1.0), egui::vec2(24.0, 22.0));
@@ -216,8 +217,8 @@ fn stepper(
     painter.rect(
         rect,
         12.0,
-        PAPER,
-        egui::Stroke::new(1.0, EDGE),
+        colors.paper,
+        egui::Stroke::new(1.0, colors.edge),
         egui::StrokeKind::Inside,
     );
     for (response, area, end, left) in [
@@ -225,9 +226,13 @@ fn stepper(
         (&next, longer, at_end, false),
     ] {
         if response.hovered() && !end {
-            painter.rect_filled(area, 11.0, PILL);
+            painter.rect_filled(area, 11.0, colors.field);
         }
-        let color = if end { INK.gamma_multiply(0.3) } else { INK };
+        let color = if end {
+            colors.ink.gamma_multiply(0.3)
+        } else {
+            colors.ink
+        };
         let c = area.center();
         let (tip, back) = if left { (-2.0, 1.5) } else { (2.0, -1.5) };
         painter.add(egui::Shape::line(
@@ -244,7 +249,7 @@ fn stepper(
         egui::Align2::CENTER_CENTER,
         label,
         egui::FontId::proportional(12.0),
-        INK,
+        colors.ink,
     );
     (previous, next)
 }
@@ -257,19 +262,20 @@ fn setting_row(
     right_width: f32,
     right: impl FnOnce(&mut egui::Ui),
 ) {
+    let colors = colors(ui);
     let width = ui.available_width();
     let text_width = (width - 16.0 - 9.0 - 9.0 - right_width).max(40.0);
     let title = ui.painter().layout(
         label.to_string(),
         egui::FontId::proportional(12.5),
-        INK,
+        colors.ink,
         text_width,
     );
     let note = note.map(|note| {
         ui.painter().layout(
             note.to_string(),
             egui::FontId::proportional(10.5),
-            MUTED,
+            colors.muted,
             text_width,
         )
     });
@@ -287,15 +293,15 @@ fn setting_row(
             egui::vec2(16.0, 16.0),
         ),
         icon,
-        GROUP,
+        colors,
     );
     ui.painter()
-        .galley(egui::pos2(rect.left() + 25.0, top), title, INK);
+        .galley(egui::pos2(rect.left() + 25.0, top), title, colors.ink);
     if let Some(note) = note {
         ui.painter().galley(
             egui::pos2(rect.left() + 25.0, top + title_height + 1.0),
             note,
-            MUTED,
+            colors.muted,
         );
     }
     let area =
@@ -309,16 +315,18 @@ fn setting_row(
 }
 
 pub(super) fn rule(ui: &mut egui::Ui) {
+    let colors = colors(ui);
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, RULE);
+    ui.painter().rect_filled(rect, 0.0, colors.rule);
 }
 
-fn plain(label: &str) -> egui::RichText {
-    egui::RichText::new(label).size(12.5).color(INK)
+fn plain(label: &str, colors: &Palette) -> egui::RichText {
+    egui::RichText::new(label).size(12.5).color(colors.ink)
 }
 
 fn page_title(ui: &mut egui::Ui, texts: &Texts) {
+    let colors = colors(ui);
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), 22.0),
         egui::Layout::left_to_right(egui::Align::Center),
@@ -326,12 +334,33 @@ fn page_title(ui: &mut egui::Ui, texts: &Texts) {
             ui.add_space(22.0);
             ui.label(
                 egui::RichText::new(texts.get("settings.title"))
-                    .size(14.5)
-                    .strong()
-                    .color(INK),
+                    .font(heavier(ui.ctx(), BOLD, 14.5))
+                    .color(colors.ink),
             );
         },
     );
+}
+
+fn choose_one<const N: usize>(
+    ui: &mut egui::Ui,
+    choices: [(&'static str, String); N],
+    chosen: &str,
+    outcome: &mut Outcome,
+) -> Option<String> {
+    let mut wanted = None;
+    ui.scope(|ui| {
+        ui.visuals_mut().selection.bg_fill = colors(ui).field;
+        ui.horizontal_wrapped(|ui| {
+            for (id, label) in choices {
+                let response = ui.selectable_label(id == chosen, plain(&label, colors(ui)));
+                outcome.controls.push((label, response.rect));
+                if response.clicked() && id != chosen {
+                    wanted = Some(id.to_string());
+                }
+            }
+        });
+    });
+    wanted
 }
 
 impl PageView {
@@ -374,6 +403,7 @@ impl PageView {
     }
 
     fn sound_row(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        let colors = colors(ui);
         let label = texts.get("settings.sound");
         let volume_label = texts.get("settings.volume");
         let volume_width = ui
@@ -381,7 +411,7 @@ impl PageView {
             .layout_no_wrap(
                 volume_label.clone(),
                 egui::FontId::proportional(11.0),
-                MUTED,
+                colors.muted,
             )
             .size()
             .x;
@@ -402,6 +432,8 @@ impl PageView {
                 ui.add_space(4.0);
                 let mut volume = self.volume;
                 ui.spacing_mut().slider_width = 64.0;
+                ui.visuals_mut().widgets.inactive.bg_fill = colors.edge;
+                ui.visuals_mut().slider_trailing_fill = true;
                 let response = ui.add(egui::Slider::new(&mut volume, 0..=100).show_value(false));
                 outcome.controls.push((volume_label.clone(), response.rect));
                 if response.changed() {
@@ -413,7 +445,11 @@ impl PageView {
                         value: f64::from(volume),
                     });
                 }
-                ui.label(egui::RichText::new(&volume_label).size(11.0).color(MUTED));
+                ui.label(
+                    egui::RichText::new(&volume_label)
+                        .size(11.0)
+                        .color(colors.muted),
+                );
             },
         );
     }
@@ -457,16 +493,17 @@ impl PageView {
     }
 
     fn wiring(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        let colors = colors(ui);
         match (self.prefs.hooked, self.prefs.outdated) {
             (Some(true), true) => {
                 ui.horizontal(|ui| {
                     ui.label(
                         egui::RichText::new(texts.get("settings.outdated"))
                             .size(12.0)
-                            .color(QUIT),
+                            .color(colors.removed),
                     );
                     let label = texts.get("settings.update");
-                    let response = ui.button(plain(&label));
+                    let response = ui.button(plain(&label, colors));
                     outcome.controls.push((label, response.rect));
                     if response.clicked() {
                         outcome.actions.push(Action::Hookup);
@@ -475,7 +512,7 @@ impl PageView {
             }
             (Some(false), _) => {
                 let label = texts.get("settings.hookup");
-                let response = ui.button(plain(&label));
+                let response = ui.button(plain(&label, colors));
                 outcome.controls.push((label, response.rect));
                 if response.clicked() {
                     outcome.actions.push(Action::Hookup);
@@ -489,8 +526,9 @@ impl PageView {
     }
 
     fn show_it_is_wired(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        let colors = colors(ui);
         let pill = egui::Frame::new()
-            .fill(WIRED_FILL)
+            .fill(colors.added_fill)
             .corner_radius(9)
             .inner_margin(egui::Margin::symmetric(8, 3))
             .show(ui, |ui| {
@@ -501,13 +539,13 @@ impl PageView {
                     ui.painter().circle_filled(
                         dot.center(),
                         4.0,
-                        WIRED_FILL.lerp_to_gamma(CALM, 0.45),
+                        colors.added_fill.lerp_to_gamma(colors.calm, 0.45),
                     );
-                    ui.painter().circle_filled(dot.center(), 2.6, CALM);
+                    ui.painter().circle_filled(dot.center(), 2.6, colors.calm);
                     ui.label(
                         egui::RichText::new(texts.get("settings.hooked"))
                             .size(12.0)
-                            .color(WIRED),
+                            .color(colors.added),
                     );
                     if let Some((texture, size)) = self.mascot {
                         ui.image((texture, size));
@@ -520,8 +558,9 @@ impl PageView {
     }
 
     fn coats_row(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        let colors = colors(ui);
         ui.horizontal(|ui| {
-            ui.label(plain(&texts.get("settings.coat")));
+            ui.label(plain(&texts.get("settings.coat"), colors));
             for (id, label, main, light) in &self.coats {
                 let response =
                     swatch(ui, *main, *light, *id == self.prefs.coat).on_hover_text(label.as_str());
@@ -533,29 +572,34 @@ impl PageView {
         });
     }
 
+    fn theme_row(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        let colors = colors(ui);
+        ui.label(plain(&texts.get("settings.theme"), colors));
+        let choices =
+            Theme::ALL.map(|theme| (theme.id(), texts.get(&format!("theme.{}", theme.id()))));
+        if let Some(value) = choose_one(ui, choices, self.prefs.theme.id(), outcome) {
+            outcome.actions.push(Action::Theme { value });
+        }
+    }
+
     fn patterns(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
-        ui.label(plain(&texts.get("settings.pattern")));
-        ui.scope(|ui| {
-            ui.visuals_mut().selection.bg_fill = PILL;
-            ui.visuals_mut().selection.stroke = egui::Stroke::new(1.0, INK);
-            ui.horizontal_wrapped(|ui| {
-                for (id, _, _) in builtin::PATTERNS {
-                    let label = texts.get(&format!("pattern.{id}"));
-                    let response = ui.selectable_label(id == self.prefs.pattern, plain(&label));
-                    outcome.controls.push((label, response.rect));
-                    if response.clicked() && id != self.prefs.pattern {
-                        outcome.actions.push(Action::Pattern {
-                            value: id.to_string(),
-                        });
-                    }
-                }
-            });
+        let colors = colors(ui);
+        ui.label(plain(&texts.get("settings.pattern"), colors));
+        let choices = Pattern::ALL.map(|pattern| {
+            (
+                pattern.id(),
+                texts.get(&format!("pattern.{}", pattern.id())),
+            )
         });
+        if let Some(value) = choose_one(ui, choices, &self.prefs.pattern, outcome) {
+            outcome.actions.push(Action::Pattern { value });
+        }
     }
 
     fn languages_row(&self, ui: &mut egui::Ui, texts: &Texts, outcome: &mut Outcome) {
+        let colors = colors(ui);
         ui.horizontal(|ui| {
-            ui.label(plain(&texts.get("settings.language")));
+            ui.label(plain(&texts.get("settings.language"), colors));
             for (code, name, texture) in &self.flags {
                 let response = flag_button(ui, *texture, *code == self.prefs.language_shown)
                     .on_hover_text(name.as_str());
@@ -570,6 +614,7 @@ impl PageView {
     }
 
     fn version_line(&self, ui: &mut egui::Ui, outcome: &mut Outcome) {
+        let colors = colors(ui);
         let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
         ui.allocate_ui_with_layout(
             row,
@@ -578,7 +623,7 @@ impl PageView {
                 let label = egui::RichText::new(format!("Pacha {}", self.version))
                     .size(10.5)
                     .italics()
-                    .color(MUTED);
+                    .color(colors.muted);
                 let response = ui.label(label);
                 outcome
                     .controls
@@ -595,12 +640,13 @@ pub(super) fn settings(
     texts: &Texts,
     icons: &PanelIcons,
 ) -> Outcome {
+    let colors = colors(ui);
     let mut outcome = Outcome::default();
-    let framed = balloon(ui, tail_x, true, Some(icons.back), |ui| {
+    let framed = balloon(ui, tail_x, true, icons, true, |ui| {
         page_title(ui, texts);
         ui.add_space(2.0);
         egui::Frame::new()
-            .fill(GROUP)
+            .fill(colors.field)
             .corner_radius(10)
             .inner_margin(egui::Margin::symmetric(10, 0))
             .show(ui, |ui| {
@@ -617,6 +663,7 @@ pub(super) fn settings(
         ui.add_space(2.0);
         view.wiring(ui, texts, &mut outcome);
         ui.add_space(4.0);
+        view.theme_row(ui, texts, &mut outcome);
         view.coats_row(ui, texts, &mut outcome);
         view.patterns(ui, texts, &mut outcome);
         view.languages_row(ui, texts, &mut outcome);

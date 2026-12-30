@@ -1,19 +1,20 @@
 use crate::texts::Texts;
+use eframe::egui;
 use pacha_core::conductor::{
     DEFAULT_CLOSE_MS, DEFAULT_SOUND, DEFAULT_VOLUME, VIEW_LANGUAGE, ViewPrefs, close_delay,
 };
 use pacha_core::languages;
-use pacha_puppet::builtin;
+use pacha_puppet::cat::Pattern;
 use pacha_puppet::coat::{Coats, DEFAULT_COAT, DEFAULT_PATTERN};
-use pacha_puppet::paint::Painter;
 
+use super::theme::Theme;
 use super::{Stage, note};
-use crate::error::Failure;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Prefs {
     pub(super) coat: String,
     pub(super) pattern: String,
+    pub(super) theme: Theme,
     pub(super) sound: bool,
     pub(super) volume: u8,
     pub(super) close_ms: Option<u32>,
@@ -30,6 +31,7 @@ impl Default for Prefs {
         Prefs {
             coat: DEFAULT_COAT.into(),
             pattern: DEFAULT_PATTERN.into(),
+            theme: Theme::System,
             sound: DEFAULT_SOUND,
             volume: DEFAULT_VOLUME,
             close_ms: Some(DEFAULT_CLOSE_MS),
@@ -53,13 +55,18 @@ impl Prefs {
         let pattern = prefs
             .pattern
             .as_deref()
-            .filter(|pattern| builtin::pattern(pattern).is_some());
+            .filter(|pattern| Pattern::named(pattern).is_some());
         let shown = |code: &str, default: String| {
             languages::file(code).map_or(default, |_| code.to_string())
         };
         Prefs {
             coat: coat.map_or(defaults.coat, String::from),
             pattern: pattern.map_or(defaults.pattern, String::from),
+            theme: prefs
+                .theme
+                .as_deref()
+                .and_then(Theme::named)
+                .unwrap_or(defaults.theme),
             sound: prefs.sound,
             volume: Some(prefs.volume)
                 .filter(|volume| volume.fract() == 0.0 && (0.0..=100.0).contains(volume))
@@ -80,28 +87,21 @@ impl Prefs {
 }
 
 impl Stage {
-    pub(super) fn apply_prefs(&mut self, prefs: &ViewPrefs) {
+    pub(super) fn apply_prefs(&mut self, prefs: &ViewPrefs, ctx: &egui::Context) {
         let prefs = Prefs::from(prefs, &self.coats);
+        if prefs.theme == Theme::System
+            && (self.prefs.theme != Theme::System || self.system.is_unknown())
+        {
+            self.system.ask(ctx);
+        }
         if prefs.coat != self.prefs.coat || prefs.pattern != self.prefs.pattern {
-            let dressed = builtin::pattern(&prefs.pattern)
-                .ok_or_else(|| Failure::UnknownPattern(prefs.pattern.clone()))
-                .and_then(|template| {
-                    let svg = self.coats.dress(template, &prefs.coat)?;
-                    Ok(Painter::new(&svg, &self.model)?)
-                });
-            match dressed {
-                Ok(painter) => {
-                    self.painter = painter;
-                    self.sprites = None;
-                    self.dirty = true;
-                    if self.trace {
-                        note(&format!("coat {} · pattern {}", prefs.coat, prefs.pattern));
-                    }
+            let pattern = Pattern::named(&prefs.pattern).unwrap_or_default();
+            if let Some(outfit) = self.coats.outfit(&prefs.coat, pattern) {
+                self.outfit = outfit;
+                self.dirty = true;
+                if self.trace {
+                    note(&format!("coat {} · pattern {}", prefs.coat, prefs.pattern));
                 }
-                Err(error) => note(&format!(
-                    "coat {} · pattern {}: {error}",
-                    prefs.coat, prefs.pattern
-                )),
             }
         }
         self.voice.set(prefs.sound, prefs.volume);

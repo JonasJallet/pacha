@@ -7,16 +7,14 @@ use eframe::egui::emath::GuiRounding;
 use pacha_core::reader::{Line, RequestKind, Tone};
 
 use super::bubble::{Bubble, Decision};
-use super::panel::{CardScroll, Outcome};
-use super::widgets::{INK, MUTED, PAPER, QUIT, SOFT, WIRED};
+use super::panel::{CARD_SIZE, CardScroll, Outcome};
+use super::theme::{Palette, colors};
 
-pub(super) const FOLDER_SIZE: f32 = 11.5;
+pub(super) const FOLDER_SIZE: f32 = 12.0;
 pub(super) const CARD_CLOSED: usize = 3;
 pub(super) const CARD_OPEN: usize = 8;
 pub(super) const CARD_MOST: usize = 16;
 pub(super) const CARD_EDGE_ROOM: f32 = 7.0;
-pub(super) const CARD_FILL: egui::Color32 = egui::Color32::from_rgb(0xf4, 0xed, 0xe7);
-pub(super) const CARD_EDGE: egui::Color32 = egui::Color32::from_rgb(0xe6, 0xda, 0xd1);
 
 fn card_limit(open: bool, red: usize) -> usize {
     let (least, after) = if open {
@@ -84,7 +82,9 @@ pub(super) fn more_below(content: f32, top: f32, height: f32) -> bool {
 }
 
 const STEP_IN: f32 = 10.0;
-const INNER_ROUND: u8 = 7;
+pub(super) const ROUNDED: u8 = 12;
+const CARD_SIDE: f32 = 8.0;
+pub(super) const ROW: f32 = 18.0;
 
 pub(super) fn is_hidden(bubble: &Bubble, decision: &Decision) -> bool {
     decision.masked && !bubble.revealed
@@ -97,19 +97,19 @@ pub(super) fn card(
     texts: &Texts,
     outcome: &mut Outcome,
 ) {
+    let colors = colors(ui);
     let hidden = is_hidden(bubble, decision);
-    let inner = ui.available_width() - 2.0 * 5.0 - 2.0;
+    let inner = ui.available_width() - 2.0 * CARD_SIDE;
     let red = red_lines(decision, hidden);
-    let job = card_text(decision, hidden);
+    let job = card_text(decision, hidden, colors);
     let (galley, scrolls, red) = lay_out(ui, job, inner, bubble.open, red);
     let rows = galley.rows.len();
     let row = galley.size().y / rows.max(1) as f32;
     let (visible, long) = card_view(rows, bubble.open, red);
     let shown = egui::Frame::new()
-        .fill(CARD_FILL)
-        .stroke(egui::Stroke::new(1.0, CARD_EDGE))
-        .corner_radius(8)
-        .inner_margin(egui::Margin::symmetric(5, 0))
+        .fill(colors.paper)
+        .corner_radius(ROUNDED)
+        .inner_margin(egui::Margin::symmetric(CARD_SIDE as i8, 0))
         .show(ui, |ui| {
             ui.set_width(inner);
             let behind = ui.painter().add(egui::Shape::Noop);
@@ -117,11 +117,11 @@ pub(super) fn card(
             (behind, show_text(ui, bubble.id, &galley, height, scrolls))
         });
     let (behind, text) = shown.inner;
-    let inside = shown.response.rect.shrink(1.0);
+    let inside = shown.response.rect;
     let written = decision.text_at.as_ref().filter(|_| !hidden);
     let strip = written.and_then(|lines| strip_of_the_text(&galley, lines, text.from, inside));
     if let Some(strip) = strip {
-        let ground = egui::Shape::rect_filled(inside, INNER_ROUND, PAPER);
+        let ground = egui::Shape::rect_filled(inside, ROUNDED, colors.field);
         ui.painter().with_clip_rect(strip).set(behind, ground);
     }
     if scrolls {
@@ -132,8 +132,8 @@ pub(super) fn card(
         });
     }
     let grounds = [inside.top(), inside.bottom()].map(|edge| {
-        let light = strip.is_some_and(|strip| strip.y_range().contains(edge));
-        if light { PAPER } else { CARD_FILL }
+        let tinted = strip.is_some_and(|strip| strip.y_range().contains(edge));
+        if tinted { colors.field } else { colors.paper }
     });
     fade_the_edges(ui, &text, inside, grounds);
     if scrolls && more_below(text.content, text.top, text.height) {
@@ -146,23 +146,24 @@ pub(super) fn card(
     show_toggles(ui, toggles, bubble, outcome);
 }
 
-fn card_text(decision: &Decision, hidden: bool) -> egui::text::LayoutJob {
-    let font = egui::FontId::monospace(13.0);
+fn card_text(decision: &Decision, hidden: bool, colors: &Palette) -> egui::text::LayoutJob {
+    let font = egui::FontId::monospace(CARD_SIZE);
     let mut job = egui::text::LayoutJob::default();
     let format = |color: egui::Color32| egui::TextFormat {
         font_id: font.clone(),
+        line_height: Some(ROW),
         color,
         ..Default::default()
     };
     if hidden {
-        job.append("•••••• ••• ••••••••", 0.0, format(SOFT));
+        job.append("•••••• ••• ••••••••", 0.0, format(colors.soft));
     } else {
         for (index, line) in decision.lines.iter().enumerate() {
             let color = match line.tone {
-                Tone::Plain => INK,
-                Tone::Muted => MUTED,
-                Tone::Removed => QUIT,
-                Tone::Added => WIRED,
+                Tone::Plain => colors.ink,
+                Tone::Muted => colors.muted,
+                Tone::Removed => colors.removed,
+                Tone::Added => colors.added,
             };
             let text = if index + 1 < decision.lines.len() {
                 format!("{}\n", line.text)
@@ -206,7 +207,12 @@ fn step_in(galley: &mut Arc<egui::Galley>) {
     }
 }
 
-fn mark_what_goes_on(painter: &egui::Painter, from: egui::Pos2, galley: &egui::Galley) {
+fn mark_what_goes_on(
+    painter: &egui::Painter,
+    from: egui::Pos2,
+    galley: &egui::Galley,
+    color: egui::Color32,
+) {
     for pair in galley.rows.windows(2) {
         let [before, row] = pair else { continue };
         if before.ends_with_newline {
@@ -215,20 +221,21 @@ fn mark_what_goes_on(painter: &egui::Painter, from: egui::Pos2, galley: &egui::G
         let place = row.rect().translate(from.to_vec2());
         let line = egui::Rect::from_x_y_ranges(from.x - 4.0..=from.x - 2.0, place.y_range());
         if line.intersects(painter.clip_rect()) {
-            painter.rect_filled(line, 0.0, SOFT);
+            painter.rect_filled(line, 0.0, color);
         }
     }
 }
 
 pub(super) fn show_folder(ui: &mut egui::Ui, folder: &str) {
+    let colors = colors(ui);
     let font = egui::FontId::proportional(FOLDER_SIZE);
     let width = ui.available_width() - STEP_IN;
-    let mut job = egui::text::LayoutJob::simple(folder.to_owned(), font, MUTED, width);
+    let mut job = egui::text::LayoutJob::simple(folder.to_owned(), font, colors.muted, width);
     job.wrap.break_anywhere = true;
     let mut galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
     step_in(&mut galley);
     let label = ui.add(egui::Label::new(galley.clone()).selectable(false));
-    mark_what_goes_on(ui.painter(), label.rect.min, &galley);
+    mark_what_goes_on(ui.painter(), label.rect.min, &galley, colors.soft);
 }
 
 fn top_of_the_nearest_row(galley: &egui::Galley, offset: f32) -> f32 {
@@ -253,6 +260,7 @@ fn show_text(
     height: f32,
     scrolls: bool,
 ) -> ShownText {
+    let colors = colors(ui);
     ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
     ui.spacing_mut().scroll.fade.strength = 0.0;
     let place = ui.available_rect_before_wrap();
@@ -284,9 +292,9 @@ fn show_text(
             let painter = ui.painter();
             painter
                 .with_clip_rect(letters)
-                .galley(from, galley.clone(), INK);
+                .galley(from, galley.clone(), colors.ink);
             let margin = margin.shrink2(egui::vec2(0.0, CARD_EDGE_ROOM / 2.0));
-            mark_what_goes_on(&painter.with_clip_rect(margin), from, galley);
+            mark_what_goes_on(&painter.with_clip_rect(margin), from, galley, colors.soft);
             top
         });
     ShownText {
@@ -323,6 +331,7 @@ fn fade_the_edges(
 }
 
 fn fade_the_end(ui: &egui::Ui, rect: egui::Rect, ground: egui::Color32) {
+    let colors = colors(ui);
     let painter = ui.painter().with_clip_rect(rect);
     for step in 0..6 {
         let top = rect.bottom() - 22.0 + step as f32 * 3.0;
@@ -334,22 +343,31 @@ fn fade_the_end(ui: &egui::Ui, rect: egui::Rect, ground: egui::Color32) {
     }
     let last = rect.with_min_y(rect.bottom() - 6.0);
     let end = painter.with_clip_rect(last);
-    end.rect_filled(rect, INNER_ROUND, ground);
+    end.rect_filled(rect, ROUNDED, ground);
     let (middle, low) = (rect.center().x, rect.bottom() - 2.0);
     let arrow = [(-5.0, -3.0), (0.0, 0.0), (5.0, -3.0)];
     painter.line(
         arrow.map(|(x, y)| egui::pos2(middle + x, low + y)).into(),
-        egui::Stroke::new(1.5, MUTED),
+        egui::Stroke::new(1.5, colors.muted),
     );
 }
 
 pub(super) fn say_what_is_missing(ui: &mut egui::Ui, decision: &Decision, texts: &Texts) {
+    let colors = colors(ui);
     let note = texts.get(if decision.unread {
         "bubble.unread"
     } else {
         "bubble.cut"
     });
-    ui.add(egui::Label::new(egui::RichText::new(note).size(11.5).italics().color(MUTED)).wrap());
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(note)
+                .size(11.5)
+                .italics()
+                .color(colors.muted),
+        )
+        .wrap(),
+    );
 }
 
 fn card_toggles(
@@ -388,14 +406,20 @@ fn show_toggles(
     bubble: &Bubble,
     outcome: &mut Outcome,
 ) {
+    let colors = colors(ui);
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), 18.0),
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             for (label, reveal) in toggles {
                 let response = ui.add(
-                    egui::Button::new(egui::RichText::new(&label).size(12.0).color(MUTED))
-                        .frame(false),
+                    egui::Button::new(
+                        egui::RichText::new(&label)
+                            .size(13.0)
+                            .underline()
+                            .color(colors.muted),
+                    )
+                    .frame(false),
                 );
                 outcome.controls.push((label, response.rect));
                 if response.clicked_by(egui::PointerButton::Primary) {

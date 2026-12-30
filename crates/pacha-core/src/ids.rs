@@ -1,4 +1,4 @@
-use crate::js;
+use crate::basics;
 use serde::Serialize;
 use std::fmt;
 
@@ -80,7 +80,7 @@ impl SessionId {
 impl Nickname {
     #[must_use]
     pub fn read(text: &str) -> Option<Nickname> {
-        let clean = js::trim(text);
+        let clean = basics::trim(text);
         let fits = (1..=NICKNAME_MAX).contains(&clean.chars().count())
             && !clean.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}');
         fits.then(|| Nickname(clean.to_owned()))

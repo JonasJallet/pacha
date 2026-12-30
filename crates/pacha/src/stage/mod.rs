@@ -1,17 +1,14 @@
 use std::io::Write;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::texts::Texts;
 use pacha_desk::cat::Cat;
 use pacha_desk::paths::Paths;
 use pacha_desk::startup::Startup;
-use pacha_puppet::anim::Player;
 use pacha_puppet::builtin;
-use pacha_puppet::coat::Coats;
+use pacha_puppet::cat::{Marks, Outfit, Pattern};
+use pacha_puppet::coat::{Coats, DEFAULT_COAT};
 use pacha_puppet::error::PuppetError;
-use pacha_puppet::paint::{Painter, Sprites};
-use pacha_puppet::skin::Model;
 use pacha_puppet::tiny_skia::Pixmap;
 
 use crate::floor::{Area, Home};
@@ -24,6 +21,7 @@ use crate::veil::Veil;
 use crate::voice::Voice;
 use crate::yarn::BallView;
 
+mod actor;
 mod board;
 mod bubble;
 mod card;
@@ -34,23 +32,36 @@ mod input;
 mod launch;
 mod letters;
 mod motion;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod outline;
 mod panel;
 mod place;
 mod prefs;
 mod settings;
+mod tempo;
+mod theme;
 mod widgets;
 mod window;
 
+use actor::Actor;
 use board::{Renaming, bubble_waits};
 use bubble::{Bubble, read_bubble};
 use games::{Game, Yarn, offer_refused};
 use input::{Pass, Rub};
+#[cfg(all(unix, not(target_os = "macos")))]
+use outline::Outline;
+use panel::Parting;
 use place::WorkAreas;
 use prefs::Prefs;
+use tempo::Tempo;
+use theme::SystemTheme;
 use widgets::PanelIcons;
 use window::{Look, Screen};
 
 pub(crate) use launch::run;
+
+const SMOOTH: f64 = 1.0 / 60.0;
+const SOONEST: f64 = 0.001;
 
 #[cfg(test)]
 thread_local! {
@@ -71,9 +82,8 @@ struct Stage {
     _lock: std::fs::File,
     version: &'static str,
     cat: Cat,
-    model: Arc<Model>,
-    painter: Painter,
-    player: Player,
+    actor: Actor,
+    outfit: Outfit,
     coats: Coats,
     prefs: Prefs,
     texts: Texts,
@@ -99,18 +109,26 @@ struct Stage {
     asked: [u32; 3],
     look: Look,
     pixmap: Option<Pixmap>,
-    sprites: Option<Sprites>,
-    layer_textures: Vec<egui::TextureHandle>,
+    picture: Option<egui::TextureHandle>,
+    sent: bool,
+    density: f32,
+    near: Option<egui::Pos2>,
+    in_sight: bool,
+    system: SystemTheme,
+    parting: Option<Parting>,
+    born: Option<f64>,
     dirty: bool,
-    was_moving: bool,
     epoch: Instant,
     #[cfg(all(unix, not(target_os = "macos")))]
-    shape_at: f64,
+    outline: Outline,
     rendered: Option<(u32, u32)>,
     drawn_at: f64,
+    tempo: Tempo,
+    shown: Option<(Marks, egui::Vec2)>,
     safe: bool,
     placed_for: Option<String>,
     anchor: Option<egui::Rect>,
+    home_corner: Option<(i32, i32)>,
     screen: Option<Screen>,
     screen_name: Option<String>,
     areas: Vec<Area>,
@@ -141,7 +159,6 @@ struct Stage {
     monitor_list: Option<(Vec<crate::platform::x11::Monitor>, f64)>,
     #[cfg(all(unix, not(target_os = "macos")))]
     clear_tries: u8,
-    shaped: bool,
     was_wide: bool,
     veil: Option<Veil>,
     placed_at: Option<(i32, i32)>,
@@ -153,6 +170,18 @@ struct Stage {
     ball_mark: Option<f32>,
     ball_layers: Option<(f32, [egui::TextureHandle; 3])>,
     ball_view: Option<BallView>,
+}
+
+fn in_sight(frame: &eframe::Frame) -> bool {
+    frame.winit_window().is_none_or(|window| {
+        window.is_visible() != Some(false) && window.is_minimized() != Some(true)
+    })
+}
+
+fn seed() -> u32 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |now| now.subsec_nanos())
 }
 
 fn view_trace(output: &Output) -> Option<String> {
@@ -186,20 +215,20 @@ impl Stage {
         paths: &Paths,
         version: &'static str,
         instance: std::fs::File,
-        model: Arc<Model>,
         voice: Voice,
     ) -> Result<Stage, PuppetError> {
         let coats = Coats::parse(builtin::COATS)?;
         let waker = ctx.clone();
         let cat = Cat::start(move || waker.request_repaint(), paths, version);
-        let painter = Painter::new(builtin::ART, &model)?;
+        let outfit = coats
+            .outfit(DEFAULT_COAT, Pattern::default())
+            .ok_or(PuppetError::NoCoat)?;
         Ok(Stage {
             _lock: instance,
             version,
             cat,
-            player: Player::new(model.clone()),
-            model,
-            painter,
+            actor: Actor::new(seed()),
+            outfit,
             coats,
             prefs: Prefs::default(),
             texts: Texts::new("en"),
@@ -225,18 +254,26 @@ impl Stage {
             asked: [0; 3],
             look: Look::from(&WindowSettings::default()),
             pixmap: None,
-            sprites: None,
-            layer_textures: Vec::new(),
+            picture: None,
+            sent: false,
+            density: 1.0,
+            near: None,
+            in_sight: true,
+            system: SystemTheme::default(),
+            parting: None,
+            born: None,
             dirty: true,
-            was_moving: false,
             epoch: Instant::now(),
             #[cfg(all(unix, not(target_os = "macos")))]
-            shape_at: 0.0,
+            outline: Outline::default(),
             rendered: None,
             drawn_at: f64::NEG_INFINITY,
+            tempo: Tempo::default(),
+            shown: None,
             safe: false,
             placed_for: None,
             anchor: None,
+            home_corner: None,
             screen: None,
             screen_name: None,
             areas: Vec::new(),
@@ -267,7 +304,6 @@ impl Stage {
             monitor_list: None,
             #[cfg(all(unix, not(target_os = "macos")))]
             clear_tries: 3,
-            shaped: false,
             was_wide: false,
             veil: None,
             placed_at: None,
@@ -293,8 +329,9 @@ impl Stage {
         match output {
             Output::Create(creation) => {
                 self.safe = creation.safe;
+                self.actor.be_still(creation.settings.still, creation.safe);
                 self.home = creation.home.as_ref().map(Home::from);
-                self.apply_prefs(&creation.prefs);
+                self.apply_prefs(&creation.prefs, ctx);
                 self.apply_look(Look::from(&creation.settings), ctx);
             }
             Output::Settings(settings) => self.apply_look(Look::from(&settings), ctx),
@@ -305,6 +342,7 @@ impl Stage {
             Output::ShowBubble(bubble) => {
                 self.bubble = Some(read_bubble(bubble));
                 self.bubble_hover = false;
+                self.actor.stay();
                 if !bubble_waits(self.renaming.as_ref()) {
                     self.menu = false;
                 }
@@ -345,8 +383,9 @@ impl Stage {
             Output::ResetHome => {
                 self.home = None;
                 self.placed_for = None;
+                self.actor.is_home();
             }
-            Output::Prefs(prefs) => self.apply_prefs(&prefs),
+            Output::Prefs(prefs) => self.apply_prefs(&prefs, ctx),
             Output::Destroy => self.quit = true,
             Output::Cat(_) | Output::Stopped => {}
         }
@@ -357,6 +396,7 @@ impl Stage {
             return;
         }
         self.look = look;
+        self.actor.be_still(look.still, self.safe);
         self.placed_for = None;
         self.dirty = true;
         let running = self.game.as_ref().is_some_and(|game| !game.over);
@@ -367,7 +407,7 @@ impl Stage {
             self.cat.yarn(None);
         }
         if !running {
-            self.resize(ctx, look.window(&self.model));
+            self.resize(ctx, look.window());
         }
     }
 }
@@ -375,6 +415,7 @@ impl Stage {
 impl Stage {
     fn frame_ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.in_sight = in_sight(frame);
         self.place(frame);
         let at = self.time();
         self.lift_veil(&ctx, frame, at);
@@ -395,73 +436,37 @@ impl Stage {
             self.dirty = true;
         }
         let playing = self.game.as_ref().is_some_and(|game| !game.over);
-        let rect = self.cat_rect(whole, at);
-        let moving = self.player.moving(at);
-        let density = ctx.pixels_per_point();
-        let wanted = (
-            (rect.width() * density).round() as u32,
-            (rect.height() * density).round() as u32,
-        );
-        let resized = self
-            .pixmap
-            .as_ref()
-            .is_none_or(|pixmap| (pixmap.width(), pixmap.height()) != wanted);
-        let outline_due = moving && at - self.drawn_at >= 0.5;
-        if self.game.is_none()
-            && (outline_due || (self.was_moving && !moving) || self.dirty || resized)
-        {
-            self.render(&ctx, rect, at);
-            self.drawn_at = at;
-            self.dirty = false;
-            self.shaped = false;
-        }
-        self.ensure_layers(&ctx);
+        self.density = ctx.pixels_per_point();
+        let spot = self.cat_spot(whole, at);
+        self.render(self.density, spot, at);
         #[cfg(all(unix, not(target_os = "macos")))]
-        if (!moving && !self.shaped)
-            || (moving && at - self.shape_at > 0.5)
-            || wide != self.was_wide
-        {
-            self.shape(frame, ctx.pixels_per_point(), at);
-            self.shaped = !moving;
-            self.shape_at = at;
-        }
+        self.keep_the_outline(frame, wide, at, &ctx);
         self.was_wide = wide;
-        self.was_moving = moving;
         self.interact(
             ui,
             &Pass {
                 ctx: &ctx,
                 whole,
-                rect,
+                spot,
                 at,
                 wide,
                 playing,
             },
         );
+        self.look_around(whole, spot, at);
         #[cfg(all(unix, not(target_os = "macos")))]
-        if self.clear_tries > 0 {
-            self.clear_tries -= 1;
-            let cleared = self
-                .shaper
-                .as_mut()
-                .map_or_default(crate::platform::x11::Shaper::clear_backgrounds);
-            if self.trace {
-                for id in cleared {
-                    note(&format!("transparent background: window {id:#x}"));
-                }
-            }
-        }
+        self.dress_new_windows(frame);
         if self.veil.is_some() {
             return;
         }
-        let rect = self.cat_rect(whole, at);
-        self.paint_layers(ui, rect, at);
+        let spot = self.cat_spot(whole, at);
+        self.paint_cat(ui, spot);
         if self
             .game
             .as_ref()
             .is_none_or(|game| game.lean(at).is_none())
         {
-            self.badge(ui, rect, at);
+            self.badge(ui, spot);
         }
         self.paint_dot(ui);
     }
@@ -487,8 +492,8 @@ impl Stage {
                 total.as_secs_f64() * 1000.0 / f64::from(count.max(1))
             };
             note(&format!(
-                "drawing at {now:.1} s: {} silhouettes painted, {:.2} ms each, \
-                 {} passes through ui (cat assembled), {:.2} ms each",
+                "drawing at {now:.1} s: {} cats drawn, {:.2} ms each, \
+                 {} passes through ui, {:.2} ms each",
                 self.drawn.0,
                 average(self.drawn.1, self.drawn.0),
                 self.framed.0,
@@ -504,6 +509,35 @@ impl Stage {
         }
     }
 
+    fn live_until(&mut self, at: f64) {
+        let scale = self.look.scale();
+        let feet = if let Some(yarn) = &self.yarn {
+            Some(yarn.motion.at(at))
+        } else {
+            self.game
+                .as_ref()
+                .filter(|game| !game.over)
+                .map(|game| game.feet(at, scale))
+        };
+        if let Some((x, y)) = feet {
+            self.actor
+                .carry_to(f64::from(x / scale), f64::from(y / scale));
+        }
+        self.actor.advance(at);
+    }
+
+    fn next_frame(&self, at: f64) -> Option<f64> {
+        let gliding = self.game.as_ref().is_some_and(|game| game.gliding(at))
+            || self.yarn.as_ref().is_some_and(|yarn| {
+                yarn.motion.gliding(at) || yarn.ball.as_ref().is_some_and(|ball| ball.moving(at))
+            });
+        if gliding || self.actor.is_away() {
+            return Some(SMOOTH);
+        }
+        self.actor
+            .next_change(f64::from(self.look.scale() * self.density))
+    }
+
     fn step(&mut self, ctx: &egui::Context) {
         if self.trace {
             self.count_and_report_the_wakes();
@@ -513,6 +547,7 @@ impl Stage {
             self.apply_view(output, ctx);
         }
         let at = self.time();
+        self.live_until(at);
         let commands = self.cat.take_commands();
         let refused = offer_refused(self.offered.is_some(), &commands, &CatCommand::Playing);
         let yarn_refused = offer_refused(
@@ -535,7 +570,6 @@ impl Stage {
                 note("yarn: the brain did not take the game");
             }
         }
-        self.player.prune(at);
         let before = self.trace.then(|| self.voice.status());
         if let Some(wait) = self.voice.tick() {
             ctx.request_repaint_after(wait);
@@ -555,17 +589,10 @@ impl Stage {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        let gliding = self.game.as_ref().is_some_and(|game| game.gliding(at))
-            || self.yarn.as_ref().is_some_and(|yarn| {
-                yarn.motion.gliding(at) || yarn.ball.as_ref().is_some_and(|ball| ball.moving(at))
-            });
-        let fps = if gliding {
-            Some(pacha_puppet::anim::DEFAULT_FPS)
-        } else {
-            self.player.wanted_fps(at)
-        };
-        if let Some(fps) = fps {
-            ctx.request_repaint_after(Duration::from_secs_f32(1.0 / fps));
+        self.live_until(at);
+        if let Some(wait) = self.next_frame(at) {
+            let left = self.tempo.next(at, wait) - self.time();
+            ctx.request_repaint_after(Duration::from_secs_f64(left.max(SOONEST)));
             self.asked[0] += 1;
         }
         if let Some(wait) = self.cat.wait() {

@@ -2,9 +2,9 @@ use super::Director;
 use super::input::Field;
 use super::later::Then;
 use super::motion::{Gait, Motion, Phase};
-use super::output::{Animation, CatCommand, Ease, Pose, Side};
+use super::output::{Animation, CatCommand, Pose, Side};
 use super::tables::play;
-use crate::js::{self, round_half_up};
+use crate::basics::{self, round_half_up};
 use crate::yarn::Point;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -34,9 +34,9 @@ impl Laser {
     }
 
     fn big_leap(&self, x: f64) -> f64 {
-        js::min(
+        basics::min(
             2.0 * play::SIT * self.motion.scale,
-            js::max(0.0, self.motion.top_at(x) - self.motion.ground_at(x)),
+            basics::max(0.0, self.motion.top_at(x) - self.motion.ground_at(x)),
         )
     }
 }
@@ -93,7 +93,7 @@ impl Director {
         let y = y.filter(|y| y.is_finite()).unwrap_or(ground);
         laser.dot = Some(Point {
             x,
-            y: js::clamp(y, ground, js::max(ground, top)),
+            y: basics::clamp(y, ground, basics::max(ground, top)),
         });
         if self.landing_until.is_none() {
             self.chase(at);
@@ -102,7 +102,7 @@ impl Director {
 
     pub(super) fn game_end(&self) -> Option<f64> {
         self.laser.as_ref().map(|laser| {
-            js::min(
+            basics::min(
                 laser.moved_at + self.settings.play_idle_stop_ms,
                 laser.started_at + self.settings.play_max_ms,
             )
@@ -169,13 +169,13 @@ impl Director {
             }
             self.forget_game();
             self.set_phase(Phase::Idle);
-            self.strike(Pose::Stand, 0.14, Ease::Out);
+            self.strike(Pose::Stand, true);
         }
         let Some(laser) = &self.laser else {
             return;
         };
         let side = if gap < 0.0 { -1.0 } else { 1.0 };
-        let target = round_half_up(js::clamp(
+        let target = round_half_up(basics::clamp(
             dot.x - side * reach,
             laser.motion.min,
             laser.motion.max,
@@ -255,7 +255,7 @@ impl Director {
             }
             self.forget_game();
             self.set_phase(Phase::Watch);
-            self.strike(Pose::Curious, 0.2, Ease::Out);
+            self.strike(Pose::Curious, true);
             self.hope(at);
         }
         let Some(laser) = &self.laser else {
@@ -282,8 +282,6 @@ impl Director {
             return;
         }
         self.set_phase(Phase::Leap);
-        self.strike(Pose::Stand, 0.1, Ease::Out);
-        self.animate(Animation::Pounce);
         let Some(laser) = &self.laser else {
             return;
         };
@@ -306,7 +304,7 @@ impl Director {
         }
         self.forget_game();
         self.set_phase(Phase::Idle);
-        self.strike(Pose::Stand, 0.14, Ease::Out);
+        self.strike(Pose::Stand, true);
     }
 
     fn go_to_wall(&mut self, side: Side, at: f64) {
@@ -359,7 +357,7 @@ impl Director {
             laser.wall = Some(side);
         }
         self.emit(CatCommand::Wall { side: Some(side) });
-        self.strike(Pose::Stand, 0.14, Ease::Out);
+        self.strike(Pose::Stand, true);
         self.climb(at);
     }
 
@@ -374,14 +372,14 @@ impl Director {
         let scale = motion.scale;
         let wall = motion.position(at);
         let ground = motion.ground_at(wall);
-        let limit = js::max(
+        let limit = basics::max(
             ground,
-            js::min(
+            basics::min(
                 motion.top_at(wall) - play::CLIMB_MARGIN * scale,
                 ground + play::CLIMB_MAX * scale,
             ),
         );
-        let target = js::clamp(dot.y - play::REACH_UP * scale / 2.0, ground, limit);
+        let target = basics::clamp(dot.y - play::REACH_UP * scale / 2.0, ground, limit);
         let y = motion.height(at);
         if motion.phase == Phase::Climb && (motion.to_y - target).abs() < 4.0 {
             return;
@@ -398,7 +396,7 @@ impl Director {
         };
         let end_at = at + seconds * 1000.0;
         laser.motion.hold(here, y, target, at, end_at, Phase::Climb);
-        self.gait(Some(Gait::Walk));
+        self.gait(Some(Gait::Climb));
         self.emit(CatCommand::Climb {
             y: round_half_up(target),
             seconds: round_half_up(seconds * 1000.0) / 1000.0,
@@ -467,6 +465,7 @@ impl Director {
             return;
         };
         laser.wall = None;
+        self.pose = Some(Pose::Crouch);
         self.emit(CatCommand::Wall { side: None });
         self.later(
             at + play::LAND_MS,
@@ -517,7 +516,7 @@ impl Director {
             return;
         };
         let motion = &laser.motion;
-        let x = js::clamp(motion.position(at), motion.min, motion.max);
+        let x = basics::clamp(motion.position(at), motion.min, motion.max);
         let ground = motion.ground_at(x);
         self.leap(
             x,
@@ -534,7 +533,7 @@ impl Director {
             return;
         };
         laser.motion.phase = Phase::Crouch;
-        self.strike(Pose::Crouch, 0.16, Ease::Out);
+        self.strike(Pose::Crouch, true);
         self.later(
             at + play::CROUCH_MS,
             Then::Play(Animation::Wiggle),
@@ -549,10 +548,7 @@ impl Director {
         );
     }
 
-    #[expect(
-        clippy::float_cmp,
-        reason = "numbers compare as with === in JavaScript"
-    )]
+    #[expect(clippy::float_cmp, reason = "the same position, not a close one")]
     pub(super) fn pounce(&mut self, at: f64) {
         let Some(laser) = &self.laser else {
             return;
@@ -566,7 +562,7 @@ impl Director {
         };
         let Some(spot) = laser.dot.filter(|dot| !gives_up(dot)) else {
             self.set_phase(Phase::Idle);
-            self.strike(Pose::Stand, 0.14, Ease::Out);
+            self.strike(Pose::Stand, true);
             self.chase(at);
             return;
         };
@@ -574,16 +570,14 @@ impl Director {
             self.turn(spot.x > here);
         }
         self.set_phase(Phase::Pounce);
-        self.strike(Pose::Stand, 0.1, Ease::Out);
-        self.animate(Animation::Pounce);
         let Some(laser) = &self.laser else {
             return;
         };
         let motion = &laser.motion;
         let reach_up = play::REACH_UP * scale;
-        let landing = js::clamp(spot.x, motion.min, motion.max);
+        let landing = basics::clamp(spot.x, motion.min, motion.max);
         let land_y = motion.ground_at(landing);
-        let high = js::max(motion.height(at), land_y);
+        let high = basics::max(motion.height(at), land_y);
         let grounded = spot.y - motion.ground_at(spot.x) <= reach_up;
         let ceiling = if motion.top_at(spot.x) > 0.0 {
             motion.top_at(spot.x) - high
@@ -597,22 +591,22 @@ impl Director {
                 1.0
             };
             (
-                js::max(0.0, js::min(play::HOP * scale * hop, ceiling)),
+                basics::max(0.0, basics::min(play::HOP * scale * hop, ceiling)),
                 play::LEAP_SECONDS,
             )
         } else {
-            let peak = js::max(0.0, js::min(spot.y - high, ceiling));
+            let peak = basics::max(0.0, basics::min(spot.y - high, ceiling));
             (
                 peak,
                 play::LEAP_SECONDS
                     + (play::BIG_LEAP_SECONDS - play::LEAP_SECONDS)
-                        * (peak / js::max(1.0, laser.big_leap(spot.x))),
+                        * (peak / basics::max(1.0, laser.big_leap(spot.x))),
             )
         };
         let apex = high + peak;
         self.leap(landing, land_y, peak, seconds, at, Then::Nothing);
         self.later(
-            at + js::max(play::POUNCE_MS, seconds * 1000.0),
+            at + basics::max(play::POUNCE_MS, seconds * 1000.0),
             Then::PounceLanded {
                 grounded,
                 spot,

@@ -1,4 +1,4 @@
-use crate::js;
+use crate::basics;
 use crate::time::Millis;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -43,7 +43,7 @@ fn numbers(value: &Value, low: f64, high: f64) -> Option<Value> {
         if !x.is_finite() || x < low || x > high {
             return None;
         }
-        kept.push(js::number(x));
+        kept.push(basics::number(x));
     }
     Some(Value::Array(kept))
 }
@@ -84,7 +84,7 @@ pub fn merge_settings(defaults: &Map<String, Value>, user: &Value) -> Map<String
                 .iter()
                 .find(|(name, _, _)| name == key)
                 .map_or((0.0, MAX_SAFE_INTEGER), |&(_, low, high)| (low, high));
-            merged.insert(key.clone(), js::number(high.min(low.max(x))));
+            merged.insert(key.clone(), basics::number(high.min(low.max(x))));
         } else if expected.is_string() && value.as_str().is_some_and(|text| !text.is_empty()) {
             merged.insert(key.clone(), value.clone());
         }
@@ -122,7 +122,10 @@ pub fn merge_phrases(base: &Map<String, Value>, user: &Value) -> Map<String, Val
                 other => vec![other.clone()],
             }
             .into_iter()
-            .filter(|item| item.as_str().is_some_and(|text| !js::trim(text).is_empty()))
+            .filter(|item| {
+                item.as_str()
+                    .is_some_and(|text| !basics::trim(text).is_empty())
+            })
             .collect();
             if !texts.is_empty() {
                 target.insert(key.clone(), Value::Array(texts));

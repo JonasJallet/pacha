@@ -99,7 +99,7 @@ pub(super) fn view() -> View {
 }
 
 #[test]
-fn effects_are_written_with_the_keys_of_javascript() {
+fn effects_are_written_with_their_own_keys() {
     let effects = [
         Effect::ReadStatus {
             session_id: A.into(),
@@ -134,7 +134,7 @@ fn effects_are_written_with_the_keys_of_javascript() {
 }
 
 #[test]
-fn a_bubble_is_written_with_the_keys_of_javascript() {
+fn a_bubble_is_written_with_its_own_keys() {
     check(
         &Effect::Bubble(bubble()),
         &json!({
@@ -151,7 +151,7 @@ fn a_bubble_is_written_with_the_keys_of_javascript() {
 }
 
 #[test]
-fn the_view_is_written_with_the_keys_of_javascript() {
+fn the_view_is_written_with_its_own_keys() {
     check(
         &view(),
         &json!({
@@ -174,7 +174,7 @@ fn the_view_is_written_with_the_keys_of_javascript() {
 }
 
 #[test]
-fn the_journal_and_the_counters_are_written_with_the_keys_of_javascript() {
+fn the_journal_and_the_counters_are_written_with_their_own_keys() {
     let journal = [
         Entry::State {
             at: T0,
@@ -240,7 +240,7 @@ fn the_journal_and_the_counters_are_written_with_the_keys_of_javascript() {
 }
 
 #[test]
-fn the_state_is_written_with_the_keys_of_javascript() {
+fn the_state_is_written_with_its_own_keys() {
     let session = Session {
         id: A.into(),
         pid: Some(111),

@@ -3,9 +3,9 @@ use super::later::{
     RELOAD_STOP, SWITCH_LANGUAGE_APPLY, SWITCH_LANGUAGE_ERROR, Step,
 };
 use super::{Conductor, Timer, UNREADABLE};
+use crate::basics;
 use crate::brain::Stage;
 use crate::host::{Host, HostError, Kind, Level, Paths};
-use crate::js;
 use crate::languages;
 use crate::settings::{Phrases, Settings, merge_phrases, merge_settings};
 use crate::text::Format;
@@ -30,7 +30,7 @@ const CONFIG_FILES: [&str; 2] = ["settings.json", "stop"];
 const RELOAD_DELAY: Millis = Millis(400);
 
 pub fn system_language(locale: Option<&str>) -> &'static str {
-    let code = locale.map(|locale| js::head(locale, 2).to_lowercase());
+    let code = locale.map(|locale| basics::head(locale, 2).to_lowercase());
     languages::ALL
         .into_iter()
         .map(|language| language.code)
@@ -61,7 +61,7 @@ pub(super) struct Start {
 pub(super) fn read_json<H: Host>(host: &mut H, path: &str, max: usize) -> Result<Value, HostError> {
     Ok(host
         .read_bounded(path, max)?
-        .and_then(|text| js::parse(&text))
+        .and_then(|text| basics::parse(&text))
         .unwrap_or(Value::Null))
 }
 

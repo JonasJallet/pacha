@@ -2,14 +2,14 @@ use super::Director;
 use super::input::{Field, YarnPoints};
 use super::later::Then;
 use super::motion::{Gait, Motion, Phase};
-use super::output::{Animation, CatCommand, Ease, Pose};
+use super::output::{Animation, CatCommand, Pose};
 use super::tables::play;
 use super::tables::yarn_play::{
-    BEAT_MS, HOP, JUGGLE_SHARE, LIFT, LIFT_CHANCE, NAP_REACH, NIBBLE_SHARE, PLAY_MS, POUNCE_SHARE,
-    REACH, REACTION_MS, SETTLE_MS, STRIDE_MS, SWAT_HIT_MS, WATCH_CHANCE, WATCH_MS, WIGGLE,
-    WIGGLE_MS,
+    BEAT_MS, FALL_MS, HOP, JUGGLE_SHARE, LIFT, LIFT_CHANCE, NAP_REACH, NIBBLE_SHARE, PLAY_MS,
+    POUNCE_SHARE, REACH, REACTION_MS, SETTLE_MS, SIT_MS, STRIDE_MS, SWAT_HIT_MS, WATCH_CHANCE,
+    WATCH_MS, WIGGLE, WIGGLE_MS,
 };
-use crate::js::{self, round_half_up};
+use crate::basics::{self, round_half_up};
 use crate::yarn::{Ground, Point, Push, RADIUS, ROLL_MAX, ROLL_MIN, Roll, roll, tenth};
 use std::f64::consts::PI;
 
@@ -69,7 +69,7 @@ impl YarnGame {
         let radius = RADIUS * self.motion.scale;
         (
             self.motion.edge_left + radius,
-            js::max(
+            basics::max(
                 self.motion.edge_left + radius,
                 self.motion.edge_right - radius,
             ),
@@ -207,7 +207,7 @@ impl Director {
         } else {
             Gait::Walk
         });
-        self.strike(Pose::Stand, 0.14, Ease::Out);
+        self.strike(Pose::Stand, true);
         self.turn(side > 0.0);
         if let Some(yarn) = &mut self.yarn {
             yarn.motion.phase = Phase::Chase;
@@ -232,7 +232,7 @@ impl Director {
         let here = motion.position(at);
         let ball = yarn.ball;
         let side = if ball.x >= here { 1.0 } else { -1.0 };
-        let target = round_half_up(js::clamp(
+        let target = round_half_up(basics::clamp(
             ball.x - side * REACH * motion.scale,
             motion.min,
             motion.max,
@@ -295,10 +295,7 @@ impl Director {
         })
     }
 
-    #[expect(
-        clippy::float_cmp,
-        reason = "numbers compare as with === in JavaScript"
-    )]
+    #[expect(clippy::float_cmp, reason = "the same position, not a close one")]
     fn on_the_spot(&self, contacts: &[Contact], at: f64) -> bool {
         let Some(yarn) = &self.yarn else {
             return false;
@@ -351,14 +348,12 @@ impl Director {
             return;
         };
         yarn.motion.phase = Phase::Juggle;
-        let ball = yarn.ball_point();
         let (Some(near), Some(far)) = (self.spot(Contact::Near, at), self.spot(Contact::Far, at))
         else {
             return;
         };
-        self.strike(Pose::SitPlay, 0.3, Ease::Out);
-        self.ball_path(&glide(ball, near, SETTLE_MS), at);
-        self.later(at + SETTLE_MS, Then::JuggleStart { near, far }, at, true);
+        self.strike(Pose::Sit, true);
+        self.later(at + SIT_MS, Then::JuggleStart { near, far }, at, true);
     }
 
     pub(super) fn juggle_start(&mut self, near: Point, far: Point, at: f64) {
@@ -366,9 +361,10 @@ impl Director {
             return;
         };
         let scale = yarn.motion.scale;
-        let strokes = round_half_up(self.play_ms() / (2.0 * BEAT_MS));
         let hop = HOP * scale;
-        let mut points = Vec::new();
+        let mut points = glide(yarn.ball_point(), near, SETTLE_MS);
+        let strokes = round_half_up(self.play_ms() / (2.0 * BEAT_MS));
+        points.pop();
         let mut beat = 0.0;
         while beat < 2.0 * strokes {
             let (from, to) = if beat % 2.0 == 0.0 {
@@ -380,7 +376,7 @@ impl Director {
             while time < BEAT_MS {
                 let share = time / BEAT_MS;
                 points.push([
-                    beat * BEAT_MS + time,
+                    SETTLE_MS + beat * BEAT_MS + time,
                     from.x + (to.x - from.x) * share,
                     from.y + (to.y - from.y) * share + 4.0 * hop * share * (1.0 - share),
                 ]);
@@ -388,10 +384,10 @@ impl Director {
             }
             beat += 1.0;
         }
-        let lasts = 2.0 * strokes * BEAT_MS;
+        let lasts = SETTLE_MS + 2.0 * strokes * BEAT_MS;
         points.push([lasts, near.x, near.y]);
-        self.add_loop(Animation::SwatUp);
-        self.animate(Animation::SwatUp);
+        self.add_loop(Animation::Juggle);
+        self.animate(Animation::Juggle, true);
         self.ball_path(&points, at);
         self.later(at + lasts, Then::JuggleEnd { near }, at, true);
     }
@@ -401,20 +397,21 @@ impl Director {
             return;
         };
         let floor = yarn.motion.ground_at(near.x);
-        self.loops.retain(|looping| *looping != Animation::SwatUp);
-        self.emit(CatCommand::Stop {
-            name: Animation::SwatUp,
-        });
-        self.strike(Pose::Stand, 0.3, Ease::Back);
+        self.let_go(Animation::Juggle);
         let mut fall = Vec::new();
         let mut ms = 0.0;
-        while ms <= SETTLE_MS {
-            let share = ms / SETTLE_MS;
+        while ms <= FALL_MS {
+            let share = ms / FALL_MS;
             fall.push([ms, near.x, near.y + (floor - near.y) * share * share]);
             ms += STRIDE_MS;
         }
         self.ball_path(&fall, at);
-        self.later(at + SETTLE_MS + REACTION_MS / 2.0, Then::YarnSwat, at, true);
+        self.later(at + FALL_MS + REACTION_MS, Then::YarnSwat, at, true);
+    }
+
+    fn let_go(&mut self, name: Animation) {
+        self.loops.retain(|looping| *looping != name);
+        self.emit(CatCommand::Stop { name });
     }
 
     fn yarn_nibble(&mut self, at: f64) {
@@ -422,14 +419,20 @@ impl Director {
             return;
         };
         yarn.motion.phase = Phase::Nibble;
-        let ball = yarn.ball_point();
-        let scale = yarn.motion.scale;
         let Some(spot) = self.spot(Contact::Belly, at) else {
             return;
         };
-        self.strike(Pose::Belly, 0.3, Ease::Out);
+        self.strike(Pose::Crouch, true);
+        self.later(at + play::CROUCH_MS, Then::NibbleStart { spot }, at, true);
+    }
+
+    pub(super) fn nibble_start(&mut self, spot: Point, at: f64) {
+        let Some(yarn) = &self.yarn else {
+            return;
+        };
+        let ball = yarn.ball_point();
+        let wiggle = WIGGLE * yarn.motion.scale;
         let lasts = round_half_up(self.play_ms() / STRIDE_MS) * STRIDE_MS;
-        let wiggle = WIGGLE * scale;
         let mut points = glide(ball, spot, SETTLE_MS);
         let mut time = STRIDE_MS;
         while time <= lasts {
@@ -440,22 +443,14 @@ impl Director {
             ]);
             time += STRIDE_MS;
         }
+        self.add_loop(Animation::Nibble);
+        self.animate(Animation::Nibble, true);
         self.ball_path(&points, at);
-        self.later(at + SETTLE_MS, Then::NibbleStart, at, true);
         self.later(at + SETTLE_MS + lasts, Then::NibbleEnd, at, true);
     }
 
-    pub(super) fn nibble_start(&mut self) {
-        self.add_loop(Animation::Nibble);
-        self.animate(Animation::Nibble);
-    }
-
     pub(super) fn nibble_end(&mut self, at: f64) {
-        self.loops.retain(|looping| *looping != Animation::Nibble);
-        self.emit(CatCommand::Stop {
-            name: Animation::Nibble,
-        });
-        self.strike(Pose::Stand, 0.3, Ease::Back);
+        self.let_go(Animation::Nibble);
         self.later(at + SETTLE_MS, Then::YarnSwat, at, true);
     }
 
@@ -464,9 +459,18 @@ impl Director {
             return;
         };
         yarn.motion.phase = Phase::Swat;
+        let ready = self.pose == Some(Pose::Crouch);
+        self.strike(Pose::Crouch, true);
+        let wait = if ready { 0.0 } else { play::CROUCH_MS };
+        self.later(at + wait, Then::SwatStart, at, true);
+    }
+
+    pub(super) fn swat_start(&mut self, at: f64) {
+        let Some(yarn) = &self.yarn else {
+            return;
+        };
         let side = yarn.side();
-        self.strike(Pose::Stand, 0.14, Ease::Out);
-        self.animate(Animation::Swat);
+        self.animate(Animation::Swat, true);
         self.later(at + SWAT_HIT_MS, Then::SwatHit { side }, at, true);
     }
 
@@ -492,7 +496,7 @@ impl Director {
             return;
         };
         yarn.motion.phase = Phase::Crouch;
-        self.strike(Pose::Crouch, 0.16, Ease::Out);
+        self.strike(Pose::Crouch, true);
         self.later(
             at + play::CROUCH_MS,
             Then::Play(Animation::Wiggle),
@@ -513,13 +517,11 @@ impl Director {
         };
         yarn.motion.phase = Phase::Pounce;
         let side = yarn.side();
-        self.strike(Pose::Stand, 0.1, Ease::Out);
-        self.animate(Animation::Pounce);
         let Some(yarn) = &self.yarn else {
             return;
         };
         let motion = &yarn.motion;
-        let landing = round_half_up(js::clamp(
+        let landing = round_half_up(basics::clamp(
             yarn.ball.x - side * REACH * motion.scale * 0.4,
             motion.min,
             motion.max,
@@ -557,15 +559,13 @@ impl Director {
         };
         yarn.motion.phase = Phase::Watch;
         yarn.watched = true;
-        self.strike(Pose::Sit, 0.25, Ease::Back);
-        self.later(at + 400.0, Then::Play(Animation::TailSwish), at, true);
+        self.strike(Pose::Sit, true);
         let [low, high] = WATCH_MS;
         let wait = low + self.random.next() * (high - low);
         self.later(at + wait, Then::YarnWatchEnd, at, true);
     }
 
     pub(super) fn yarn_watch_end(&mut self, at: f64) {
-        self.strike(Pose::Stand, 0.2, Ease::Out);
         self.yarn_next(at);
     }
 
@@ -581,7 +581,7 @@ impl Director {
         let motion = &yarn.motion;
         let here = motion.position(at);
         let side = if ball.x >= here { 1.0 } else { -1.0 };
-        let target = round_half_up(js::clamp(
+        let target = round_half_up(basics::clamp(
             ball.x - side * REACH * motion.scale * NAP_REACH,
             motion.min,
             motion.max,

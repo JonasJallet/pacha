@@ -1,6 +1,6 @@
+use crate::basics::serialize_number;
+use crate::basics::serialize_optional_number;
 use crate::ids::{Nickname, RequestId, SessionId};
-use crate::js::serialize_number;
-use crate::js::serialize_optional_number;
 use crate::named::named;
 use crate::reader::{Label, Line, RequestKind};
 use crate::time::Millis;

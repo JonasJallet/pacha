@@ -1,15 +1,21 @@
 use std::ops::Range;
 
+use crate::fonts::{BOLD, MEDIUM};
 use crate::texts::Texts;
 use eframe::egui;
 use pacha_core::brain::Action;
-use pacha_core::engine::{self, Choice, ChoiceAction, DecisionCard, Verdict};
+use pacha_core::engine::{
+    self, BubbleKind, Choice, ChoiceAction, DecisionCard, QuotaView, Verdict,
+};
 use pacha_core::ids::{RequestId, SessionId};
 use pacha_core::reader::{Label, Line, RequestKind, buttons_fit};
 
 use super::card::{card, is_hidden, say_what_is_missing, show_folder};
 use super::panel::Outcome;
-use super::widgets::{INK, MUTED, PanelIcons, URGENT, balloon, big_button, big_label_width, pill};
+use super::theme::{colors, heavier};
+use super::widgets::{
+    BUTTON, PanelIcons, Weight, balloon, big_button, big_label_width, gauge, pill,
+};
 
 #[derive(Debug, Clone)]
 #[expect(
@@ -18,6 +24,7 @@ use super::widgets::{INK, MUTED, PanelIcons, URGENT, balloon, big_button, big_la
 )]
 pub(super) struct Bubble {
     pub(super) id: u64,
+    pub(super) kind: BubbleKind,
     pub(super) session: Option<SessionId>,
     pub(super) lines: Vec<String>,
     pub(super) actions: bool,
@@ -100,6 +107,7 @@ pub(super) fn choices(offered: Option<Vec<Choice>>) -> Vec<(String, Action)> {
 pub(super) fn read_bubble(bubble: engine::Bubble) -> Bubble {
     Bubble {
         id: bubble.id,
+        kind: bubble.kind,
         session: bubble.session_id,
         lines: bubble.lines,
         actions: bubble.actions,
@@ -113,6 +121,17 @@ pub(super) fn read_bubble(bubble: engine::Bubble) -> Bubble {
     }
 }
 
+pub(super) fn quota_told(kind: BubbleKind, quota: &QuotaView) -> Option<f32> {
+    let line = match kind {
+        BubbleKind::Quota5h | BubbleKind::Quota5hHigh => quota.five_hour,
+        BubbleKind::Quota7d | BubbleKind::Quota7dHigh => quota.seven_day,
+        _ => None,
+    };
+    line.map(|line| line.pct)
+        .filter(|pct| pct.is_finite())
+        .map(|pct| (pct / 100.0).clamp(0.0, 1.0) as f32)
+}
+
 pub(super) fn close_action(bubble: &Bubble) -> Action {
     match &bubble.session {
         Some(session) => Action::Seen {
@@ -122,40 +141,35 @@ pub(super) fn close_action(bubble: &Bubble) -> Action {
     }
 }
 
-const CROSS: f32 = 26.0;
+const CROSS: f32 = 24.0;
 
 struct Speech<'a> {
     bubble: &'a Bubble,
     texts: &'a Texts,
-    icons: &'a PanelIcons,
     ready: bool,
     pressed_in_time: bool,
 }
 
 impl Speech<'_> {
-    fn header(&self, ui: &mut egui::Ui, outcome: &mut Outcome) {
+    fn header(&self, ui: &mut egui::Ui, decision: &Decision, outcome: &mut Outcome) {
         let seen = self.texts.get("bubble.seen");
         ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), 22.0),
+            egui::vec2(ui.available_width(), 28.0),
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
-                let response = pill(ui, &seen, self.icons.check);
+                let response = pill(ui, &seen);
                 outcome.controls.push((seen.clone(), response.rect));
-                if (self.bubble.decision.is_none() || self.pressed_in_time)
-                    && response.clicked_by(egui::PointerButton::Primary)
-                {
+                if self.pressed_in_time && response.clicked_by(egui::PointerButton::Primary) {
                     outcome.actions.push(close_action(self.bubble));
                 }
-                if let Some(decision) = &self.bubble.decision {
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        card_title(ui, decision, self.texts);
-                    });
-                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    card_title(ui, decision, self.texts);
+                });
             },
         );
     }
 
-    fn answers(&self, decision: &Decision) -> Vec<(String, Action, bool, bool)> {
+    fn answers(&self, decision: &Decision) -> Vec<(String, Action, Weight, bool)> {
         let answer = |label: &Label| Action::Answer {
             request_id: decision.request_id.clone(),
             label: label.sent.clone(),
@@ -171,7 +185,12 @@ impl Speech<'_> {
                     .iter()
                     .enumerate()
                     .map(|(index, label)| {
-                        (label.shown.clone(), answer(label), index == 0, self.ready)
+                        let weight = if index == 0 {
+                            Weight::First
+                        } else {
+                            Weight::Plain
+                        };
+                        (label.shown.clone(), answer(label), weight, self.ready)
                     })
                     .collect()
             } else {
@@ -182,13 +201,13 @@ impl Speech<'_> {
                 (
                     self.texts.get("bubble.deny"),
                     decide(Verdict::Deny),
-                    false,
+                    Weight::Plain,
                     self.ready,
                 ),
                 (
                     self.texts.get("bubble.allow"),
                     decide(Verdict::Allow),
-                    true,
+                    Weight::Agree,
                     allow_enabled(decision.masked, self.bubble.revealed, self.ready),
                 ),
             ]
@@ -199,21 +218,22 @@ impl Speech<'_> {
         let gap = 8.0;
         let answers = self.answers(decision);
         if !answers.is_empty() {
-            ui.add_space(2.0);
+            ui.add_space(4.0);
             let row = ui.available_width();
             let share = (row - gap * (answers.len() - 1) as f32) / answers.len() as f32;
-            let too_wide = answers
-                .iter()
-                .any(|(label, _, primary, _)| big_label_width(ui, label, *primary) > share);
-            let (width, layout) = if too_wide {
+            let stacked = decision.kind == RequestKind::Question
+                || answers
+                    .iter()
+                    .any(|(label, _, weight, _)| big_label_width(ui, label, *weight) > share);
+            let (width, layout) = if stacked {
                 (row, egui::Layout::top_down(egui::Align::Min))
             } else {
                 (share, egui::Layout::left_to_right(egui::Align::Center))
             };
-            ui.allocate_ui_with_layout(egui::vec2(row, 34.0), layout, |ui| {
+            ui.allocate_ui_with_layout(egui::vec2(row, BUTTON), layout, |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
-                for (label, action, primary, enabled) in answers {
-                    let response = big_button(ui, &label, width, primary, enabled);
+                for (label, action, weight, enabled) in answers {
+                    let response = big_button(ui, &label, width, weight, enabled);
                     outcome.controls.push((label, response.rect));
                     if enabled
                         && self.pressed_in_time
@@ -227,15 +247,19 @@ impl Speech<'_> {
     }
 
     fn show_choices(&self, ui: &mut egui::Ui, outcome: &mut Outcome) {
-        ui.add_space(2.0);
+        ui.add_space(4.0);
+        let gap = 8.0;
+        let count = self.bubble.choices.len().max(1) as f32;
+        let share = (ui.available_width() - gap * (count - 1.0)) / count;
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
             for (index, (label, action)) in self.bubble.choices.iter().enumerate() {
-                let text = egui::RichText::new(label).size(13.0).color(if index == 0 {
-                    INK
+                let weight = if index == 0 {
+                    Weight::First
                 } else {
-                    MUTED
-                });
-                let response = ui.button(text);
+                    Weight::Plain
+                };
+                let response = big_button(ui, label, share, weight, true);
                 outcome.controls.push((label.clone(), response.rect));
                 if self.pressed_in_time && response.clicked_by(egui::PointerButton::Primary) {
                     outcome.actions.push(action.clone());
@@ -249,9 +273,10 @@ impl Speech<'_> {
 }
 
 fn card_title(ui: &mut egui::Ui, decision: &Decision, texts: &Texts) {
+    let colors = colors(ui);
     ui.spacing_mut().item_spacing.x = 7.0;
     let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-    ui.painter().circle_filled(dot.center(), 4.0, URGENT);
+    ui.painter().circle_filled(dot.center(), 4.0, colors.urgent);
     let tool = format!(
         "· {}",
         if decision.kind == RequestKind::Question {
@@ -262,12 +287,13 @@ fn card_title(ui: &mut egui::Ui, decision: &Decision, texts: &Texts) {
     );
     let measure = |text: &str, font: egui::FontId| {
         ui.painter()
-            .layout_no_wrap(text.to_string(), font, INK)
+            .layout_no_wrap(text.to_string(), font, colors.ink)
             .size()
             .x
             + 1.0
     };
-    let name_width = measure(&decision.name, egui::FontId::proportional(13.0));
+    let bold = heavier(ui.ctx(), BOLD, 13.0);
+    let name_width = measure(&decision.name, bold.clone());
     let tool_width = measure(&tool, egui::FontId::proportional(13.0));
     let (name_room, tool_room) =
         header_widths(ui.available_width() - 8.0 - 7.0, name_width, tool_width);
@@ -275,9 +301,8 @@ fn card_title(ui: &mut egui::Ui, decision: &Decision, texts: &Texts) {
         ui.add(
             egui::Label::new(
                 egui::RichText::new(&decision.name)
-                    .size(13.0)
-                    .strong()
-                    .color(INK),
+                    .font(bold)
+                    .color(colors.ink),
             )
             .truncate()
             .selectable(false),
@@ -285,23 +310,32 @@ fn card_title(ui: &mut egui::Ui, decision: &Decision, texts: &Texts) {
     });
     ui.allocate_ui(egui::vec2(tool_room, 18.0), |ui| {
         ui.add(
-            egui::Label::new(egui::RichText::new(&tool).size(13.0).color(MUTED))
+            egui::Label::new(egui::RichText::new(&tool).size(13.0).color(colors.muted))
                 .truncate()
                 .selectable(false),
         );
     });
 }
 
+fn crossed(bubble: &Bubble) -> bool {
+    !bubble.actions || bubble.decision.is_none()
+}
+
 fn show_lines(ui: &mut egui::Ui, bubble: &Bubble) {
+    let colors = colors(ui);
     for (index, line) in bubble.lines.iter().enumerate() {
         if index == 0 {
-            let text = egui::RichText::new(line).size(QUESTION_SIZE).color(INK);
-            let width = ui.available_width() - if bubble.actions { 0.0 } else { CROSS };
+            let text = egui::RichText::new(line)
+                .font(heavier(ui.ctx(), MEDIUM, QUESTION_SIZE))
+                .color(colors.ink);
+            let width = ui.available_width() - if crossed(bubble) { CROSS } else { 0.0 };
             ui.allocate_ui(egui::vec2(width, 0.0), |ui| {
                 ui.add(egui::Label::new(text).wrap())
             });
         } else {
-            ui.add(egui::Label::new(egui::RichText::new(line).size(13.0).color(MUTED)).wrap());
+            ui.add(
+                egui::Label::new(egui::RichText::new(line).size(13.0).color(colors.muted)).wrap(),
+            );
         }
     }
 }
@@ -309,6 +343,7 @@ fn show_lines(ui: &mut egui::Ui, bubble: &Bubble) {
 pub(super) fn speech(
     ui: &mut egui::Ui,
     bubble: &Bubble,
+    quota: Option<f32>,
     tail_x: f32,
     texts: &Texts,
     icons: &PanelIcons,
@@ -324,15 +359,17 @@ pub(super) fn speech(
     let speech = Speech {
         bubble,
         texts,
-        icons,
         ready: armed(bubble.armed_since, now),
         pressed_in_time: accepts(pressed_now.or(bubble.pressed_at), bubble.armed_since),
     };
-    let framed = balloon(ui, tail_x, !bubble.actions, None, |ui| {
-        if bubble.actions {
-            speech.header(ui, &mut outcome);
+    let framed = balloon(ui, tail_x, crossed(bubble), icons, false, |ui| {
+        if let Some(decision) = bubble.decision.as_ref().filter(|_| bubble.actions) {
+            speech.header(ui, decision, &mut outcome);
         }
         show_lines(ui, bubble);
+        if let Some(share) = quota {
+            gauge(ui, share);
+        }
         if let Some(decision) = &bubble.decision {
             let hidden = is_hidden(bubble, decision);
             if let Some(folder) = decision.folder.as_ref().filter(|_| !hidden) {
@@ -351,13 +388,20 @@ pub(super) fn speech(
         }
     });
     outcome.height = framed.height;
-    if !bubble.actions {
-        outcome
-            .controls
-            .push((texts.get("common.close"), framed.cross));
+    if crossed(bubble) {
+        let label = if bubble.actions {
+            "bubble.seen"
+        } else {
+            "common.close"
+        };
+        outcome.controls.push((texts.get(label), framed.cross));
     }
     if framed.closed {
-        outcome.actions.push(Action::BubbleClosed { id: bubble.id });
+        outcome.actions.push(if bubble.actions {
+            close_action(bubble)
+        } else {
+            Action::BubbleClosed { id: bubble.id }
+        });
     }
     outcome
 }

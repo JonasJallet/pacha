@@ -1,8 +1,8 @@
 use super::Conductor;
+use crate::basics::{self, serialize_number, serialize_optional_number};
 use crate::brain::{Action, Stage};
 use crate::engine::{self, BubbleClose, Engine, EnvironmentChange};
 use crate::host::{Host, Level};
-use crate::js::{self, serialize_number, serialize_optional_number};
 use crate::languages;
 use crate::time::Millis;
 use serde::Serialize;
@@ -12,6 +12,7 @@ pub const CLOSE_DELAYS: [u32; 7] = [5000, 10_000, 20_000, 30_000, 60_000, 120_00
 pub const DEFAULT_SOUND: bool = true;
 pub const DEFAULT_VOLUME: u8 = 50;
 pub const DEFAULT_CLOSE_MS: u32 = 10_000;
+pub const THEMES: [&str; 3] = ["auto", "light", "dark"];
 pub const VIEW_LANGUAGE: &str = "en";
 const SCREEN_MAX: usize = 64;
 const PREF_NAME_MAX: usize = 32;
@@ -21,6 +22,7 @@ const PREF_NAME_MAX: usize = 32;
 pub struct ViewPrefs {
     pub coat: Option<String>,
     pub pattern: Option<String>,
+    pub theme: Option<String>,
     pub sound: bool,
     #[serde(serialize_with = "serialize_number")]
     pub volume: f64,
@@ -57,6 +59,7 @@ pub fn close_delay(wanted: f64) -> Option<u32> {
 fn valid_pref(key: &str, value: &Value) -> bool {
     match key {
         "coat" | "pattern" => value.as_str().is_some_and(pref_name),
+        "theme" => value.as_str().is_some_and(|theme| THEMES.contains(&theme)),
         "sound" => value.is_boolean(),
         "volume" => value
             .as_f64()
@@ -71,7 +74,7 @@ fn home(screen: Option<String>, fraction: f64) -> Option<Home> {
     let placed = fraction.is_finite() && (0.0..=1.0).contains(&fraction);
     let named = screen
         .as_deref()
-        .is_none_or(|screen| (1..=SCREEN_MAX).contains(&js::utf16_len(screen)));
+        .is_none_or(|screen| (1..=SCREEN_MAX).contains(&basics::utf16_len(screen)));
     (placed && named).then_some(Home { screen, fraction })
 }
 
@@ -95,12 +98,12 @@ fn home_value(home: Home) -> Value {
         "screen".to_owned(),
         home.screen.map_or(Value::Null, Value::String),
     );
-    value.insert("fraction".to_owned(), js::number(home.fraction));
+    value.insert("fraction".to_owned(), basics::number(home.fraction));
     Value::Object(value)
 }
 
 fn finite(number: f64) -> Option<Value> {
-    number.is_finite().then(|| js::number(number))
+    number.is_finite().then(|| basics::number(number))
 }
 
 pub(super) fn bubble_close(close_ms: Option<f64>) -> BubbleClose {
@@ -131,6 +134,7 @@ impl<H: Host> Conductor<H> {
         ViewPrefs {
             coat: name("coat"),
             pattern: name("pattern"),
+            theme: name("theme"),
             sound: self
                 .valid("sound")
                 .and_then(Value::as_bool)
@@ -185,6 +189,7 @@ impl<H: Host> Conductor<H> {
                 self.set_preference("discreet", Value::Bool(value), now);
                 stage.apply_prefs(self.view_prefs());
             }
+            Action::Theme { value } => self.choose(stage, "theme", Some(Value::String(value)), now),
             Action::Coat { value } => self.choose(stage, "coat", Some(Value::String(value)), now),
             Action::Pattern { value } => {
                 self.choose(stage, "pattern", Some(Value::String(value)), now);
@@ -247,7 +252,7 @@ impl<H: Host> Conductor<H> {
         {
             engine.set_environment(&change, now);
         }
-        let text = js::stringify(&Value::Object(self.prefs.clone()));
+        let text = basics::stringify(&Value::Object(self.prefs.clone()));
         Self::write_counted(&mut self.host, &mut self.later, &self.paths.prefs, &text);
     }
 

@@ -16,19 +16,19 @@ mod yarn_guards;
 mod yarn_paths;
 mod yarn_rules;
 
-use pacha_core::director::{CatCommand, Director, Scene};
+use pacha_core::director::{Animation, CatCommand, Director, Scene};
 use pacha_core::engine::{Mood, SessionState};
 use serde_json::Value;
 
 const T0: f64 = 1_800_000_000_000.0;
 const NOTHING: [&str; 0] = [];
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a fixture that does not read must fail the test, not empty it"
-)]
-fn moves() -> Value {
-    serde_json::from_str(include_str!("../../../../../skins/polite/moves.json")).unwrap()
+fn animation(name: &str) -> Option<Animation> {
+    Animation::named(name)
+}
+
+fn loops(name: &str) -> bool {
+    animation(name).is_some_and(|animation| animation.lasts() == 0.0)
 }
 
 #[expect(

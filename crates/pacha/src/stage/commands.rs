@@ -1,8 +1,9 @@
 use eframe::egui;
-use pacha_core::director::{self, CatCommand, Side, Sound};
-use pacha_puppet::skin::Ease;
+use pacha_core::director::{Animation, CatCommand, Pose, Side, Sound, Stroll};
 
-use super::motion::{MIDDLE, Motion, tilt_toward};
+use super::actor::Room;
+use super::motion::{Motion, tilt_toward};
+use super::window::{ASIDE, BESIDE};
 use super::{Stage, note};
 use crate::floor::{floor_at, home_after};
 
@@ -46,31 +47,26 @@ fn step_asked(command: &CatCommand, from: (f32, f32)) -> Option<(&'static str, S
     Some((verb, Step { to, peak, seconds }))
 }
 
-fn run_to(from: (f32, f32), step: Step, at: f64) -> Motion {
+fn run_to(from: (f32, f32), step: Step, scale: f32, at: f64) -> Motion {
     Motion {
         from,
         to: step.to,
-        peak: step.peak,
+        peak: (step.peak - FLIGHT * scale).max(0.0),
         start: at,
         seconds: step.seconds,
         fall: false,
     }
 }
 
-fn drawn(ease: director::Ease) -> Ease {
-    match ease {
-        director::Ease::Inout => Ease::InOut,
-        director::Ease::Back => Ease::Back,
-        director::Ease::Out => Ease::Out,
-    }
-}
+const FLIGHT: f32 = 76.0;
 
 impl Stage {
     pub(super) fn apply_command(&mut self, command: &CatCommand, at: f64, ctx: &egui::Context) {
         if self.trace {
             let told = match command {
                 CatCommand::Pose { name, .. } => Some(("pose", name.name())),
-                CatCommand::Play { name } => Some(("play", name.name())),
+                CatCommand::Play { name, .. } => Some(("play", name.name())),
+                CatCommand::Stroll { gait, .. } => Some(("stroll", gait.name())),
                 CatCommand::Stop { name } => Some(("stop", name.name())),
                 _ => None,
             };
@@ -91,19 +87,21 @@ impl Stage {
                 }
             }
             CatCommand::Wall { side } => self.lean_on_the_wall(*side, at),
-            CatCommand::Face { right } => self.face(*right, at),
+            CatCommand::Face { right } => self.turn(*right, at),
             CatCommand::Played { catches, .. } => self.end_the_game(*catches, at, ctx),
-            CatCommand::Pose {
-                name,
-                seconds,
-                ease,
-            } => self.take_a_pose(name.name(), *seconds, drawn(*ease), at),
-            CatCommand::Play { name } => {
+            CatCommand::Pose { name, now } => self.actor.pose(*name, *now),
+            CatCommand::Play { name, now } => {
                 if !self.safe {
-                    self.player.play(name.name(), at);
+                    self.actor.play(*name, *now);
                 }
             }
-            CatCommand::Stop { name } => self.player.stop(name.name(), at),
+            CatCommand::Stop { name } => self.actor.stop(*name),
+            CatCommand::Stroll {
+                gait,
+                far,
+                toward,
+                rest,
+            } => self.go_for_a_stroll((*gait, *far, *toward), *rest),
             CatCommand::Sound { name } => self.make_a_sound(*name),
             CatCommand::Hush => self.voice.hush(),
         }
@@ -160,18 +158,18 @@ impl Stage {
         }
     }
 
-    fn end_the_yarn(&mut self, at: f64) {
+    pub(super) fn end_the_yarn(&mut self, at: f64) {
         self.yarn_offered = None;
         if let Some(yarn) = self.yarn.take() {
-            let size = self.look.window(&self.model);
-            let scale = self.look.scale(&self.model);
+            let scale = self.look.scale();
             let here = yarn.motion.at(at).0;
             if self.trace {
                 note(&format!("yarn: over, cat at {here:.0}"));
             }
+            self.actor.put_down();
             let moved = (here - yarn.origin).abs() >= 1.0;
             if let Some(home) = moved
-                .then(|| home_after(&yarn.terrain, &yarn.areas, here, MIDDLE * scale, size.x))
+                .then(|| home_after(&yarn.terrain, &yarn.areas, here, BESIDE * scale))
                 .flatten()
             {
                 self.keep_home(home);
@@ -181,13 +179,15 @@ impl Stage {
     }
 
     fn run_in_the_yarn_game(&mut self, command: &CatCommand, at: f64) {
-        let trace = self.trace;
+        let (trace, scale) = (self.trace, self.look.scale());
+        let mut shown = None;
         if let Some(yarn) = self.yarn.as_mut() {
             let from = yarn.motion.at(at);
             let Some((verb, step)) = step_asked(command, from) else {
                 return;
             };
-            yarn.motion = run_to(from, step, at);
+            yarn.motion = run_to(from, step, scale, at);
+            shown = Some((from, step));
             if trace {
                 let Motion { to, seconds, .. } = yarn.motion;
                 note(&format!(
@@ -196,16 +196,21 @@ impl Stage {
                 ));
             }
         }
+        if let Some((from, step)) = shown {
+            self.show_the_step(command, from, step);
+        }
     }
 
     fn run_in_the_laser_game(&mut self, command: &CatCommand, at: f64) {
-        let trace = self.trace;
+        let (trace, scale) = (self.trace, self.look.scale());
+        let mut shown = None;
         if let Some(game) = self.game.as_mut().filter(|game| !game.over) {
             let from = game.motion.at(at);
             let Some((verb, step)) = step_asked(command, from) else {
                 return;
             };
-            game.motion = run_to(from, step, at);
+            game.motion = run_to(from, step, scale, at);
+            shown = Some((from, step));
             if trace {
                 let Motion { to, seconds, .. } = game.motion;
                 note(&format!(
@@ -213,6 +218,9 @@ impl Stage {
                     from.0, from.1, to.0, to.1
                 ));
             }
+        }
+        if let Some((from, step)) = shown {
+            self.show_the_step(command, from, step);
         }
     }
 
@@ -222,6 +230,9 @@ impl Stage {
             let tilt = tilt_toward(game.tilt.as_ref(), game.wall, wall, at);
             let turned = tilt != game.tilt;
             game.tilt = tilt;
+            if game.wall.is_some() && wall.is_none() {
+                self.actor.stand_up();
+            }
             game.wall = wall;
             self.dirty = true;
             if self.trace {
@@ -243,28 +254,10 @@ impl Stage {
         }
     }
 
-    fn face(&mut self, right: bool, at: f64) {
-        if let Some(yarn) = self.yarn.as_mut() {
-            yarn.right = right;
-            #[cfg(all(unix, not(target_os = "macos")))]
-            {
-                self.shape_at = f64::NEG_INFINITY;
-            }
-            if self.trace {
-                note(&format!(
-                    "yarn: faces {} at {at:.3} s",
-                    if right { "right" } else { "left" }
-                ));
-            }
-        } else if let Some(game) = self.game.as_mut() {
-            game.right = right;
-        }
-    }
-
     fn end_the_game(&mut self, catches: u32, at: f64, ctx: &egui::Context) {
         self.offered = None;
-        let size = self.look.window(&self.model);
-        let scale = self.look.scale(&self.model);
+        let size = self.look.window();
+        let scale = self.look.scale();
         if let Some(game) = self.game.as_mut().filter(|game| !game.over) {
             let here = game.x(at);
             let ground = floor_at(&game.terrain.floors, here).map_or(0.0, |floor| floor.ground);
@@ -273,6 +266,7 @@ impl Stage {
             game.tilt = None;
             game.over = true;
             game.dot = None;
+            self.actor.put_down();
             let moved = (here - game.origin).abs() >= 1.0;
             if self.trace {
                 note(&format!(
@@ -281,7 +275,7 @@ impl Stage {
                 ));
             }
             if let Some(home) = moved
-                .then(|| home_after(&game.terrain, &game.areas, here, MIDDLE * scale, size.x))
+                .then(|| home_after(&game.terrain, &game.areas, here, BESIDE * scale))
                 .flatten()
             {
                 self.keep_home(home);
@@ -290,17 +284,49 @@ impl Stage {
         }
     }
 
-    fn take_a_pose(&mut self, name: &str, seconds: f64, ease: Ease, at: f64) {
-        #[cfg(all(unix, not(target_os = "macos")))]
-        if self.yarn.is_some() {
-            self.shape_at = f64::NEG_INFINITY;
+    fn turn(&mut self, right: bool, at: f64) {
+        if self.trace && self.yarn.is_some() {
+            let side = if right { "right" } else { "left" };
+            note(&format!("yarn: faces {side} at {at:.3} s"));
         }
-        let seconds = if self.safe {
-            0.0
-        } else {
-            finite(seconds).unwrap_or(0.25)
-        };
-        self.player.set_pose(name, at, seconds, ease);
+        self.actor.face(right);
+    }
+
+    fn go_for_a_stroll(&mut self, asked: (Stroll, f64, f64), rest: Pose) {
+        match self.room() {
+            Some(room) if !self.is_attended() => self.actor.stroll(asked, rest, room),
+            _ => self.actor.play(Animation::Look, false),
+        }
+    }
+
+    pub(super) fn is_attended(&self) -> bool {
+        self.menu || self.bubble.is_some() || self.over || self.pressed.is_some()
+    }
+
+    pub(super) fn room(&self) -> Option<Room> {
+        let (screen, anchor) = (self.screen?, self.anchor?);
+        let scale = self.look.scale();
+        let away = self.actor.offset() as f32;
+        let home = anchor.left() / scale + ASIDE - away;
+        Some(Room {
+            left: f64::from(screen.left / scale + BESIDE - home),
+            right: f64::from((screen.left + screen.width) / scale - BESIDE - home),
+        })
+    }
+
+    fn show_the_step(&mut self, command: &CatCommand, from: (f32, f32), step: Step) {
+        let scale = f64::from(self.look.scale());
+        let speed = |far: f32| f64::from(far.abs()) / scale / step.seconds.max(1e-3);
+        match command {
+            CatCommand::Move { .. } if step.seconds > 0.0 => {
+                self.actor.go_at(speed(step.to.0 - from.0));
+            }
+            CatCommand::Climb { .. } if step.to.1 > from.1 => {
+                self.actor.go_at(speed(step.to.1 - from.1));
+            }
+            CatCommand::Leap { .. } => self.actor.leap(step.seconds),
+            _ => {}
+        }
     }
 
     fn make_a_sound(&mut self, sound: Sound) {

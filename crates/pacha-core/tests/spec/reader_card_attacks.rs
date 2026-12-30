@@ -1,7 +1,7 @@
 use super::reader::line;
 use super::reader_card_fields::with_fields;
 use super::reader_cards::{card, numbered};
-use pacha_core::js;
+use pacha_core::basics;
 use pacha_core::reader::{Request, RequestKind, Tone};
 use serde_json::{Value, json};
 
@@ -58,7 +58,7 @@ fn the_way_out_of_the_sandbox_comes_first_and_once_for_every_tool() {
     for (length, cut) in [(31, false), (32, true)] {
         let flag = json!({"dangerouslyDisableSandbox": "x".repeat(length)});
         let request = card("Bash", &flag);
-        assert_eq!(js::utf16_len(&request.lines[0].text), 58, "{length}");
+        assert_eq!(basics::utf16_len(&request.lines[0].text), 58, "{length}");
         assert_eq!(request.truncated, cut, "{length}");
     }
 }
@@ -136,7 +136,7 @@ fn a_line_cut_before_another_is_marked_where_it_is_cut() {
         let request = card(tool, &input);
         let shown = &request.lines[0].text;
         assert!(shown.ends_with(" …"), "{tool} before {follows}");
-        assert_eq!(js::utf16_len(shown), 12_000, "{tool} before {follows}");
+        assert_eq!(basics::utf16_len(shown), 12_000, "{tool} before {follows}");
         assert_eq!(request.lines[1].text, follows, "{tool}");
         assert!(request.truncated, "{tool} before {follows}");
     }

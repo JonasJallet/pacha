@@ -113,17 +113,11 @@ pub(crate) fn terrain(areas: &[Area]) -> Option<Terrain> {
     })
 }
 
-pub(crate) fn home_after(
-    terrain: &Terrain,
-    areas: &[Area],
-    x: f32,
-    middle: f32,
-    width: f32,
-) -> Option<Home> {
+pub(crate) fn home_after(terrain: &Terrain, areas: &[Area], x: f32, beside: f32) -> Option<Home> {
     let name = &floor_at(&terrain.floors, x)?.name;
     let area = areas.iter().find(|area| &area.name == name)?;
-    let span = (area.width - width).max(1.0);
-    let fraction = ((terrain.left + x - middle - area.left) / span).clamp(0.0, 1.0);
+    let span = (area.width - 2.0 * beside).max(1.0);
+    let fraction = ((terrain.left + x - beside - area.left) / span).clamp(0.0, 1.0);
     Some(Home {
         screen: Some(area.name.clone()),
         fraction,
@@ -410,17 +404,15 @@ mod tests {
     fn the_end_of_a_game_gives_the_screen_and_the_fraction() {
         let areas = desk();
         let whole = terrain(&areas).unwrap();
-        let home = home_after(&whole, &areas, 4800.0, 60.0, 167.0).unwrap();
+        let home = home_after(&whole, &areas, 4800.0, 60.0).unwrap();
         assert_eq!(home.screen.as_deref(), Some("eDP-1"));
         assert!(
-            (home.fraction - 900.0 / 1753.0).abs() < 1e-4,
+            (home.fraction - (4800.0 - 60.0 - 3840.0) / (1920.0 - 120.0)).abs() < 1e-4,
             "{}",
             home.fraction
         );
         assert_eq!(
-            home_after(&whole, &areas, 10.0, 60.0, 167.0)
-                .unwrap()
-                .fraction,
+            home_after(&whole, &areas, 10.0, 60.0).unwrap().fraction,
             0.0
         );
     }

@@ -1,5 +1,5 @@
 use eframe::egui;
-use pacha_core::director::{CatCommand, Ease, Pose};
+use pacha_core::director::{CatCommand, Pose};
 
 use crate::floor::{Area, terrain};
 use crate::stage::games::{Yarn, offer_refused, stalled, yarn_look};
@@ -10,8 +10,7 @@ use crate::yarn::BALL_RADIUS;
 fn stand() -> CatCommand {
     CatCommand::Pose {
         name: Pose::Stand,
-        seconds: 0.2,
-        ease: Ease::Inout,
+        now: true,
     }
 }
 

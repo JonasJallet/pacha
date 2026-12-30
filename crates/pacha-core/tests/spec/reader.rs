@@ -1,4 +1,4 @@
-use pacha_core::js;
+use pacha_core::basics;
 use pacha_core::reader::{
     Hook, HookEvent, Label, Limit, Line, RegistryEntry, Request, RequestKind, Tone, last_ai_title,
     parse_hook, parse_registry, parse_status,
@@ -155,9 +155,9 @@ fn parse_hook_keeps_only_the_end_of_a_very_long_last_message() {
     ));
     let last = event.last_message.unwrap();
     assert!(
-        js::utf16_len(&last) <= 4000,
+        basics::utf16_len(&last) <= 4000,
         "length {}",
-        js::utf16_len(&last)
+        basics::utf16_len(&last)
     );
     assert!(last.ends_with("End of the message?"));
 }
@@ -171,7 +171,7 @@ fn parse_hook_does_not_split_an_emoji_at_the_end_of_a_long_command() {
     })));
     assert!(!event.tool_detail.contains('\u{fffd}'), "no half emoji");
     assert_eq!(event.tool_detail, format!("echo {}", "a".repeat(394)));
-    assert_eq!(js::utf16_len(&event.tool_detail), 399);
+    assert_eq!(basics::utf16_len(&event.tool_detail), 399);
     assert!(event.tool_detail.starts_with("echo aaa") && event.tool_detail.ends_with("aaa"));
 }
 
@@ -182,7 +182,7 @@ fn parse_hook_does_not_split_an_emoji_at_the_end_of_a_long_field() {
     ));
     let message = event.message.unwrap();
     assert!(!message.contains('\u{fffd}'), "no half emoji");
-    assert_eq!(js::utf16_len(&message), 399);
+    assert_eq!(basics::utf16_len(&message), 399);
     let Some(Hook::Command(command)) =
         parse_hook(&json!({"pacha": format!("{}😀", "c".repeat(39))}).to_string())
     else {
@@ -198,7 +198,7 @@ fn parse_hook_does_not_split_an_emoji_at_the_start_of_the_kept_end_of_a_long_mes
     ));
     let last = event.last_message.unwrap();
     assert!(!last.contains('\u{fffd}'), "no half emoji");
-    assert_eq!(js::utf16_len(&last), 3999);
+    assert_eq!(basics::utf16_len(&last), 3999);
 }
 
 #[test]

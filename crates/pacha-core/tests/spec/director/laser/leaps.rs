@@ -1,7 +1,7 @@
 use super::{CLIMB_LIMIT, base, field2, sides, started_high};
 use crate::director::{Lcg, T0, advance, drain, number, of, poses, truthy};
+use pacha_core::basics;
 use pacha_core::director::{Director, DirectorSettings, Field};
-use pacha_core::js;
 use serde_json::{Value, json};
 
 #[test]
@@ -31,7 +31,7 @@ fn sometimes_the_pounce_is_higher() {
     }
     assert!(peaks.len() >= 30, "{} pounces", peaks.len());
     peaks.truncate(30);
-    let ordinary = peaks.iter().copied().fold(f64::INFINITY, js::min);
+    let ordinary = peaks.iter().copied().fold(f64::INFINITY, basics::min);
     let high = peaks.iter().filter(|peak| **peak >= ordinary * 1.7).count();
     let mut distinct: Vec<f64> = Vec::new();
     for peak in &peaks {
@@ -126,7 +126,7 @@ fn it_slides_without_taking_steps_then_tries_again_a_little_later() {
     let before: Vec<&Value> = commands[..slide_at.unwrap()]
         .iter()
         .filter(|command| {
-            (command["type"] == "play" || command["type"] == "stop") && command["name"] == "walk"
+            (command["type"] == "play" || command["type"] == "stop") && command["name"] == "climb"
         })
         .collect();
     assert_eq!(

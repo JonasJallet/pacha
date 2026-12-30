@@ -457,7 +457,7 @@ fn failed_without_an_error(reasons: Value) -> String {
 }
 
 #[test]
-fn a_failure_without_an_error_reads_the_reason_null_as_javascript_does() {
+fn a_failure_without_an_error_reads_the_reason_null_as_a_word() {
     let reasons = json!({"null": "no reason given", "unknown": "unknown"});
     assert_eq!(failed_without_an_error(reasons), "no reason given");
 }

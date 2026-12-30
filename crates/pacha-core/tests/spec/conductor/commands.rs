@@ -2,10 +2,10 @@ use super::{
     A, PATHS, act, advance, boot, count, created, deliver, english, hook, kinds, last_board,
     logged, outputs, probe_counts, record, running, session_of, views,
 };
+use pacha_core::basics;
 use pacha_core::brain::{Action, Brain, Input, Output, Probe};
 use pacha_core::director::{CatCommand, Sound};
 use pacha_core::host::{ChangeKind, Level};
-use pacha_core::js;
 use pacha_core::memory::{Memory, Operation, T0};
 use pacha_core::time::Millis;
 use serde_json::{Map, Value, json};
@@ -243,10 +243,10 @@ fn everything_sent_to_the_view_and_the_platform_is_made_of_plain_values() {
     let prefs = brain
         .host()
         .text(&PATHS.prefs)
-        .map_or(Some(json!({})), js::parse);
+        .map_or(Some(json!({})), basics::parse);
     assert!(prefs.is_some_and(|prefs| prefs.is_object()), "preferences");
     for (path, text) in brain.host().files() {
-        assert!(js::parse(&text).is_some(), "{path}");
+        assert!(basics::parse(&text).is_some(), "{path}");
     }
     brain.stop(brain.host().time());
 }
@@ -492,8 +492,8 @@ fn at_rest_no_timer_runs_and_nothing_is_read() {
     rests_for_an_hour(
         None,
         1,
-        Some(T0 + Millis(16_228)),
-        Some(T0 + Millis(3_617_863)),
+        Some(T0 + Millis(18_667)),
+        Some(T0 + Millis(3_629_164)),
     );
 }
 

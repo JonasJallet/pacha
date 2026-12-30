@@ -5,6 +5,7 @@ use pacha_core::conductor::ViewPrefs;
 use pacha_core::languages;
 use pacha_desk::error::DeskError;
 use pacha_puppet::builtin;
+use pacha_puppet::cat::Pattern;
 use pacha_puppet::coat::Coats;
 
 use super::prefs::prefs;
@@ -15,7 +16,8 @@ use crate::stage::settings::{
     CLAUDE_MASCOT, CLOSE_CHOICES, PageView, close_index, close_label, close_step, mascot_pixmap,
     settings,
 };
-use crate::stage::widgets::{icon_scale, panel_icons};
+use crate::stage::theme::Theme;
+use crate::stage::widgets::{SIDE, icon_scale, panel_icons};
 
 fn hooked() -> ViewPrefs {
     ViewPrefs {
@@ -54,7 +56,7 @@ fn page_controls(view: &PageView) -> Vec<String> {
 
 fn page_rects(view: &PageView) -> Vec<(String, egui::Rect)> {
     let texts = Texts::new("fr");
-    let ctx = egui::Context::default();
+    let ctx = super::context();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let mut rects = Vec::new();
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -66,7 +68,7 @@ fn page_rects(view: &PageView) -> Vec<(String, egui::Rect)> {
 
 fn page_clicked(view: &PageView, label: &str) -> (Vec<bool>, Vec<Action>) {
     let texts = Texts::new("fr");
-    let ctx = egui::Context::default();
+    let ctx = super::context();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let mut spot = egui::Pos2::ZERO;
     let (mut startup, mut actions) = (Vec::new(), Vec::new());
@@ -144,8 +146,10 @@ fn the_close_step_stays_within_the_choices() {
 
 #[test]
 fn the_panel_icons_are_rendered_at_twice_their_drawn_size() {
-    let ctx = egui::Context::default();
-    let (handles, _) = panel_icons(&ctx, icon_scale(1.0)).expect("panel icons");
+    let ctx = super::context();
+    let (mut handles, _) = panel_icons(&ctx, icon_scale(1.0)).expect("panel icons");
+    let tail = Vec::from_iter(handles.drain(9..).map(|handle| handle.size()));
+    assert_eq!(tail, [[80, 56]; 2], "the tail and its rim");
     assert!(
         handles.iter().all(|handle| handle.size() == [36, 36]),
         "{:?}",
@@ -190,10 +194,10 @@ fn the_back_button_mirrors_the_cross() {
     };
     let (back, close) = (find("Retour"), find("Fermer"));
     assert!(
-        (back.width() - 22.0).abs() < 0.5 && (back.height() - 22.0).abs() < 0.5,
+        (back.width() - 30.0).abs() < 0.5 && (back.height() - 30.0).abs() < 0.5,
         "{back:?}"
     );
-    assert!((back.center().x - 20.0).abs() < 0.5, "{back:?}");
+    assert!((back.center().x - SIDE - 23.0).abs() < 0.5, "{back:?}");
     assert!(
         (back.center().y - close.center().y).abs() < 0.5,
         "{back:?} on the line of {close:?}"
@@ -342,15 +346,18 @@ fn the_character_is_painted_without_seams() {
 }
 
 #[test]
-fn every_coat_and_every_pattern_has_its_name_in_every_language() {
+fn every_coat_pattern_and_theme_has_its_name_in_every_language() {
     let coats = Coats::parse(builtin::COATS).unwrap();
     for code in languages::ALL.map(|language| language.code) {
         let texts = Texts::new(code);
         for id in coats.names() {
             assert!(texts.has(&format!("coat.{id}")), "{code} coat.{id}");
         }
-        for (id, _, _) in builtin::PATTERNS {
+        for id in Pattern::ALL.map(Pattern::id) {
             assert!(texts.has(&format!("pattern.{id}")), "{code} pattern.{id}");
+        }
+        for id in Theme::ALL.map(Theme::id) {
+            assert!(texts.has(&format!("theme.{id}")), "{code} theme.{id}");
         }
     }
 }

@@ -1,9 +1,9 @@
+use crate::basics;
 use crate::engine::ReplyBody;
 use crate::host::{
     Change, ChangeKind, Entry, Hookup, Host, HostError, Kind, Level, WatchId, Wiring,
 };
 use crate::ids::RequestId;
-use crate::js;
 use crate::reader::{ProcStat, ProcState};
 use crate::time::Millis;
 use serde_json::Value;
@@ -80,13 +80,13 @@ fn parent_of(path: &str) -> Cow<'_, str> {
         .and_then(|end| path.get(..end))
     {
         Some(parent) => Cow::Borrowed(parent),
-        None => Cow::Owned(js::slice_units(path, 1)),
+        None => Cow::Owned(basics::slice_units(path, 1)),
     }
 }
 
 fn tail_units(text: &str, units: usize) -> String {
-    let kept = js::tail(text, units);
-    let split = js::utf16_len(kept) < units
+    let kept = basics::tail(text, units);
+    let split = basics::utf16_len(kept) < units
         && text
             .strip_suffix(kept)
             .and_then(|rest| rest.chars().next_back())
@@ -99,8 +99,8 @@ fn tail_units(text: &str, units: usize) -> String {
 }
 
 fn name_in(folder: &str, path: &str) -> String {
-    let skipped = js::utf16_len(folder).saturating_add(1);
-    tail_units(path, js::utf16_len(path).saturating_sub(skipped))
+    let skipped = basics::utf16_len(folder).saturating_add(1);
+    tail_units(path, basics::utf16_len(path).saturating_sub(skipped))
 }
 
 fn in_order(mut entries: Vec<(u64, Entry)>) -> impl Iterator<Item = Entry> {
@@ -182,7 +182,7 @@ impl Memory {
     }
 
     pub fn json(&self, path: &str) -> Option<Value> {
-        self.text(path).and_then(js::parse)
+        self.text(path).and_then(basics::parse)
     }
 
     pub fn has(&self, path: &str) -> bool {
@@ -276,7 +276,7 @@ impl Memory {
         let path = format!("{folder}/{id}.json");
         self.access(Operation::Reply, &path)?;
         self.mkdir(&folder);
-        self.store(&path, &js::stringify(body), self.time);
+        self.store(&path, &basics::stringify(body), self.time);
         Ok(())
     }
 
@@ -378,7 +378,7 @@ impl Host for Memory {
         Ok(self
             .files
             .get(path)
-            .map(|file| js::slice_units(&file.text, max)))
+            .map(|file| basics::slice_units(&file.text, max)))
     }
 
     fn read_tail(&mut self, path: &str, max: usize) -> Result<Option<String>, HostError> {

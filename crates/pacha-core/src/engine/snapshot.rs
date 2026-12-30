@@ -2,8 +2,8 @@ use super::{
     Engine, Notice, NoticeData, QuotaReading, QuotaReadings, Session, SessionState, announced,
     attention_key, find, find_mut, is_attention_key,
 };
+use crate::basics;
 use crate::ids::SessionId;
-use crate::js;
 use crate::time::Millis;
 use serde::Serialize;
 use serde_json::Value;
@@ -184,7 +184,7 @@ fn counter(value: Option<&Value>) -> u32 {
     if floor >= COUNTER_MAX {
         u32::MAX
     } else {
-        js::whole(floor)
+        basics::whole(floor)
             .and_then(|whole| u32::try_from(whole).ok())
             .unwrap_or(0)
     }
@@ -192,8 +192,8 @@ fn counter(value: Option<&Value>) -> u32 {
 
 fn pid(value: Option<&Value>) -> Option<u64> {
     number(value)
-        .filter(|pid| (0.0..=js::MAX_EXACT).contains(pid))
-        .and_then(js::whole)
+        .filter(|pid| (0.0..=basics::MAX_EXACT).contains(pid))
+        .and_then(basics::whole)
         .and_then(|pid| u64::try_from(pid).ok())
 }
 

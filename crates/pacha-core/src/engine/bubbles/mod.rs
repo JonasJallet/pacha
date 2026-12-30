@@ -9,8 +9,8 @@ use super::{
     NoticeData, NoticeKind, Shown, announced, attention_key, find, find_mut, is_agent_key,
     is_attention_key, is_decided_key, waits,
 };
+use crate::basics::utf16_len;
 use crate::ids::SessionId;
-use crate::js::utf16_len;
 use crate::text::visible_again;
 use crate::time::Millis;
 use compose::named_session;

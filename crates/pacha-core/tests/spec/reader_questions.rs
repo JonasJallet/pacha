@@ -187,7 +187,7 @@ fn what_each_answer_means_comes_before_the_other_fields() {
     let without_buttons = texts(json!({
         "question": long, "header": "h",
         "options": [
-            {"label": "Oui, et refais tout"}, {"label": "Non", "description": "n"}, {"label": "Autre"},
+            {"label": "Oui, et refais tous les essais depuis le début"}, {"label": "Non", "description": "n"}, {"label": "Autre"},
         ],
     }));
     assert_eq!(
@@ -195,7 +195,7 @@ fn what_each_answer_means_comes_before_the_other_fields() {
         [
             "dangerouslyDisableSandbox: true",
             &long,
-            "Oui, et refais tout",
+            "Oui, et refais tous les essais depuis le début",
             "Non: n",
             "Autre",
             "header: h",
@@ -269,26 +269,44 @@ fn three_short_labels_at_most_have_buttons() {
         (vec!["Oui", "Non", "Peut-être"], true),
         (vec!["Oui"], false),
         (vec!["A", "B", "C", "D"], false),
-        (vec!["Oui, et refais tous les essais", "Non"], false),
+        (
+            vec!["Oui, et refais tous les essais depuis le début", "Non"],
+            false,
+        ),
         (vec!["はい", "いいえ"], true),
-        (vec!["はい、すべての試験をやり直す", "いいえ"], false),
-        (vec!["abcdefghijklmn", "Non"], true),
-        (vec!["abcdefghijklmno", "Non"], false),
-        (vec!["漢漢漢漢漢漢漢", "Non"], true),
-        (vec!["漢漢漢漢漢漢漢漢", "Non"], false),
-        (vec!["⚠\u{fe0f} abcdefghijk", "Non"], true),
-        (vec!["⚠\u{fe0f} abcdefghijkl", "Non"], false),
-        (vec!["✅ abcdefghijk", "Non"], true),
-        (vec!["✅ abcdefghijkl", "Non"], false),
-        (vec!["🆗 abcdefghijk", "Non"], true),
-        (vec!["🆗 abcdefghijkl", "Non"], false),
-        (vec!["\u{1f100} abcdefghijkl", "Non"], false),
-        (vec!["🇿 abcdefghijkl", "Non"], false),
-        (vec!["\u{2e3b}\u{2e3b}ab", "Non"], true),
-        (vec!["\u{2e3b}\u{2e3b}abc", "Non"], false),
-        (vec!["\u{2e3a}\u{2e3a}\u{2e3a}ab", "Non"], true),
-        (vec!["\u{2e3a}\u{2e3a}\u{2e3a}abc", "Non"], false),
-        (vec!["ᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪ", "Non"], true),
+        (
+            vec!["はい、そしてすべての試験をもう一度やり直す", "いいえ"],
+            false,
+        ),
+        (vec!["abcdefghijklmnopqrstuvwxyzabcdef", "Non"], true),
+        (vec!["abcdefghijklmnopqrstuvwxyzabcdefg", "Non"], false),
+        (vec!["漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢", "Non"], true),
+        (vec!["漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢漢", "Non"], false),
+        (vec!["⚠\u{fe0f} abcdefghijklmnopqrstuvwxyzabc", "Non"], true),
+        (
+            vec!["⚠\u{fe0f} abcdefghijklmnopqrstuvwxyzabcd", "Non"],
+            false,
+        ),
+        (vec!["✅ abcdefghijklmnopqrstuvwxyzabc", "Non"], true),
+        (vec!["✅ abcdefghijklmnopqrstuvwxyzabcd", "Non"], false),
+        (vec!["🆗 abcdefghijklmnopqrstuvwxyzabc", "Non"], true),
+        (vec!["🆗 abcdefghijklmnopqrstuvwxyzabcd", "Non"], false),
+        (
+            vec!["\u{1f100} abcdefghijklmnopqrstuvwxyzabcd", "Non"],
+            false,
+        ),
+        (vec!["🇿 abcdefghijklmnopqrstuvwxyzabcd", "Non"], false),
+        (vec!["\u{2e3b}\u{2e3b}abcdefghijklmnopqrst", "Non"], true),
+        (vec!["\u{2e3b}\u{2e3b}abcdefghijklmnopqrstu", "Non"], false),
+        (
+            vec!["\u{2e3a}\u{2e3a}\u{2e3a}abcdefghijklmnopqrst", "Non"],
+            true,
+        ),
+        (
+            vec!["\u{2e3a}\u{2e3a}\u{2e3a}abcdefghijklmnopqrstu", "Non"],
+            false,
+        ),
+        (vec!["ᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪᾪ", "Non"], true),
     ] {
         assert_eq!(buttons_fit(&labels(&list)), fits, "{list:?}");
     }
@@ -304,19 +322,27 @@ fn a_button_with_an_emoji_sends_what_was_written() {
         ("👩\u{1f3fb}\u{200d}💻 Coder", "👩💻 Coder", true),
         ("👩\u{1f3fb}\u{200d}👩\u{1f3ff} Oui", "👩👩 Oui", true),
         ("❤\u{fe0f}\u{200d}🔥 Oser", "❤\u{fe0f}🔥 Oser", true),
-        ("👍\u{1f3fb} abcdefghijk", "👍 abcdefghijk", true),
-        ("👍\u{1f3fb} abcdefghijkl", "👍 abcdefghijkl", false),
+        (
+            "👍\u{1f3fb} abcdefghijklmnopqrstuvwxyzabc",
+            "👍 abcdefghijklmnopqrstuvwxyzabc",
+            true,
+        ),
+        (
+            "👍\u{1f3fb} abcdefghijklmnopqrstuvwxyzabcd",
+            "👍 abcdefghijklmnopqrstuvwxyzabcd",
+            false,
+        ),
         ("👍\u{1f3fb}\u{1f3fc}", "👍‹U+1F3FC›", true),
         ("👍\u{1f3ff}👍\u{1f3fb}", "👍👍", true),
         ("☝\u{fe0f}\u{1f3fb}", "☝\u{fe0f}‹U+1F3FB›", true),
         ("☝\u{1f3fb}\u{fe0f}", "☝\u{fe0f}", true),
         ("👍 \u{1f3fb}", "👍 ‹U+1F3FB›", true),
         ("Oui\u{1f3fb}", "Oui‹U+1F3FB›", true),
-        ("👨\u{200d}\u{1f3fb}", "👨‹U+200D›‹U+1F3FB›", false),
+        ("👨\u{200d}\u{1f3fb}", "👨‹U+200D›‹U+1F3FB›", true),
         (
             "👨\u{1f3fb}\u{1f3fc}\u{200d}💻",
             "👨‹U+1F3FC›‹U+200D›💻",
-            false,
+            true,
         ),
         ("1\u{fe0f}\u{20e3} Un", "1 Un", true),
         ("0\u{fe0f}\u{20e3}9\u{fe0f}\u{20e3}", "09", true),
@@ -335,8 +361,8 @@ fn a_button_with_an_emoji_sends_what_was_written() {
         ("👨\u{200d}rm", "👨‹U+200D›rm", true),
         ("a\u{200d}💻", "a‹U+200D›💻", true),
         ("a\u{200d}b", "a‹U+200D›b", true),
-        ("a\u{fe0f}\u{200d}💻", "a‹U+FE0F›‹U+200D›💻", false),
-        ("👨\u{200d}\u{200d}💻", "👨‹U+200D›‹U+200D›💻", false),
+        ("a\u{fe0f}\u{200d}💻", "a‹U+FE0F›‹U+200D›💻", true),
+        ("👨\u{200d}\u{200d}💻", "👨‹U+200D›‹U+200D›💻", true),
     ] {
         let request = card(
             "AskUserQuestion",
@@ -389,7 +415,10 @@ fn a_label_that_its_button_shortens_is_written_without_a_description_too() {
         ("👍\u{1f3fb}:", Some("👍‹U+1F3FB›‹U+003A›")),
         ("a:👍\u{1f3fb}", Some("a:👍‹U+1F3FB›")),
         ("Non: tout", None),
-        ("Non: supprime tout", Some("Non‹U+003A› supprime tout")),
+        (
+            "Non: supprime tout ce qui reste sur le disque",
+            Some("Non‹U+003A› supprime tout ce qui reste sur le disque"),
+        ),
     ] {
         let lines = |option: Value| {
             let asked =

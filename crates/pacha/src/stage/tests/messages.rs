@@ -49,8 +49,4 @@ fn every_message_of_the_program_is_kept() {
     std::fs::remove_dir_all(&root).unwrap();
 
     assert_eq!(Failure::UnreadableSound.to_string(), "unreadable sound");
-    assert_eq!(
-        Failure::UnknownPattern("x".to_owned()).to_string(),
-        "unknown pattern: x"
-    );
 }

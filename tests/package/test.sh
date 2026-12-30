@@ -52,9 +52,9 @@ if command -v desktop-file-validate > /dev/null; then
     check "the menu entry is valid" 'desktop-file-validate "$menu"'
 fi
 icons="$files/usr/share/icons/hicolor"
-check "the vector icon is there" '[[ -s $icons/scalable/apps/pacha.svg ]]'
-check "and its images at 48, 128 and 256" \
-    '[[ -s $icons/48x48/apps/pacha.png && -s $icons/128x128/apps/pacha.png && -s $icons/256x256/apps/pacha.png ]]'
+for size in 48 64 128 256 512; do
+    check "the icon is there at $size pixels" 'cmp -s "$icons/${size}x${size}/apps/pacha.png" "$root/data/icons/pacha-$size.png"'
+done
 copyright="$files/usr/share/doc/pacha/copyright"
 check "the sound sources are included" '[[ -s $copyright ]] && grep -q "CC0" "$copyright"'
 check "Pacha's own licence comes first" '[[ $(<"$copyright") == *"$(<"$root/LICENSE")"*CC0* ]]'
@@ -65,7 +65,7 @@ unlisted() { while read -r name number; do grep -q "^$name $number: " "$copyrigh
 check "every crate built into the program is listed with its licence" '[[ $(wc -l <<< "$crates") -gt 100 && -z $(unlisted) ]]'
 check "the Apache licence is given whole" \
     'grep -q "Version 2.0, January 2004" "$copyright" && grep -q "END OF TERMS AND CONDITIONS" "$copyright"'
-check "QuickJS is no longer compiled into the program" '! grep -q "Fabrice Bellard" "$copyright"'
+check "no script engine is compiled into the program" '! grep -q "Fabrice Bellard" "$copyright"'
 check "the fonts drawn by the program come with their licences" \
     'grep -q "UBUNTU FONT LICENCE Version 1.0" "$copyright" && grep -q "SIL OPEN FONT LICENSE" "$copyright" && grep -q "BITSTREAM VERA LICENSE" "$copyright" && grep -q "Copyright 2013 Google Inc." "$copyright"'
 check "the emoji fonts are listed, the MIT licence of the second one too" \

@@ -9,10 +9,10 @@ use super::bubble::{after_the_wheel, clicked, decision_bubble, drawn, line};
 use super::card::armed;
 use super::panel::{after_a_click, does};
 use super::samples::{card, masked_card};
+use super::{MUTED, PAPER};
 use super::{shapes_of, texts_in, written};
 use crate::stage::bubble::{Bubble, read_bubble, speech};
-use crate::stage::card::{CARD_CLOSED, CARD_FILL, CARD_MOST, CARD_OPEN, card_view, red_lines};
-use crate::stage::widgets::MUTED;
+use crate::stage::card::{CARD_CLOSED, CARD_MOST, CARD_OPEN, ROUNDED, card_view, red_lines};
 use crate::texts::Texts;
 
 const FRAME: f32 = 14.0;
@@ -20,7 +20,7 @@ const FLAG: &str = "dangerouslyDisableSandbox: true";
 
 fn shapes_in(bubble: &Bubble, language: &str) -> Vec<egui::Shape> {
     let texts = Texts::new(language);
-    shapes_of(|ui, icons| speech(ui, bubble, 150.0, &texts, icons).controls).1
+    shapes_of(|ui, icons| speech(ui, bubble, None, 150.0, &texts, icons).controls).1
 }
 
 fn shapes(bubble: &Bubble) -> Vec<egui::Shape> {
@@ -41,9 +41,8 @@ pub(super) fn text_of(
 
 pub(super) fn is_seen(shapes: &[egui::Shape], line: &str) -> bool {
     let frame = frame_of(shapes);
-    let inside = frame.shrink(1.0);
     let is_a_band =
-        |rect: egui::Rect| rect.x_range() == inside.x_range() && rect.y_range() != inside.y_range();
+        |rect: egui::Rect| rect.x_range() == frame.x_range() && rect.y_range() != frame.y_range();
     let bands = shapes.iter().filter_map(|shape| match shape {
         egui::Shape::Rect(rect) if is_a_band(rect.rect) => Some(rect.rect.top()),
         _ => None,
@@ -62,12 +61,19 @@ pub(super) fn is_seen(shapes: &[egui::Shape], line: &str) -> bool {
     })
 }
 
-pub(super) fn frame_of(shapes: &[egui::Shape]) -> egui::Rect {
-    let frame = shapes.iter().find_map(|shape| match shape {
-        egui::Shape::Rect(rect) if rect.fill == CARD_FILL => Some(rect.rect),
+fn grounds(shapes: &[egui::Shape]) -> impl Iterator<Item = egui::Rect> {
+    shapes.iter().filter_map(|shape| match shape {
+        egui::Shape::Rect(rect)
+            if rect.fill == PAPER && rect.corner_radius == egui::CornerRadius::same(ROUNDED) =>
+        {
+            Some(rect.rect)
+        }
         _ => None,
-    });
-    frame.expect("the frame of the card")
+    })
+}
+
+pub(super) fn frame_of(shapes: &[egui::Shape]) -> egui::Rect {
+    grounds(shapes).next().expect("the frame of the card")
 }
 
 fn rows_shown(bubble: &Bubble) -> usize {
@@ -215,14 +221,11 @@ fn the_red_rows_count_for_a_tool_that_can_run_something() {
 }
 
 pub(super) fn fades(shapes: &[egui::Shape]) -> bool {
-    shapes.iter().any(|shape| {
-        matches!(shape, egui::Shape::Rect(rect)
-            if rect.fill == CARD_FILL && rect.corner_radius == egui::CornerRadius::same(7))
-    })
+    grounds(shapes).count() > 1
 }
 
 pub(super) fn signs_of_more(shapes: &[egui::Shape]) -> usize {
-    let mut last = frame_of(shapes).shrink(1.0);
+    let mut last = frame_of(shapes);
     last.min.y = last.bottom() - 6.0;
     let is_a_sign = |shape: &&egui::Shape| {
         matches!(shape, egui::Shape::Path(path)
@@ -334,7 +337,7 @@ fn the_folder_of_a_command_is_written_above_it() {
     let shapes = shapes(&bubble);
     let mut told = texts_in(&shapes);
     told.retain(|line| line.text.starts_with('/'));
-    assert_eq!(told, [written(FOLDER, 11.5, MUTED)]);
+    assert_eq!(told, [written(FOLDER, 12.0, MUTED)]);
     let top = |start: &str| text_of(&shapes, start).unwrap().0.y;
     assert!(top("Je peux lancer") < top(FOLDER), "under the question");
     assert!(top(FOLDER) < frame_of(&shapes).top(), "above the card");
@@ -380,7 +383,7 @@ fn a_long_folder_goes_on_under_itself_down_to_its_end() {
         }
         for row in rows {
             assert!(
-                row.pos.x + row.size.x <= frame_of(&shapes).width(),
+                row.pos.x + row.size.x <= frame_of(&shapes).width() + 1.0,
                 "{folder}"
             );
         }
@@ -409,7 +412,7 @@ fn a_card_that_could_not_be_read_says_so() {
         for (truncated, masked) in [(true, false), (true, true), (false, false)] {
             let name = format!("{language}, cut {truncated}, masked {masked}");
             let mut told = texts_in(&shapes_in(&unread(truncated, masked), language));
-            told.retain(|line| line.color == MUTED && !line.text.starts_with('·'));
+            told.retain(|line| (line.size - 11.5).abs() < 0.1);
             let wanted = truncated.then(|| written(sentence, 11.5, MUTED));
             assert_eq!(told, Vec::from_iter(wanted), "{name}");
         }

@@ -1,28 +1,28 @@
 use eframe::egui;
-use pacha_puppet::paint::View;
 
+use super::cat::{CLIMB_BELOW, HELD_BELOW, Spot};
 use super::games::Game;
-use super::window::{RIGHT, TOP};
+use super::window::{ASIDE, BELOW, BESIDE};
 use super::{Stage, note};
 use crate::floor::{floor_at, home_after, terrain};
 
-pub(super) const MIDDLE: f32 = 200.0;
-pub(super) const CLING_SIDE: f32 = 420.0;
-pub(super) const CLING_UP: f32 = 160.0;
-pub(super) const CLING_PAD: f32 = 6.0;
-pub(super) const CLING_HEAD: f32 = 80.0;
-pub(super) const CLING_LIFT: f32 = 220.0;
+pub(super) const WALL: f32 = 76.0;
 pub(super) const TILT_UP: f64 = 0.2;
 pub(super) const TILT_DOWN: f64 = 0.25;
 const GRAVITY: f64 = 2500.0;
-const HELD_EXTRA: f32 = 130.0;
+pub(super) const SCRUFF: f32 = 214.0;
+pub(super) const HANGS: f32 = 50.0;
+const TAKEN: f64 = 0.35;
+const FASTEST_FALL: f64 = 1800.0;
+const TOWARD_HAND: f64 = 14.0;
+const STILL_HAND: f32 = 4.0;
 
-pub(super) fn fall(from: (f32, f32), ground: f32, start: f64) -> Motion {
-    let height = from.1 - ground;
+pub(super) fn fall(from: (f32, f32), to: (f32, f32), start: f64) -> Motion {
+    let height = from.1 - to.1;
     if height <= 0.5 {
         return Motion {
-            from: (from.0, ground),
-            to: (from.0, ground),
+            from: to,
+            to,
             peak: 0.0,
             start,
             seconds: 0.0,
@@ -31,16 +31,12 @@ pub(super) fn fall(from: (f32, f32), ground: f32, start: f64) -> Motion {
     }
     Motion {
         from,
-        to: (from.0, ground),
+        to,
         peak: 0.0,
         start,
         seconds: (2.0 * f64::from(height) / GRAVITY).sqrt(),
         fall: true,
     }
-}
-
-pub(super) fn cling_support(y: f32, scale: f32) -> f32 {
-    (y - CLING_HEAD * scale).max(CLING_LIFT * scale)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,53 +86,6 @@ pub(super) fn tilt_toward(
         start: at,
         seconds: full * f64::from((to - from).abs()),
     })
-}
-
-pub(super) fn wall_placement(
-    pivot: egui::Pos2,
-    right: bool,
-    scale: f32,
-    ground: f32,
-) -> (View, egui::Rect) {
-    let support = (
-        if right {
-            CLING_SIDE - CLING_PAD
-        } else {
-            CLING_PAD
-        },
-        CLING_UP,
-    );
-    let view = View {
-        scale,
-        dx: (support.0 - MIDDLE) * scale,
-        dy: (support.1 - ground) * scale,
-        flip: right,
-        turn: if right { -90.0 } else { 90.0 },
-    };
-    let side = CLING_SIDE * scale;
-    (
-        view,
-        egui::Rect::from_min_size(
-            pivot - egui::vec2(support.0, support.1) * scale,
-            egui::vec2(side, side),
-        ),
-    )
-}
-
-pub(super) fn leaning(
-    stand: egui::Pos2,
-    wall: egui::Pos2,
-    right: bool,
-    weight: f32,
-    scale: f32,
-    ground: f32,
-) -> (View, egui::Rect) {
-    if weight >= 1.0 {
-        return wall_placement(wall, right, scale, ground);
-    }
-    let (mut view, rect) = wall_placement(stand.lerp(wall, weight), right, scale, ground);
-    view.turn = weight * if right { -90.0 } else { 90.0 };
-    (view, rect)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -190,52 +139,35 @@ impl Motion {
 }
 
 impl Stage {
-    pub(super) fn cat_rect(&self, rect: egui::Rect, at: f64) -> egui::Rect {
+    pub(super) fn cat_spot(&self, whole: egui::Rect, at: f64) -> Spot {
+        let scale = self.look.scale();
         let (Some(game), Some(anchor)) = (&self.game, self.anchor) else {
-            return rect;
+            return Spot::at_home(whole, scale);
         };
-        let scale = self.look.scale(&self.model);
-        let (x, y) = game.motion.at(at);
-        let base = rect.top() + game.terrain.top + game.terrain.base - anchor.top();
-        let size = self.look.window(&self.model);
-        if let Some((right, weight)) = game.lean(at) {
-            let terrain = &game.terrain;
-            let wall = if right {
-                rect.left() + terrain.left + terrain.width - anchor.left()
-            } else {
-                rect.left() + terrain.left - anchor.left()
-            };
-            let ground = floor_at(&terrain.floors, if right { terrain.width } else { 0.0 })
-                .map_or(0.0, |floor| floor.ground);
-            let support = egui::pos2(wall, base - ground - cling_support(y - ground, scale));
-            let stand = egui::pos2(
-                rect.left() + terrain.left + x - anchor.left(),
-                base - size.y - y + (TOP + self.model.ground) * scale,
-            );
-            return leaning(stand, support, right, weight, scale, self.model.ground).1;
-        }
-        let left =
-            game.terrain.left + x - self.view(1.0, at).x(&self.model, MIDDLE) - anchor.left();
-        let extra = if game.carried.is_some() || game.falling {
-            HELD_EXTRA * scale
+        let (x, y) = game.feet(at, scale);
+        let feet = egui::pos2(
+            whole.left() + game.terrain.left + x - anchor.left(),
+            whole.top() + game.terrain.top + game.terrain.base - anchor.top() - y - BELOW * scale,
+        );
+        let below = if game.carried.is_some() || game.falling {
+            HELD_BELOW
+        } else if game.lean(at).is_some() {
+            CLIMB_BELOW
         } else {
-            0.0
+            BELOW
         };
-        egui::Rect::from_min_size(
-            egui::pos2(rect.left() + left.round(), (base - size.y - y).round()),
-            size + egui::vec2(0.0, extra.round()),
-        )
+        Spot::around(feet, scale, below, self.density)
     }
 
     pub(super) fn start_carry(&mut self, ctx: &egui::Context, pointer: egui::Pos2) {
         let (Some(anchor), Some(terrain)) = (self.anchor, terrain(&self.areas)) else {
             return;
         };
-        let middle = self.view(1.0, self.time()).x(&self.model, MIDDLE);
-        if self.yarn.take().is_some() && self.trace {
+        let middle = ASIDE * self.look.scale();
+        if self.yarn.is_some() && self.trace {
             note("yarn: the cat is picked up, the game stops");
         }
-        self.yarn_offered = None;
+        self.end_the_yarn(self.time());
         let x = anchor.left() - terrain.left + middle;
         let ground = floor_at(&terrain.floors, x).map_or(0.0, |floor| floor.ground);
         let held = (
@@ -250,14 +182,17 @@ impl Stage {
             motion: Motion::still((x, ground)),
             wall: None,
             tilt: None,
-            right: false,
             dot: None,
             sent: 0.0,
             unsent: None,
             over: false,
             carried: Some((x - held.0, ground - held.1)),
+            under: ground,
+            taken_at: self.time(),
+            moved_at: self.time(),
             falling: false,
             hand: pointer,
+            taken_by: pointer,
             abandoned: false,
         });
         self.resize(ctx, size);
@@ -265,6 +200,7 @@ impl Stage {
         self.menu = false;
         self.page = false;
         self.dirty = true;
+        self.actor.hang(true);
         self.cat.carry(true);
         if self.trace {
             note(&format!("carry: picked up from ({x:.0}, {ground:.0})"));
@@ -296,7 +232,7 @@ impl Stage {
             let hand = latest
                 .filter(|_| moved && !veiled)
                 .map(|position| corner + (position - whole.min));
-            self.follow_the_hand(hand, offset);
+            self.follow_the_hand(hand, offset, at);
             if !down {
                 self.let_go(at);
             }
@@ -308,18 +244,31 @@ impl Stage {
         self.land(ctx);
     }
 
-    fn follow_the_hand(&mut self, hand: Option<egui::Pos2>, offset: (f32, f32)) {
+    fn follow_the_hand(&mut self, hand: Option<egui::Pos2>, offset: (f32, f32), at: f64) {
+        let scale = self.look.scale();
         let Some(game) = self.game.as_mut() else {
             return;
         };
+        let share = (1.0 - (-(at - game.moved_at) * TOWARD_HAND).exp()) as f32;
+        let offset = if at - game.taken_at < TAKEN {
+            (
+                offset.0 * (1.0 - share),
+                offset.1 + (-SCRUFF * scale - offset.1) * share,
+            )
+        } else {
+            offset
+        };
+        game.moved_at = at;
+        game.carried = Some(offset);
         if let Some(hand) = hand {
             game.hand = hand;
         }
         let terrain = &game.terrain;
-        let here = (
-            game.hand.x - terrain.left + offset.0,
-            terrain.top + terrain.base - game.hand.y + offset.1,
-        );
+        let x = game.hand.x - terrain.left + offset.0;
+        let ground = floor_at(&terrain.floors, x).map_or(0.0, |floor| floor.ground);
+        game.under += (ground + HANGS * scale - game.under) * share;
+        let y = terrain.top + terrain.base - game.hand.y + offset.1;
+        let here = (x, y.max(game.under));
         if game.motion.to != here {
             game.motion = Motion::still(here);
             self.dirty = true;
@@ -327,20 +276,20 @@ impl Stage {
     }
 
     fn let_go(&mut self, at: f64) {
-        let scale = self.look.scale(&self.model);
-        let (low, high_margin) = (
-            MIDDLE * scale,
-            (self.model.canvas.0 - MIDDLE + RIGHT) * scale,
-        );
+        let low = BESIDE * self.look.scale();
         let Some(game) = self.game.as_mut() else {
             return;
         };
         let (x, y) = game.motion.at(at);
-        let x = x.clamp(low, (game.terrain.width - high_margin).max(low));
-        let ground = floor_at(&game.terrain.floors, x).map_or(0.0, |floor| floor.ground);
+        let to = if game.hand.distance(game.taken_by) < STILL_HAND {
+            game.origin
+        } else {
+            x.clamp(low, (game.terrain.width - low).max(low))
+        };
+        let ground = floor_at(&game.terrain.floors, to).map_or(0.0, |floor| floor.ground);
         game.carried = None;
         game.falling = true;
-        game.motion = fall((x, y.max(ground)), ground, at);
+        game.motion = fall((x, y.max(ground)), (to, ground), at);
         if self.trace {
             note(&format!(
                 "carry: dropped at ({x:.0}, {y:.0}), falling for {:.2} s",
@@ -350,8 +299,8 @@ impl Stage {
     }
 
     fn land(&mut self, ctx: &egui::Context) {
-        let scale = self.look.scale(&self.model);
-        let size = self.look.window(&self.model);
+        let scale = self.look.scale();
+        let size = self.look.window();
         let Some(game) = self.game.as_mut() else {
             return;
         };
@@ -360,8 +309,11 @@ impl Stage {
         let here = game.motion.to.0;
         let moved = (here - game.origin).abs() >= 1.0;
         let home = moved
-            .then(|| home_after(&game.terrain, &game.areas, here, MIDDLE * scale, size.x))
+            .then(|| home_after(&game.terrain, &game.areas, here, BESIDE * scale))
             .flatten();
+        let speed = GRAVITY * game.motion.seconds / f64::from(scale);
+        self.actor.land(speed.min(FASTEST_FALL));
+        self.actor.put_down();
         self.resize(ctx, size);
         self.dirty = true;
         self.cat.carry(false);

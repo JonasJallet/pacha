@@ -1,3 +1,4 @@
+mod habits;
 mod input;
 mod laser;
 mod later;
@@ -9,15 +10,16 @@ mod tables;
 mod yarn_game;
 
 pub use input::{Cue, CueKind, CueMood, DirectorSettings, Field, Gesture, Life, Scene, YarnPoints};
-pub use output::{Animation, Attitude, CatCommand, Ease, Pose, Side, Sound};
+pub use output::{Animation, Attitude, CatCommand, Pose, Side, Sound, Stroll};
 pub use tables::sound_for;
 
-use crate::js;
+use crate::basics;
+use habits::{Deed, Habit};
 use laser::Laser;
 use later::{Later, Then};
-use life::{Played, SoundAt};
+use life::SoundAt;
 use random::Random;
-use tables::{HOVER_GAP_MS, Idle, LANDING_MS, LATE_MS, PET_MS, Rhythm, bubble_attitude};
+use tables::{HOVER_GAP_MS, LANDING_MS, PET_MS, bubble_attitude};
 use yarn_game::YarnGame;
 
 #[derive(Debug)]
@@ -27,10 +29,11 @@ pub struct Director {
     settings: DirectorSettings,
     commands: Vec<CatCommand>,
     queue: Vec<Later>,
-    timers: Vec<(Idle, f64)>,
+    gesture_at: Option<f64>,
+    turns: u32,
+    recent: Vec<Deed>,
     loops: Vec<Animation>,
-    played: Played,
-    spoke: bool,
+    hovered_at: f64,
     attitude: Option<Attitude>,
     pose: Option<Pose>,
     scene: Option<Scene>,
@@ -54,10 +57,11 @@ impl Director {
             settings,
             commands: Vec::new(),
             queue: Vec::new(),
-            timers: Vec::new(),
+            gesture_at: None,
+            turns: 0,
+            recent: Vec::new(),
             loops: Vec::new(),
-            played: Played::NEVER,
-            spoke: false,
+            hovered_at: f64::NEG_INFINITY,
             attitude: None,
             pose: None,
             scene: None,
@@ -93,8 +97,11 @@ impl Director {
         if self.attitude.is_none() {
             return;
         }
+        let before = self.attitude;
         self.resolve(at, false);
-        self.schedule(at);
+        if self.attitude == before {
+            self.settle_down(0.0, at);
+        }
     }
 
     pub fn view(&mut self, scene: &Scene, at: f64) {
@@ -168,20 +175,14 @@ impl Director {
         if self.safe || self.bubble.is_some() || self.pet_until.is_some() {
             return;
         }
-        let idle = match self.current_rhythm() {
-            Some(Rhythm::Awake) => Idle::HeadTilt,
-            Some(Rhythm::Sleep) => Idle::Ear,
-            _ => return,
-        };
-        if at - *self.played.of(idle) < HOVER_GAP_MS {
+        if !matches!(self.habit(), Some(Habit::Work | Habit::Wait | Habit::Sorry))
+            || at - self.hovered_at < HOVER_GAP_MS
+        {
             return;
         }
-        self.idle(idle, at);
-        if self.timers.iter().any(|(name, _)| *name == idle)
-            && let Some(interval) = self.interval(idle)
-        {
-            self.set_timer(idle, at + interval);
-        }
+        self.hovered_at = at;
+        let busy = self.gesture_of(Animation::Tilt, false);
+        self.put_off(busy, at);
     }
 
     pub fn tick(&mut self, at: f64) {
@@ -209,17 +210,7 @@ impl Director {
             let item = self.queue.remove(due);
             self.run(item.then, at);
         }
-        for (idle, time) in self.timers.clone() {
-            if time > at {
-                continue;
-            }
-            if at - time <= LATE_MS {
-                self.idle(idle, at);
-            }
-            if let Some(interval) = self.interval(idle) {
-                self.set_timer(idle, at + interval);
-            }
-        }
+        self.gesture_due(at);
     }
 
     pub fn drain(&mut self) -> Vec<CatCommand> {
@@ -229,19 +220,19 @@ impl Director {
     pub fn next_deadline(&self) -> Option<f64> {
         let mut next = f64::INFINITY;
         for item in &self.queue {
-            next = js::min(next, item.at);
+            next = basics::min(next, item.at);
         }
-        for (_, time) in &self.timers {
-            next = js::min(next, *time);
+        if let Some(gesture) = self.next_gesture() {
+            next = basics::min(next, gesture);
         }
         if let Some(doze) = self.doze_at() {
-            next = js::min(next, doze);
+            next = basics::min(next, doze);
         }
         if let Some(until) = self.pet_until {
-            next = js::min(next, until);
+            next = basics::min(next, until);
         }
         if let Some(end) = self.game_end() {
-            next = js::min(next, end);
+            next = basics::min(next, end);
         }
         (next != f64::INFINITY).then_some(next)
     }

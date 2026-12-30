@@ -3,7 +3,7 @@ mod run;
 
 pub use questions::buttons_fit;
 
-use crate::js;
+use crate::basics;
 use crate::reader::{
     FIELDS_ALWAYS_KEPT, Line, Request, RequestKind, SANDBOX, Tone, WAYS_OUT_OF_THE_SANDBOX, inner,
     is_object_or_array, string,
@@ -59,17 +59,17 @@ pub(crate) fn on_one_line(text: &str) -> String {
 }
 
 fn name_text(name: &str) -> String {
-    let rest = name.trim_start_matches(js::is_space);
+    let rest = name.trim_start_matches(basics::is_space);
     let margin: String = name
         .chars()
-        .take_while(|c| js::is_space(*c))
+        .take_while(|c| basics::is_space(*c))
         .map(written_out)
         .collect();
     format!("{margin}{}", on_one_line(rest))
 }
 
 fn component_text(piece: &str) -> String {
-    let name = piece.trim_end_matches(|c| js::is_space(c) || SEPARATORS.contains(&c));
+    let name = piece.trim_end_matches(|c| basics::is_space(c) || SEPARATORS.contains(&c));
     let edge = piece.get(name.len()..).unwrap_or_default();
     name_text(name) + &name_text(edge)
 }
@@ -81,7 +81,7 @@ fn unlike_a_field(text: &str) -> String {
         if c == ':'
             && rest
                 .peek()
-                .is_none_or(|next| js::is_space(*next) || *next == '‹')
+                .is_none_or(|next| basics::is_space(*next) || *next == '‹')
         {
             out.push_str(&written_out(c));
         } else {
@@ -128,14 +128,15 @@ fn has_nothing_to_read(value: &Value) -> bool {
 fn value_text(value: &Value) -> String {
     match value {
         Value::String(text) if !text.is_empty() => text.clone(),
-        other => js::stringify(other),
+        other => basics::stringify(other),
     }
 }
 
 fn sandbox_text(value: &Value) -> String {
-    let reads_false = |text: &str| js::head(js::trim(text), 5).eq_ignore_ascii_case("false");
+    let reads_false =
+        |text: &str| basics::head(basics::trim(text), 5).eq_ignore_ascii_case("false");
     if value.as_str().is_some_and(reads_false) {
-        exact(&js::stringify(value))
+        exact(&basics::stringify(value))
     } else {
         on_one_line(&exact(&value_text(value)))
     }
@@ -175,7 +176,7 @@ impl Field {
     }
 
     fn is_short(&self) -> bool {
-        !self.text.contains('\n') && js::utf16_len(&self.text) <= SHORT
+        !self.text.contains('\n') && basics::utf16_len(&self.text) <= SHORT
     }
 }
 
@@ -318,11 +319,11 @@ impl Card {
             kept += 1;
             let goes_on = pieces.peek().is_some();
             let stops = goes_on && kept == room;
-            let cut = stops || js::utf16_len(&shown) > MAX_LINE;
+            let cut = stops || basics::utf16_len(&shown) > MAX_LINE;
             let text = if cut && (followed || (goes_on && !stops)) {
-                format!("{}{CUT_HERE}", js::head(&shown, BEFORE_CUT))
+                format!("{}{CUT_HERE}", basics::head(&shown, BEFORE_CUT))
             } else {
-                js::head(&shown, MAX_LINE).to_owned()
+                basics::head(&shown, MAX_LINE).to_owned()
             };
             self.cut |= cut;
             self.lines.push(Line { text, tone });
@@ -350,7 +351,7 @@ impl Card {
             .last_mut()
             .filter(|last| !last.text.ends_with(CUT_HERE))
         {
-            last.text = format!("{}{CUT_HERE}", js::head(&last.text, BEFORE_CUT));
+            last.text = format!("{}{CUT_HERE}", basics::head(&last.text, BEFORE_CUT));
         }
     }
 
@@ -428,7 +429,7 @@ impl Card {
                 text: truncate(&text, FLAG_ROOM),
                 tone: Tone::Removed,
             });
-            let whole = js::utf16_len(&text) <= FLAG_ROOM;
+            let whole = basics::utf16_len(&text) <= FLAG_ROOM;
             if whole || *way == SANDBOX {
                 self.cut |= !whole;
                 said.push(*way);

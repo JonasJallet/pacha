@@ -4,6 +4,7 @@ use eframe::egui;
 use pacha_core::brain::Action;
 use pacha_core::director::Gesture;
 
+use super::cat::Spot;
 use super::games::stalled;
 use super::{Stage, note};
 
@@ -70,7 +71,7 @@ impl Rub {
 pub(super) struct Pass<'a> {
     pub(super) ctx: &'a egui::Context,
     pub(super) whole: egui::Rect,
-    pub(super) rect: egui::Rect,
+    pub(super) spot: Spot,
     pub(super) at: f64,
     pub(super) wide: bool,
     pub(super) playing: bool,
@@ -100,7 +101,7 @@ impl Stage {
     }
 
     pub(super) fn interact(&mut self, ui: &mut egui::Ui, pass: &Pass) {
-        let &Pass { ctx, rect, at, .. } = pass;
+        let &Pass { ctx, spot, at, .. } = pass;
         if self.trace {
             for line in button_events(ctx) {
                 note(&format!("cat window at {at:.3} s: {line}"));
@@ -108,18 +109,22 @@ impl Stage {
         }
         let response = ui.allocate_rect(pass.whole, egui::Sense::click());
         if self.game.is_some() {
+            self.parting = None;
             self.over = false;
+            self.near = None;
             self.interact_in_a_game(pass, &response);
             return;
         }
 
         let pointer = response
             .hover_pos()
-            .filter(|position| self.on_cat(ctx, rect, *position));
+            .filter(|position| self.on_cat(ctx, spot.rect, *position));
         if pointer.is_some() && !self.over {
+            self.actor.stay();
             self.cat.gesture(Gesture::Hover);
         }
         self.over = pointer.is_some();
+        self.near = response.hover_pos();
         let scrolled =
             pointer.is_some() && ctx.input(|input| input.smooth_scroll_delta.length_sq() > 0.0);
         if self.picked_up(pass) {
@@ -134,15 +139,17 @@ impl Stage {
         }
         let on_badge = response
             .hover_pos()
-            .is_some_and(|position| self.on_badge(rect, at, position));
+            .is_some_and(|position| self.on_badge(spot, position));
         self.show_the_cursor(ctx, on_badge);
         self.click(&response, on_badge);
         if !self.menu {
             self.panel_deadline = None;
             self.renaming = None;
         }
-        if self.menu || self.bubble.is_some() {
+        if self.in_sight && (self.menu || self.bubble.is_some()) {
             self.panel(ctx);
+        } else if self.in_sight {
+            self.panel_leaves(ctx);
         }
     }
 
@@ -254,6 +261,7 @@ impl Stage {
                 self.menu = !self.menu;
                 self.page = false;
                 if self.menu {
+                    self.actor.stay();
                     self.cat.action(Action::MenuOpened);
                 }
             }

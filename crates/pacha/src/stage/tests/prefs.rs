@@ -7,6 +7,7 @@ use crate::stage::prefs::Prefs;
 pub(super) fn prefs() -> ViewPrefs {
     ViewPrefs {
         coat: None,
+        theme: None,
         pattern: None,
         sound: true,
         volume: 50.0,

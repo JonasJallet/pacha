@@ -1,12 +1,12 @@
 use eframe::egui;
 use pacha_core::brain::Output;
-use pacha_core::director::{Animation, CatCommand, Ease, Side, Sound};
-use pacha_puppet::anim::Player;
-use pacha_puppet::skin;
+use pacha_core::director::{Animation, CatCommand, Pose, Side, Sound, Stroll};
+
+use pacha_puppet::cat::Act;
 
 use super::live::{Live, untimed};
 use super::samples::{
-    ball, board, bubble, climb, creation, leap, played, prefs, run, settings, sit,
+    ball, board, bubble, climb, creation, leap, played, pose, prefs, run, settings,
 };
 use crate::floor::Home;
 use crate::stage::motion::Motion;
@@ -33,15 +33,15 @@ fn every_output_leaves_the_same_trace_line() {
         (Output::HideBubble(7), "view: hideBubble 7"),
         (
             Output::Settings(settings(130.0, 48.0, 0.0)),
-            r#"view: applySettings {"height":130,"marginRight":48,"marginBottom":0}"#,
+            r#"view: applySettings {"height":130,"marginRight":48,"marginBottom":0,"still":false}"#,
         ),
         (
             Output::Prefs(prefs("siamese")),
-            r#"view: applyPrefs {"coat":"siamese","pattern":null,"sound":true,"volume":50,"closeMs":null,"language":"auto","hooked":true,"outdated":false,"discreet":false,"languageShown":"fr","#,
+            r#"view: applyPrefs {"coat":"siamese","pattern":null,"theme":"light","sound":true,"volume":50,"closeMs":null,"language":"auto","hooked":true,"outdated":false,"discreet":false,"lang"#,
         ),
         (
             Output::Create(creation(settings(130.0, 48.0, 0.0), false, "siamese")),
-            r#"view: create {"settings":{"height":130,"marginRight":48,"marginBottom":0},"safe":false,"home":{"screen":null,"fraction":0.5},"prefs":{"coat":"siamese","pattern":null,"sound""#,
+            r#"view: create {"settings":{"height":130,"marginRight":48,"marginBottom":0,"still":false},"safe":false,"home":{"screen":null,"fraction":0.5},"prefs":{"coat":"siamese","pattern"#,
         ),
         (
             Output::ShowBubble(bubble(7)),
@@ -93,12 +93,14 @@ fn runs_and_leaps_without_a_number(live: &mut Live, start: fn(&mut Live, (f32, f
 
 fn runs_and_leaps_with_their_numbers(live: &mut Live, start: fn(&mut Live, (f32, f32))) {
     let lost = f64::NAN;
+    let own = 76.0 * live.stage.look.scale();
     for (command, to, peak, seconds) in [
         (run(500.0, 80.0, 0.5), (500.0, 80.0), 0.0, 0.5),
         (run(500.0, lost, 0.5), (500.0, 0.0), 0.0, 0.5),
         (run(500.0, -5.0, -0.5), (500.0, 0.0), 0.0, 0.0),
-        (leap(500.0, 80.0, 0.5, 40.0), (500.0, 80.0), 40.0, 0.5),
-        (leap(lost, lost, lost, 40.0), (400.0, 0.0), 40.0, 0.0),
+        (leap(500.0, 80.0, 0.5, 90.0), (500.0, 80.0), 90.0 - own, 0.5),
+        (leap(lost, lost, lost, 90.0), (400.0, 0.0), 90.0 - own, 0.0),
+        (leap(500.0, 80.0, 0.5, 30.0), (500.0, 80.0), 0.0, 0.5),
         (leap(500.0, 80.0, 0.5, -40.0), (500.0, 80.0), 0.0, 0.5),
     ] {
         start(live, (400.0, 120.0));
@@ -169,7 +171,7 @@ fn the_yarn_run_follows_the_same_numbers() {
         live.order(command.clone(), 1.0);
         assert!(live.stage.dirty, "{command:?}, inside the play strip");
     }
-    for command in [sit(0.2, Ease::Inout), CatCommand::Face { right: true }] {
+    for command in [pose(Pose::Sit), CatCommand::Face { right: true }] {
         live.spin((400.0, 0.0));
         live.stage.dirty = false;
         live.order(command.clone(), 1.0);
@@ -196,20 +198,6 @@ fn a_ball_path_drops_the_points_without_a_number() {
             let told = [format!("ball: rolls for {seconds} s")];
             assert_eq!(live.notes(), told, "{path:?}");
         }
-    }
-}
-
-#[test]
-fn a_pose_without_a_time_takes_a_quarter_second() {
-    let mut live = Live::new();
-    for lost in LOST {
-        live.stage.safe = false;
-        live.order(sit(lost, Ease::Inout), 1.0);
-        assert!(live.stage.player.moving(1.2), "{lost}");
-        assert!(!live.stage.player.moving(1.3), "{lost}");
-        live.stage.safe = true;
-        live.order(sit(lost, Ease::Inout), 1.0);
-        assert!(!live.stage.player.moving(1.0), "{lost}, safe mode");
     }
 }
 
@@ -275,7 +263,7 @@ fn the_end_of_a_run_remembers_the_new_place() {
     assert_eq!(game.tilt, None, "played: on its feet");
     assert_eq!(game.dot, None, "played: no dot left");
     assert!(live.stage.offered.is_none(), "played: nothing offered");
-    let size = live.stage.look.window(&live.stage.model);
+    let size = live.stage.look.window();
     let veil = live.stage.veil.as_ref().map(|veil| veil.size);
     assert_eq!(veil, Some((size.x, size.y)), "played: the small window");
     assert_eq!(live.stage.home, Some(live.home_at(900.0)));
@@ -348,6 +336,7 @@ fn a_size_change_waits_for_the_end_of_the_run() {
         height: 200.0,
         margin_right: 30.0,
         margin_bottom: 7.0,
+        still: false,
     };
     assert_eq!(live.stage.look, look);
     assert_eq!(live.stage.placed_for, None);
@@ -355,7 +344,7 @@ fn a_size_change_waits_for_the_end_of_the_run() {
 
     let mut live = Live::new();
     live.show(Output::Settings(settings(200.0, 30.0, 7.0)));
-    let size = live.stage.look.window(&live.stage.model);
+    let size = live.stage.look.window();
     assert_eq!(
         live.stage.veil.as_ref().map(|veil| veil.size),
         Some((size.x, size.y))
@@ -401,7 +390,8 @@ fn told(command: &CatCommand, scene: Scene) -> &'static [&'static str] {
     match (command, scene) {
         (CatCommand::Pose { .. }, _) => &["cat: pose sit at 1.0 s"],
         (CatCommand::Play { .. }, _) => &["cat: play run at 1.0 s"],
-        (CatCommand::Stop { .. }, _) => &["cat: stop talk at 1.0 s"],
+        (CatCommand::Stroll { .. }, _) => &["cat: stroll trot at 1.0 s"],
+        (CatCommand::Stop { .. }, _) => &["cat: stop run at 1.0 s"],
         (CatCommand::Sound { name: Sound::Purr }, _) => &["sound: purr"],
         (CatCommand::Sound { .. }, _) => &["sound: mrrp"],
         (CatCommand::Face { right: true }, Wool) => &["yarn: faces right at 1.000 s"],
@@ -433,58 +423,48 @@ fn told(command: &CatCommand, scene: Scene) -> &'static [&'static str] {
     }
 }
 
-#[test]
-#[cfg(all(unix, not(target_os = "macos")))]
-fn the_clicks_follow_the_cat_of_a_yarn_game_at_once() {
-    let pose = sit(0.2, Ease::Inout);
-    let turn = CatCommand::Face { right: true };
-    for yarn in [true, false] {
-        for command in [&pose, &turn] {
-            let mut live = Live::new();
-            if yarn {
-                live.spin((400.0, 0.0));
-            } else {
-                live.play((400.0, 0.0));
-            }
-            live.stage.shape_at = 5.0;
-            live.order(command.clone(), 6.0);
-            let wanted = if yarn { f64::NEG_INFINITY } else { 5.0 };
-            assert_eq!(live.stage.shape_at, wanted, "{command:?}, yarn {yarn}");
-        }
+fn after(live: &mut Live, seconds: f64) {
+    let beats = (seconds / 0.25).ceil() as u32;
+    for beat in 1..=beats {
+        live.stage.actor.advance(1.0 + f64::from(beat) * 0.25);
     }
 }
 
 fn commands_act_beside_their_trace(live: &mut Live) {
-    live.play((400.0, 0.0));
-    for right in [true, false] {
-        let command = CatCommand::Face { right };
-        live.order(command.clone(), 1.0);
-        let turned = live.stage.game.as_ref().map(|game| game.right);
-        assert_eq!(turned, Some(right), "{command:?}, laser");
-    }
-    live.spin((400.0, 0.0));
-    for right in [true, false] {
-        let command = CatCommand::Face { right };
-        live.order(command.clone(), 1.0);
-        let turned = live.stage.yarn.as_ref().map(|yarn| yarn.right);
-        assert_eq!(turned, Some(right), "{command:?}, yarn");
+    for start in [
+        Live::rest as fn(&mut Live),
+        |live| live.play((400.0, 0.0)),
+        |live| {
+            live.spin((400.0, 0.0));
+        },
+    ] {
+        start(live);
+        for right in [true, false] {
+            let command = CatCommand::Face { right };
+            live.order(command.clone(), 1.0);
+            assert_eq!(live.stage.actor.is_right(), right, "{command:?}");
+        }
     }
 
-    live.stage.player = Player::new(live.stage.model.clone());
-    let name = Animation::Run;
+    live.rest();
     for safe in [true, false] {
+        let mut live = Live::new();
         live.stage.safe = safe;
-        let command = CatCommand::Play { name };
+        let command = CatCommand::Play {
+            name: Animation::Run,
+            now: true,
+        };
         live.order(command.clone(), 1.0);
-        assert_eq!(
-            live.stage.player.is_playing("run"),
-            !safe,
-            "{command:?}, safe mode {safe}"
-        );
+        let runs = live.stage.actor.act() == Act::Gallop;
+        assert_eq!(runs, !safe, "{command:?}, safe mode {safe}");
+        let command = CatCommand::Stop {
+            name: Animation::Run,
+        };
+        live.stage.actor.advance(1.0);
+        live.order(command.clone(), 1.0);
+        after(&mut live, 2.0);
+        assert_ne!(live.stage.actor.act(), Act::Gallop, "{command:?}");
     }
-    let command = CatCommand::Stop { name };
-    live.order(command.clone(), 1.0);
-    assert!(!live.stage.player.is_playing("run"), "{command:?}");
 
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -508,12 +488,19 @@ fn commands_act_beside_their_trace(live: &mut Live) {
 #[test]
 fn every_command_leaves_the_same_trace_line() {
     let commands = [
-        sit(0.2, Ease::Inout),
+        pose(Pose::Sit),
         CatCommand::Play {
             name: Animation::Run,
+            now: true,
+        },
+        CatCommand::Stroll {
+            gait: Stroll::Trot,
+            far: 100.0,
+            toward: 0.5,
+            rest: Pose::Sit,
         },
         CatCommand::Stop {
-            name: Animation::Talk,
+            name: Animation::Run,
         },
         CatCommand::Sound { name: Sound::Purr },
         CatCommand::Sound { name: Sound::Mrrp },
@@ -570,30 +557,6 @@ fn every_command_leaves_the_same_trace_line() {
         assert_eq!(live.stage.yarn_wanted, !safe);
     }
     commands_act_beside_their_trace(&mut live);
-}
-
-#[test]
-fn every_ease_of_the_brain_is_an_ease_of_the_puppet() {
-    let mut live = Live::new();
-    let mut lying = Player::new(live.stage.model.clone());
-    assert!(lying.set_pose("loaf", 0.0, 0.0, skin::Ease::Lin));
-    let halfway = [
-        (Ease::Inout, skin::Ease::InOut),
-        (Ease::Back, skin::Ease::Back),
-        (Ease::Out, skin::Ease::Out),
-    ]
-    .map(|(ease, drawn)| {
-        live.stage.player = lying.clone();
-        live.order(sit(1.0, ease), 1.0);
-        let mut player = lying.clone();
-        assert!(player.set_pose("sit", 1.0, 1.0, drawn));
-        let values = live.stage.player.values(1.5);
-        assert_eq!(values, player.values(1.5), "{ease:?}");
-        values
-    });
-    assert_ne!(halfway[0], halfway[1]);
-    assert_ne!(halfway[1], halfway[2]);
-    assert_ne!(halfway[0], halfway[2]);
 }
 
 #[test]

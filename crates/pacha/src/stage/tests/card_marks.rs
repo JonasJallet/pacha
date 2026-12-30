@@ -4,21 +4,21 @@ use eframe::egui;
 use eframe::egui::epaint::ClippedShape;
 use pacha_core::reader::Tone;
 
+use super::SOFT;
 use super::bubble::{clipped_after_the_wheel, decision_bubble};
 use super::card_rows::{frame_of, with_lines};
 use super::samples::masked_card;
 use super::{clipped_shapes_of, without_clips};
 use crate::stage::bubble::{Bubble, read_bubble, speech};
 use crate::stage::card::{CARD_CLOSED, CARD_OPEN};
-use crate::stage::widgets::SOFT;
 use crate::texts::Texts;
 
 const COMMENT: &str = "npm test # run the whole suite and clean the old cache with";
-const ROUND: f32 = 7.0;
+const ROUND: f32 = 12.0;
 
 fn drawn(bubble: &Bubble) -> Vec<ClippedShape> {
     let texts = Texts::new("fr");
-    clipped_shapes_of(|ui, icons| speech(ui, bubble, 150.0, &texts, icons).controls).1
+    clipped_shapes_of(|ui, icons| speech(ui, bubble, None, 150.0, &texts, icons).controls).1
 }
 
 fn plain(lines: &[&str], open: bool) -> Bubble {
@@ -83,10 +83,8 @@ fn check_the_rows(shapes: &[ClippedShape], start: &str) -> Vec<(usize, bool)> {
 }
 
 fn is_in_the_frame(frame: egui::Rect, corner: egui::Pos2) -> bool {
-    let inside = frame.shrink(1.0);
-    let straight = inside.shrink(ROUND);
-    let nearest = straight.clamp(corner);
-    inside.contains(corner) && nearest.distance(corner) <= ROUND + 0.01
+    let nearest = frame.shrink(ROUND).clamp(corner);
+    frame.contains(corner) && nearest.distance(corner) <= ROUND + 0.01
 }
 
 #[test]

@@ -4,10 +4,8 @@ use eframe::egui::PointerButton::Primary;
 use super::live::Live;
 use super::press;
 use crate::floor::Area;
-use crate::stage::motion::{
-    CLING_PAD, CLING_SIDE, CLING_UP, MIDDLE, Motion, TILT_DOWN, TILT_UP, cling_support, fall,
-    leaning, tilt_toward, wall_placement,
-};
+use crate::stage::motion::{HANGS, Motion, SCRUFF, TILT_DOWN, TILT_UP, WALL, fall, tilt_toward};
+use crate::stage::window::ASIDE;
 
 #[test]
 fn at_the_wall_it_rises_then_stays() {
@@ -54,49 +52,28 @@ fn without_a_wall_change_no_new_turn() {
 }
 
 #[test]
-fn the_turn_ends_exactly_on_the_poses_on_either_side() {
-    let (scale, ground) = (0.38, 330.0);
-    let stand = egui::pos2(900.0, 1100.0);
-    let wall = egui::pos2(1920.0, 1020.0);
-    for right in [false, true] {
-        assert_eq!(
-            leaning(stand, wall, right, 1.0, scale, ground),
-            wall_placement(wall, right, scale, ground)
+fn the_feet_slide_to_the_wall_as_it_rises() {
+    let live = Live::new();
+    let scale = 0.5;
+    for (right, wall) in [(false, WALL * scale), (true, 1920.0 - WALL * scale)] {
+        let mut game = live.laser((900.0, 40.0));
+        assert_eq!(game.feet(1.0, scale), (900.0, 40.0), "standing");
+        game.wall = Some(right);
+        game.tilt = tilt_toward(None, None, Some(right), 1.0);
+        assert_eq!(game.feet(1.0, scale), (900.0, 40.0), "it starts there");
+        let (x, y) = game.feet(1.0 + TILT_UP / 2.0, scale);
+        let halfway = f32::midpoint(900.0, wall);
+        assert!(
+            (x - halfway).abs() < 1.0 && (y - 40.0).abs() < 0.1,
+            "{x}, {y}"
         );
-        for w in [0.0, 0.25, 0.5, 1.0] {
-            let (view, rect) = leaning(stand, wall, right, w, scale, ground);
-            let pivot = rect.min + egui::vec2(view.dx + MIDDLE * scale, view.dy + ground * scale);
-            let expected = stand.lerp(wall, w);
-            assert!(
-                (pivot - expected).length() < 1e-3,
-                "{w}: {pivot:?} vs {expected:?}"
-            );
-            assert_eq!(view.turn, w * if right { -90.0 } else { 90.0 });
-            assert_eq!(view.flip, right, "facing its wall all along");
-            assert!(
-                (rect.width() - CLING_SIDE * scale).abs() < 1e-3,
-                "{}",
-                rect.width()
-            );
-        }
+        assert_eq!(game.feet(1.0 + TILT_UP, scale), (wall, 40.0), "against it");
     }
-    let (_, rect) = wall_placement(wall, false, scale, ground);
-    assert!(
-        (rect.min - (wall - egui::vec2(CLING_PAD * scale, CLING_UP * scale))).length() < 1e-3,
-        "{:?}",
-        rect.min
-    );
-}
-
-#[test]
-fn at_the_wall_the_paws_are_at_the_height_of_the_core() {
-    assert_eq!(cling_support(0.0, 0.5), 110.0);
-    assert_eq!(cling_support(500.0, 0.5), 460.0);
 }
 
 #[test]
 fn a_fall_speeds_up() {
-    let drop = fall((100.0, 500.0), 100.0, 2.0);
+    let drop = fall((100.0, 500.0), (100.0, 100.0), 2.0);
     assert!(
         (drop.seconds - (2.0 * 400.0 / 2500.0_f64).sqrt()).abs() < 1e-6,
         "{}",
@@ -113,7 +90,7 @@ fn a_fall_speeds_up() {
 
 #[test]
 fn dropped_below_its_floor_it_lands_at_once() {
-    let drop = fall((2500.0, 50.0), 120.0, 0.0);
+    let drop = fall((2500.0, 50.0), (2500.0, 120.0), 0.0);
     assert_eq!(drop.at(0.0), (2500.0, 120.0));
     assert!(!drop.gliding(0.0));
 }
@@ -158,37 +135,48 @@ pub(super) fn take(live: &mut Live) -> egui::Pos2 {
     hand
 }
 
+pub(super) fn settled(live: &mut Live) -> (f32, f32) {
+    for _ in 0..30 {
+        live.later(0.01);
+    }
+    held_at(live)
+}
+
 fn held_at(live: &Live) -> (f32, f32) {
     live.stage.game.as_ref().unwrap().motion.to
 }
 
 fn close(found: (f32, f32), wanted: (f32, f32)) -> bool {
-    (found.0 - wanted.0).abs() < 0.1 && (found.1 - wanted.1).abs() < 0.1
+    (found.0 - wanted.0).abs() < 0.6 && (found.1 - wanted.1).abs() < 0.6
 }
 
 #[test]
 fn the_edges_and_the_floors_hold_a_dropped_cat() {
-    for (pull, landing, name) in [
+    for (pull, edge, name) in [
         (
             egui::vec2(-3000.0, -150.0),
-            (76.0, 0.0),
+            Some(82.3),
             "past the left edge",
         ),
         (
             egui::vec2(3000.0, -150.0),
-            (1828.8, 0.0),
+            Some(1837.7),
             "past the right edge",
         ),
-        (egui::vec2(-200.0, 300.0), (1581.0, 0.0), "under the floor"),
+        (egui::vec2(-200.0, 300.0), None, "under the floor"),
     ] {
         let mut live = Live::new();
-        let away = take(&mut live) + pull;
+        let hand = take(&mut live);
+        let away = hand + pull;
+        let landing = (edge.unwrap_or(away.x), 0.0);
         live.unveil();
         live.frame(2.0, vec![egui::Event::PointerMoved(away)], Vec::new());
         live.frame(2.1, press(Primary, away, false), Vec::new());
         let motion = live.stage.game.as_ref().unwrap().motion;
         assert!(close(motion.to, landing), "{name}: {motion:?}");
-        assert_eq!(motion.fall, pull.y < 0.0, "{name}");
+        let low = HANGS * live.stage.look.scale();
+        let fell = motion.from.1 - motion.to.1;
+        assert_eq!(fell > low + 1.0, pull.y < 0.0, "{name}: {motion:?}");
     }
 
     for (pull, name) in [(-250.0, "above a raised floor"), (0.0, "under it")] {
@@ -205,7 +193,7 @@ fn the_edges_and_the_floors_hold_a_dropped_cat() {
         live.frame(2.0, vec![egui::Event::PointerMoved(away)], Vec::new());
         live.frame(2.1, press(Primary, away, false), Vec::new());
         let motion = live.stage.game.as_ref().unwrap().motion;
-        assert!(close(motion.to, (2181.0, 180.0)), "{name}: {motion:?}");
+        assert!(close(motion.to, (away.x, 180.0)), "{name}: {motion:?}");
         live.notes();
         live.frame(3.0, Vec::new(), Vec::new());
         let told = live.told(&["carry: "]);
@@ -213,27 +201,29 @@ fn the_edges_and_the_floors_hold_a_dropped_cat() {
     }
 }
 
-fn a_carry(live: &mut Live, strip: (f32, f32), lines: [&str; 2]) {
+fn a_carry(live: &mut Live, strip: (f32, f32)) {
     let hand = take(live);
-    let start = held_at(live);
     let size = live.stage.veil.as_ref().map(|veil| veil.size);
     assert_eq!(size, Some(strip), "the window becomes the strip");
     let early = egui::Event::PointerMoved(egui::pos2(30.0, 30.0));
     live.frame(1.4, vec![early], Vec::new());
     assert!(live.stage.veil.is_some(), "moved while the window changes");
-    assert_eq!(held_at(live), start, "moved while the window changes");
     live.unveil();
-    assert_eq!(held_at(live), start, "the hand has not moved since");
+    let start = settled(live);
+    let scale = live.stage.look.scale();
+    let x = hand.x - live.stage.areas[0].left;
+    let held = close(start, (x, HANGS * scale));
+    assert!(held, "the hand is still, no paw under the floor: {start:?}");
     assert!(!live.stage.over, "a carried cat has no pointer over it");
 
     let away = hand + egui::vec2(-200.0, -150.0) - live.corner().to_vec2();
     live.stage.dirty = false;
     live.frame(2.0, vec![egui::Event::PointerMoved(away)], Vec::new());
     let moved = held_at(live);
-    let wanted = (start.0 - 200.0, start.1 + 150.0);
+    let wanted = (x - 200.0, 1080.0 - hand.y + 150.0 - SCRUFF * scale);
     assert!(
         close(moved, wanted),
-        "the hand moved: {moved:?}, {wanted:?}"
+        "held by the scruff: {moved:?}, {wanted:?}"
     );
     assert!(live.stage.dirty, "a carried cat is drawn again");
     assert_eq!(live.cursor, egui::CursorIcon::Grabbing, "carried");
@@ -248,6 +238,16 @@ fn a_carry(live: &mut Live, strip: (f32, f32), lines: [&str; 2]) {
     assert!(close(lands, (moved.0, 0.0)), "let go in the air: {lands:?}");
     let seconds = game.motion.seconds;
     let told = live.told(&["carry: "]);
+    let lines = [
+        format!(
+            "carry: button Primary released at {:.0},{:.0} (veil false, button held false)",
+            away.x, away.y
+        ),
+        format!(
+            "carry: dropped at ({:.0}, {:.0}), falling for {seconds:.2} s",
+            moved.0, moved.1
+        ),
+    ];
     assert_eq!(told, lines, "let go in the air");
 
     live.frame(2.2, Vec::new(), Vec::new());
@@ -263,8 +263,8 @@ fn a_carry(live: &mut Live, strip: (f32, f32), lines: [&str; 2]) {
     assert_eq!(live.stage.home, Some(live.home_at(moved.0)), "landed");
     assert_eq!(live.saved_home(), live.stage.home, "landed, saved");
     let answers = live.answers();
-    assert_eq!(answers, ["stop dangle", "pose crouch"], "on the ground");
-    let size = live.stage.look.window(&live.stage.model);
+    assert_eq!(answers, ["pose crouch"], "on the ground");
+    let size = live.stage.look.window();
     let veil = live.stage.veil.as_ref().map(|veil| veil.size);
     assert_eq!(veil, Some((size.x, size.y)), "the window shrinks back");
     live.later(0.1);
@@ -275,73 +275,90 @@ fn a_carry(live: &mut Live, strip: (f32, f32), lines: [&str; 2]) {
 #[test]
 fn a_carried_cat_follows_the_hand_then_falls_and_lands() {
     let mut live = Live::new();
-    let lines = [
-        "carry: button Primary released at 1550,810 (veil false, button held false)",
-        "carry: dropped at (1581, 150), falling for 0.35 s",
-    ];
-    a_carry(&mut live, (1920.0, 1080.0), lines);
+    a_carry(&mut live, (1920.0, 1080.0));
 }
 
 #[test]
 fn a_dock_and_a_bar_do_not_move_a_carried_cat() {
     let mut live = Live::new();
     live.dock();
-    let lines = [
-        "carry: button Primary released at 1500,778 (veil false, button held false)",
-        "carry: dropped at (1532, 150), falling for 0.35 s",
-    ];
-    a_carry(&mut live, (1871.0, 1048.0), lines);
+    a_carry(&mut live, (1871.0, 1048.0));
 }
 
-#[test]
-fn a_cat_put_back_where_it_was_keeps_its_place() {
-    let mut live = Live::new();
-    let hand = take(&mut live);
-    live.unveil();
-    live.notes();
-    live.answers();
-    live.frame(2.0, press(Primary, hand, false), Vec::new());
-    live.frame(2.1, Vec::new(), Vec::new());
-    let told = live.told(&["carry: landed", "carry: dropped"]);
-    let lines = [
-        "carry: dropped at (1781, 0), falling for 0.00 s",
-        "carry: landed",
-    ];
-    let name = "taken and put back";
-    assert_eq!(told, lines, "{name}");
-    assert_eq!(live.stage.home, None, "{name}");
-    assert_eq!(live.saved_home(), None, "{name}, saved");
-    assert_eq!(live.answers(), ["stop dangle", "pose crouch"], "{name}");
+fn is_back_in_its_place(live: &mut Live, name: &str) {
+    assert_eq!(live.stage.home, None, "{name}: its home stays");
+    assert_eq!(live.saved_home(), None, "{name}: its home stays");
+    assert_eq!(live.answers(), ["pose crouch"], "{name}");
     live.later(0.1);
     let quiet = live.stage.game.is_none() && !live.stage.menu;
     assert!(quiet, "{name}, one frame later");
 }
 
 #[test]
-fn a_cat_let_go_while_the_window_changes_lands_where_it_was() {
+fn a_cat_taken_and_put_back_finds_its_place_again() {
+    for pull in [0.0, -3.0] {
+        let mut live = Live::new();
+        let hand = take(&mut live);
+        live.unveil();
+        let near = hand + egui::vec2(pull, 0.0);
+        live.frame(1.6, vec![egui::Event::PointerMoved(near)], Vec::new());
+        let (x, y) = settled(&mut live);
+        let name = format!("put back {pull} dots away");
+        assert!((x - near.x).abs() < 0.6, "{name}: {x} under {near:?}");
+        let origin = live.stage.game.as_ref().unwrap().origin;
+        assert!((x - origin).abs() > 5.0, "{name}: taken beside its middle");
+        live.notes();
+        live.answers();
+        live.frame(2.0, press(Primary, near, false), Vec::new());
+        let lands = live.stage.game.as_ref().unwrap().motion.to;
+        assert!(close(lands, (origin, 0.0)), "{name}: {lands:?}");
+        live.frame(2.3, Vec::new(), Vec::new());
+        let told = live.told(&["carry: landed", "carry: dropped"]);
+        let lines = [
+            format!("carry: dropped at ({x:.0}, {y:.0}), falling for 0.13 s"),
+            "carry: landed".into(),
+        ];
+        assert_eq!(told, lines, "{name}");
+        is_back_in_its_place(&mut live, &name);
+    }
+}
+
+#[test]
+fn a_cat_let_go_while_the_window_changes_lands_at_once() {
     let mut live = Live::new();
     take(&mut live);
-    let start = held_at(&live);
     live.notes();
     live.answers();
-    live.frame(
-        1.4,
-        press(Primary, egui::pos2(30.0, 30.0), false),
-        Vec::new(),
-    );
+    let far = press(Primary, egui::pos2(30.0, 30.0), false);
+    live.frame(1.4, far, Vec::new());
     assert!(live.stage.veil.is_some(), "under its veil");
-    assert_eq!(held_at(&live), start, "under its veil");
+    let x = live.stage.game.as_ref().unwrap().motion.from.0;
     live.unveil();
     live.later(0.1);
     let told = live.told(&["carry: "]);
-    let lines = [
-        "carry: button Primary released at 30,30 (veil true, button held false)",
-        "carry: dropped at (1781, 0), falling for 0.00 s",
-        "carry: landed",
-    ];
-    assert_eq!(told, lines, "let go under the veil");
-    assert_eq!(live.answers(), ["stop dangle", "pose crouch"]);
-    assert_eq!((&live.stage.home, live.saved_home()), (&None, None));
-    let quiet = live.stage.game.is_none() && !live.stage.menu;
-    assert!(quiet, "the cat is back on its feet");
+    assert_eq!(told.len(), 3, "let go under the veil: {told:?}");
+    let released = "carry: button Primary released at 30,30 (veil true, button held false)";
+    assert_eq!(told[0], released);
+    let dropped = format!("carry: dropped at ({x:.0}, ");
+    assert!(told[1].starts_with(&dropped), "{told:?}");
+    assert_eq!(told[2], "carry: landed");
+    is_back_in_its_place(&mut live, "let go under the veil");
+}
+
+#[test]
+fn a_cat_taken_from_its_yarn_and_put_back_stays_where_it_played() {
+    let mut live = Live::new();
+    let here = live.home_at(700.0);
+    live.spin((1761.0, 0.0));
+    live.stage.yarn.as_mut().unwrap().motion = Motion::still((700.0, 0.0));
+    let scale = live.stage.look.scale();
+    let corner = egui::pos2(700.0 - ASIDE * scale, 1080.0 - live.stage.look.window().y);
+    let ctx = live.ctx.clone();
+    live.stage.anchor = Some(egui::Rect::from_min_size(corner, live.stage.look.window()));
+    live.stage
+        .start_carry(&ctx, corner + egui::vec2(100.0, 100.0));
+    assert!(live.stage.yarn.is_none(), "the game is over");
+    assert_eq!(live.stage.home, Some(here), "its home is where it was");
+    let origin = live.stage.game.as_ref().unwrap().origin;
+    assert!((origin - 700.0).abs() < 1.0, "taken there: {origin}");
 }

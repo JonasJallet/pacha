@@ -2,9 +2,9 @@ use super::{
     A, BOOT, Boot, LANGUAGE_FILES, PATHS, act, advance, boot, boot_with, bubbles, created, deliver,
     hook, last_board, last_prefs, outputs, running, session_of,
 };
+use pacha_core::basics;
 use pacha_core::brain::{Action, Brain, Output};
 use pacha_core::conductor::{ViewPrefs, system_language};
-use pacha_core::js;
 use pacha_core::languages;
 use pacha_core::memory::Memory;
 use pacha_core::text::Format;
@@ -23,7 +23,7 @@ fn file(code: &str) -> Value {
     LANGUAGE_FILES
         .into_iter()
         .find(|(name, _)| *name == code)
-        .and_then(|(_, text)| js::parse(text))
+        .and_then(|(_, text)| basics::parse(text))
         .expect("a shipped language file")
 }
 
@@ -110,7 +110,7 @@ fn variables(text: &str) -> String {
 fn differences(source: &Value, other: &Value, path: &str) -> Vec<String> {
     match source {
         Value::String(source) => match other.as_str() {
-            Some(other) if !js::trim(other).is_empty() => {
+            Some(other) if !basics::trim(other).is_empty() => {
                 let (wanted, given) = (variables(source), variables(other));
                 if wanted == given {
                     Vec::new()

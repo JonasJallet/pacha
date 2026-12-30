@@ -1,8 +1,8 @@
 use super::{A, PATHS, advance, boot, deliver, hook, outputs, process, record, running};
+use pacha_core::basics;
 use pacha_core::brain::Output;
 use pacha_core::engine::Mood;
 use pacha_core::host::{ChangeKind, Wiring};
-use pacha_core::js;
 use pacha_core::memory::{Operation, T0};
 use pacha_core::reader::ProcState;
 use serde_json::{Value, json};
@@ -20,7 +20,7 @@ fn calls(outputs: &[Output]) -> Vec<String> {
                         json!([
                             &line.id.as_str()[..1],
                             line.state,
-                            line.context_pct.map_or(Value::Null, js::number)
+                            line.context_pct.map_or(Value::Null, basics::number)
                         ])
                     })
                     .collect();

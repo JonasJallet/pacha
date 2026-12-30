@@ -24,6 +24,4 @@ pub(crate) enum Failure {
     #[cfg(windows)]
     #[error("PlaySound refused the sound")]
     SoundRefused,
-    #[error("unknown pattern: {0}")]
-    UnknownPattern(String),
 }

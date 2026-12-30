@@ -2,9 +2,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::common::{Scratch, quiet_desk};
+use pacha_core::basics;
 use pacha_core::engine::{Action, Effect, Engine};
 use pacha_core::host::Host;
-use pacha_core::js;
 use pacha_core::reader::{Hook, parse_hook};
 use pacha_core::settings::{Phrases, Settings};
 use pacha_core::text::Format;
@@ -16,7 +16,7 @@ const NOW: Millis = Millis(1_800_000_000_000);
 const QUESTION: &str = "Je continue ?";
 
 fn waiting_engine() -> Engine {
-    let shipped = js::parse(include_str!("../../../../data/settings.json")).unwrap();
+    let shipped = basics::parse(include_str!("../../../../data/settings.json")).unwrap();
     let settings = Settings::read(shipped.as_object().unwrap()).unwrap();
     Engine::new(settings, Phrases::read(&Map::new()), Format::default())
 }

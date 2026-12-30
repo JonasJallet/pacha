@@ -1,13 +1,13 @@
 use super::{
     RADIUS, base, field_ground_at, flat, kind, name, path, plain, started, stepped, timed,
 };
-use crate::director::{T0, count, drain, moves, named, number, truthy};
-use pacha_core::js;
+use crate::director::{T0, animation, count, drain, named, number};
+use pacha_core::basics;
+use pacha_core::director::Pose;
 use serde_json::Value;
 
 #[test]
 fn random_games_keep_the_cat_and_the_ball_on_the_terrain() {
-    let moves = moves();
     let field = stepped();
     let (left, right) = (field.left.unwrap(), field.right.unwrap());
     for seed in 1..=30 {
@@ -24,14 +24,14 @@ fn random_games_keep_the_cat_and_the_ball_on_the_terrain() {
             let text: String = command.to_string().chars().take(160).collect();
             let place = format!("seed {seed}: {text}");
             match kind(&command) {
-                "pose" => assert!(truthy(&moves["poses"][name(&command)]), "{place}"),
+                "pose" => assert!(Pose::named(name(&command)).is_some(), "{place}"),
                 "play" | "stop" => {
-                    assert!(truthy(&moves["animations"][name(&command)]), "{place}");
+                    assert!(animation(name(&command)).is_some(), "{place}");
                 }
                 "move" | "leap" => {
                     let x = number(&command, "x");
                     assert!(x >= field.min && x <= field.max, "{place}");
-                    let below = js::min(
+                    let below = basics::min(
                         field_ground_at(&field, x - 1.0),
                         field_ground_at(&field, x + 1.0),
                     );
@@ -75,14 +75,12 @@ fn beside_a_higher_floor_the_ball_of_a1_and_a2_never_sinks_into_it() {
     let mut checked = 0;
     for seed in 1..=60 {
         let mut director = started(base(), &field, seed);
-        let mut pose: Option<String> = None;
+        let mut game = String::new();
         for (_, command) in timed(&mut director, T0 + 1000.0, T0 + 171_000.0) {
-            if kind(&command) == "pose" {
-                pose = Some(name(&command).to_owned());
+            if kind(&command) == "play" {
+                name(&command).clone_into(&mut game);
             }
-            if kind(&command) != "ball"
-                || (pose.as_deref() != Some("sitPlay") && pose.as_deref() != Some("belly"))
-            {
+            if kind(&command) != "ball" || !["juggle", "nibble"].contains(&game.as_str()) {
                 continue;
             }
             checked += 1;
@@ -90,8 +88,7 @@ fn beside_a_higher_floor_the_ball_of_a1_and_a2_never_sinks_into_it() {
                 for side in [x - RADIUS + 0.5, x + RADIUS - 0.5] {
                     assert!(
                         y >= field_ground_at(&field, side) - 0.5,
-                        "seed {seed}, {}: at {ms} ms the ball at {x}, {y} reaches under the floor at {side}",
-                        pose.as_deref().unwrap_or_default()
+                        "seed {seed}, {game}: at {ms} ms the ball at {x}, {y} reaches under the floor at {side}"
                     );
                 }
             }
@@ -109,10 +106,10 @@ fn at_the_ball_it_juggles_about_one_time_in_fourteen_against_one_in_three_for_a_
     for seed in 1..=40 {
         let mut director = started(base(), &flat(), seed);
         let commands = plain(timed(&mut director, T0 + 1000.0, T0 + 171_000.0));
-        let posed = named(&commands, "pose");
-        pounces += u32::try_from(count(&posed, "crouch")).unwrap();
-        juggles += u32::try_from(count(&posed, "sitPlay")).unwrap();
-        nibbles += u32::try_from(count(&posed, "belly")).unwrap();
+        let played = named(&commands, "play");
+        pounces += u32::try_from(count(&played, "wiggle")).unwrap();
+        juggles += u32::try_from(count(&played, "juggle")).unwrap();
+        nibbles += u32::try_from(count(&played, "nibble")).unwrap();
     }
     let juggle_ratio = f64::from(juggles) / f64::from(pounces);
     let nibble_ratio = f64::from(nibbles) / f64::from(pounces);

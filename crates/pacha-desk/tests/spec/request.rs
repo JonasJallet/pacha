@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use pacha_core::basics::JSON_DEPTH;
 use pacha_core::ids::RequestId;
-use pacha_core::js::JSON_DEPTH;
 use pacha_core::reader::HOOK_CAP;
 use pacha_desk::request::{
     REQUESTS, decision_output, new_id, read_payload, tag_payload, valid_id, wait_reply,

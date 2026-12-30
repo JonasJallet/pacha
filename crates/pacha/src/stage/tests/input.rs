@@ -7,6 +7,7 @@ use pacha_core::brain::Output;
 use super::live::{Live, after_its_time, starting};
 use super::samples::{message, played, waiting_board};
 use super::{press, wheel_at};
+use crate::stage::cat::Spot;
 use crate::stage::input::grip_after;
 
 const BESIDE: egui::Pos2 = egui::pos2(2.0, 2.0);
@@ -24,9 +25,10 @@ fn a_held_or_moved_press_grabs_the_cat() {
 fn badge_beside_the_cat(live: &Live) -> egui::Pos2 {
     let stage = &live.stage;
     let window = egui::Rect::from_min_size(egui::Pos2::ZERO, stage.anchor.unwrap().size());
-    let (center, ..) = stage.badge_spot(window, 0.5).unwrap();
+    let spot = Spot::at_home(window, stage.look.scale());
+    let (center, ..) = stage.badge_spot(spot).unwrap();
     (0..36)
-        .map(|step| center + egui::Vec2::angled(step as f32 / 36.0 * std::f32::consts::TAU) * 9.0)
+        .map(|step| center + egui::Vec2::angled(step as f32 / 36.0 * std::f32::consts::TAU) * 12.0)
         .find(|spot| !stage.on_cat(&live.ctx, window, *spot))
         .unwrap()
 }
@@ -109,9 +111,9 @@ fn a_press_held_on_the_cat_takes_it() {
         let (menu, page) = (live.stage.menu, live.stage.page);
         assert_eq!((menu, page), (false, false), "held, board open {board}");
         let told = live.told(&["carry: ", "cursor: "]);
-        let lines = ["carry: picked up from (1781, 0)", "cursor: grabbing"];
+        let lines = ["carry: picked up from (1761, 0)", "cursor: grabbing"];
         assert_eq!(told, lines, "held for 0.35 s");
-        assert_eq!(live.answers(), ["pose held", "play dangle"], "held");
+        assert_eq!(live.answers(), ["pose held"], "held");
         assert_eq!(live.cursor, egui::CursorIcon::Grabbing, "held");
     }
 
@@ -199,11 +201,8 @@ fn the_cat_answers_the_pointer() {
     assert!(live.answers().is_empty(), "the pointer beside the cat");
     let onto = egui::Event::PointerMoved(live.on_cat());
     live.frame(1.1, vec![onto], Vec::new());
-    let answers = live.answers();
-    assert!(
-        answers.len() == 1 && answers[0].starts_with("play "),
-        "the pointer onto the cat: {answers:?}"
-    );
+    assert!(live.answers().is_empty(), "nothing is waited for");
+    assert!(live.stage.over, "the pointer onto the cat");
 }
 
 #[test]
@@ -215,7 +214,7 @@ fn a_window_that_stays_small_ends_the_laser_game() {
     live.frame(0.6, Vec::new(), Vec::new());
     live.step();
     live.later(0.1);
-    let stops = "game: the window (167x173) is not the play strip (1920x1080), the game stops";
+    let stops = "game: the window (222x179) is not the play strip (1920x1080), the game stops";
     assert!(!live.notes().contains(&stops.to_string()), "under the veil");
     live.unveil();
     live.later(0.1);
@@ -272,7 +271,7 @@ fn the_laser_dot_leads_the_cat() {
     }
     let beside = targets[0] - 1000.0;
     assert!(
-        beside > 0.0 && beside < 40.0,
+        beside > 0.0 && beside < 50.0,
         "it stops at the dot: {beside}"
     );
     assert_eq!(targets[1] - 600.0, beside, "it follows the dot");

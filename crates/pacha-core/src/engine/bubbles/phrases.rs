@@ -1,5 +1,5 @@
+use crate::basics::present;
 use crate::engine::{BubbleKind, Choice, ChoiceAction, Engine, Mood, NoticeKind};
-use crate::js::present;
 use crate::settings::Remind;
 use crate::text::{fill, one_line, truncate, visible_again};
 use crate::time::Millis;

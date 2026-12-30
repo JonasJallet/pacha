@@ -235,7 +235,7 @@ fn a_cut_event_needs_a_colon_and_a_quoted_session_id() {
 }
 
 #[test]
-fn the_spaces_of_a_cut_event_are_those_of_javascript() {
+fn the_spaces_of_a_cut_event_are_those_of_a_whole_one() {
     let source = "{\"session_id\"\u{a0}:\u{3000}\"s1\",\"x\":\"";
     assert_eq!(event_of(source).session_id, "s1");
     for source in [

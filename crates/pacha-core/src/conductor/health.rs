@@ -1,8 +1,8 @@
 use super::Conductor;
 use super::config::FALLBACK_HEALTH;
+use crate::basics;
 use crate::engine::{Entry, Stats, View};
 use crate::host::Host;
-use crate::js;
 use crate::text::{Format, fill};
 use crate::time::{Millis, format_duration};
 use serde::Serialize;
@@ -65,7 +65,7 @@ fn without_details(mut view: View) -> View {
 fn joined(word: &Value) -> String {
     match word {
         Value::Null => String::new(),
-        other => js::to_js_string(other),
+        other => basics::to_text(other),
     }
 }
 
@@ -97,7 +97,7 @@ impl<H: Host> Conductor<H> {
             None => joined(&self.health_word("none")),
             Some(last) => {
                 let duration = format_duration(now - last, format);
-                let template = js::to_js_string(&self.health_word("last"));
+                let template = basics::to_text(&self.health_word("last"));
                 fill(&template, &[("duration", &duration)])
             }
         });
@@ -110,7 +110,7 @@ impl<H: Host> Conductor<H> {
         parts.push(if self.errors == 0 {
             joined(&self.health_word("noErrors"))
         } else {
-            let template = js::to_js_string(&self.health_word("errors"));
+            let template = basics::to_text(&self.health_word("errors"));
             fill(&template, &[("n", &self.errors.to_string())])
         });
         parts.join(" · ")
@@ -139,6 +139,6 @@ impl<H: Host> Conductor<H> {
         };
         serde_json::to_value(&report)
             .ok()
-            .map(|value| js::stringify(&value))
+            .map(|value| basics::stringify(&value))
     }
 }

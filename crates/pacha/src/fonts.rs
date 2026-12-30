@@ -2,8 +2,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui;
-use eframe::epaint::text::Blob;
+use eframe::epaint::text::{Blob, FontTweak, VariationCoords};
 
+pub(crate) const MEDIUM: &str = "medium";
+pub(crate) const BOLD: &str = "bold";
+const WEIGHTS: [(&str, f32); 2] = [(MEDIUM, 500.0), (BOLD, 700.0)];
 const FIRST_EMOJI_FONT: &str = "NotoEmoji-Regular";
 
 fn is_font(bytes: &[u8]) -> bool {
@@ -60,27 +63,80 @@ fn candidates() -> Vec<(PathBuf, u32)> {
         .map(|path| (PathBuf::from(path), 0))
         .collect();
     }
-    let Ok(output) = std::process::Command::new("fc-match")
-        .args(["-f", "%{file}|%{index}|%{lang}", ":lang=ja"])
+    matched(":lang=ja")
+        .filter(|(_, langs)| langs.split('|').any(|lang| lang == "ja"))
+        .map(|(found, _)| found)
+        .into_iter()
+        .collect()
+}
+
+fn matched(wanted: &str) -> Option<((PathBuf, u32), String)> {
+    let output = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}|%{index}|%{lang}", wanted])
         .output()
-    else {
-        return Vec::new();
-    };
+        .ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
     let mut parts = text.splitn(3, '|');
-    let (Some(file), Some(index), Some(langs)) = (parts.next(), parts.next(), parts.next()) else {
-        return Vec::new();
-    };
-    if !langs.split('|').any(|lang| lang == "ja") {
-        return Vec::new();
+    let (file, index, langs) = (parts.next()?, parts.next()?, parts.next()?);
+    let found = (PathBuf::from(file), index.trim().parse().unwrap_or(0));
+    Some((found, langs.to_owned()))
+}
+
+fn heavy_candidate() -> Option<(PathBuf, u32)> {
+    if cfg!(target_os = "windows") {
+        let fonts = std::env::var_os("WINDIR")
+            .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+            .join("Fonts");
+        return Some((fonts.join("segoeuib.ttf"), 0));
     }
-    vec![(PathBuf::from(file), index.trim().parse().unwrap_or(0))]
+    if cfg!(target_os = "macos") {
+        return Some((PathBuf::from("/System/Library/Fonts/SFNS.ttf"), 0));
+    }
+    matched("Ubuntu:bold").map(|(found, _)| found)
+}
+
+fn heavy() -> Option<(Blob, u32)> {
+    let (path, index) = heavy_candidate()?;
+    from_path(&path, index)
 }
 
 pub(crate) fn japanese() -> Option<(PathBuf, Blob, u32)> {
     candidates()
         .into_iter()
         .find_map(|(path, index)| from_path(&path, index).map(|(blob, index)| (path, blob, index)))
+}
+
+fn with_weights(
+    mut fonts: egui::FontDefinitions,
+    blob: &Blob,
+    index: u32,
+) -> egui::FontDefinitions {
+    let others = fonts
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    for (name, weight) in WEIGHTS {
+        let mut face = egui::FontData::from_blob(blob.clone(), index);
+        let varies = face
+            .variation_axes()
+            .iter()
+            .any(|axis| axis.tag.to_be_bytes() == *b"wght");
+        if varies {
+            face = face.tweak(FontTweak {
+                coords: VariationCoords::new([(b"wght", weight)]),
+                ..FontTweak::default()
+            });
+        } else if name != BOLD {
+            continue;
+        }
+        fonts.font_data.insert(name.into(), Arc::new(face));
+        let faces = std::iter::once(name.to_owned()).chain(others.iter().cloned());
+        fonts
+            .families
+            .insert(egui::FontFamily::Name(name.into()), faces.collect());
+    }
+    fonts
 }
 
 fn with_japanese(blob: Blob, index: u32) -> egui::FontDefinitions {
@@ -101,9 +157,16 @@ fn with_japanese(blob: Blob, index: u32) -> egui::FontDefinitions {
 }
 
 pub(crate) fn install(ctx: &egui::Context) -> Option<PathBuf> {
-    let (path, blob, index) = japanese()?;
-    ctx.set_fonts(with_japanese(blob, index));
-    Some(path)
+    let (path, fonts) = match japanese() {
+        Some((path, blob, index)) => (Some(path), with_japanese(blob, index)),
+        None => (None, egui::FontDefinitions::default()),
+    };
+    let fonts = match heavy() {
+        Some((blob, index)) => with_weights(fonts, &blob, index),
+        None => fonts,
+    };
+    ctx.set_fonts(fonts);
+    path
 }
 
 #[cfg(test)]

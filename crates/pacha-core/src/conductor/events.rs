@@ -4,11 +4,11 @@ use super::later::{
     Step,
 };
 use super::{Conductor, JSON, Origin, Timer};
+use crate::basics;
 use crate::brain::{self, Stage};
 use crate::engine::{Action, Command, Engine};
 use crate::host::{Change, ChangeKind, Entry, Host, HostError};
 use crate::ids::SessionId;
-use crate::js;
 use crate::reader::{HOOK_CAP, Hook, PachaCommand, parse_hook};
 use crate::time::Millis;
 use serde_json::Value;
@@ -133,7 +133,8 @@ impl<H: Host> Conductor<H> {
             return;
         };
         let hook = parse_hook(&text);
-        if unfinished(hook.as_ref()) && event.mtime.is_none() && js::utf16_len(&text) < HOOK_CAP {
+        if unfinished(hook.as_ref()) && event.mtime.is_none() && basics::utf16_len(&text) < HOOK_CAP
+        {
             self.deadlines
                 .set(Timer::Retry, now + RETRY_MS, now, &mut stage.serial);
             self.chain.waiting = Some((event, text));

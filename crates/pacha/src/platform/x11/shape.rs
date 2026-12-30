@@ -143,6 +143,22 @@ impl Shaper {
         done
     }
 
+    pub(crate) fn keep_in_front(&self, windows: &[u32], of: u32) {
+        use x11rb::protocol::xproto::{AtomEnum, PropMode};
+        use x11rb::wrapper::ConnectionExt;
+        for &window in windows.iter().filter(|window| **window != of) {
+            let (property, kind) = (AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW);
+            let mode = PropMode::REPLACE;
+            let asked = self
+                .connection
+                .change_property32(mode, window, property, kind, &[of]);
+            if let Ok(asked) = asked {
+                asked.ignore_error();
+            }
+        }
+        let _ = self.connection.flush();
+    }
+
     pub(crate) fn work_areas(&self) -> Vec<(i32, i32, u32, u32)> {
         use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
         let Some(root) = self

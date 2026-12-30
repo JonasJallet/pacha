@@ -12,9 +12,6 @@ binary="${PACHA_BINARY:-}"
 missing=()
 [[ -n $binary ]] || command -v cc > /dev/null || missing+=(build-essential)
 command -v objdump > /dev/null || missing+=(binutils)
-python3 -I -c 'import PIL.Image' 2> /dev/null || missing+=(python3-pil)
-reads_svg='imports.gi.GdkPixbuf.Pixbuf.get_formats().some(format => format.get_mime_types().includes("image/svg+xml"))'
-gjs -c "if (!$reads_svg) throw new Error()" 2> /dev/null || missing+=(gjs gir1.2-gdkpixbuf-2.0 librsvg2-common)
 (( ${#missing[@]} == 0 )) || {
     echo "The package cannot be built yet. Install what is missing: sudo apt install ${missing[*]}" >&2
     exit 1
@@ -55,10 +52,10 @@ Keywords[fr]=Claude;chat;
 StartupNotify=false
 EOF
 
-python3 -I "$here/tools/draw.py" icon "$stage/icon" > /dev/null
-install -D -m 644 "$stage/icon/pacha.svg" "$root/usr/share/icons/hicolor/scalable/apps/pacha.svg"
-for size in 48 128 256; do
-    install -D -m 644 "$stage/icon/pacha-$size.png" "$root/usr/share/icons/hicolor/${size}x${size}/apps/pacha.png"
+for icon in "$here"/data/icons/pacha-*.png; do
+    size=${icon##*-}
+    size=${size%.png}
+    install -D -m 644 "$icon" "$root/usr/share/icons/hicolor/${size}x${size}/apps/pacha.png"
 done
 
 install -d "$root/etc/xdg/autostart"

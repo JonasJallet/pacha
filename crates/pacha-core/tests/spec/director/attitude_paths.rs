@@ -2,10 +2,11 @@ use super::timing::frozen;
 use super::yarn_game::{self, flat, timed};
 use super::{T0, calm, drain, failed, finished, laser, life, scene, waiting, working};
 use pacha_core::director::{
-    Attitude, CueKind, CueMood, Director, DirectorSettings, Gesture, Life, Scene,
+    Attitude, CatCommand, CueKind, CueMood, Director, DirectorSettings, Gesture, Life, Scene,
 };
 use pacha_core::engine::{Mood, SessionState};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 pub(super) type Seen = (Vec<Value>, Option<f64>, Option<Attitude>);
 
@@ -20,17 +21,12 @@ pub(super) fn woken(director: &mut Director, after: f64) -> Seen {
     seen(director)
 }
 
-pub(super) fn pose(name: &str, seconds: f64, ease: &str) -> Value {
-    let seconds = if seconds == 0.0 {
-        json!(0)
-    } else {
-        json!(seconds)
-    };
-    json!({"type": "pose", "name": name, "seconds": seconds, "ease": ease})
+pub(super) fn pose(name: &str, now: bool) -> Value {
+    json!({"type": "pose", "name": name, "now": now})
 }
 
-pub(super) fn play(name: &str) -> Value {
-    json!({"type": "play", "name": name})
+pub(super) fn play(name: &str, now: bool) -> Value {
+    json!({"type": "play", "name": name, "now": now})
 }
 
 pub(super) fn stop(name: &str) -> Value {
@@ -60,10 +56,10 @@ pub(super) fn later(director: &mut Director, from: f64, until: f64) -> Vec<(f64,
 }
 
 #[test]
-fn in_safe_mode_it_still_sits_down_to_tell_the_good_news() {
-    for (mood, attitude, told) in [
-        (CueMood::Happy, Attitude::Joy, 1500.0),
-        (CueMood::Party, Attitude::Party, 2000.0),
+fn in_safe_mode_good_news_is_a_pose_and_nothing_else() {
+    for (mood, attitude) in [
+        (CueMood::Happy, Attitude::Joy),
+        (CueMood::Party, Attitude::Party),
     ] {
         let mut director = Director::new(life::base(), 7, true);
         director.view(&finished(), T0);
@@ -71,11 +67,7 @@ fn in_safe_mode_it_still_sits_down_to_tell_the_good_news() {
         director.bubble(&life::cue(1, CueKind::Done, mood), T0 + 100.0);
         assert_eq!(
             seen(&mut director),
-            (vec![pose("happy", 0.0, "back")], Some(told), Some(attitude))
-        );
-        assert_eq!(
-            woken(&mut director, told),
-            (vec![pose("sit", 0.0, "back")], None, Some(Attitude::Speak))
+            (vec![pose("happy", true)], None, Some(attitude))
         );
     }
 }
@@ -87,7 +79,7 @@ fn hovered_again_it_tilts_its_head_only_five_seconds_later() {
         director.gesture(Gesture::Hover, T0 + after);
         seen(&mut director)
     };
-    let tilted = (vec![play("headTilt")], None, Some(Attitude::Watch));
+    let tilted = (vec![play("tilt", false)], None, Some(Attitude::Watch));
     assert_eq!(hovered(1000.0), tilted);
     assert_eq!(hovered(5999.0), (vec![], None, Some(Attitude::Watch)));
     assert_eq!(hovered(6000.0), tilted);
@@ -96,7 +88,7 @@ fn hovered_again_it_tilts_its_head_only_five_seconds_later() {
     assert_eq!(
         seen(&mut director),
         (
-            vec![play("headTilt")],
+            vec![play("tilt", false)],
             Some(27_000.0),
             Some(Attitude::Watch)
         )
@@ -114,27 +106,31 @@ fn the_four_meows_share_the_same_five_seconds() {
     };
     assert_eq!(
         told(CueKind::Permission, CueMood::Waiting, 100.0),
-        [sound("meow"), pose("wave", 0.25, "back"), play("waving")]
+        [sound("meow"), pose("wave", true), play("knock", true)]
     );
     assert_eq!(
         told(CueKind::Permission, CueMood::Insisting, 1000.0),
-        [stop("waving"), play("hop"), play("waving")]
+        [play("knock", true)]
     );
     assert_eq!(
         told(CueKind::Permission, CueMood::Shouting, 2000.0),
-        [stop("waving"), pose("scream", 0.25, "back"), play("shake")]
+        [
+            pose("scream", true),
+            play("meow", true),
+            play("knock", false)
+        ]
     );
     assert_eq!(
         told(CueKind::Failed, CueMood::Error, 3000.0),
-        [pose("sad", 0.25, "back")]
+        [pose("sad", true), play("sad", true)]
     );
     assert_eq!(
         told(CueKind::Failed, CueMood::Error, 5100.0),
-        [sound("meowSad")]
+        [sound("meowSad"), play("sad", true)]
     );
     assert_eq!(
         told(CueKind::Permission, CueMood::Insisting, 6000.0),
-        [pose("wave", 0.25, "back"), play("hop"), play("waving")]
+        [pose("wave", true), play("knock", true)]
     );
 }
 
@@ -151,8 +147,13 @@ fn good_news_while_petted_is_only_a_mrrp_until_the_hand_leaves() {
     assert_eq!(
         woken(&mut director, 2500.0),
         (
-            vec![stop("purr"), hush()],
-            Some(2620.0),
+            vec![
+                stop("purr"),
+                hush(),
+                play("joy", true),
+                play("quiver", false)
+            ],
+            None,
             Some(Attitude::Joy)
         )
     );
@@ -165,7 +166,7 @@ fn petted_before_it_has_seen_anything_it_purrs_asleep() {
     assert_eq!(
         seen(&mut director),
         (
-            vec![sound("purr"), pose("loaf", 0.0, "back"), play("purr")],
+            vec![sound("purr"), pose("loaf", true), play("purr", true)],
             Some(1500.0),
             Some(Attitude::PurrAsleep)
         )
@@ -177,43 +178,44 @@ fn petted_before_it_has_seen_anything_it_purrs_asleep() {
 }
 
 #[test]
-fn each_idle_move_first_comes_in_its_own_time() {
-    let awake: &[(&str, f64)] = &[
-        ("blink", 2547.0),
-        ("tailSwish", 9805.0),
-        ("earTwitch", 29_584.0),
-        ("look", 49_466.0),
-        ("headTilt", 66_072.0),
-    ];
-    for (scene, moves) in [
-        (working(), awake),
-        (finished(), awake),
-        (calm(), &[("snooze", 6547.0), ("earTwitch", 37_788.0)]),
-        (failed(), &[("blink", 4047.0), ("droop", 14_620.0)]),
-        (sick(), &[("sway", 9082.0)]),
+fn the_first_gesture_comes_soon_and_sleep_settles_first() {
+    for (scene, after) in [
+        (working(), 1200.0),
+        (finished(), 1200.0),
+        (waiting(), 1200.0),
+        (failed(), 1200.0),
+        (sick(), 1200.0),
+        (calm(), 5000.0),
     ] {
-        for (name, after) in moves {
-            assert_eq!(
-                life::first_idle(name, &scene),
-                Some(T0 + after),
-                "{name} {scene:?}"
-            );
+        for life in [Life::Lively, Life::Calm] {
+            let settings = DirectorSettings {
+                life,
+                ..life::base()
+            };
+            let mut director = life::new_director(settings, 7);
+            director.view(&scene, T0);
+            assert_eq!(director.next_deadline(), Some(T0 + after), "{scene:?}");
         }
     }
 }
 
 #[test]
-fn with_life_calm_it_moves_two_and_a_half_times_later() {
-    for (scene, after) in [(working(), 6367.0), (calm(), 16_367.0)] {
-        let mut director = life::new_director(
-            DirectorSettings {
-                life: Life::Calm,
-                ..life::base()
-            },
-            7,
-        );
-        director.view(&scene, T0);
-        assert_eq!(director.next_deadline(), Some(T0 + after), "{scene:?}");
+fn a_gesture_waits_for_the_one_before_it_to_end() {
+    let mut director = life::new_director(life::base(), 7);
+    director.view(&working(), T0);
+    director.drain();
+    for _ in 0..200 {
+        let at = director.next_deadline().unwrap_or(f64::NAN);
+        director.tick(at);
+        let commands = director.drain();
+        let [command] = commands.as_slice() else {
+            panic!("{commands:?}");
+        };
+        if let CatCommand::Play { name, now } = command {
+            assert!(!now, "{name:?} waits for its turn");
+            let next = director.next_deadline().unwrap_or(f64::NAN);
+            assert!(next >= at + name.lasts() + 500.0, "{name:?}");
+        }
     }
 }
 
@@ -248,151 +250,155 @@ fn sick_with_a_session_waiting_it_looks_sick() {
     );
     assert_eq!(
         seen(&mut director),
-        (vec![pose("sad", 0.0, "back")], None, Some(Attitude::Sick))
+        (vec![pose("sad", true)], None, Some(Attitude::Sick))
     );
 }
 
 #[test]
-fn from_one_state_to_the_next_it_takes_a_quarter_of_a_second() {
+fn from_one_state_to_the_next_it_changes_pose_in_its_own_time() {
     let mut director = frozen();
-    for (after, scene, name, attitude) in [
-        (1000.0, failed(), "sad", Attitude::Error),
-        (2000.0, working(), "sit", Attitude::Watch),
-        (3000.0, sick(), "sad", Attitude::Sick),
-        (4000.0, waiting(), "alert", Attitude::Waiting),
-        (5000.0, finished(), "sit", Attitude::Pleased),
+    for (after, scene, commands, attitude) in [
+        (1000.0, failed(), vec![pose("sad", false)], Attitude::Error),
+        (2000.0, working(), vec![pose("sit", false)], Attitude::Watch),
+        (
+            3000.0,
+            sick(),
+            vec![pose("sad", true), play("sick", true)],
+            Attitude::Sick,
+        ),
+        (
+            4000.0,
+            waiting(),
+            vec![pose("alert", false)],
+            Attitude::Waiting,
+        ),
+        (
+            5000.0,
+            finished(),
+            vec![pose("sit", false)],
+            Attitude::Pleased,
+        ),
     ] {
         director.view(&scene, T0 + after);
-        assert_eq!(
-            seen(&mut director),
-            (vec![pose(name, 0.25, "back")], None, Some(attitude))
-        );
+        assert_eq!(seen(&mut director), (commands, None, Some(attitude)));
     }
 }
 
 #[test]
 fn woken_up_it_stretches_unless_something_is_wrong() {
-    for (scene, name, stretches) in [
-        (waiting(), "alert", true),
-        (finished(), "sit", true),
-        (failed(), "sad", false),
-        (sick(), "sad", false),
+    let stretch = || play("stretch", false);
+    for (scene, commands) in [
+        (waiting(), vec![pose("alert", false), stretch()]),
+        (finished(), vec![pose("sit", false), stretch()]),
+        (failed(), vec![pose("sad", false)]),
+        (sick(), vec![pose("sad", true), play("sick", true)]),
     ] {
         let mut director = laser::new_director(laser::base());
         director.view(&calm(), T0);
         director.drain();
         director.view(&scene, T0 + 1000.0);
-        assert_eq!(drain(&mut director), [pose(name, 0.25, "back")]);
-        let stretch = if stretches {
-            vec![(1250.0, play("stretch"))]
-        } else {
-            vec![]
-        };
-        assert_eq!(later(&mut director, 1000.0, 2000.0), stretch, "{scene:?}");
+        assert_eq!(drain(&mut director), commands, "{scene:?}");
     }
 }
 
 #[test]
-fn every_bubble_is_played_in_its_own_time() {
-    let alert = || pose("alert", 0.25, "back");
-    let happy = || vec![pose("happy", 0.25, "back")];
-    for (mood, shown, played, gone) in [
+fn from_its_curl_it_opens_its_eyes_before_it_sits_and_from_anywhere_else_it_stretches() {
+    let mut places = BTreeSet::new();
+    for seed in 1..=40 {
+        let mut director = life::new_director(life::base(), seed);
+        director.view(&calm(), T0);
+        let slept = later(&mut director, 0.0, 20_000.0);
+        let place = slept
+            .iter()
+            .rev()
+            .find(|(_, command)| command["type"] == "pose")
+            .and_then(|(_, command)| command["name"].as_str())
+            .map(str::to_owned);
+        director.view(&working(), T0 + 20_000.0);
+        let woken = if place.as_deref() == Some("curl") {
+            [play("wake", false), pose("sit", false)]
+        } else {
+            [pose("sit", false), play("stretch", false)]
+        };
+        assert_eq!(drain(&mut director), woken, "seed {seed}, {place:?}");
+        places.insert(place);
+    }
+    assert!(places.contains(&Some("curl".to_owned())), "{places:?}");
+    assert!(places.len() > 1, "{places:?}");
+}
+
+#[test]
+fn every_bubble_has_its_own_entrance() {
+    let entrances = [
         (
             CueMood::Waiting,
-            vec![pose("wave", 0.25, "back"), play("waving")],
-            vec![
-                (1200.0, play("talk")),
-                (2800.0, stop("waving")),
-                (5122.0, play("blink")),
-                (8000.0, play("waving")),
-                (8653.0, play("blink")),
-            ],
-            vec![stop("talk"), stop("waving"), alert()],
+            vec![pose("wave", true), play("knock", true)],
+            5200.0,
         ),
         (
             CueMood::Insisting,
-            vec![pose("wave", 0.25, "back"), play("hop"), play("waving")],
-            vec![
-                (1600.0, play("talk")),
-                (2800.0, stop("waving")),
-                (5122.0, play("blink")),
-                (5500.0, play("waving")),
-                (7300.0, stop("waving")),
-                (8653.0, play("blink")),
-            ],
-            vec![stop("talk"), alert()],
+            vec![pose("wave", true), play("knock", true)],
+            5200.0,
         ),
         (
             CueMood::Shouting,
-            vec![pose("scream", 0.25, "back"), play("shake")],
-            [3600.0, 6200.0, 8800.0]
-                .map(|at| (at, play("shake")))
-                .to_vec(),
-            vec![alert()],
+            vec![
+                pose("scream", true),
+                play("meow", true),
+                play("knock", false),
+            ],
+            7100.0,
         ),
         (
             CueMood::Error,
-            vec![pose("sad", 0.25, "back")],
-            vec![(1300.0, play("droop")), (6622.0, play("blink"))],
-            vec![alert()],
+            vec![pose("sad", true), play("sad", true)],
+            4400.0,
         ),
         (
             CueMood::Happy,
-            happy(),
             vec![
-                (1120.0, play("hop")),
-                (2400.0, pose("sit", 0.25, "back")),
-                (2550.0, play("talk")),
-                (3300.0, play("nod")),
-                (6522.0, play("blink")),
+                pose("happy", true),
+                play("joy", true),
+                play("quiver", false),
             ],
-            vec![stop("talk"), alert()],
+            5100.0,
         ),
         (
             CueMood::Party,
-            happy(),
             vec![
-                (1120.0, play("hop")),
-                (1720.0, play("hop")),
-                (2900.0, pose("sit", 0.25, "back")),
-                (3050.0, play("talk")),
-                (3800.0, play("nod")),
-                (7022.0, play("blink")),
+                pose("happy", true),
+                play("joy", true),
+                play("joy", false),
+                play("quiver", false),
             ],
-            vec![stop("talk"), alert()],
+            7000.0,
         ),
         (
             CueMood::Sick,
-            vec![pose("sad", 0.25, "back")],
-            vec![],
-            vec![alert()],
+            vec![pose("sad", true), play("sick", true)],
+            5000.0,
         ),
         (
             CueMood::Other,
-            vec![pose("sit", 0.25, "back")],
-            vec![
-                (1150.0, play("talk")),
-                (1900.0, play("nod")),
-                (5122.0, play("blink")),
-                (8653.0, play("blink")),
-            ],
-            vec![stop("talk"), alert()],
+            vec![pose("sit", true), play("meow", true), play("nod", false)],
+            3100.0,
         ),
-    ] {
+    ];
+    for (mood, shown, busy) in entrances {
         let mut director = life::new_director(life::base(), 7);
         director.view(&waiting(), T0);
         director.drain();
         director.bubble(&life::cue(1, CueKind::Other, mood), T0 + 1000.0);
         assert_eq!(drain(&mut director), shown, "{mood:?}");
-        assert_eq!(later(&mut director, 1000.0, 9000.0), played, "{mood:?}");
-        director.bubble_gone(1, T0 + 9000.0);
-        assert_eq!(drain(&mut director), gone, "{mood:?}");
-        director.view(&working(), T0 + 9100.0);
         assert_eq!(
-            drain(&mut director),
-            [pose("sit", 0.25, "back")],
-            "{mood:?}"
+            director.next_deadline(),
+            Some(T0 + 2200.0 + busy),
+            "its next gesture comes after the entrance, {mood:?}"
         );
+        director.bubble_gone(1, T0 + 9000.0);
+        assert_eq!(drain(&mut director), [pose("alert", false)], "{mood:?}");
+        director.view(&working(), T0 + 9100.0);
+        assert_eq!(drain(&mut director), [pose("sit", false)], "{mood:?}");
     }
 }
 
@@ -405,44 +411,21 @@ fn hovered_while_it_shows_a_bubble_it_does_not_react() {
     director.gesture(Gesture::Hover, T0 + 1100.0);
     assert_eq!(
         seen(&mut director),
-        (vec![], Some(1200.0), Some(Attitude::Call))
+        (vec![], Some(7400.0), Some(Attitude::Call))
     );
 }
 
 #[test]
-fn sad_or_sick_it_does_not_react_to_a_hover() {
-    for (scene, attitude) in [(failed(), Attitude::Error), (sick(), Attitude::Sick)] {
+fn sad_it_still_reacts_to_a_hover_but_not_when_sick() {
+    for (scene, tilts, attitude) in [
+        (failed(), vec![play("tilt", false)], Attitude::Error),
+        (sick(), vec![], Attitude::Sick),
+    ] {
         let mut director = laser::new_director(laser::base());
         director.view(&scene, T0);
         director.drain();
         director.gesture(Gesture::Hover, T0 + 1000.0);
-        assert_eq!(seen(&mut director), (vec![], None, Some(attitude)));
-    }
-}
-
-#[test]
-fn woken_late_it_plays_all_it_missed_in_order() {
-    for (mood, after, missed, deadline) in [
-        (
-            CueMood::Other,
-            3000.0,
-            vec![play("talk"), play("nod")],
-            None,
-        ),
-        (
-            CueMood::Party,
-            4000.0,
-            vec![play("hop"), play("hop"), pose("sit", 0.25, "back")],
-            Some(4150.0),
-        ),
-    ] {
-        let mut director = frozen();
-        director.bubble(&life::cue(1, CueKind::Other, mood), T0 + 1000.0);
-        director.drain();
-        assert_eq!(
-            woken(&mut director, after),
-            (missed, deadline, Some(Attitude::Speak))
-        );
+        assert_eq!(seen(&mut director), (tilts, None, Some(attitude)));
     }
 }
 
@@ -464,33 +447,22 @@ fn its_first_hover_and_its_first_sounds_never_wait() {
     awake.view(&working(), 0.0);
     awake.drain();
     awake.gesture(Gesture::Hover, 100.0);
-    assert_eq!(drain(&mut awake), [play("headTilt")]);
+    assert_eq!(drain(&mut awake), [play("tilt", false)]);
     awake.bubble(&life::cue(1, CueKind::Permission, CueMood::Waiting), 200.0);
     assert_eq!(
         drain(&mut awake),
-        [sound("meow"), pose("wave", 0.25, "back"), play("waving")]
+        [sound("meow"), pose("wave", true), play("knock", true)]
     );
     awake.bubble(&life::cue(1, CueKind::Done, CueMood::Happy), 300.0);
     assert_eq!(
         drain(&mut awake),
-        [sound("mrrp"), stop("waving"), pose("happy", 0.25, "back")]
+        [
+            sound("mrrp"),
+            pose("happy", true),
+            play("joy", true),
+            play("quiver", false)
+        ]
     );
-    let mut asleep = life::new_director(laser::base(), 7);
-    asleep.view(&calm(), 0.0);
-    asleep.drain();
-    asleep.gesture(Gesture::Hover, 100.0);
-    assert_eq!(drain(&mut asleep), [play("earTwitch")]);
-}
-
-#[test]
-fn it_twitches_one_ear_or_the_other_with_even_odds() {
-    for (seed, ear) in [(4_173_404_078, "earTwitch"), (3_010_807_083, "earTwitchL")] {
-        let mut director = life::new_director(laser::base(), seed);
-        director.view(&calm(), T0);
-        director.drain();
-        director.gesture(Gesture::Hover, T0 + 1000.0);
-        assert_eq!(drain(&mut director), [play(ear)]);
-    }
 }
 
 #[test]
@@ -502,8 +474,8 @@ fn while_it_purrs_no_idle_move_is_drawn() {
     assert_eq!(
         woken(&mut awake, 2500.0),
         (
-            vec![stop("purr"), hush(), pose("sit", 0.25, "back")],
-            Some(6622.0),
+            vec![stop("purr"), hush(), pose("sit", false)],
+            Some(3700.0),
             Some(Attitude::Watch)
         )
     );
@@ -515,7 +487,7 @@ fn while_it_purrs_no_idle_move_is_drawn() {
         woken(&mut asleep, 2500.0),
         (
             vec![stop("purr"), hush()],
-            Some(12_908.0),
+            Some(7500.0),
             Some(Attitude::Sleep)
         )
     );
@@ -531,7 +503,7 @@ fn petted_in_its_sleep_under_a_bubble_it_lies_down_to_purr() {
     assert_eq!(
         seen(&mut director),
         (
-            vec![sound("purr"), pose("loaf", 0.25, "back"), play("purr")],
+            vec![sound("purr"), pose("loaf", true), play("purr", true)],
             Some(2600.0),
             Some(Attitude::PurrAsleep)
         )
@@ -551,7 +523,7 @@ fn a_game_hides_the_bubble_until_it_ends() {
     assert_eq!(
         seen(&mut director),
         (
-            vec![json!({"type": "playing"}), pose("stand", 0.22, "out")],
+            vec![json!({"type": "playing"}), pose("stand", true)],
             Some(32_000.0),
             Some(Attitude::Play)
         )
@@ -563,10 +535,11 @@ fn a_game_hides_the_bubble_until_it_ends() {
             vec![
                 json!({"type": "played", "catches": 0, "x": 700}),
                 json!({"type": "face", "right": false}),
-                pose("scream", 0.25, "back"),
-                play("shake"),
+                pose("scream", true),
+                play("meow", true),
+                play("knock", false),
             ],
-            Some(5600.0),
+            Some(11_300.0),
             Some(Attitude::Scream)
         )
     );
@@ -585,27 +558,22 @@ fn woken_by_a_game_it_waits_before_it_lies_down_again() {
             vec![
                 json!({"type": "played", "catches": 0, "x": 700}),
                 json!({"type": "face", "right": false}),
-                pose("sit", 0.25, "back"),
+                pose("sit", false),
             ],
-            Some(8408.0),
+            Some(3200.0),
             Some(Attitude::Watch)
         )
     );
+    let commands = later(&mut director, 2000.0, 22_000.0);
+    let lies = |(_, command): &&(f64, Value)| command["name"] == "loaf";
     assert_eq!(
-        later(&mut director, 2000.0, 22_000.0),
-        [
-            (8408.0, play("blink")),
-            (11_868.0, play("blink")),
-            (16_581.0, play("blink")),
-            (20_087.0, play("tailSwish")),
-            (22_000.0, pose("loaf", 0.45, "inout")),
-            (22_000.0, play("plop")),
-        ]
+        commands.iter().find(lies),
+        Some(&(22_000.0, pose("loaf", false)))
     );
 }
 
 #[test]
-fn it_lies_down_with_a_plop_to_nap_next_to_the_ball() {
+fn it_lies_down_to_nap_next_to_the_ball() {
     let mut director = yarn_game::started(
         DirectorSettings {
             yarn_awake_ms: 20_000.0,
@@ -614,7 +582,7 @@ fn it_lies_down_with_a_plop_to_nap_next_to_the_ball() {
         &flat(),
         3,
     );
-    let nap = 21_917.651_855_468_75;
+    let nap = 21_794.318_603_515_625;
     let commands = later(&mut director, 1000.0, nap);
     assert_eq!(director.attitude(), Some(Attitude::YarnNap));
     assert_eq!(
@@ -623,6 +591,6 @@ fn it_lies_down_with_a_plop_to_nap_next_to_the_ball() {
             .skip_while(|(at, _)| *at < nap)
             .map(|(_, command)| command)
             .collect::<Vec<_>>(),
-        [stop("walk"), pose("loaf", 0.45, "inout"), play("plop")]
+        [stop("walk"), pose("loaf", false)]
     );
 }

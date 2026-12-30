@@ -1740,7 +1740,6 @@ name = "pacha-puppet"
 version = "1.1.1"
 dependencies = [
  "resvg",
- "serde",
  "serde_json",
  "thiserror 2.0.21",
 ]

@@ -1,7 +1,6 @@
 use super::Director;
 use super::motion::{Phase, Step};
-use super::output::{Animation, Attitude, CatCommand};
-use super::tables::Burst;
+use super::output::Animation;
 use crate::yarn::Point;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -14,9 +13,6 @@ pub(super) struct Later {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Then {
     Play(Animation),
-    BubbleAttitude(Attitude),
-    EndBurst(Animation),
-    Burst(Burst),
     Landed,
     ChaseArrived,
     Pounce,
@@ -49,8 +45,11 @@ pub(super) enum Then {
     JuggleEnd {
         near: Point,
     },
-    NibbleStart,
+    NibbleStart {
+        spot: Point,
+    },
     NibbleEnd,
+    SwatStart,
     SwatHit {
         side: f64,
     },
@@ -81,18 +80,7 @@ impl Director {
 
     pub(super) fn run(&mut self, then: Then, at: f64) {
         match then {
-            Then::Play(name) => self.animate(name),
-            Then::BubbleAttitude(attitude) => {
-                if let Some((_, bubble_attitude)) = &mut self.bubble {
-                    *bubble_attitude = attitude;
-                }
-                self.resolve(at, false);
-            }
-            Then::EndBurst(name) => {
-                self.loops.retain(|looping| *looping != name);
-                self.emit(CatCommand::Stop { name });
-            }
-            Then::Burst(burst) => self.burst(burst, at),
+            Then::Play(name) => self.animate(name, true),
             Then::Landed => {
                 self.landing_until = None;
                 self.resolve(at, false);
@@ -131,8 +119,9 @@ impl Director {
             Then::YarnSwat => self.yarn_swat(at),
             Then::JuggleStart { near, far } => self.juggle_start(near, far, at),
             Then::JuggleEnd { near } => self.juggle_end(near, at),
-            Then::NibbleStart => self.nibble_start(),
+            Then::NibbleStart { spot } => self.nibble_start(spot, at),
             Then::NibbleEnd => self.nibble_end(at),
+            Then::SwatStart => self.swat_start(at),
             Then::SwatHit { side } => self.swat_hit(side, at),
             Then::YarnLeap => self.yarn_leap(at),
             Then::YarnLanded { side } => self.yarn_landed(side, at),

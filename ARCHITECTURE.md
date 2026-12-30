@@ -20,10 +20,10 @@ A crate depends only on those below it. `pacha-puppet` depends on no other crate
 
 - **`crates/pacha-core/`** decides everything: sessions, bubbles, quota, the cat's moves, the games, the settings. It reads neither the clock, nor a file, nor the environment: the time comes with each call, the rest through the `Host` trait (`host.rs`). Its `clippy.toml` refuses those calls. The languages (`languages.rs`) are embedded when it is compiled.
 - **`crates/pacha-desk/`** is the system. `Desk` (`desk.rs`) implements `Host`: files, folders, watches, processes, the time zone. `ensure_private_folder` makes the folders of the exchange. On Linux and macOS, it closes them to others, and refuses a link, a folder of someone else, or one placed where anyone can change it. `Cat` (`cat.rs`) runs the brain and gives it the time. It also holds the connection to Claude Code (`setup/`), the requests and their answers (`request.rs`) and the sounds (`sound.rs`). It draws nothing.
-- **`crates/pacha-puppet/`** draws: the parts (`skin.rs`), their movements (`anim.rs`), the painting (`paint.rs`), the coats (`coat.rs`), the flags (`flags.rs`). It knows nothing of sessions or windows.
+- **`crates/pacha-puppet/`** draws: the cat (`cat/`: what it does, how it passes from one act to the next, its body, its painting), the coats (`coat.rs`), the flags (`flags.rs`), the ball and the icons (`paint.rs`). It knows nothing of sessions or windows.
 - **`crates/pacha/`** is the program: the commands (`cli.rs`), the start and what prevents it (`start.rs`), the hook (`hook.rs`), the status line (`statusline.rs`) and the window (`stage/`). The window decides nothing about the sessions: it shows what the brain says and reports what the user does. It keeps its own screen matters: how the cat falls, when the board closes by itself, the half second before a card, or the offer to connect, takes a press.
 
-Inside the core: `brain` is the way in, `conductor` starts, rereads the disk and counts failures, `engine` holds the sessions and the bubbles, `director` moves the cat, `reader` reads what Claude Code leaves, `card` writes what a permission asks for (`card/mod.rs`) and what a question offers (`card/questions.rs`), and tells what is run or opened from what is read (`card/run.rs`), `text` marks a character that cannot be seen or could pass for another one, `js` keeps JavaScript's rules for numbers, text and JSON (0.9 was written in it), `memory` is a `Host` in memory for the tests.
+Inside the core: `brain` is the way in, `conductor` starts, rereads the disk and counts failures, `engine` holds the sessions and the bubbles, `director` moves the cat, `reader` reads what Claude Code leaves, `card` writes what a permission asks for (`card/mod.rs`) and what a question offers (`card/questions.rs`), and tells what is run or opened from what is read (`card/run.rs`), `text` marks a character that cannot be seen or could pass for another one, `basics` keeps the rules of 0.9 for numbers, text and JSON, `memory` is a `Host` in memory for the tests.
 
 The same word can name two things, and the module says which: `Action` (brain, engine), `Pose` (engine, director), `Entry` (`host.rs`, engine), `Later` (conductor, director), `Stage` (brain, window).
 
@@ -50,17 +50,21 @@ Where a text becomes safe to show: the core passes what comes from a session onc
 | `launch.rs` | opens the window |
 | `input.rs` | pointer, clicks, petting, picking up |
 | `commands.rs` | carries out the director's commands |
-| `cat.rs` | draws the cat and its badge |
+| `actor.rs` | plays the director's commands on the cat, its strolls, its place on the floor |
+| `cat.rs` | draws the cat and its badge, no more often than they change |
 | `motion.rs` | falling, the wall, carrying |
 | `games.rs` | the laser and the ball of yarn on screen |
 | `panel.rs` | the second window: a bubble, the board or the settings |
 | `bubble.rs`, `board.rs`, `settings.rs` | what the panel shows |
 | `card.rs` | the card of a request inside its bubble: its rows, its grounds, its scrolling |
 | `letters.rs` | on a card, the code of a character that no font draws, or of an accent that leaves no trace |
-| `widgets.rs` | balloon, buttons, colours |
+| `widgets.rs` | balloon, buttons |
+| `theme.rs` | the light and dark colours, and the system's choice |
 | `prefs.rs` | the preferences the window uses |
 | `place.rs` | screens, and where the window goes |
-| `window.rs` | size, outline that takes clicks, hiding during a resize |
+| `outline.rs` | on Linux, the outline that takes clicks, the ball kept in front of the cat |
+| `tempo.rs` | the steady beat of the pictures |
+| `window.rs` | size, hiding during a resize |
 
 ## `unsafe`
 
@@ -85,8 +89,7 @@ At the 5th error the cat says that it is not feeling well, at the 25th it stops.
 
 Nothing of a permission request stays once it is read: `state.json` is written without it, `health.json` without the details of the sessions. An answer left in `requests/` is removed at the next start, with the old temporary files and `health.json`.
 
-Three sets of frozen files hold what must not move:
+Two sets of frozen files hold what must not move:
 
 - `crates/pacha-core/tests/data/read-by-0.9/`: `state.json`, `names.json` and `prefs.json` as 0.9 read them. `a_stopped_brain_leaves_the_bytes_0_9_reads` compares what the brain writes with them, byte for byte.
 - `tests/fixtures/`: events as Claude Code sent them, read by the tests of `reader`.
-- `crates/pacha-puppet/tests/data/story.json`: the drawing's movements over time, computed by `tools/draw.py`.

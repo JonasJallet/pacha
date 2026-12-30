@@ -2,8 +2,8 @@ use super::attitude_paths::{play, pose, stop};
 use super::shapes::floor;
 use super::yarn_game::{base, flat, started, stepped};
 use super::yarn_paths::{
-    after, around_the_ball, at_wakeup, ball_of, face, landed, leapt, moved, seated, sleepy,
-    start_of_ball, stopped, told, wake,
+    after, at_wakeup, ball_of, bout, face, landed, leapt, moved, seated, start_of_ball, stopped,
+    told, wake,
 };
 use super::yarn_rules::left_steps;
 use super::{T0, calm, drain, of};
@@ -66,13 +66,13 @@ fn near_a_wall_a_swat_or_a_pounce_sends_the_ball_back_into_the_room() {
         (
             170.0,
             79,
-            1_712.727_294_921_875,
+            2_252.727_294_921_875,
             [[0.0, 89.8, 0.0], [40.0, 122.2, 0.0]],
         ),
         (
             1830.0,
             37,
-            2_692.727_294_921_875,
+            3_322.727_294_921_875,
             [[0.0, 1910.0, 0.0], [40.0, 1886.8, 0.0]],
         ),
     ] {
@@ -207,7 +207,7 @@ fn a_floor_right_under_the_ceiling_is_still_a_floor() {
 fn a_ball_right_under_the_cat_is_on_its_right() {
     assert_eq!(
         at_wakeup(base(), &pinned(), 1, 1300.0),
-        [face(true), play("swat")]
+        [face(true), pose("crouch", true)]
     );
     assert_eq!(
         at_wakeup(soon(), &pinned(), 1, 1300.0).first(),
@@ -226,12 +226,16 @@ fn a_game_over_at_the_first_wakeup_waits_for_the_ball_and_naps() {
 fn it_walks_two_pixels_but_not_one() {
     let low_step = step(900.0, 3.0);
     let steps = left_steps();
+    let longer = || DirectorSettings {
+        yarn_awake_ms: 3000.0,
+        ..base()
+    };
     for (settings, field, seed, at, run) in [
         (base(), &low_step, 50, 1300.0, Some(moved(898, 0, 0.018))),
         (base(), &low_step, 166, 1300.0, Some(moved(902, 0, 0.018))),
-        (sleepy(), &flat(), 1076, 3740.0, Some(moved(102, 0, 0.018))),
-        (sleepy(), &steps, 29, 3706.0, Some(moved(-684, 0, 0.018))),
-        (sleepy(), &flat(), 130, 3740.0, None),
+        (longer(), &flat(), 1076, 4280.0, Some(moved(102, 0, 0.018))),
+        (longer(), &steps, 29, 4876.0, Some(moved(-684, 0, 0.018))),
+        (longer(), &flat(), 130, 4280.0, None),
     ] {
         let commands = at_wakeup(settings, field, seed, at);
         assert_eq!(
@@ -247,7 +251,7 @@ fn up_to_three_hundred_and_twenty_units_away_it_walks() {
     for (x, seed, target) in [(900.0, 3, 1060), (900.0, 316, 740)] {
         assert_eq!(
             at_wakeup(base(), &step(x, 0.3), seed, 1300.0)[1..],
-            [play("walk"), moved(target, 0, 1.455)],
+            [play("walk", true), moved(target, 0, 1.455)],
             "seed {seed}"
         );
     }
@@ -255,20 +259,15 @@ fn up_to_three_hundred_and_twenty_units_away_it_walks() {
 
 #[test]
 fn it_never_runs_leaps_or_naps_past_its_bounds() {
-    let walk =
-        |right: bool, x: i32, seconds: f64| [face(right), play("walk"), moved(x, 0, seconds)];
-    let leap = |x: i32| {
-        [
-            pose("stand", 0.1, "out"),
-            play("pounce"),
-            leapt(x, 0, 0.32, 30),
-        ]
+    let walk = |right: bool, x: i32, seconds: f64| {
+        vec![face(right), play("walk", true), moved(x, 0, seconds)]
     };
+    let leap = |x: i32| vec![leapt(x, 0, 0.5, 30)];
     for (settings, x, seed, at_time, commands) in [
         (base(), 165.0, 7, 1300.0, walk(false, 100, 0.591)),
         (base(), 1835.0, 1, 1300.0, walk(true, 1880, 0.409)),
-        (base(), 165.0, 32, 2_427.272_705_078_125, leap(100)),
-        (base(), 1835.0, 326, 2332.0, leap(1880)),
+        (base(), 165.0, 32, 2_877.272_705_078_125, leap(100)),
+        (base(), 1835.0, 326, 2782.0, leap(1880)),
         (soon(), 165.0, 343, 1411.0, walk(false, 100, 0.591)),
         (soon(), 1835.0, 1, 1411.0, walk(true, 1880, 0.409)),
     ] {
@@ -284,7 +283,7 @@ fn it_never_runs_leaps_or_naps_past_its_bounds() {
 fn it_walks_to_a_nap_far_on_its_right_and_turns_left_to_lie_down() {
     assert_eq!(
         at_wakeup(soon(), &flat(), 529, 1620.0),
-        [face(true), play("walk"), moved(863, 0, 1.482)]
+        [face(true), play("walk", true), moved(863, 0, 1.482)]
     );
     let point = Field {
         min: 700.0,
@@ -293,7 +292,7 @@ fn it_walks_to_a_nap_far_on_its_right_and_turns_left_to_lie_down() {
     };
     assert_eq!(
         at_wakeup(soon(), &point, 7, 1606.0),
-        [face(false), pose("loaf", 0.45, "inout"), play("plop")]
+        [face(false), pose("loaf", false)]
     );
 }
 
@@ -319,53 +318,38 @@ fn it_plays_on_the_spot_only_where_the_ball_fits_under_both_hands() {
         ..at(200.0)
     };
     let hole = over(1200.0, &[[0.0, 900.0, 0.0], [1100.0, 2000.0, 48.0]]);
-    let [juggle, nibble] = ["sitPlay", "belly"].map(|name| pose(name, 0.3, "out"));
     for (field, seed, at, gait, then) in [
-        (
-            tight(87.0),
-            7,
-            2_327.272_705_078_125,
-            "walk",
-            nibble.clone(),
-        ),
-        (
-            tight(83.0),
-            128,
-            2_363.636_474_609_375,
-            "walk",
-            juggle.clone(),
-        ),
+        (tight(87.0), 7, 2_327.272_705_078_125, "walk", "nibble"),
+        (tight(83.0), 128, 2_363.636_474_609_375, "walk", "juggle"),
         (
             tight_right(1917.0),
             185,
             2_363.636_474_609_375,
             "walk",
-            juggle,
+            "juggle",
         ),
         (
             tight_right(1913.0),
             89,
             2_327.272_705_078_125,
             "walk",
-            nibble,
+            "nibble",
         ),
         (
             tight_right(1914.0),
             89,
             2_336.363_525_390_625,
             "walk",
-            play("swat"),
+            "swat",
         ),
-        (wide, 265, 2_254.545_410_156_25, "walk", play("swat")),
-        (hole, 197, 2_026.666_748_046_875, "run", play("swat")),
-        (step(1300.0, 48.0), 139, 2030.0, "run", play("swat")),
+        (wide, 265, 2_254.545_410_156_25, "walk", "swat"),
+        (hole, 197, 2_026.666_748_046_875, "run", "swat"),
+        (step(1300.0, 48.0), 139, 2030.0, "run", "swat"),
     ] {
-        let commands = at_wakeup(base(), &field, seed, at);
-        assert_eq!(
-            around_the_ball(&commands),
-            [&stop(gait), &then],
-            "seed {seed}"
-        );
+        let bout = bout(base(), &field, seed, at);
+        let place = if then == "juggle" { "sit" } else { "crouch" };
+        assert_eq!(bout.taken, [stop(gait), pose(place, true)], "seed {seed}");
+        assert_eq!(bout.begins, [play(then, true)], "seed {seed}");
     }
 }
 
@@ -378,36 +362,39 @@ fn right_beside_an_edge_or_a_step_it_still_plays_on_the_spot() {
         floors: Vec::new(),
         ..at(250.0)
     };
-    let [juggle, nibble] = ["sitPlay", "belly"].map(|name| pose(name, 0.3, "out"));
-    for (field, seed, at, first, then, ball) in [
+    for (field, seed, at, gait, then, held) in [
         (
             narrow,
             61,
             2_654.545_410_156_25,
-            stop("walk"),
-            nibble.clone(),
+            Some("walk"),
+            "nibble",
             469.0,
         ),
         (
             left_steps(),
             128,
             1_331.818_115_234_375,
-            stop("walk"),
-            juggle,
+            Some("walk"),
+            "juggle",
             -764.0,
         ),
-        (
-            stepped(),
-            6,
-            7_518.216_552_734_375,
-            pose("stand", 0.2, "out"),
-            nibble,
-            983.0,
-        ),
+        (stepped(), 6, 8_558.216_552_734_375, None, "nibble", 983.0),
     ] {
-        let commands = at_wakeup(base(), &field, seed, at);
-        assert_eq!(around_the_ball(&commands), [&first, &then], "seed {seed}");
-        assert_eq!(start_of_ball(&commands, 7)[6][1], ball, "seed {seed}");
+        let bout = bout(base(), &field, seed, at);
+        let place = if then == "juggle" { "sit" } else { "crouch" };
+        let taken: Vec<Value> = gait
+            .map(stop)
+            .into_iter()
+            .chain([pose(place, true)])
+            .collect();
+        assert_eq!(bout.taken, taken, "seed {seed}");
+        assert_eq!(bout.begins, [play(then, true)], "seed {seed}");
+        let settled = bout
+            .ball
+            .iter()
+            .find(|point| (point[0] - 625.0).abs() < 1e-9);
+        assert_eq!(settled.map(|point| point[1]), Some(held), "seed {seed}");
     }
 }
 
@@ -429,19 +416,21 @@ fn with_an_unreadable_contact_point_it_swats_instead_of_playing_on_the_spot() {
             yarn_points: Some(points),
             ..flat()
         };
+        let bout = bout(base(), &field, seed, at);
         assert_eq!(
-            at_wakeup(base(), &field, seed, at),
-            [stop("run"), play("swat")],
+            bout.taken,
+            [stop("run"), pose("crouch", true)],
             "{points:?}"
         );
+        assert_eq!(bout.begins, [play("swat", true)], "{points:?}");
     }
 }
 
 #[test]
 fn on_a_raised_floor_the_ball_is_juggled_above_it_and_falls_back_on_it() {
-    let mut director = after(base(), &over(700.0, &[[0.0, 2000.0, 48.0]]), 49, 2303.0);
+    let mut director = after(base(), &over(700.0, &[[0.0, 2000.0, 48.0]]), 49, 2400.0);
     let mut balls = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..2 {
         let (_, commands) = wake(&mut director);
         balls.push(ball_of(&commands));
     }
@@ -451,9 +440,8 @@ fn on_a_raised_floor_the_ball_is_juggled_above_it_and_falls_back_on_it() {
             .map(|ball| (ball.len(), ball.first(), ball.last()))
             .collect::<Vec<_>>(),
         [
-            (7, Some(&[0.0, 348.7, 48.0]), Some(&[300.0, 339.0, 88.0])),
-            (73, Some(&[0.0, 339.0, 88.0]), Some(&[3600.0, 339.0, 88.0])),
-            (7, Some(&[0.0, 339.0, 88.0]), Some(&[300.0, 339.0, 48.0])),
+            (61, Some(&[0.0, 348.7, 48.0]), Some(&[3750.0, 339.0, 88.0])),
+            (6, Some(&[0.0, 339.0, 88.0]), Some(&[313.0, 339.0, 48.0])),
         ]
     );
 }
@@ -468,18 +456,22 @@ fn the_nibbled_ball_stays_on_the_floor_until_the_nibble_is_over() {
             [1500.0, 2000.0, -60.75],
         ],
     );
-    let ball = ball_of(&at_wakeup(base(), &under, 7, 1850.0));
-    assert_eq!(ball.len(), 109);
+    let ball = bout(base(), &under, 7, 1850.0).ball;
+    assert_eq!(ball.len(), 93);
+    assert!(
+        ball.iter().all(|point| (point[2] + 40.2).abs() < 1e-9),
+        "{ball:?}"
+    );
     assert_eq!(ball.first(), Some(&[0.0, 684.5, -40.2]));
-    assert_eq!(ball.last(), Some(&[5400.0, 663.7, -40.2]));
+    assert_eq!(ball.last(), Some(&[5750.0, 666.1, -40.2]));
 }
 
 #[test]
 fn it_pounces_down_to_the_floor_it_lands_on() {
     let field = over(1700.0, &[[300.0, 1000.0, 0.0], [1000.0, 1850.0, 48.0]]);
     assert_eq!(
-        at_wakeup(base(), &field, 9, 5_733.333_251_953_125).last(),
-        Some(&leapt(976, 0, 0.32, 30))
+        at_wakeup(base(), &field, 9, 6_813.333_251_953_125).last(),
+        Some(&leapt(976, 0, 0.5, 30))
     );
 }
 
@@ -505,11 +497,11 @@ fn it_stops_its_run_at_a_step_only_to_go_over_it() {
     );
     assert_eq!(
         at_wakeup(base(), &hole, 165, 2_133.333_251_953_125),
-        [stop("run"), pose("crouch", 0.16, "out")]
+        [stop("run"), pose("crouch", true)]
     );
     assert_eq!(
         at_wakeup(base(), &stairs, 87, 2_922.727_294_921_875),
-        [stop("walk"), play("swat")]
+        [stop("walk"), pose("crouch", true)]
     );
 }
 
@@ -666,19 +658,24 @@ fn the_end_of_the_work_does_not_end_the_yarn_game() {
 
 #[test]
 fn at_the_very_end_of_a_run_or_a_leap_it_is_exactly_where_it_was_going() {
-    let commands = at_wakeup(base(), &at(450.3), 372, 1971.0);
-    assert_eq!(
-        start_of_ball(&commands, 4).last(),
-        Some(&[150.0, 194.1, 20.0])
-    );
+    let juggled = bout(base(), &at(450.3), 372, 1971.0).ball;
+    assert_eq!(juggled[10], [625.0, 189.0, 40.0]);
     let fall = over(1100.0, &[[0.0, 1000.0, -59.5], [1000.0, 2000.0, 4.51]]);
     assert_eq!(
         at_wakeup(base(), &fall, 7, 1_983.333_251_953_125),
-        [play("walk"), moved(935, -59, 0.455)]
+        [
+            pose("stand", true),
+            play("walk", true),
+            moved(935, -59, 0.455)
+        ]
     );
     let climb = over(900.0, &[[0.0, 1000.0, -7.51], [1000.0, 2000.0, 8.5]]);
     assert_eq!(
-        at_wakeup(base(), &climb, 3, 2_547.333_251_953_125),
-        [play("walk"), moved(1173, 9, 1.436)]
+        at_wakeup(base(), &climb, 3, 3_087.333_251_953_125),
+        [
+            pose("stand", true),
+            play("walk", true),
+            moved(1173, 9, 1.436)
+        ]
     );
 }

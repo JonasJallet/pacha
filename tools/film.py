@@ -6,8 +6,9 @@ import sys
 
 from PIL import Image
 
-USAGE = '''Turn the frames filmed by tests/shell/film-native.js into an animated GIF.
-The folder holds frames.json and one PNG per frame, the target is the GIF to write.'''
+USAGE = '''Turn a film of the program into an animated GIF. To film it, keeping the working folder:
+  PACHA_TEST_KEEP=1 tools/cargo-capped.sh test -p pacha --test desktop -- --ignored --exact showreel
+The folder (out/, in the working folder) holds frames.json and one PNG per frame, the target is the GIF to write.'''
 
 REGION = (440, 300, 1280, 720)
 

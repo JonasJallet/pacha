@@ -64,7 +64,7 @@ fn a_clock_that_goes_back_does_not_stop_the_cat() {
     scene.cat.clear();
     let event = json!({"session_id": SESSION, "cwd": "/home/demo/Dev/game", "hook_event_name": "Stop", "last_assistant_message": "Done."});
     scene.drop_event("9.json", &event.to_string());
-    assert_eq!(scene.brain.next_deadline(), Some(back + Millis(250)));
+    assert_eq!(scene.brain.next_deadline(), Some(back + Millis(700)));
     scene.advance(2000);
     let shown: Vec<&Value> = scene
         .bubbles()
@@ -90,7 +90,7 @@ fn a_clock_that_goes_back_does_not_stop_the_cat() {
 fn a_pointer_coordinate_that_is_not_finite_reads_like_json() {
     let chase = [
         json!({"type": "face", "right": false}),
-        json!({"type": "play", "name": "run"}),
+        json!({"type": "play", "name": "run", "now": true}),
         json!({"type": "move", "x": 750, "y": 0, "seconds": 0.833}),
     ];
     let halt = [
@@ -111,11 +111,11 @@ fn a_pointer_coordinate_that_is_not_finite_reads_like_json() {
         }],
         ..game_field()
     };
-    let leap = json!({"type": "leap", "x": 700, "y": -100, "seconds": 0.446, "peak": 100});
+    let leap = json!({"type": "leap", "x": 700, "y": -100, "seconds": 0.574, "peak": 100});
     for y in [0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let mut scene = game(floored.clone());
         scene.send(pointer(700.0, y));
-        scene.advance(2000);
+        scene.advance(2500);
         assert_eq!(scene.commands("leap").last().copied(), Some(&leap), "y {y}");
     }
     let mut gone = game(game_field());
@@ -148,14 +148,10 @@ fn a_close_that_names_no_shown_bubble_only_moves_the_engine_on() {
     assert_eq!(closed.views[0].1, 1);
     assert_eq!(
         closed.cat,
-        [
-            json!({"type": "stop", "name": "talk"}),
-            json!({"type": "stop", "name": "waving"}),
-            json!({"type": "pose", "name": "alert", "seconds": 0.25, "ease": "back"}),
-        ]
+        [json!({"type": "pose", "name": "alert", "now": false}),]
     );
     for scene in [&closed, &ticked] {
-        assert_eq!(scene.brain.next_deadline(), Some(at + Millis(2000)));
+        assert_eq!(scene.brain.next_deadline(), Some(at + Millis(1200)));
         assert_eq!(
             scene.world().text("/run/cat/requests/r1-1.json"),
             Some(r#"{"decision":"gone"}"#)
@@ -166,22 +162,12 @@ fn a_close_that_names_no_shown_bubble_only_moves_the_engine_on() {
 
 #[test]
 fn two_starts_two_to_the_32_milliseconds_apart_move_the_cat_alike() {
-    let snooze = json!({"type": "play", "name": "snooze"});
-    let expected: Vec<(i64, Value)> = [7592, 17_836, 25_667, 35_696, 44_850, 54_443]
-        .into_iter()
-        .map(|at| (at, snooze.clone()))
-        .collect();
     let first = timeline(START);
     assert_eq!(
         first[0],
-        (
-            0,
-            json!({"type": "pose", "name": "loaf", "seconds": 0, "ease": "inout"})
-        )
+        (0, json!({"type": "pose", "name": "loaf", "now": true}))
     );
-    assert_eq!(first[1..], expected);
+    assert!(first.len() > 3, "it does not sleep like a log: {first:?}");
     assert_eq!(timeline(START + Millis(1 << 32)), first);
-    let later = timeline(START + Millis(1));
-    assert_ne!(later, first);
-    assert_eq!(later[1], (8134, snooze));
+    assert_ne!(timeline(START + Millis(1)), first);
 }

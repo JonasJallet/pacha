@@ -201,7 +201,8 @@ fn under_the_pointer_the_awake_cat_tilts_its_head() {
     assert_eq!(
         outputs(&mut brain),
         [Output::Cat(CatCommand::Play {
-            name: Animation::HeadTilt
+            name: Animation::Tilt,
+            now: false,
         })]
     );
     brain.stop(brain.host().time());

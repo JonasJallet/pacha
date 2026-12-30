@@ -10,9 +10,12 @@ use super::live::Live;
 use super::raster::{Picture, picture};
 use super::samples::{card, question};
 use super::without_clips;
+use super::{PAPER, SOFT, TEXT};
 use crate::stage::bubble::{Bubble, read_bubble};
-use crate::stage::card::{CARD_CLOSED, CARD_EDGE, CARD_FILL, CARD_OPEN};
-use crate::stage::widgets::{PAPER, SOFT};
+use crate::stage::card::{CARD_CLOSED, CARD_OPEN};
+use crate::stage::panel::OVER;
+use crate::stage::widgets::UNDER;
+use crate::stage::window::{ABOVE, TALL};
 
 const DENSITIES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
 const EDGE: f32 = 7.0;
@@ -55,7 +58,7 @@ fn is_close(one: egui::Color32, other: egui::Color32, room: u8) -> bool {
 }
 
 fn inside_of(picture: &Picture) -> egui::Rect {
-    frame_of(&without_clips(picture.shapes.clone())).shrink(1.0)
+    frame_of(&without_clips(picture.shapes.clone()))
 }
 
 fn ground_between(picture: &Picture, top: f32, bottom: f32, name: &str) -> egui::Color32 {
@@ -74,7 +77,7 @@ fn ground_between(picture: &Picture, top: f32, bottom: f32, name: &str) -> egui:
         y += pixel;
     }
     assert!(!found.is_empty(), "{name}, from {top} to {bottom}");
-    for ground in [PAPER, CARD_FILL] {
+    for ground in [TEXT, PAPER] {
         if found.iter().all(|(_, color)| is_close(*color, ground, 3)) {
             return ground;
         }
@@ -138,11 +141,7 @@ fn check(bubble: &Bubble, is_a_text: impl Fn(&str) -> bool, name: &str) {
         for down in [0.0, DOWN_TO_THE_END] {
             let name = format!("{name}, {density} pixels a point, {down} down");
             for row in rows(&picture(bubble, down, density), &name) {
-                let wanted = if is_a_text(&row.text) {
-                    PAPER
-                } else {
-                    CARD_FILL
-                };
+                let wanted = if is_a_text(&row.text) { TEXT } else { PAPER };
                 assert_eq!(row.ground, wanted, "{name}: {}", row.text);
             }
         }
@@ -183,9 +182,9 @@ fn a_false_field_stays_on_the_ground_of_its_text() {
                 let row = rows.iter().find(|row| row.text.starts_with(start));
                 row.map(|row| row.ground)
             };
-            assert_eq!(ground_of("description: "), Some(PAPER), "{name}");
+            assert_eq!(ground_of("description: "), Some(TEXT), "{name}");
             if let Some(line) = false_line {
-                assert_eq!(ground_of(line), Some(PAPER), "{name}");
+                assert_eq!(ground_of(line), Some(TEXT), "{name}");
             }
         }
 
@@ -197,7 +196,7 @@ fn a_false_field_stays_on_the_ground_of_its_text() {
         let end = picture(&asked(tool, &described, true), DOWN_TO_THE_END, 1.0);
         let last = rows(&end, &name).pop().unwrap();
         assert_eq!(last.text, "description: Lance les tests");
-        assert_eq!(last.ground, CARD_FILL, "{name}");
+        assert_eq!(last.ground, PAPER, "{name}");
     }
 }
 
@@ -309,13 +308,13 @@ fn the_ground_moves_with_the_rows() {
                 assert_eq!(rows.len(), shown, "{name}");
                 for row in &rows {
                     let wanted = if row.text.contains("step") {
-                        PAPER
+                        TEXT
                     } else {
-                        CARD_FILL
+                        PAPER
                     };
                     assert_eq!(row.ground, wanted, "{name}: {}", row.text);
                 }
-                last_rows[usize::from(rows.last().unwrap().ground == PAPER)] += 1;
+                last_rows[usize::from(rows.last().unwrap().ground == TEXT)] += 1;
             }
             assert!(last_rows.iter().all(|count| *count >= 3), "{last_rows:?}");
         }
@@ -346,7 +345,7 @@ fn after_the_text(picture: &Picture) -> (usize, Vec<(egui::Rect, egui::Color32)>
 fn the_end_of_a_long_text_fades_into_its_ground() {
     let long = json!({"command": numbered("step", 30), "description": numbered("x", 30)});
     for open in [false, true] {
-        for (down, ground) in [(0.0, PAPER), (450.0, CARD_FILL)] {
+        for (down, ground) in [(0.0, TEXT), (540.0, PAPER)] {
             for density in DENSITIES {
                 let picture = picture(&asked("Bash", &long, open), down, density);
                 let name = format!("open {open}, {down} down, {density} pixels a point");
@@ -379,11 +378,11 @@ fn a_scrolled_text_is_shaded_where_it_goes_on() {
     let input = json!({"command": numbered("step", 30), "description": numbered("x", 30)});
     let bubble = asked("Bash", &input, true);
     for (down, above, below) in [
-        (0.0, None, Some(PAPER)),
-        (5.0, Some(PAPER), Some(PAPER)),
-        (150.0, Some(PAPER), Some(PAPER)),
-        (390.0, Some(PAPER), Some(CARD_FILL)),
-        (DOWN_TO_THE_END, Some(CARD_FILL), None),
+        (0.0, None, Some(TEXT)),
+        (5.0, Some(TEXT), Some(TEXT)),
+        (150.0, Some(TEXT), Some(TEXT)),
+        (470.0, Some(TEXT), Some(PAPER)),
+        (DOWN_TO_THE_END, Some(PAPER), None),
     ] {
         let picture = picture(&bubble, down, 1.0);
         let inside = inside_of(&picture);
@@ -443,21 +442,19 @@ fn the_ground_keeps_the_round_corners_of_the_frame() {
     let still = asked("Bash", &json!({"command": numbered("step", 8)}), true);
     for density in DENSITIES {
         for (bubble, all) in [(&short, false), (&still, true)] {
-            let light = picture(bubble, 0.0, density);
+            let tinted = picture(bubble, 0.0, density);
             let bare = picture(&without_a_ground(bubble), 0.0, density);
             for (right, low) in CORNERS {
                 let name = format!("right {right}, low {low}, {density} pixels a point");
-                let shown = corner(&light, right, low);
+                let shown = corner(&tinted, right, low);
                 let bare = corner(&bare, right, low);
                 if low && !all {
                     assert_eq!(shown, bare, "{name}");
                     continue;
                 }
-                let edge = shown.iter().any(|color| is_close(*color, CARD_EDGE, 8));
-                assert!(edge, "{name}");
                 for (shown, bare) in shown.iter().zip(bare) {
-                    let lighter = is_close(*shown, bare, 24) && shown.r() >= bare.r();
-                    assert!(lighter, "{name}: {shown:?}, {bare:?}");
+                    let darker = is_close(*shown, bare, 24) && shown.r() <= bare.r();
+                    assert!(darker, "{name}: {shown:?}, {bare:?}");
                 }
             }
         }
@@ -511,7 +508,7 @@ fn leaves_the_edge_of_the_frame(still: &Bubble, long: &Bubble, low_room: u8, nam
 fn the_fade_leaves_the_edge_of_the_frame() {
     let still = asked("Bash", &json!({"command": numbered("step", 8)}), true);
     let long = asked("Bash", &json!({"command": numbered("step", 30)}), true);
-    leaves_the_edge_of_the_frame(&still, &long, 16, "a light ground");
+    leaves_the_edge_of_the_frame(&still, &long, 16, "the ground of a text");
     let [still, long] = [still, long].map(|bubble| without_a_ground(&bubble));
     leaves_the_edge_of_the_frame(&still, &long, 10, "the ground of the card");
 }
@@ -531,9 +528,16 @@ fn the_ground_takes_no_height_and_covers_nothing() {
         assert_eq!(after_the_text(&with).1, after_the_text(&without).1);
 
         let (_, wrapped) = &all_rows(&with)[1];
-        let mark = egui::pos2(inside_of(&with).left() + 2.0, wrapped.center().y);
+        let mark = egui::pos2(wrapped.left() - 13.0, wrapped.center().y);
         assert_eq!(with.at(mark), SOFT, "{density}");
     }
+}
+
+pub(super) fn over_the_cat(live: &Live) -> f32 {
+    let asked = live.panel_asked.unwrap();
+    assert!(asked.top() >= 0.0, "{asked:?}");
+    let ears = (ABOVE - TALL - OVER) * live.stage.look.scale();
+    asked.bottom() - UNDER - live.stage.anchor.unwrap().top() - ears
 }
 
 fn on_a_small_screen(shown: engine::Bubble, open: bool) -> Live {
@@ -629,8 +633,8 @@ fn a_file_under_its_folder_fits_on_a_small_screen() {
             decision.truncated = true;
             let live = on_a_small_screen(asks, open);
             let name = format!("{tool}, open {open}");
-            let top = live.panel_asked.unwrap().top();
-            assert!(top >= 0.0, "{name}: {top}");
+            let over = over_the_cat(&live);
+            assert!(over < 16.0, "{name}: {over}");
             let path = if tool == "NotebookEdit" {
                 "notebook_path: a/b"
             } else {

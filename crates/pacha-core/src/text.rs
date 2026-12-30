@@ -9,7 +9,7 @@ pub use alike::code_length;
 pub(crate) use alike::{Rule, written};
 pub(crate) use twins::told_apart;
 
-use crate::js;
+use crate::basics;
 use serde_json::Value;
 
 const EMOJI_MARK: char = '\u{fe0f}';
@@ -20,7 +20,7 @@ pub fn one_line(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut in_space = false;
     for c in text.chars() {
-        if js::is_space(c) {
+        if basics::is_space(c) {
             if !in_space {
                 out.push(' ');
             }
@@ -30,7 +30,7 @@ pub fn one_line(text: &str) -> String {
             in_space = false;
         }
     }
-    js::trim(&out).to_owned()
+    basics::trim(&out).to_owned()
 }
 
 fn is_hidden(c: char) -> bool {
@@ -168,28 +168,28 @@ pub fn exact_name(text: &str) -> String {
 }
 
 pub(crate) fn end_of(text: &str, units: usize) -> &str {
-    let end = js::tail(text, units);
+    let end = basics::tail(text, units);
     let before = text.strip_suffix(end).unwrap_or_default();
     end.strip_prefix(|mark| belongs_after(before, mark))
         .unwrap_or(end)
 }
 
 fn as_float(count: usize) -> f64 {
-    i64::try_from(count).map_or(f64::INFINITY, js::exact_f64)
+    i64::try_from(count).map_or(f64::INFINITY, basics::exact_f64)
 }
 
 pub fn truncate(text: &str, max: usize) -> String {
-    if js::utf16_len(text) <= max {
+    if basics::utf16_len(text) <= max {
         return text.to_owned();
     }
-    let mut cut = js::head(text, max.saturating_sub(1));
+    let mut cut = basics::head(text, max.saturating_sub(1));
     if let Some(at) = cut.rfind(' ') {
         let before = cut.get(..at).unwrap_or(cut);
-        if as_float(js::utf16_len(before)) >= as_float(max) * 0.6 {
+        if as_float(basics::utf16_len(before)) >= as_float(max) * 0.6 {
             cut = before;
         }
     }
-    format!("{}…", js::trim_end(cut))
+    format!("{}…", basics::trim_end(cut))
 }
 
 pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
@@ -224,7 +224,7 @@ pub fn fill(template: &str, vars: &[(&str, &str)]) -> String {
 const SPAN: char = '\u{1}';
 
 fn after_marker(line: &str, headings: bool) -> Option<&str> {
-    let rest = line.trim_start_matches(js::is_space);
+    let rest = line.trim_start_matches(basics::is_space);
     let after = if headings && rest.starts_with(['#', '>']) {
         rest.trim_start_matches(['#', '>'])
     } else if let Some(after) = rest.strip_prefix(['-', '*', '+']) {
@@ -236,12 +236,12 @@ fn after_marker(line: &str, headings: bool) -> Option<&str> {
         }
         digits.strip_prefix(['.', ')'])?
     };
-    let spaced = after.trim_start_matches(js::is_space);
+    let spaced = after.trim_start_matches(basics::is_space);
     (spaced.len() < after.len()).then_some(spaced)
 }
 
 fn is_fence(line: &str) -> bool {
-    let rest = line.trim_start_matches(js::is_space);
+    let rest = line.trim_start_matches(basics::is_space);
     rest.starts_with("```") || rest.starts_with("~~~")
 }
 
@@ -284,7 +284,7 @@ fn emphasis_run(chars: &[char], from: usize) -> usize {
 }
 
 fn opens_after(c: char) -> bool {
-    js::is_space(c) || matches!(c, '(' | '«' | '"' | '\'')
+    basics::is_space(c) || matches!(c, '(' | '«' | '"' | '\'')
 }
 
 fn opens_onto(next: Option<&char>) -> bool {
@@ -299,7 +299,7 @@ fn closes_after(before: Option<&char>) -> bool {
 
 fn closes_onto(next: Option<&char>) -> bool {
     next.is_none_or(|&c| {
-        js::is_space(c)
+        basics::is_space(c)
             || matches!(
                 c,
                 ')' | '.' | ',' | ';' | ':' | '!' | '?' | '»' | '"' | '\''
@@ -388,7 +388,7 @@ fn strip_markup(line: &str) -> String {
     let (hidden, spans) = hide_spans(unmarked);
     let chars: Vec<char> = hidden.chars().filter(|c| *c != '`').collect();
     let shown = show_spans(&drop_closers(&drop_openers(&chars)), &spans);
-    js::trim(&shown).to_owned()
+    basics::trim(&shown).to_owned()
 }
 
 fn ends_sentence(c: char) -> bool {
@@ -400,11 +400,11 @@ fn sentences(line: &str) -> Vec<&str> {
     let mut start = 0;
     let mut previous = None;
     for (at, c) in line.char_indices() {
-        if js::is_space(c) && previous.is_some_and(ends_sentence) {
+        if basics::is_space(c) && previous.is_some_and(ends_sentence) {
             let rest = line
                 .get(at..)
                 .unwrap_or_default()
-                .trim_start_matches(js::is_space);
+                .trim_start_matches(basics::is_space);
             if !rest.is_empty() {
                 pieces.push(line.get(start..at).unwrap_or_default());
                 start = line.len() - rest.len();
@@ -437,11 +437,11 @@ pub fn last_sentence(text: &str) -> String {
 }
 
 fn without_final_parenthesis(line: &str) -> &str {
-    let Some(inner) = js::trim_end(line).strip_suffix(')') else {
+    let Some(inner) = basics::trim_end(line).strip_suffix(')') else {
         return line;
     };
     match inner.rmatch_indices(['(', ')']).next() {
-        Some((open, "(")) => js::trim_end(inner.get(..open).unwrap_or_default()),
+        Some((open, "(")) => basics::trim_end(inner.get(..open).unwrap_or_default()),
         _ => line,
     }
 }
@@ -467,7 +467,7 @@ pub fn final_question(text: &str) -> String {
         return String::new();
     };
     let sentence = last_sentence_of(without_final_parenthesis(chosen));
-    if js::trim_end(&sentence).ends_with(['?', '？']) {
+    if basics::trim_end(&sentence).ends_with(['?', '？']) {
         sentence
     } else {
         String::new()

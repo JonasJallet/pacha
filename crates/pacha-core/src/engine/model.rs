@@ -1,5 +1,5 @@
+use crate::basics::{serialize_number, serialize_optional_number};
 use crate::ids::{RequestId, SessionId};
-use crate::js::{serialize_number, serialize_optional_number};
 use crate::named::named;
 use crate::reader::{Line, Question, RequestKind};
 use crate::settings::Settings;

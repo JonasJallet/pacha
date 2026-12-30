@@ -7,10 +7,12 @@ use pacha_core::time::Millis;
 
 use super::renaming::drive;
 use super::samples::{board_of, line};
+use super::{CALM, INFO, INK, MUTED, URGENT};
 use super::{press, shapes_of, texts_in, waiting, written};
 use crate::stage::board::{TableView, quota_line, table, tile_tips};
 use crate::stage::panel::PANEL_WIDTH;
-use crate::stage::widgets::{CALM, INFO, INK, MUTED, URGENT, panel_icons};
+use crate::stage::theme::LIGHT;
+use crate::stage::widgets::{ROUND, SIDE, panel_icons};
 
 fn board(
     language: &str,
@@ -20,7 +22,7 @@ fn board(
     click: Option<&str>,
 ) -> (Vec<(String, egui::Rect)>, Vec<Action>) {
     let texts = Texts::new(language);
-    let ctx = egui::Context::default();
+    let ctx = super::context();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let state = board_of(sessions.to_vec());
     let view = TableView {
@@ -75,7 +77,7 @@ fn board_shapes(
     moved: bool,
 ) -> (Vec<(String, egui::Rect)>, f32, Vec<egui::epaint::TextShape>) {
     let texts = Texts::new("fr");
-    let ctx = egui::Context::default();
+    let ctx = super::context();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let view = TableView {
         board: Some(state),
@@ -262,7 +264,7 @@ fn settings_and_quit_close_the_board_row() {
     );
     for rect in [settings, quit] {
         assert!(
-            (rect.width() - 28.0).abs() < 0.5 && (rect.height() - 28.0).abs() < 0.5,
+            (rect.width() - ROUND).abs() < 0.5 && (rect.height() - ROUND).abs() < 0.5,
             "{rect:?}"
         );
     }
@@ -279,7 +281,7 @@ fn the_board_fits_its_width_in_every_language() {
         assert!(controls.len() >= 7, "{language}: {controls:?}");
         for (label, rect) in &controls {
             assert!(
-                rect.right() <= PANEL_WIDTH,
+                rect.right() <= SIDE + PANEL_WIDTH,
                 "{language}: {label} ends at {}",
                 rect.right()
             );
@@ -389,7 +391,7 @@ fn a_long_board_shows_eight_rows_and_counts_the_others() {
 
 #[test]
 fn each_state_of_a_session_has_its_colour_and_its_pill() {
-    let read = egui::Color32::from_gray(200);
+    let read = LIGHT.edge;
     for (state, color, waits) in [
         (SessionState::Permission, URGENT, true),
         (SessionState::Question, URGENT, true),

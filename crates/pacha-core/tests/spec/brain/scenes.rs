@@ -126,15 +126,12 @@ fn on_stop_the_cat_tidies_everything() {
 fn the_cat_sleeps_then_gets_up_to_announce_good_news() {
     let mut scene = Scene::booted();
     scene.advance(12_000);
-    assert_eq!(
-        scene.names("pose"),
-        ["loaf"],
-        "without a session, it sleeps"
-    );
+    let lying = ["loaf", "doze", "curl", "side", "belly"];
+    let poses = scene.names("pose");
+    assert_eq!(poses[0], "loaf", "without a session, it sleeps");
     assert!(
-        scene.names("play").contains(&"snooze".to_owned()),
-        "it breathes: {:?}",
-        scene.names("play")
+        poses.iter().all(|pose| lying.contains(&pose.as_str())),
+        "it never gets up: {poses:?}"
     );
 
     let event = json!({"session_id": SESSION, "cwd": "/home/demo/Dev/game", "hook_event_name": "Stop", "last_assistant_message": "Done."});
@@ -142,10 +139,10 @@ fn the_cat_sleeps_then_gets_up_to_announce_good_news() {
     scene.advance(4000);
     let poses = scene.names("pose");
     assert!(
-        poses.ends_with(&["happy".to_owned(), "sit".to_owned()]),
-        "it jumps for joy then sits: {poses:?}"
+        poses.ends_with(&["happy".to_owned()]),
+        "it is happy as long as the bubble is there: {poses:?}"
     );
-    assert!(scene.names("play").contains(&"hop".to_owned()));
+    assert!(scene.names("play").contains(&"joy".to_owned()));
 }
 
 #[test]
@@ -366,8 +363,8 @@ fn a_laser_game_plays_and_ends_without_a_word() {
 
     scene.advance(6000);
     assert!(
-        scene.names("play").contains(&"pounce".to_owned()),
-        "it pounces: {:?}",
+        scene.names("play").contains(&"wiggle".to_owned()),
+        "it gets ready to pounce: {:?}",
         scene.names("play")
     );
     let leaps = scene.commands("leap");
@@ -450,7 +447,7 @@ fn choices_reach_the_native_view() {
     let created = scene.last("create").expect("view created");
     assert_eq!(
         created["prefs"],
-        json!({"coat": null, "pattern": null, "sound": true, "volume": 50, "closeMs": 10000, "language": "en", "hooked": null, "outdated": false, "discreet": false,
+        json!({"coat": null, "pattern": null, "theme": null, "sound": true, "volume": 50, "closeMs": 10000, "language": "en", "hooked": null, "outdated": false, "discreet": false,
                "languageShown": "en", "languageSystem": "fr"})
     );
     scene.send(Input::Action(Action::Volume { value: 30.0 }));
@@ -583,7 +580,6 @@ fn carrying_goes_through_the_brain() {
         "{:?}",
         scene.cat
     );
-    assert!(scene.names("play").contains(&"dangle".to_owned()));
     scene.send(Input::Carry(false));
     scene.advance(600);
     let poses = scene.names("pose");

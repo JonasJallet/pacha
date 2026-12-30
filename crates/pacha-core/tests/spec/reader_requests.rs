@@ -1,6 +1,6 @@
 use super::reader::{hook, label, line, request_of};
 use super::reader_cards::numbered;
-use pacha_core::js;
+use pacha_core::basics;
 use pacha_core::reader::{Question, Request, RequestKind, Tone};
 use serde_json::json;
 
@@ -208,7 +208,7 @@ fn a_short_command_is_not_marked_as_cut_a_long_line_is() {
         json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "x".repeat(12001)}}),
     ));
     assert!(long.truncated);
-    assert_eq!(js::utf16_len(&long.lines[0].text), 12000);
+    assert_eq!(basics::utf16_len(&long.lines[0].text), 12000);
 }
 
 #[test]
@@ -263,7 +263,7 @@ fn a_huge_or_escaped_command_stays_bounded_its_escapes_shown() {
     assert!(
         lines
             .iter()
-            .all(|entry| js::utf16_len(&entry.text) <= 12000),
+            .all(|entry| basics::utf16_len(&entry.text) <= 12000),
         "every line is clipped"
     );
     assert!(

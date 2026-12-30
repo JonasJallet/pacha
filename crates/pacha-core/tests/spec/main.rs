@@ -1,3 +1,4 @@
+mod basics;
 mod brain;
 mod conductor;
 mod depth;
@@ -6,7 +7,6 @@ mod engine;
 mod exact_rule;
 mod host;
 mod ids;
-mod js;
 mod look_alikes;
 mod marks;
 mod named;

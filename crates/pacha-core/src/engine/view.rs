@@ -3,7 +3,7 @@ use super::{
     Badge, BadgeTone, Engine, Mood, Pose, QuotaLine, QuotaReading, QuotaView, Session, SessionLine,
     SessionState, View, attention_mood,
 };
-use crate::js::round_half_up;
+use crate::basics::round_half_up;
 use crate::text::{fill, visible_again};
 use crate::time::{Millis, format_duration};
 

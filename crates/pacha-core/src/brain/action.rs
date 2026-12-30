@@ -1,6 +1,6 @@
+use crate::basics::{serialize_number, serialize_optional_number};
 use crate::engine::Verdict;
 use crate::ids::{RequestId, SessionId};
-use crate::js::{serialize_number, serialize_optional_number};
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -40,6 +40,9 @@ pub enum Action {
         value: bool,
     },
     Language {
+        value: String,
+    },
+    Theme {
         value: String,
     },
     Coat {

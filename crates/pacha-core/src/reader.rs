@@ -1,7 +1,7 @@
+use crate::basics;
 pub use crate::card::{FLAG_ROOM, FOLDER_ROOM, QUESTION_ROOM, buttons_fit};
 use crate::card::{PATHS, describe_request};
 use crate::ids::{RequestId, SessionId};
-use crate::js;
 use crate::text::{end_of, exact, exact_name, folder_of, is_windows_path, one_line, truncate};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -177,7 +177,7 @@ pub(crate) enum Reading {
 
 pub(crate) fn text(value: Option<&Value>, max: usize) -> Option<String> {
     match value {
-        Some(Value::String(text)) => Some(js::head(text, max).to_owned()),
+        Some(Value::String(text)) => Some(basics::head(text, max).to_owned()),
         _ => None,
     }
 }
@@ -194,10 +194,10 @@ pub(crate) fn number(value: Option<&Value>) -> Option<f64> {
 }
 
 pub(crate) fn read(source: &str) -> Reading {
-    if js::trim(source).is_empty() {
+    if basics::trim(source).is_empty() {
         return Reading::Nothing;
     }
-    match js::parse(source) {
+    match basics::parse(source) {
         Some(Value::Object(map)) => Reading::Data(map),
         Some(Value::Array(_)) => Reading::Data(Map::new()),
         Some(_) => Reading::Nothing,
@@ -207,8 +207,8 @@ pub(crate) fn read(source: &str) -> Reading {
 
 fn whole_pid(value: Option<&Value>) -> Option<u64> {
     let pid = number(value)?;
-    if pid > 0.0 && pid <= js::MAX_EXACT {
-        js::whole(pid).and_then(|pid| u64::try_from(pid).ok())
+    if pid > 0.0 && pid <= basics::MAX_EXACT {
+        basics::whole(pid).and_then(|pid| u64::try_from(pid).ok())
     } else {
         None
     }
@@ -226,7 +226,7 @@ pub fn parse_registry(source: &str) -> Option<RegistryEntry> {
     let pid = whole_pid(data.get("pid"))?;
     let proc_start = match data.get("procStart") {
         None | Some(Value::Null) => None,
-        Some(value) => Some(js::slice_units(&js::to_js_string(value), 40)),
+        Some(value) => Some(basics::slice_units(&basics::to_text(value), 40)),
     };
     Some(RegistryEntry {
         pid,
@@ -269,7 +269,7 @@ pub fn parse_status(source: &str) -> Option<Status> {
 }
 
 fn is_unit_space(unit: u16) -> bool {
-    char::from_u32(u32::from(unit)).is_some_and(js::is_space)
+    char::from_u32(u32::from(unit)).is_some_and(basics::is_space)
 }
 
 fn skip_spaces(units: &[u16], mut at: usize) -> usize {
@@ -342,7 +342,7 @@ pub fn last_ai_title(text: &str) -> Option<String> {
     }
     let (begin, end) = found?;
     let raw = raw_text(&units, begin, end)?;
-    let decoded = js::parse(&format!("\"{raw}\""))?;
+    let decoded = basics::parse(&format!("\"{raw}\""))?;
     let title = one_line(decoded.as_str()?);
     if title.is_empty() { None } else { Some(title) }
 }
@@ -406,7 +406,7 @@ fn field(units: &[u16], keys: &[usize], name: &str, most: usize) -> Option<Strin
     let (begin, end) = quoted_at(units, *own, &key, 0, most)?;
     after_string(units, begin.checked_sub(1)?)?;
     let raw = raw_text(units, begin, end)?;
-    match js::parse(&format!("\"{raw}\"")) {
+    match basics::parse(&format!("\"{raw}\"")) {
         Some(Value::String(decoded)) => Some(decoded),
         _ => Some(raw),
     }
@@ -534,7 +534,7 @@ pub fn parse_hook(source: &str) -> Option<Hook> {
     };
     if let Some(pacha) = string(data.get("pacha")) {
         return Some(Hook::Command(PachaCommand {
-            command: js::head(pacha, MAX_COMMAND).to_owned(),
+            command: basics::head(pacha, MAX_COMMAND).to_owned(),
             argument: text(data.get("argument"), MAX_FIELD),
         }));
     }
@@ -558,7 +558,7 @@ pub fn parse_hook(source: &str) -> Option<Hook> {
         notification_type: text(data.get("notification_type"), 60),
         message: text(data.get("message"), MAX_FIELD),
         tool: marked_text(data.get("tool_name"), 80),
-        tool_detail: js::head(&one_line(&describe_tool(input)), MAX_FIELD).to_owned(),
+        tool_detail: basics::head(&one_line(&describe_tool(input)), MAX_FIELD).to_owned(),
         last_message: string(data.get("last_assistant_message"))
             .map(|message| end_of(message, MAX_MESSAGE).to_owned()),
         background_tasks,

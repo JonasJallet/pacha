@@ -1,3 +1,4 @@
+mod actor;
 mod board;
 mod bubble;
 mod card;
@@ -25,6 +26,8 @@ mod renaming;
 mod samples;
 mod settings;
 mod step;
+mod tempo;
+mod theme;
 mod window;
 
 use eframe::egui;
@@ -32,7 +35,23 @@ use eframe::egui::epaint::ClippedShape;
 use eframe::egui::epaint::text::ByteRangeExt;
 use pacha_core::engine::{SessionLine, SessionState};
 
+use super::theme::{LIGHT, dress};
 use super::widgets::{PanelIcons, panel_icons};
+
+const PAPER: egui::Color32 = LIGHT.paper;
+const TEXT: egui::Color32 = LIGHT.field;
+const INK: egui::Color32 = LIGHT.ink;
+const MUTED: egui::Color32 = LIGHT.muted;
+const SOFT: egui::Color32 = LIGHT.soft;
+const URGENT: egui::Color32 = LIGHT.urgent;
+const INFO: egui::Color32 = LIGHT.info;
+const CALM: egui::Color32 = LIGHT.calm;
+
+fn context() -> egui::Context {
+    let ctx = egui::Context::default();
+    dress(&ctx);
+    ctx
+}
 
 fn waiting() -> Vec<SessionLine> {
     vec![SessionLine {
@@ -104,7 +123,7 @@ fn shapes_of(
 fn clipped_shapes_of(
     mut run: impl FnMut(&mut egui::Ui, &PanelIcons) -> Vec<(String, egui::Rect)>,
 ) -> (Vec<(String, egui::Rect)>, Vec<ClippedShape>, PanelIcons) {
-    let ctx = egui::Context::default();
+    let ctx = context();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let mut controls = Vec::new();
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {

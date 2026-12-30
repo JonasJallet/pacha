@@ -1,9 +1,9 @@
 use super::Director;
 use super::input::Field;
 use super::later::Then;
-use super::output::{Animation, Attitude, CatCommand, Ease, Pose};
+use super::output::{Animation, Attitude, CatCommand, Pose};
 use super::tables::play;
-use crate::js::{self, round_half_up};
+use crate::basics::{self, round_half_up};
 use crate::yarn::Floor;
 use std::cmp::Ordering;
 
@@ -11,6 +11,7 @@ use std::cmp::Ordering;
 pub(super) enum Gait {
     Run,
     Walk,
+    Climb,
 }
 
 impl Gait {
@@ -18,6 +19,7 @@ impl Gait {
         match self {
             Gait::Run => Animation::Run,
             Gait::Walk => Animation::Walk,
+            Gait::Climb => Animation::Climb,
         }
     }
 
@@ -25,6 +27,7 @@ impl Gait {
         match self {
             Gait::Run => play::RUN,
             Gait::Walk => play::WALK,
+            Gait::Climb => play::CLIMB,
         }
     }
 }
@@ -83,11 +86,11 @@ pub(super) struct Motion {
 
 impl Motion {
     pub(super) fn new(field: &Field, at: f64) -> Motion {
-        let x = js::clamp(field.x, field.min, field.max);
+        let x = basics::clamp(field.x, field.min, field.max);
         let top = field
             .top
             .filter(|top| top.is_finite())
-            .map_or(0.0, |top| js::max(0.0, top));
+            .map_or(0.0, |top| basics::max(0.0, top));
         let floors = field.valid_floors().unwrap_or_else(|| {
             vec![Floor {
                 left: f64::NEG_INFINITY,
@@ -105,11 +108,11 @@ impl Motion {
             edge_left: field
                 .left
                 .filter(|left| left.is_finite())
-                .map_or(field.min, |left| js::min(left, field.min)),
+                .map_or(field.min, |left| basics::min(left, field.min)),
             edge_right: field
                 .right
                 .filter(|right| right.is_finite())
-                .map_or(field.max, |right| js::max(right, field.max)),
+                .map_or(field.max, |right| basics::max(right, field.max)),
             from: x,
             to: x,
             from_y: ground,
@@ -140,7 +143,8 @@ impl Motion {
             return self.to_y;
         }
         let t = (at - self.start_at) / (self.end_at - self.start_at);
-        let lift = js::max(self.from_y, self.to_y) + self.peak - (self.from_y + self.to_y) / 2.0;
+        let lift =
+            basics::max(self.from_y, self.to_y) + self.peak - (self.from_y + self.to_y) / 2.0;
         self.from_y
             + (self.to_y - self.from_y) * t
             + if self.peak > 0.0 {
@@ -151,7 +155,7 @@ impl Motion {
     }
 
     pub(super) fn halt(&self, at: f64) -> Halt {
-        let x = round_half_up(js::clamp(self.position(at), self.min, self.max));
+        let x = round_half_up(basics::clamp(self.position(at), self.min, self.max));
         Halt {
             x,
             y: self.height(at),
@@ -267,16 +271,12 @@ impl Director {
         }
     }
 
-    pub(super) fn strike(&mut self, pose: Pose, seconds: f64, ease: Ease) {
+    pub(super) fn strike(&mut self, pose: Pose, now: bool) {
         if self.pose == Some(pose) {
             return;
         }
         self.pose = Some(pose);
-        self.emit(CatCommand::Pose {
-            name: pose,
-            seconds,
-            ease,
-        });
+        self.emit(CatCommand::Pose { name: pose, now });
     }
 
     pub(super) fn gait(&mut self, name: Option<Gait>) {
@@ -294,8 +294,9 @@ impl Director {
             self.emit(CatCommand::Stop { name: animation });
         }
         if let Some(name) = name {
+            self.pose = Some(Pose::Stand);
             self.add_loop(name.animation());
-            self.animate(name.animation());
+            self.animate(name.animation(), true);
         }
     }
 
@@ -306,11 +307,7 @@ impl Director {
         if motion.right == Some(right) {
             return;
         }
-        let turned = motion.right.is_some();
         motion.right = Some(right);
-        if turned {
-            self.animate(Animation::Turn);
-        }
         self.emit(CatCommand::Face { right });
     }
 
@@ -330,7 +327,7 @@ impl Director {
         let y = motion.height(at);
         let scale = motion.scale;
         if let Some(step) = motion.step(here, y, target) {
-            let direction = js::sign(target - here);
+            let direction = basics::sign(target - here);
             let to_edge = (step.x - here).abs();
             if to_edge < 1.0 {
                 self.climb_step(step, direction, at, next);
@@ -406,6 +403,7 @@ impl Director {
         motion.start_at = at;
         motion.end_at = at + seconds * 1000.0;
         let end_at = motion.end_at;
+        self.pose = Some(Pose::Crouch);
         self.emit(CatCommand::Leap {
             x: round_half_up(x),
             y: round_half_up(y),
@@ -421,7 +419,7 @@ impl Director {
         };
         let scale = motion.scale;
         let up = step.to > motion.height(at);
-        let landing = js::clamp(
+        let landing = basics::clamp(
             step.x + direction * play::STEP_LAND * scale,
             motion.min,
             motion.max,

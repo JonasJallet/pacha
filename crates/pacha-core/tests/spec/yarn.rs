@@ -1,4 +1,4 @@
-use pacha_core::js;
+use pacha_core::basics;
 use pacha_core::yarn::{self, Floor, Ground, Point, Push, Roll, roll};
 
 const SCALE: f64 = 0.5;
@@ -237,7 +237,7 @@ fn a_lifted_ball_follows_an_arc_and_lands_on_its_floor() {
     let top = path
         .iter()
         .map(|&[_, _, y]| y)
-        .fold(f64::NEG_INFINITY, js::max);
+        .fold(f64::NEG_INFINITY, basics::max);
     assert!(top > 20.0, "it rises: {top}");
     let peak = path.iter().position(|&[_, _, y]| y == top);
     assert!(

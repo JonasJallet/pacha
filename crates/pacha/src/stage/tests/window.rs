@@ -64,6 +64,7 @@ fn the_corner_follows_the_margins_the_fraction_and_the_strip() {
         height: 130.0,
         margin_right: 47.0,
         margin_bottom: 7.0,
+        still: false,
     };
     let half = Some(0.5);
     let found = |origin, right| Found {
@@ -85,15 +86,15 @@ fn the_corner_follows_the_margins_the_fraction_and_the_strip() {
         },
     };
     let lower = corner(&found((1920, 200), 0), (300, 250), 1.25, &look, None, None);
-    assert_eq!(lower, (4122, 1334), "a screen that starts lower");
+    assert_eq!(lower, (4165, 1334), "a screen that starts lower");
     for (right, window, fraction, strip, wanted, name) in [
-        (0, (300, 250), None, None, (4122, 1134), "the margins"),
+        (0, (300, 250), None, None, (4165, 1134), "the margins"),
         (
             100,
             (300, 250),
             None,
             None,
-            (4022, 1134),
+            (4065, 1134),
             "a dock on the right",
         ),
         (0, (300, 250), half, None, (3055, 1134), "the middle"),
@@ -103,7 +104,7 @@ fn the_corner_follows_the_margins_the_fraction_and_the_strip() {
             (3000, 250),
             half,
             None,
-            (1930, 1134),
+            (1894, 1134),
             "a window too wide",
         ),
         (

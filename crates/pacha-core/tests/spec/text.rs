@@ -1,4 +1,4 @@
-use pacha_core::js;
+use pacha_core::basics;
 use pacha_core::text::{
     Format, fill, final_question, folder_of, last_sentence, one_line, truncate, visible,
     visible_again, written_out,
@@ -7,7 +7,7 @@ use pacha_core::time::{Millis, format_clock, format_duration};
 use serde_json::json;
 
 fn well_formed(source: &str) -> Option<String> {
-    js::parse(source)?.as_str().map(str::to_owned)
+    basics::parse(source)?.as_str().map(str::to_owned)
 }
 
 #[test]
@@ -42,19 +42,19 @@ fn truncate_never_leaves_half_an_emoji() {
 
 #[test]
 fn head_keeps_the_start_of_a_text_without_splitting_an_emoji() {
-    assert_eq!(js::head("ab😀", 4), "ab😀");
-    assert_eq!(js::head("ab😀", 3), "ab");
-    assert_eq!(js::head("ab😀", 2), "ab");
-    assert_eq!(js::head("abc", 10), "abc");
-    assert_eq!(js::head("abc", 0), "");
+    assert_eq!(basics::head("ab😀", 4), "ab😀");
+    assert_eq!(basics::head("ab😀", 3), "ab");
+    assert_eq!(basics::head("ab😀", 2), "ab");
+    assert_eq!(basics::head("abc", 10), "abc");
+    assert_eq!(basics::head("abc", 0), "");
 }
 
 #[test]
 fn tail_keeps_the_end_of_a_text_without_splitting_an_emoji() {
-    assert_eq!(js::tail("😀ab", 4), "😀ab");
-    assert_eq!(js::tail("😀ab", 3), "ab");
-    assert_eq!(js::tail("abc", 10), "abc");
-    assert_eq!(js::tail("abc", 0), "");
+    assert_eq!(basics::tail("😀ab", 4), "😀ab");
+    assert_eq!(basics::tail("😀ab", 3), "ab");
+    assert_eq!(basics::tail("abc", 10), "abc");
+    assert_eq!(basics::tail("abc", 0), "");
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn last_sentence_puts_every_code_span_back_in_its_place() {
 }
 
 #[test]
-fn a_raw_span_mark_in_a_message_is_read_as_in_javascript() {
+fn a_raw_span_mark_in_a_message_is_read_as_a_letter() {
     for (line, shown) in [
         ("a \u{1}5\u{1} b", "a undefined b"),
         ("a \u{1}\u{1} b", "a \u{1}\u{1} b"),

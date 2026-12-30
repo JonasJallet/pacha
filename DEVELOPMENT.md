@@ -1,10 +1,10 @@
 # Pacha: development
 
-What the [README](README.md) does not say: building, how it is made, the sounds, what the cat costs, its limits, its tests and its checks.
+What the [README](README.md) and the [user guide](GUIDE.md) do not say: building, how it is made, the sounds, what the cat costs, its limits, its tests and its checks.
 
 ## Building it yourself
 
-You need Rust (`rustup`). The scripts look for `cargo` in `~/.cargo/bin` (`CARGO` names another one), and `tools/check-targets.sh` looks for `rustup` there too (`RUSTUP`). You also need a C linker, and the package needs Pillow and `gjs` to draw its icon: `sudo apt install build-essential python3-pil gjs gir1.2-gdkpixbuf-2.0 librsvg2-common`. `tools/package-deb.sh` names what is missing before it builds.
+You need Rust (`rustup`). The scripts look for `cargo` in `~/.cargo/bin` (`CARGO` names another one), and `tools/check-targets.sh` looks for `rustup` there too (`RUSTUP`). You also need a C linker: `sudo apt install build-essential`. `tools/package-deb.sh` names what is missing before it builds.
 
 ```bash
 tools/cargo-capped.sh build --release -p pacha    # cargo under a memory cap (3 GiB), one build at a time
@@ -55,7 +55,7 @@ A lost or stolen key is replaced the same way. Everyone who added the repository
 
 [ARCHITECTURE.md](ARCHITECTURE.md) gives the four crates, the way an event takes, the frame of the window and its modules, and where an error becomes a message. This section adds the rules that the code follows.
 
-- **The yarn game's windows** (`crates/pacha/src/yarn.rs`): the cat's own window follows it without ever changing size. The ball has a small window that lets clicks through. That window follows the ball when it rolls and stays still while the cat plays with it on the spot: it never moves while the ball changes place inside it, since the compositor may show a new image before the move. The contact points for juggling are read from the puppet.
+- **The yarn game's windows** (`crates/pacha/src/yarn.rs`): the cat's own window follows it without ever changing size. The ball has a small window that lets clicks through. That window follows the ball when it rolls and stays still while the cat plays with it on the spot: it never moves while the ball changes place inside it, since the compositor may show a new image before the move. The points where the paws and the mouth meet the ball are constants of that file (`NEAR`, `FAR`, `CHEWED`), taken from the drawing.
 - **The clicks**: on X11, the window gives the server the cat's outline, and only the outline takes clicks. `PACHA_SHAPE=off` disables it.
 - **A game started while the cat lands** (the 250 ms after it is put down) is accepted at once and begins when the landing ends: until then no ball is thrown or drawn, and the cat does not run after the laser. Stopped before that, it leaves nothing pending.
 - **A window must never be entirely off the screens**: Xwayland then gives it one frame a second, and since the ball is drawn in the same loop as the cat, the whole program would freeze for about a second (seen past an outer edge and in the gap under a smaller screen). The ball never leaves the screens and rolls on the floor under it, and the program brings back any window whose center would be off every screen.
@@ -103,11 +103,11 @@ A field is written `name: value`, even when it is empty or `null`. Only these ar
 
 The folder of the request, never the session's, stands above the card of a command, of another tool, and of a file whose path is relative: whole up to 96 units, else its first 48, “…”, and its last 47.
 
-A question has a card when it is alone, takes one answer and offers two or three, outside discreet mode. The button shows a cleaned label and sends the exact one, and the hook refuses an answer that was not offered. When a label is wider than 14 columns, the card has no answer button: the answers are read on it and given where the session runs.
+A question has a card when it is alone, takes one answer and offers two or three, outside discreet mode. The button shows a cleaned label and sends the exact one, and the hook refuses an answer that was not offered. When a label is wider than 32 columns, the card has no answer button: the answers are read on it and given where the session runs.
 
 The window (`crates/pacha/src/stage/card.rs`) lays the card out:
 
-- A command, the content of a file, the texts of an edit, the source of a cell and a question written whole stand on a light ground (`PAPER`). The core says which lines they are (`text_at`). A text can draw a line, it cannot change its ground, so a line of a command that reads as a field does not pass for one. Nothing else on a card has this ground, not even the `command` of an MCP tool.
+- A command, the content of a file, the texts of an edit, the source of a cell and a question written whole stand on a tinted ground (`field` in `theme.rs`, light or dark). The core says which lines they are (`text_at`). A text can draw a line, it cannot change its ground, so a line of a command that reads as a field does not pass for one. Nothing else on a card has this ground, not even the `command` of an MCP tool.
 - 3 rows, 8 once opened. Red rows make the card of a command or of another tool taller, so that 2 rows stay under them, 8 once opened, 16 in all at most: the command is seen under them.
 - It scrolls row by row, and fades above a grey chevron when it goes on.
 - The rest of a line too long for the card is set in (`STEP_IN`), with a line in the margin.
@@ -144,19 +144,35 @@ The check is made when the cat starts, at each hook, status line and command sen
 
 ### The cat's drawing
 
-A puppet of 19 parts (head, ears, eyes, mouths, body, legs, three tail segments), each with its pivot. `tools/draw.py` is the source of the drawing (parts, patterns, coats), `skins/polite/moves.json`, written by hand, describes poses and animations. The program replays them as they are, and its tests compare its computations with the mock-up's. On screen, the parts' layers are painted once then assembled by the graphics card (`crates/pacha-puppet/src/paint.rs`, `Sprites` and `assemble`), and a test checks that the assembly looks like the vector drawing, pose by pose. The ball of yarn is drawn the same way: `tools/draw.py` writes `skins/polite/yarn.svg` in three layers (under, strands, over), painted once, and only the strands turn. So are the board's icons (`skins/polite/icons.svg`: laser, ball, basket, all seen, settings, quit, check, back, pencil; the last six are white and tinted when drawn).
+The cat is drawn by the program itself, in `crates/pacha-puppet/src/cat/`: no picture, no layer to assemble. At each image:
+
+1. **What it does** (`Act`, `moves/`): each act is a function of the time that gives a `Pose`, some sixty numbers: where the hips, the chest, the head and the paws are, how far the head is turned, the ears, the lids, the mouth.
+2. **From one act to the next** (`drag.rs`, `mod.rs`): two acts are never cut one after the other. Each number glides from the value and the speed it had, at its own pace: the body leads, the head follows, the ears and the tail come last. The tail is a chain that the body pulls (`chain.rs`).
+3. **What never stops** (`life.rs`): breath, blinks, small looks, the twitch of an ear, the swish of the tail.
+4. **The body** (`skeleton.rs`, `skull.rs`): the legs are bent from the paw up, so that a paw on the ground does not slide. The head is a solid turned in space: when it turns, the far ear goes behind it by itself.
+5. **The drawing** (`paint.rs`, `face.rs`, `outfit.rs`): curves and fills, on a canvas (`raster.rs`) that only paints what the cat covers. The coat and its pattern are clipped to the body.
+
+The window (`crates/pacha/src/stage/actor.rs`) plays the director's commands on this cat, moves it along the floor, and asks for as many images a second as it needs: up to 60 when it runs, 30 to 45 when it sits, about 20 when only its breath moves (`Cat::rest`). A test films each act and each passage from one to another, and fails when a point of the outline jumps (`crates/pacha-puppet/src/cat/tests.rs`).
+
+The ball of yarn and the icons of the board are still SVG: `tools/draw.py` writes them in `skins/polite/`, the ball in three layers (under, strands, over), painted once, of which only the strands turn, the icons white and tinted when drawn.
 
 ```bash
-python3 tools/draw.py write                       # after touching up the drawing
-python3 tools/draw.py sheet /tmp/poses.png        # all the poses side by side
-python3 tools/draw.py film walk /tmp/walk.png     # an animation frame by frame
-python3 tools/draw.py gifs docs/readme            # the animations of the README
-python3 tools/draw.py coats /tmp/coats.png        # the 36 combinations
-python3 tools/draw.py icon /tmp/icon              # the application icon
-python3 tools/draw.py reference crates/pacha-puppet/tests/data/story.json   # after a change to moves.json
+python3 tools/draw.py write                       # the ball and the icons, after touching them up
+python3 tools/draw.py film docs/readme            # the animations of the README (needs Pillow)
+
+tools/cargo-capped.sh run --release -p pacha-puppet --example draw -- film /tmp/walk.png walk 24 0.05
+                                                  # an act image by image, one every 0.05 s
+tools/cargo-capped.sh run --release -p pacha-puppet --example draw -- coats /tmp/coats.png
+                                                  # the 36 combinations
+tools/cargo-capped.sh run --release -p pacha-puppet --example draw -- icon data/icons
+                                                  # the application icon, one PNG per size: a test compares them with the drawing
 ```
 
-Then rebuild: the drawing is embedded in the program.
+The other pictures of the README, the bubble, the board and the settings in both themes, are photographs of the program at twice its size, on a transparent ground. The `pictures` scene ([below](#tests)) leaves four takes of each in `out/`, in its working folder, since the cat moves and blinks. The best one goes to `docs/readme/`, without its number:
+
+```bash
+PACHA_TEST_KEEP=1 tools/cargo-capped.sh test -p pacha --test desktop -- --ignored --exact pictures
+```
 
 ### Languages
 
@@ -178,7 +194,7 @@ Adding a language, with a two-letter code (here `de`):
    - the controls of the settings page listed in `every_view_keeps_its_place_and_its_height`, `stage/tests/panel.rs`: one more flag,
    - the number of pictures in `the_page_loads_its_pictures_once`, `stage/tests/page.rs`.
 6. The window draws with egui's own fonts, two of them for emoji, plus one Japanese system font: a script that neither covers needs work in `crates/pacha/src/fonts.rs`.
-7. Outside the program: the desktop entries of `tools/package-deb.sh` (`Comment[de]`, `GenericName[de]`), the README, which names the languages and counts the flags, and the check of `tests/shell/native-settings.js` that names the three flags: it still passes, without looking at the new one.
+7. Outside the program: the desktop entries of `tools/package-deb.sh` (`Comment[de]`, `GenericName[de]`), the README and the user guide, which name the languages, and the scene that names the three flags, `crates/pacha/tests/desktop/languages.rs`: it still passes, without looking at the new one.
 
 ## Sounds
 
@@ -192,27 +208,29 @@ python3 -I tools/sounds.py listen /tmp/sounds.wav  # all of them in a row: pw-pl
 
 ## Measured cost
 
-Measured on 2026-12-01, release build, in an isolated GNOME test Shell drawing on the real graphics card (integrated AMD Radeon), `tests/shell/cost.js` repeats the measurements. As a percentage of **one** core (the machine has 8):
+Measured on 2026-12-30, release build, in an isolated GNOME test Shell drawing on the real graphics card (integrated AMD Radeon). The scene `cost` repeats the measurements (see [Tests](#tests)). As a percentage of **one** core (the machine has 8):
 
-| Situation | Pacha | GNOME (compositor) |
-| :-- | --: | --: |
-| Asleep | 0.6 % | 0.4 % |
-| Idle, awake (blinks, tail) | 0.6 to 0.8 % | 0.8 % |
-| One bubble | 2 to 2.5 % | 2 % |
-| Being petted | 4 % | 3 % |
-| Laser game, one screen | 5.7 % | 6 % |
-| Laser game, two screens | 5.4 % | 9 % |
-| Carrying | 4.5 % | 5 to 7 % |
-| Yarn game, running after the ball | 6 to 7 % | 5 to 7.5 % |
-| Yarn game, juggling or nibbling on the spot | 5.1 to 5.4 % | 5.2 to 5.5 % |
-| Yarn game, its nap | 0.7 to 0.9 % | 0.6 to 0.8 % |
+| Situation | Pacha | GNOME (compositor) | Xwayland |
+| :-- | --: | --: | --: |
+| Asleep | 5.5 to 6 % | 2 % | 1 to 1.5 % |
+| Awake, no session | 6 to 7.5 % | 2 to 3 % | 1.5 to 2 % |
+| A session between two turns | 8.5 % | 3 % | 2 % |
+| A session at work | 10 % | 3.5 % | 2.5 % |
+| One bubble | 13.5 % | 5.5 % | 4 % |
+| Being petted | 10.5 % | 4 % | 2.5 % |
+| Laser game | 11 to 12.5 % | 7 to 8 % | 3 % |
+| Carrying | 11 to 12 % | 8 % | 3.5 % |
+| Yarn game | 12 to 14 % | 6 % | 5 % |
+| Yarn game, its nap | 7.5 % | 4 % | 2.5 % |
 
-- **How**: each layer of each part of the cat is painted once, at twice the screen size, then at each frame the graphics card assembles them (one quad per layer). The processor only computes where the 19 parts go: 0.1 to 0.4 ms per frame. The cat's silhouette (what receives clicks) is only repainted at the end of a movement, or twice a second during a movement outside the game.
-- **Several screens**: nothing more for Pacha, GNOME composes a bigger window during the laser and carrying.
-- **The yarn game** (measured on 2026-12-04 and 2026-12-05, release build, against the laser in the same runs): while the cat runs after the ball, each move of its window makes it draw again at the compositor's pace, so it costs about what the laser costs, even though the windows are small. On the spot, the ball's window stays still and the ball is three layers painted once and turned by the graphics card: juggling 5.4 % + 5.4 %, nibbling 5.1 % + 5.2 to 5.5 %. Asleep against its ball, it costs what the sleeping cat costs: a forgotten game ends there after about 3 minutes.
-- **Memory**: 27 MB of its own (1 MB of it for the layers), stable after a game and a carry.
+- **How**: the processor draws the whole cat, in 1.2 to 1.5 ms, and the graphics card shows the picture. After each picture, the engine looks ahead for the moment when a point of the cat will have moved enough to be seen (a third of a pixel, less for a slow movement), and the window sleeps until then: about 20 pictures a second curled up, 30 to 45 lying or sitting, 60 as soon as it moves its head or runs. The pictures follow a steady beat (`tempo.rs`), so none is missed in a long movement. A picture in which nothing has moved is not drawn again.
+- **Where it goes**: 6 tenths of the time draw the cat, most of the rest is the window library. The figures change with what the cat does, so the quiet situations are measured over 2 minutes: while it washes or kneads, a few seconds can reach 10 to 12 %.
+- **What takes clicks** follows the silhouette within a tenth of a second when it moves, twice a second otherwise.
+- **The previous cat** (1.1.1), measured the same day by the same scene, cost 0.8 to 1.3 % in the quiet situations and 2.5 to 7 % in the others: it was a set of still layers, and stayed still most of the time.
+- **The ball of yarn** is three layers painted once and turned by the graphics card. While the cat juggles or nibbles, its window stays still. A forgotten game ends in a nap after about 3 minutes.
+- **Memory**: 27 MB of its own, stable after a game and a carry.
 - **Size**: a package of about 4 MB, 10 MB installed (253 KB of it sounds, 743 KB the two emoji fonts). **Building** the release build: 1 min 30 s and 2.2 GiB the first time, 40 s to 1 min afterwards.
-- `{"life": "calm"}` spaces out idle movements, `{"life": "frozen"}` removes them.
+- `{"life": "calm"}` spaces out idle movements, `{"life": "frozen"}` removes them and draws nothing at rest.
 
 ## Known limits
 
@@ -252,40 +270,38 @@ tests/package/test.sh [PACKAGE]   # the .deb package, unpacked, not installed, a
 tests/apt/test.sh                 # the apt repository, with throwaway keys and packages: read by apt from a temporary folder, without sudo
 tools/check-targets.sh            # type check for Windows and macOS
 
-tests/shell/run.sh tests/shell/native.js --x11=pacha              # the program, its idle cost, the Japanese font
-tests/shell/run.sh tests/shell/native-settings.js --x11=pacha     # settings, page, auto close, languages
-tests/shell/run.sh tests/shell/native-game.js --x11=pacha         # the laser, climbing, its cost
-tests/shell/run.sh tests/shell/native-clicks.js --x11=pacha --screens=1920x1200
-                                  # the board shown whole, the laser started at once
-tests/shell/run.sh tests/shell/native-hookup.js --x11=pacha       # the "Connect" bubble
-tests/shell/run.sh tests/shell/native-decide.js --x11=pacha       # answering from the bubble, end to end, the card scrolled with the wheel, and the settings switches
-tests/shell/run.sh tests/shell/native-rename.js --x11=pacha --x11=Gjs
-                                  # a session's nickname: the pencil, the keyboard, Enter, a click in another window, kept after a restart
-tests/shell/run.sh tests/shell/bench-screens.js --screens=1280x720,1024x768
-                                  # the two-screen bench itself
-tests/shell/run.sh tests/shell/native-screens.js --x11=pacha --screens=1280x720,1024x768
-                                  # two screens: placement, the laser from one screen to the other, carrying
-tests/shell/run.sh tests/shell/native-yarn.js --x11=pacha --screens=1280x720,1024x768
-                                  # the yarn game: board, clicks through the ball, end by a click or a bubble,
-                                  #   never off the screens nor frozen, the shape after a turn, the ball's window still
-                                  #   while it plays on the spot, its nap
-tests/shell/run.sh tests/shell/native-screen-removed.js --x11=pacha --screens=1280x720,1024x768
-                                  # a screen disabled then restored: the cat follows it, also during a yarn game
-tests/shell/carry-filmed.sh       # picking up, putting down, the laser and the yarn game, filmed frame by frame: never a doubled cat
-PACHA_BINARY=target/release/pacha tests/shell/run.sh tests/shell/cost.js --x11=pacha
-                                  # the cost, situation by situation, thread by thread (a measurement, not a test)
+tools/cargo-capped.sh test -p pacha --test desktop -- --ignored --test-threads=1
+                                  # the program on a real desktop, scene by scene, in a GNOME Shell of its own
+tools/cargo-capped.sh test -p pacha --test desktop -- --ignored --exact yarn
+                                  # one scene
 ```
 
 The tests of the workspace, by crate:
 
 | Crate | Tests | What they hold |
 | :-- | --: | :-- |
-| `pacha-core` | 1,619 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,586) and beside the code (33). Many come from the JavaScript core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
-| `pacha` | 356 | The window without a screen, the commands, the texts, the ball (336), and the hook as a real process, in `crates/pacha/tests/hook.rs` (20). |
-| `pacha-desk` | 188 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
-| `pacha-puppet` | 48 | The drawing against the mock-up's values, the coats, the flags, the icons. |
+| `pacha-core` | 1,616 | The brain, driven from outside in `crates/pacha-core/tests/spec` (1,583) and beside the code (33). Many come from the core of 0.9. The `*_paths` and `*_guards` files pin single lines, where changing one failed no other test. |
+| `pacha` | 379 | The window without a screen, the commands, the texts, the ball (359), and the hook as a real process, in `crates/pacha/tests/hook.rs` (20). |
+| `pacha-desk` | 190 | Files, watches, processes, requests, sounds, the connection to Claude Code, in temporary folders. |
+| `pacha-puppet` | 23 | The cat: from any act to any other without a jump, inside its window, its paws still on the ground, no movement seen to jump between two images, no more images than it needs. The coats, the flags, the icons. |
 
-`tests/shell/run.sh` starts a second GNOME Shell, apart from your session (separate bus, settings and folders), capped at 900 MB and in time (`PACHA_TEST_TIMEOUT`, 90 s by default), one at a time. `--screens=…` gives it several virtual screens, `PACHA_TEST_KEEP=1` keeps its working folder. There the cat has a fake sound player that writes the sounds down instead of playing them, and its startup files are only written into the bench's temporary folders: your real settings are never touched.
+The scenes are in `crates/pacha/tests/desktop/`, one file each, listed in its `main.rs` with their screens and the time they may take. A plain `cargo test` leaves them out. They need `gnome-shell`, `dbus-run-session` and `systemd-run`.
+
+| Scene | What it plays |
+| :-- | :-- |
+| `everyday` | The start, a session from its first message to its end, petting, what the cat costs at rest, the Japanese font. |
+| `settings`, `languages` | The size of the cat changed live, the settings page, the themes, the auto close. The three languages. |
+| `laser`, `clicks` | The laser, climbing, its cost. The board shown whole, the laser started at once. |
+| `connect`, `answers` | The “Connect” bubble. A permission and a question answered from the bubble, end to end, the card scrolled with the wheel. |
+| `nickname` | The pencil, the keyboard, Enter, a click in another window, the name kept after a restart. |
+| `two_screens`, `lost_screen` | The cat's place, the laser and the hand from one screen to the other. A screen turned off, then given back, also during a yarn game. |
+| `yarn` | The board, clicks through the ball, the end by a click or a bubble, never off the screens nor frozen, the ball in front of the cat, its window still while it plays on the spot, its nap. |
+| `carry` | Picking up, putting down, the laser and the yarn game, filmed image by image: never a doubled cat. |
+| `cost` | A measurement: each situation, thread by thread ([above](#measured-cost) for the last numbers). |
+| `showreel` | A film of the program, for `tools/film.py`. |
+| `pictures` | The photographs of the README, light and dark. |
+
+Each scene starts a second GNOME Shell, apart from your session (its own bus, settings, folders and home), without a window on your screen, capped at 900 MB and in time, one at a time. The mouse and the keyboard go through the Shell's remote desktop, the pictures through its screenshots (`bus.rs`, a small D-Bus client). There the cat has a fake sound player that writes the sounds down instead of playing them: your real settings are never touched. `PACHA_BINARY` plays another program than the one just built, `PACHA_TEST_KEEP=1` keeps the working folder, with its pictures and its traces.
 
 Coming from 0.9, a user can notice that:
 
@@ -298,7 +314,7 @@ Coming from 0.9, a user can notice that:
 - A card shows the folder where a command runs or a relative path starts, and a question's card says what each answer means. 0.9 showed neither.
 - A character that cannot be seen is written `‹U+202E›`, where 0.9 wrote `\u202e`, and many more are written so, those that could pass for another one included.
 - A request over 250,000 characters, up to 1,000,000 bytes, gets a shortened card that says so. 0.9 cut the file in the middle, and the card had buttons but no text.
-- A command, or what is written in a file, stands on a light ground.
+- A command, or what is written in a file, stands on a ground of its own.
 - The rest of a line too long for the card is set in, with a line in the margin, and a chevron says that the card goes on.
 - The bubble says when an answer did not reach Claude. 0.9 said it was done, whatever became of it.
 - `pacha start` waits for the cat to run before it says so, and `pacha` and `pacha start` name a folder that stops it. 0.9 said “The cat is started again.” as soon as it had launched it.
@@ -320,7 +336,7 @@ In the files and logs:
 
 What the types make impossible, and who translates it:
 
-| Case in the JavaScript core of 0.9 | Rust | Who | Test |
+| Case in the core of 0.9 | Rust | Who | Test |
 | :-- | :-- | :-- | :-- |
 | `decide` with a value that is neither `allow` nor `deny` | impossible | the window: `Action::Decide` carries a `Verdict` | the compiler refuses the case |
 | an unknown action, `action(null)` | impossible | the window: `Outcome.actions` is a `Vec<Action>` | the window's rename tests compare `Action`s |
@@ -347,11 +363,11 @@ Also the caller's:
 
 ## The switch (1.0.0)
 
-1.0.0 ships the Rust brain, and the program no longer embeds QuickJS. Apart from what a user can notice, listed above, the product follows what QuickJS and `host.js` did, except in these places:
+Since 1.0.0 the brain is in Rust too, and the program embeds no other language. Apart from what a user can notice, listed above, it follows what 0.9 did, except in these places:
 
 1. **`view: create` and `view: applySettings`** in the trace carry only `height`, `marginRight` and `marginBottom`, no longer the whole merged settings map. The window reads no more, and the Shell scenarios read nothing there.
-2. **Times written to disk are whole milliseconds** (`state.json`, `seenAt` in `names.json`, `health.json`, the marker); the JavaScript desk gave fractional ones. 0.9 files are read back (`files_left_by_0_9_2_are_read`): a fractional `seenAt` is kept as it is (`f64`), a fractional time in `state.json` is floored (`Millis::from_f64`). Going back to 0.9 works too: 0.9.2 reads a whole-number time like any number. `crates/pacha-core/tests/data/read-by-0.9/` holds `state.json`, `names.json` and `prefs.json` as a stopped brain left them and 0.9 read them back, and `a_stopped_brain_leaves_the_bytes_0_9_reads` (`crates/pacha-core/tests/spec/conductor/downgrade.rs`) compares the brain's files with them byte for byte: when it fails, what 0.9 would read has changed, so check a return to 0.9 by hand before freezing new bytes.
-3. **The depth of JSON has a fixed bound,** `JSON_DEPTH` = 600, where QuickJS's depended on its stack. Past it, the file counts as broken in both cases (between 601 and 4,581 levels, 0.9.2 read a file whole and 1.0.0 counts it as broken: an event is salvaged as partial, and a request is filed without `pacha_request`, so it gets no card, only the plain permission bubble, which can name the tool but has no command and no answer button). `JSON.parse` in QuickJS reads up to 4,581 levels under the brain's limits (48 MiB, 512 KiB stack); the Rust bound is 600. The rule: the largest hundred, at most 4,500, for which every depth test passes with its thread temporarily set to 320 KiB, then never below 128. 320 KiB is 5/8 of 512 KiB, which leaves room for the 32 bytes of shadow space the Windows x64 calling convention reserves per call and for its stack probes; the committed tests run in a 512 KiB thread, half of Windows' 1 MiB main thread. The tests of `crates/pacha-core/tests/spec/depth.rs` prove the bound, the last one running a whole brain fed settings, prefs, names, state, a personal language file, the Claude Code status file, a registry entry, a deep `AskUserQuestion` and a deep non-Bash `PermissionRequest`, each at the bound, plus a live settings reload. The hook reads requests with the same bound (`request::read_payload`): in 0.9.2, a request deeper than 128 levels got no card.
+2. **Times written to disk are whole milliseconds** (`state.json`, `seenAt` in `names.json`, `health.json`, the marker); 0.9 wrote fractional ones. 0.9 files are read back (`files_left_by_0_9_2_are_read`): a fractional `seenAt` is kept as it is (`f64`), a fractional time in `state.json` is floored (`Millis::from_f64`). Going back to 0.9 works too: 0.9.2 reads a whole-number time like any number. `crates/pacha-core/tests/data/read-by-0.9/` holds `state.json`, `names.json` and `prefs.json` as a stopped brain left them and 0.9 read them back, and `a_stopped_brain_leaves_the_bytes_0_9_reads` (`crates/pacha-core/tests/spec/conductor/downgrade.rs`) compares the brain's files with them byte for byte: when it fails, what 0.9 would read has changed, so check a return to 0.9 by hand before freezing new bytes.
+3. **The depth of JSON has a fixed bound,** `JSON_DEPTH` = 600, where that of 0.9 depended on its stack. Past it, the file counts as broken in both cases (between 601 and 4,581 levels, 0.9.2 read a file whole and 1.0.0 counts it as broken: an event is salvaged as partial, and a request is filed without `pacha_request`, so it gets no card, only the plain permission bubble, which can name the tool but has no command and no answer button). The rule for 600: the largest hundred, at most 4,500, for which every depth test passes with its thread temporarily set to 320 KiB, then never below 128. 320 KiB is 5/8 of 512 KiB, which leaves room for the 32 bytes of shadow space the Windows x64 calling convention reserves per call and for its stack probes; the committed tests run in a 512 KiB thread, half of Windows' 1 MiB main thread. The tests of `crates/pacha-core/tests/spec/depth.rs` prove the bound, the last one running a whole brain fed settings, prefs, names, state, a personal language file, the Claude Code status file, a registry entry, a deep `AskUserQuestion` and a deep non-Bash `PermissionRequest`, each at the bound, plus a live settings reload. The hook reads requests with the same bound (`request::read_payload`): in 0.9.2, a request deeper than 128 levels got no card.
 4. **`list` no longer returns the size,** which the conductor never read.
 5. **`ppid` is read on 32 bits.** A Linux pid fits in 22 bits, macOS's and Windows' in 32.
 6. **The wake-up is counted in whole milliseconds** from wall-clock deadlines, instead of monotonic alarms with a fractional delay. The brain already rounds the director's deadline up: the wake-up is never early.

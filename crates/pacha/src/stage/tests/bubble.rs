@@ -2,11 +2,12 @@ use crate::texts::Texts;
 use eframe::egui;
 use eframe::egui::epaint::ClippedShape;
 use pacha_core::brain::Action;
-use pacha_core::engine::{Choice, ChoiceAction, DecisionCard};
+use pacha_core::engine::{BubbleKind, Choice, ChoiceAction, DecisionCard};
 use pacha_core::reader::{Hook, Label, Line, RequestKind, Tone, parse_hook};
 use serde_json::json;
 
 use super::samples::{board_of, bubble, label, message};
+use super::{INK, MUTED};
 use super::{Written, press, shapes_of, texts_in, waiting, without_clips, written};
 use crate::stage::board::{TableView, table};
 use crate::stage::bubble::{
@@ -15,9 +16,8 @@ use crate::stage::bubble::{
 };
 use crate::stage::card::{CARD_CLOSED, CARD_OPEN, card_scrolls, card_view, more_below};
 use crate::stage::panel::CardScroll;
-use crate::stage::widgets::{
-    INK, MUTED, PAPER, QUIT, TAIL, WIRED, panel_icons, tail_base, tail_points,
-};
+use crate::stage::theme::LIGHT;
+use crate::stage::widgets::{panel_icons, tail_left};
 
 fn command(lines: Vec<Line>) -> DecisionCard {
     DecisionCard {
@@ -46,6 +46,7 @@ pub(super) fn decision_bubble(lines: usize, open: bool) -> Bubble {
     let card = (0..lines).map(|index| line(&text(index), Tone::Plain));
     Bubble {
         id: 1,
+        kind: BubbleKind::Permission,
         session: Some("aaaaaaaa-0000-4000-8000-000000000001".into()),
         lines: vec!["Je peux lancer ça ?".into()],
         actions: true,
@@ -61,12 +62,12 @@ pub(super) fn decision_bubble(lines: usize, open: bool) -> Bubble {
 
 pub(super) fn drawn(bubble: &Bubble) -> (Vec<String>, f32) {
     let texts = Texts::new("fr");
-    let ctx = egui::Context::default();
+    let ctx = super::context();
     let mut labels = Vec::new();
     let mut height = 0.0;
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        let outcome = speech(ui, bubble, 150.0, &texts, &icons);
+        let outcome = speech(ui, bubble, None, 150.0, &texts, &icons);
         labels = outcome
             .controls
             .iter()
@@ -85,22 +86,8 @@ fn uses_texture(shapes: &[egui::epaint::Shape], texture: egui::TextureId) -> boo
 }
 
 #[test]
-fn the_seen_pills_carry_the_check() {
+fn the_seen_pill_of_a_session_carries_the_check() {
     let texts = Texts::new("fr");
-    let bubble = decision_bubble(1, false);
-    let (controls, shapes, icons) =
-        shapes_of(|ui, icons| speech(ui, &bubble, 150.0, &texts, icons).controls);
-    assert!(
-        uses_texture(&shapes, icons.check),
-        "the bubble's « Vu » shows the check"
-    );
-    let seen = controls
-        .iter()
-        .find(|(label, _)| label == "Vu")
-        .expect("Vu")
-        .1;
-    let crossed = shapes.iter().any(|shape| matches!(shape, egui::epaint::Shape::LineSegment { points, .. } if points.iter().all(|point| seen.contains(*point))));
-    assert!(!crossed, "no cross inside the « Vu » pill");
     let state = board_of(waiting());
     let (_, shapes, icons) = shapes_of(|ui, icons| {
         let view = TableView {
@@ -113,10 +100,7 @@ fn the_seen_pills_carry_the_check() {
         };
         table(ui, &view, &mut None).controls
     });
-    assert!(
-        uses_texture(&shapes, icons.check),
-        "the session's « Vu » shows the check"
-    );
+    assert!(uses_texture(&shapes, icons.check), "« Vu » shows the check");
 }
 
 #[test]
@@ -225,34 +209,20 @@ fn a_huge_card_stays_within_the_bubble_height() {
     let (_, closed) = drawn(&decision_bubble(40, false));
     let (_, open) = drawn(&decision_bubble(40, true));
     assert!(closed > 0.0 && closed < open, "{closed} {open}");
-    assert!(open <= 320.0, "open card: {open} px");
+    assert!(open <= 360.0, "open card: {open} px");
 }
 
 #[test]
-fn the_tail_covers_the_whole_bottom_border() {
+fn the_tail_leans_toward_the_cat_and_stays_between_the_corners() {
     let frame = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(300.0, 100.0));
-    let base = tail_base(frame);
-    assert_eq!(base, 98.0, "the frame ends above its outer margin");
-    let [left, right, tip] = tail_points(frame, 150.0);
-    assert!(
-        left.y <= base - 3.0 && right.y <= base - 3.0,
-        "the tail covers the border and a little paper: {left:?} {right:?}"
-    );
-    assert_eq!(tip.y, base + TAIL);
-    assert_eq!((left.x, right.x, tip.x), (141.0, 159.0, 153.0));
-    let [left, _, tip] = tail_points(frame, -50.0);
-    assert_eq!(
-        (left.x, tip.x),
-        (17.0, 29.0),
-        "kept inside the rounded corner"
-    );
-    let [_, right, _] = tail_points(frame, 900.0);
-    assert_eq!(right.x, 283.0);
+    assert_eq!(tail_left(frame, 150.0), 157.0);
+    assert_eq!(tail_left(frame, -50.0), 24.0, "clear of the left corner");
+    assert_eq!(tail_left(frame, 900.0), 247.0, "clear of the right corner");
 }
 
 #[test]
 fn a_japanese_line_wraps_in_the_bubble() {
-    let ctx = egui::Context::default();
+    let ctx = super::context();
     let line = "お邪魔してすみません。セッションが許可をお待ちです。ターミナルに戻らなくても、ここから確認できます。";
     let mut size = egui::Vec2::ZERO;
     let mut rows = 0;
@@ -318,7 +288,7 @@ fn seen_clicked(bubble: Bubble, pressed: f64, released: f64) -> Vec<Action> {
 
 pub(super) fn clicked(mut bubble: Bubble, label: &str, pressed: f64, released: f64) -> Vec<Action> {
     let texts = Texts::new("fr");
-    let ctx = egui::Context::default();
+    let ctx = super::context();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let appeared = 10.0;
     bubble.armed_since = Some(appeared);
@@ -336,7 +306,7 @@ pub(super) fn clicked(mut bubble: Bubble, label: &str, pressed: f64, released: f
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
-            let outcome = speech(ui, &bubble, 150.0, &texts, &icons);
+            let outcome = speech(ui, &bubble, None, 150.0, &texts, &icons);
             spot = outcome
                 .controls
                 .iter()
@@ -386,7 +356,8 @@ fn an_answer_that_wires_claude_code_closes_its_bubble() {
 
 fn read(bubble: &Bubble) -> Vec<Written> {
     let texts = Texts::new("fr");
-    let (_, shapes, _) = shapes_of(|ui, icons| speech(ui, bubble, 150.0, &texts, icons).controls);
+    let (_, shapes, _) =
+        shapes_of(|ui, icons| speech(ui, bubble, None, 150.0, &texts, icons).controls);
     texts_in(&shapes)
 }
 
@@ -449,15 +420,15 @@ fn each_line_of_a_card_has_the_colour_of_its_tone() {
     let tones = [
         (Tone::Plain, INK),
         (Tone::Muted, MUTED),
-        (Tone::Removed, QUIT),
-        (Tone::Added, WIRED),
+        (Tone::Removed, LIGHT.removed),
+        (Tone::Added, LIGHT.added),
     ];
     let mut bubble = decision_bubble(0, true);
     let of_tone = |tone: Tone| line(&format!("{tone:?} line"), tone);
     bubble.decision.as_mut().unwrap().lines = tones.map(|(tone, _)| of_tone(tone)).into();
     let mut told = read(&bubble);
     told.retain(|line| line.text.ends_with(" line"));
-    let wanted = tones.map(|(tone, color)| written(&of_tone(tone).text, 13.0, color));
+    let wanted = tones.map(|(tone, color)| written(&of_tone(tone).text, 12.5, color));
     assert_eq!(told, wanted);
 }
 
@@ -497,10 +468,10 @@ fn an_answer_that_waits_is_pale() {
         })
     };
     let ready = Some(-1.0);
-    assert_eq!(colours(false, ready), [INK, PAPER, PAPER, INK], "in time");
-    let early = [INK, PAPER, PAPER, INK].map(pale);
-    assert_eq!(colours(false, None), early, "too early");
-    let masked = [INK, pale(PAPER), PAPER, INK];
+    let answers = [INK, LIGHT.on_go, LIGHT.on_go, INK];
+    assert_eq!(colours(false, ready), answers, "in time");
+    assert_eq!(colours(false, None), answers.map(pale), "too early");
+    let masked = [INK, pale(LIGHT.on_go), LIGHT.on_go, INK];
     assert_eq!(colours(true, ready), masked, "a masked card in time");
 }
 
@@ -540,7 +511,7 @@ pub(super) fn clipped_after_the_wheel(
     delta: f32,
 ) -> (Option<CardScroll>, Vec<ClippedShape>) {
     let texts = Texts::new("fr");
-    let ctx = egui::Context::default();
+    let ctx = super::context();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let mut scroll: Option<CardScroll> = None;
     let mut shapes = Vec::new();
@@ -562,7 +533,7 @@ pub(super) fn clipped_after_the_wheel(
                 ..Default::default()
             },
             |ui| {
-                scroll = speech(ui, bubble, 150.0, &texts, &icons).card_scroll;
+                scroll = speech(ui, bubble, None, 150.0, &texts, &icons).card_scroll;
             },
         );
         output.textures_delta.clear();
@@ -594,7 +565,7 @@ fn the_wheel_scrolls_a_card_closed_or_open_down_to_its_end() {
 
 #[test]
 fn a_closed_card_that_scrolls_still_shows_three_rows() {
-    let frame = 16.0;
+    let frame = 14.0;
     let open = wheeled(&decision_bubble(40, true), 0.0).expect("an open card that scrolls");
     let closed = wheeled(&decision_bubble(40, false), 0.0).expect("a closed card that scrolls");
     let row = (open.area.height() - frame) / CARD_OPEN as f32;
@@ -633,7 +604,7 @@ fn read_on_screen(galley: &egui::Galley) -> String {
 
 #[test]
 fn egui_draws_a_command_reversed_after_a_letter_written_from_right_to_left() {
-    let ctx = egui::Context::default();
+    let ctx = super::context();
     for (letter, expected) in [
         ('\u{61c}', "cat note.txt # x hs ;'' :"),
         ('\u{5d0}', "cat note.txt # x hs ;'\u{5d0}' :"),
@@ -676,7 +647,7 @@ fn a_card_reads_in_order_after_a_letter_written_from_right_to_left() {
             ..command(request.lines)
         }));
         let (_, shapes, _) =
-            shapes_of(|ui, icons| speech(ui, &bubble, 150.0, &texts, icons).controls);
+            shapes_of(|ui, icons| speech(ui, &bubble, None, 150.0, &texts, icons).controls);
         let card = shapes
             .iter()
             .find_map(|shape| match shape {

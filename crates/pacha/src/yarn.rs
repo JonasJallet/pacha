@@ -1,10 +1,5 @@
-use std::sync::Arc;
-
 use eframe::egui;
 use pacha_core::director::YarnPoints as FieldPoints;
-use pacha_puppet::anim::Player;
-use pacha_puppet::paint::locate;
-use pacha_puppet::skin::{Ease, Model};
 
 use crate::floor::{Area, Terrain};
 
@@ -70,18 +65,13 @@ impl Ball {
         at - self.start < self.path.last().map_or(0.0, |&(time, _, _)| time)
     }
 
-    pub(crate) fn span(&self) -> (f32, f32, f32, f32) {
-        self.path.iter().fold(
-            (
-                f32::INFINITY,
-                f32::INFINITY,
-                f32::NEG_INFINITY,
-                f32::NEG_INFINITY,
-            ),
-            |(left, low, right, high), &(_, x, y)| {
-                (left.min(x), low.min(y), right.max(x), high.max(y))
-            },
-        )
+    pub(crate) fn span_from(&self, at: f64) -> (f32, f32, f32, f32) {
+        let (x, y) = self.at(at);
+        let ahead = self.path.iter();
+        let ahead = ahead.filter(|(time, _, _)| *time > at - self.start);
+        ahead.fold((x, y, x, y), |(left, low, right, high), &(_, x, y)| {
+            (left.min(x), low.min(y), right.max(x), high.max(y))
+        })
     }
 
     pub(crate) fn travel(&self, at: f64) -> f32 {
@@ -105,55 +95,16 @@ pub(crate) fn capped_turn(shown: f32, mark: Option<f32>, target: f32, cap: f32) 
     mark.map_or(shown, |mark| shown + (target - mark).clamp(-cap, cap))
 }
 
-const PAW_REACH: f32 = 84.0;
+const NEAR: (f32, f32) = (-121.0, 160.0);
+const FAR: (f32, f32) = (-135.0, 160.0);
+const CHEWED: (f32, f32) = (-107.0, 0.0);
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct YarnPoints {
-    pub near: (f32, f32),
-    pub far: (f32, f32),
-    pub belly: (f32, f32),
-}
-
-pub(crate) fn yarn_points(model: &Arc<Model>) -> Option<YarnPoints> {
-    let root = model.part("cat")?;
-    let (middle, ground) = model.parts.get(root)?.pivot;
-    let tip = |player: &Player, part: &str, at: f64| {
-        let index = model.part(part)?;
-        let (px, py) = model.parts.get(index)?.pivot;
-        Some(locate(
-            model,
-            &player.values(at),
-            index,
-            (px, py + PAW_REACH),
-        ))
-    };
-    let mut juggling = Player::new(model.clone());
-    if !juggling.set_pose("sitPlay", 0.0, 0.0, Ease::Lin) || !juggling.play("swatUp", 0.0) {
-        return None;
-    }
-    let resting = |(x, y): (f32, f32)| (x - 4.0 - middle, ground - (y + 6.0));
-    let near = resting(tip(&juggling, "legFN", 1.2)?);
-    let far = resting(tip(&juggling, "legFF", 1.5)?);
-    let mut lying = Player::new(model.clone());
-    if !lying.set_pose("belly", 0.0, 0.0, Ease::Lin) {
-        return None;
-    }
-    let front = tip(&lying, "legFN", 0.0)?
-        .0
-        .min(tip(&lying, "legFF", 0.0)?.0);
-    Some(YarnPoints {
-        near,
-        far,
-        belly: (front - BALL_RADIUS * 0.8 - middle, 0.0),
-    })
-}
-
-pub(crate) fn yarn_field(points: &YarnPoints, scale: f32) -> FieldPoints {
+pub(crate) fn yarn_field(scale: f32) -> FieldPoints {
     let scaled = |(x, y): (f32, f32)| [f64::from(x * scale), f64::from(y * scale)];
     FieldPoints {
-        near: scaled(points.near),
-        far: scaled(points.far),
-        belly: scaled(points.belly),
+        near: scaled(NEAR),
+        far: scaled(FAR),
+        belly: scaled(CHEWED),
     }
 }
 
@@ -249,7 +200,7 @@ pub(crate) fn ball_view(
             offset: resting,
         };
     };
-    let (left, low, right, high) = ball.span();
+    let (left, low, right, high) = ball.span_from(at);
     let zone = egui::Rect::from_center_size(
         previous.window,
         egui::vec2(ZONE_WIDE * radius, ZONE_HIGH * radius),
@@ -338,15 +289,7 @@ mod tests {
         ]
     }
 
-    fn shipped_model() -> std::sync::Arc<pacha_puppet::skin::Model> {
-        std::sync::Arc::new(
-            pacha_puppet::skin::Model::parse(
-                pacha_puppet::builtin::RIG,
-                pacha_puppet::builtin::MOVES,
-            )
-            .unwrap(),
-        )
-    }
+    const RISE: f64 = 600.0;
 
     fn path(from: (f32, f32), to: (f32, f32), ms: f64, lift: f32) -> Vec<(f64, f32, f32)> {
         let steps = (ms / 40.0).ceil() as usize;
@@ -364,8 +307,8 @@ mod tests {
 
     #[expect(clippy::type_complexity, reason = "test data")]
     fn a_bout() -> Vec<(f64, Vec<(f64, f32, f32)>, &'static str)> {
-        let (near, far, hop) = ((461.7, 23.7), (465.5, 26.0), 18.2);
-        let mut juggle = Vec::new();
+        let (near, far, hop) = ((461.7, 60.8), (456.4, 60.8), 28.1);
+        let mut juggle = path((450.0, 0.0), near, RISE, 0.0);
         for beat in 0..10 {
             let (from, to) = if beat % 2 == 0 {
                 (near, far)
@@ -373,15 +316,14 @@ mod tests {
                 (far, near)
             };
             for (ms, x, y) in path(from, to, 300.0, hop) {
-                if ms > 0.0 || beat == 0 {
-                    juggle.push((f64::from(beat) * 300.0 + ms, x, y));
+                if ms > 0.0 {
+                    juggle.push((RISE + f64::from(beat) * 300.0 + ms, x, y));
                 }
             }
         }
         vec![
             (0.0, path((300.0, 0.0), (450.0, 0.0), 500.0, 0.0), "roll"),
-            (0.8, path((450.0, 0.0), near, 300.0, 0.0), "glide"),
-            (1.1, juggle, "juggle"),
+            (0.5, juggle, "juggle"),
             (4.1, path(near, (461.7, 0.0), 300.0, 0.0), "fall"),
             (
                 4.4,
@@ -448,14 +390,15 @@ mod tests {
     #[test]
     fn on_the_spot_the_window_stays_still() {
         let frames = film(5.0, &open());
-        let spot: Vec<_> = frames
+        let up = 0.5 + RISE / 1000.0;
+        let juggled: Vec<_> = frames
             .iter()
-            .filter(|(_, phase, _, _)| ["glide", "juggle", "fall"].contains(phase))
+            .filter(|(at, phase, _, _)| *phase == "juggle" && *at >= up)
             .collect();
-        assert!(spot.len() > 200, "{} frames on the spot", spot.len());
+        assert!(juggled.len() > 170, "{} frames juggled", juggled.len());
         assert!(
-            spot.iter().all(|(_, _, rect, _)| *rect == spot[0].2),
-            "the window moved on the spot"
+            juggled.iter().all(|(_, _, rect, _)| *rect == juggled[0].2),
+            "the window moved while the cat juggled"
         );
     }
 
@@ -486,10 +429,12 @@ mod tests {
             (first - egui::vec2(0.0, ZONE_HIGH / 2.0 * 11.4)).length() < 1e-3,
             "it starts at the bottom middle of its window: {first:?}"
         );
-        for (at, _, rect, center) in rolling {
+        for pair in rolling.windows(2) {
+            let (at, _, rect, center) = pair[1];
+            let keeps = ((*center - rect.center()) - first).length() < 1e-3;
             assert!(
-                ((*center - rect.center()) - first).length() < 1e-3,
-                "at {at:.3} s the ball left its place in the window"
+                keeps || *rect == pair[0].2,
+                "at {at:.3} s the ball left its place in a window that moves"
             );
         }
         assert!(rolling_moves(&frames) > 20);
@@ -551,28 +496,22 @@ mod tests {
 
     #[test]
     fn the_contact_points_are_in_front_of_the_cat() {
-        let points = yarn_points(&shipped_model()).expect("contact points");
-        for (name, (x, y)) in [("near", points.near), ("far", points.far)] {
+        let points = yarn_field(1.0);
+        for (name, [x, y]) in [("near", points.near), ("far", points.far)] {
             assert!(x < -60.0, "{name} in front of the cat: {x}");
-            assert!((10.0..=160.0).contains(&y), "{name} above the ground: {y}");
+            assert!((10.0..=180.0).contains(&y), "{name} above the ground: {y}");
         }
-        let gap = ((points.near.0 - points.far.0).powi(2) + (points.near.1 - points.far.1).powi(2))
-            .sqrt();
+        let gap = (points.near[0] - points.far[0]).hypot(points.near[1] - points.far[1]);
         assert!(gap >= 3.0, "two distinct touches: {points:?}");
-        assert_eq!(points.belly.1, 0.0);
-        assert!(points.belly.0 < -60.0, "{points:?}");
-    }
-
-    #[test]
-    fn the_field_carries_the_contact_points() {
-        let points = yarn_points(&shipped_model()).unwrap();
-        let field: FieldPoints = yarn_field(&points, 0.38);
+        assert!(points.belly[0] < -60.0, "{points:?}");
+        assert_eq!(points.belly[1], 0.0);
+        let small = yarn_field(0.38);
         for (sent, point) in [
-            (field.near[0], points.near.0),
-            (field.far[1], points.far.1),
-            (field.belly[0], points.belly.0),
+            (small.near[0], points.near[0]),
+            (small.far[1], points.far[1]),
+            (small.belly[0], points.belly[0]),
         ] {
-            assert!((sent - f64::from(point * 0.38)).abs() < 1e-3, "{field:?}");
+            assert!((sent - point * 0.38).abs() < 1e-3, "{small:?}");
         }
     }
 

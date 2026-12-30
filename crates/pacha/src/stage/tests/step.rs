@@ -1,17 +1,15 @@
 use std::time::{Duration, Instant};
 
 use pacha_core::brain::Action;
-use pacha_core::director::{CatCommand, Ease, Gesture};
-use pacha_puppet::anim::DEFAULT_FPS;
+use pacha_core::director::{Animation, CatCommand, Gesture};
 
 use super::live::Live;
-use super::samples::{run, sit};
+use super::samples::run;
+use crate::stage::SMOOTH;
 
 type Scene = fn(&mut Live);
 
 const LONG: f64 = 1000.0;
-
-fn rest(_: &mut Live) {}
 
 fn run_in_the_laser_game(live: &mut Live) {
     live.play((400.0, 0.0));
@@ -29,28 +27,49 @@ fn roll_the_ball(live: &mut Live) {
     live.order(CatCommand::Ball { path }, 0.0);
 }
 
-fn sit_down(live: &mut Live) {
-    live.order(sit(LONG, Ease::Inout), 0.0);
+fn yawn(live: &mut Live) {
+    let command = CatCommand::Play {
+        name: Animation::Yawn,
+        now: true,
+    };
+    live.order(command, 0.0);
+}
+
+fn frozen() -> Live {
+    let mut live = Live::new();
+    live.stage.actor.be_still(true, false);
+    live.stage.actor.advance(0.0);
+    live.stage.actor.advance(5.0);
+    live
 }
 
 #[test]
 fn a_step_asks_to_be_woken_for_all_that_is_due() {
-    let frame = Duration::from_secs_f32(1.0 / DEFAULT_FPS);
-    let cases: [(Scene, &[Duration], &str); 5] = [
-        (rest, &[], "at rest"),
-        (run_in_the_laser_game, &[frame], "a run of the laser game"),
-        (run_in_the_yarn_game, &[frame], "a run of the yarn game"),
-        (roll_the_ball, &[frame], "a ball that rolls"),
-        (sit_down, &[frame], "a pose being taken"),
+    assert_eq!(beside_the_brain(&mut frozen(), "at rest"), [], "at rest");
+    let frame = Duration::from_millis(1)..=Duration::from_secs_f64(SMOOTH);
+    let cases: [(Scene, &str); 3] = [
+        (run_in_the_laser_game, "a run of the laser game"),
+        (run_in_the_yarn_game, "a run of the yarn game"),
+        (roll_the_ball, "a ball that rolls"),
     ];
-    for (begin, wanted, name) in cases {
-        let mut live = Live::new();
+    for (begin, name) in cases {
+        let mut live = frozen();
         begin(&mut live);
-        assert_eq!(beside_the_brain(&mut live, name), wanted, "{name}");
+        let asked = beside_the_brain(&mut live, name);
+        assert_eq!(asked.len(), 1, "{name}: {asked:?}");
+        assert!(frame.contains(&asked[0]), "{name}: {asked:?}");
+    }
+    let soon = Duration::from_millis(1)..=Duration::from_millis(500);
+    for (new, name) in [(Live::new as fn() -> Live, "alive"), (frozen, "a yawn")] {
+        let mut live = new();
+        yawn(&mut live);
+        let asked = beside_the_brain(&mut live, name);
+        assert_eq!(asked.len(), 1, "{name}: {asked:?}");
+        assert!(soon.contains(&asked[0]), "{name}: {asked:?}");
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let mut live = Live::new();
+        let mut live = frozen();
         live.stage.voice.play("purr").unwrap();
         let asked = beside_the_brain(&mut live, "a sound");
         assert_eq!(asked, [Duration::from_millis(100)], "a sound");

@@ -14,15 +14,16 @@ use pacha_desk::lock::LOCK;
 use pacha_desk::paths::Paths;
 use pacha_desk::setup::{Wiring, wiring};
 use pacha_desk::startup::Startup;
-use pacha_puppet::builtin;
-use pacha_puppet::skin::Model;
 use serde_json::Value;
 
 use super::press;
 use crate::floor::{Area, Home, home_after, terrain};
 use crate::stage::board::Renaming;
+use crate::stage::cat::Spot;
 use crate::stage::games::{Game, Yarn};
-use crate::stage::motion::{MIDDLE, Motion};
+use crate::stage::motion::Motion;
+use crate::stage::theme::Theme;
+use crate::stage::window::{BESIDE, Screen};
 use crate::stage::{NOTES, Stage};
 use crate::voice::Voice;
 
@@ -136,8 +137,7 @@ impl Live {
             std::fs::create_dir_all(made).unwrap();
         }
         let instance = std::fs::File::create(paths.state.join(LOCK)).unwrap();
-        let ctx = egui::Context::default();
-        let model = Arc::new(Model::parse(builtin::RIG, builtin::MOVES).unwrap());
+        let ctx = super::context();
         #[cfg(all(unix, not(target_os = "macos")))]
         let voice = Voice::in_memory(paths.state.join("sounds"));
         #[cfg(not(all(unix, not(target_os = "macos"))))]
@@ -147,7 +147,7 @@ impl Live {
                 folder.0.join("no-player"),
             )),
         );
-        let stage = Stage::new(&ctx, &paths, "0.0.0", instance, model, voice).unwrap();
+        let stage = Stage::new(&ctx, &paths, "0.0.0", instance, voice).unwrap();
         let mut live = Live {
             stage,
             ctx,
@@ -169,6 +169,14 @@ impl Live {
         live.ctx
             .set_repaint_observer(move |request| asked.lock().unwrap().push(request.delay));
         live.stage.texts = Texts::new("fr");
+        live.stage.prefs.theme = Theme::Light;
+        live.stage.system.prefers_dark = || None;
+        live.stage.screen = Some(Screen {
+            left: 0.0,
+            top: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        });
         live.stage.startup = Startup {
             home: live.folder.0.clone(),
             config_home: None,
@@ -201,7 +209,7 @@ impl Live {
             );
         }
         let screen = &stage.areas[0];
-        let size = stage.look.window(&stage.model);
+        let size = stage.look.window();
         let corner = egui::pos2(
             screen.right() - stage.look.margin_right,
             screen.bottom() - stage.look.margin_bottom,
@@ -265,16 +273,10 @@ impl Live {
     }
 
     pub(super) fn on_cat(&self) -> egui::Pos2 {
-        let pixmap = self.stage.pixmap.as_ref().unwrap();
-        let (width, height) = (pixmap.width(), pixmap.height());
-        let opaque = |x: u32, y: u32| pixmap.pixel(x, y).is_some_and(|pixel| pixel.alpha() == 255);
-        let inside =
-            |x: u32, y: u32| (0..9).all(|down| (0..9).all(|right| opaque(x + right, y + down)));
-        let (x, y) = (0..height)
-            .flat_map(|y| (0..width).map(move |x| (x, y)))
-            .find(|&(x, y)| inside(x, y))
-            .unwrap();
-        egui::pos2(x as f32 + 4.5, y as f32 + 4.5)
+        let look = self.stage.look;
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, look.window());
+        let (x, y) = self.stage.actor.head();
+        Spot::at_home(window, look.scale()).stand() + egui::vec2(x as f32, y as f32) * look.scale()
     }
 
     pub(super) fn dock(&mut self) {
@@ -300,6 +302,9 @@ impl Live {
         for _ in 0..20 {
             self.later(0.1);
             if self.stage.veil.is_none() && self.stage.panel_veil.is_none() {
+                self.stage.born = Some(f64::NEG_INFINITY);
+                self.later(0.0);
+                self.later(0.0);
                 return;
             }
         }
@@ -399,14 +404,17 @@ impl Live {
             motion: Motion::still(from),
             wall: None,
             tilt: None,
-            right: false,
             dot: None,
             sent: 0.0,
             unsent: None,
             over: false,
             carried: None,
+            under: 0.0,
+            taken_at: 0.0,
+            moved_at: 0.0,
             falling: false,
             hand: egui::Pos2::ZERO,
+            taken_by: egui::Pos2::ZERO,
             abandoned: false,
         }
     }
@@ -473,8 +481,7 @@ impl Live {
             &terrain(&stage.areas).unwrap(),
             &stage.areas,
             x,
-            MIDDLE * stage.look.scale(&stage.model),
-            stage.look.window(&stage.model).x,
+            BESIDE * stage.look.scale(),
         )
         .unwrap()
     }

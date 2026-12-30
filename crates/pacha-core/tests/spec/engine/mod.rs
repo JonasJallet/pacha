@@ -32,10 +32,10 @@ mod written_names;
 
 use crate::reader::label;
 use crate::settings::{defaults, phrases};
+use pacha_core::basics;
 use pacha_core::engine::{
     Bubble, BubbleClose, BubbleKind, Effect, Engine, EnvironmentChange, SessionLine,
 };
-use pacha_core::js;
 use pacha_core::reader::{
     HookEvent, Line, Question, RegistryEntry, Request, RequestKind, Status, Tone,
 };
@@ -68,7 +68,7 @@ pub(crate) fn settings(overrides: Value) -> Settings {
     reason = "a shipped language file that does not read is a mistake in the test"
 )]
 pub(crate) fn french() -> (Phrases, Format) {
-    let language = js::parse(include_str!("../../../../../data/languages/fr.json")).unwrap();
+    let language = basics::parse(include_str!("../../../../../data/languages/fr.json")).unwrap();
     (
         Phrases::read(&phrases()),
         Format::read(language.get("format").unwrap()),
@@ -220,7 +220,7 @@ pub(crate) fn record(session_id: &str, pid: u64) -> RegistryEntry {
         pid,
         session_id: session_id.into(),
         cwd: Some("/home/x/Dev/test".to_owned()),
-        name: Some(format!("test-{}", js::tail(&pid.to_string(), 2))),
+        name: Some(format!("test-{}", basics::tail(&pid.to_string(), 2))),
         name_source: Some("derived".to_owned()),
         status: Some("idle".to_owned()),
         waiting_for: None,

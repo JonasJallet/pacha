@@ -76,14 +76,15 @@ fn at_the_ball_it_pounces_swats_juggles_or_nibbles() {
             distinct.push(item);
         }
     }
-    for wanted in ["pounce", "swat", "swatUp", "nibble", "wiggle"] {
+    for wanted in ["wiggle", "swat", "juggle", "nibble"] {
         assert!(
             played.contains(&wanted),
             "{wanted} in {}",
             distinct.join(",")
         );
     }
-    for pose in ["sitPlay", "belly", "crouch"] {
+    for pose in ["sit", "crouch"] {
         assert!(poses(&commands).contains(&pose), "{pose}");
     }
+    assert!(!of(&commands, "leap").is_empty(), "it leaps on the ball");
 }

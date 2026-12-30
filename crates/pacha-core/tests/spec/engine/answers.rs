@@ -413,7 +413,10 @@ fn a_long_question_is_shortened_in_the_bubble() {
 
 #[test]
 fn labels_too_wide_for_buttons_leave_a_card_without_choices() {
-    let request = asked(vec![choices(&["SQLite (Recommended)", "PostgreSQL"])]);
+    let request = asked(vec![choices(&[
+        "SQLite, the one without a server (Recommended)",
+        "PostgreSQL",
+    ])]);
     let engine = new_engine(json!({}));
     let (_, shown) = shown_request(A, "r1", request, "AskUserQuestion", engine);
     assert_eq!(shown[0].decision.as_ref().unwrap().choices, None);

@@ -1,4 +1,4 @@
-use crate::js::serialize_number;
+use crate::basics::serialize_number;
 use crate::named::named;
 use serde::Serialize;
 
@@ -11,12 +11,11 @@ use serde::Serialize;
 pub enum CatCommand {
     Pose {
         name: Pose,
-        #[serde(serialize_with = "serialize_number")]
-        seconds: f64,
-        ease: Ease,
+        now: bool,
     },
     Play {
         name: Animation,
+        now: bool,
     },
     Stop {
         name: Animation,
@@ -27,6 +26,14 @@ pub enum CatCommand {
     Hush,
     Playing,
     YarnPlaying,
+    Stroll {
+        gait: Stroll,
+        #[serde(serialize_with = "serialize_number")]
+        far: f64,
+        #[serde(serialize_with = "serialize_number")]
+        toward: f64,
+        rest: Pose,
+    },
     Face {
         right: bool,
     },
@@ -75,6 +82,10 @@ pub enum CatCommand {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pose {
     Loaf,
+    Doze,
+    Curl,
+    Side,
+    Belly,
     Sit,
     Alert,
     Sad,
@@ -84,13 +95,15 @@ pub enum Pose {
     Stand,
     Held,
     Crouch,
-    SitPlay,
-    Belly,
     Curious,
 }
 
 named!(Pose {
     Loaf => "loaf",
+    Doze => "doze",
+    Curl => "curl",
+    Side => "side",
+    Belly => "belly",
     Sit => "sit",
     Alert => "alert",
     Sad => "sad",
@@ -100,80 +113,96 @@ named!(Pose {
     Stand => "stand",
     Held => "held",
     Crouch => "crouch",
-    SitPlay => "sitPlay",
-    Belly => "belly",
     Curious => "curious",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ease {
-    Inout,
-    Back,
-    Out,
+pub enum Stroll {
+    Walk,
+    Trot,
+    Stalk,
 }
 
-named!(Ease {
-    Inout => "inout",
-    Back => "back",
-    Out => "out",
+named!(Stroll {
+    Walk => "walk",
+    Trot => "trot",
+    Stalk => "stalk",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Animation {
-    Plop,
-    Droop,
-    Talk,
-    Nod,
-    Waving,
-    Hop,
-    Shake,
-    Purr,
-    Dangle,
-    Blink,
-    TailSwish,
-    EarTwitch,
-    EarTwitchL,
+    Groom,
+    Chest,
+    Scratch,
+    Yawn,
     Look,
-    HeadTilt,
-    Snooze,
-    Sway,
+    Tilt,
+    Fly,
+    TailWatch,
+    Listen,
+    Nod,
     Stretch,
+    Arch,
+    Spin,
+    Sniff,
+    Quiver,
+    Knead,
+    Dream,
+    Shift,
+    SideBat,
+    SideStretch,
+    Wake,
+    Wave,
+    Knock,
+    Meow,
+    Joy,
+    Sad,
+    Sick,
+    Purr,
     Run,
     Walk,
+    Climb,
     Wiggle,
-    Pounce,
-    Turn,
     Swat,
-    SwatUp,
+    Juggle,
     Nibble,
 }
 
 named!(Animation {
-    Plop => "plop",
-    Droop => "droop",
-    Talk => "talk",
-    Nod => "nod",
-    Waving => "waving",
-    Hop => "hop",
-    Shake => "shake",
-    Purr => "purr",
-    Dangle => "dangle",
-    Blink => "blink",
-    TailSwish => "tailSwish",
-    EarTwitch => "earTwitch",
-    EarTwitchL => "earTwitchL",
+    Groom => "groom",
+    Chest => "chest",
+    Scratch => "scratch",
+    Yawn => "yawn",
     Look => "look",
-    HeadTilt => "headTilt",
-    Snooze => "snooze",
-    Sway => "sway",
+    Tilt => "tilt",
+    Fly => "fly",
+    TailWatch => "tailWatch",
+    Listen => "listen",
+    Nod => "nod",
     Stretch => "stretch",
+    Arch => "arch",
+    Spin => "spin",
+    Sniff => "sniff",
+    Quiver => "quiver",
+    Knead => "knead",
+    Dream => "dream",
+    Shift => "shift",
+    SideBat => "sideBat",
+    SideStretch => "sideStretch",
+    Wake => "wake",
+    Wave => "wave",
+    Knock => "knock",
+    Meow => "meow",
+    Joy => "joy",
+    Sad => "sad",
+    Sick => "sick",
+    Purr => "purr",
     Run => "run",
     Walk => "walk",
+    Climb => "climb",
     Wiggle => "wiggle",
-    Pounce => "pounce",
-    Turn => "turn",
     Swat => "swat",
-    SwatUp => "swatUp",
+    Juggle => "juggle",
     Nibble => "nibble",
 });
 

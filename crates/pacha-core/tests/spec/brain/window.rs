@@ -10,7 +10,8 @@ fn the_window_settings_keep_what_the_window_reads() {
         WindowSettings {
             height: 130.0,
             margin_right: 48.0,
-            margin_bottom: 0.0
+            margin_bottom: 0.0,
+            still: false,
         }
     );
     let odd = json!({"height": 1000, "marginRight": -5, "marginBottom": "x"});
@@ -19,7 +20,8 @@ fn the_window_settings_keep_what_the_window_reads() {
         WindowSettings {
             height: 600.0,
             margin_right: 0.0,
-            margin_bottom: 0.0
+            margin_bottom: 0.0,
+            still: false,
         }
     );
     let other = json!({"height": "200", "marginRight": true, "marginBottom": null});
@@ -28,7 +30,16 @@ fn the_window_settings_keep_what_the_window_reads() {
         WindowSettings {
             height: 130.0,
             margin_right: 48.0,
-            margin_bottom: 0.0
+            margin_bottom: 0.0,
+            still: false,
+        }
+    );
+    let still = json!({"life": "frozen"});
+    assert_eq!(
+        WindowSettings::read(still.as_object().expect("an object")),
+        WindowSettings {
+            still: true,
+            ..defaults
         }
     );
     let low = json!({"height": 50, "marginBottom": -1});
@@ -41,7 +52,7 @@ fn the_window_settings_keep_what_the_window_reads() {
     );
     assert_eq!(
         json!(defaults).to_string(),
-        r#"{"height":130,"marginRight":48,"marginBottom":0}"#
+        r#"{"height":130,"marginRight":48,"marginBottom":0,"still":false}"#
     );
 }
 
@@ -54,7 +65,8 @@ fn the_window_gets_its_settings_typed() {
         Some(WindowSettings {
             height: 200.0,
             margin_right: 48.0,
-            margin_bottom: 0.0
+            margin_bottom: 0.0,
+            still: false,
         })
     );
     brain
@@ -72,7 +84,8 @@ fn the_window_gets_its_settings_typed() {
         [&Output::Settings(WindowSettings {
             height: 130.0,
             margin_right: 10.0,
-            margin_bottom: 0.0
+            margin_bottom: 0.0,
+            still: false,
         })]
     );
     brain.stop(brain.host().time());

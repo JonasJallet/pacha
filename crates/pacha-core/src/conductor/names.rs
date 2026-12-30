@@ -1,7 +1,7 @@
 use super::Conductor;
+use crate::basics;
 use crate::host::Host;
 use crate::ids::{Nickname, SessionId};
-use crate::js;
 use crate::time::Millis;
 use serde_json::{Map, Value};
 
@@ -30,7 +30,7 @@ pub(super) fn kept_names(saved: &Value, now: Millis) -> Vec<(SessionId, Named)> 
     let Some(names) = saved_names(saved) else {
         return Vec::new();
     };
-    let now = js::exact_f64(now.0);
+    let now = basics::exact_f64(now.0);
     let mut kept: Vec<(SessionId, Named)> = Vec::new();
     for (id, entry) in names {
         let name = entry
@@ -58,7 +58,7 @@ impl<H: Host> Conductor<H> {
     #[expect(clippy::float_cmp, reason = "seenAt is compared by exact inequality")]
     pub(super) fn touch_names(&mut self, ids: &[SessionId], changed: bool, now: Millis) {
         self.names_touched_at = now;
-        let seen = js::exact_f64(now.0);
+        let seen = basics::exact_f64(now.0);
         let mut dirty = changed;
         for id in ids {
             if let Some((_, named)) = self.names.iter_mut().find(|(other, _)| other == id)
@@ -75,7 +75,7 @@ impl<H: Host> Conductor<H> {
 
     pub(super) fn rename(&mut self, session_id: &SessionId, name: &str, now: Millis) {
         let nickname = Nickname::read(name);
-        if nickname.is_none() && !js::trim(name).is_empty() {
+        if nickname.is_none() && !basics::trim(name).is_empty() {
             return;
         }
         if !session_id.names_a_file() {
@@ -95,7 +95,7 @@ impl<H: Host> Conductor<H> {
         if let Some(name) = &nickname {
             let named = Named {
                 name: name.clone(),
-                seen_at: js::exact_f64(now.0),
+                seen_at: basics::exact_f64(now.0),
             };
             match self.names.iter_mut().find(|(id, _)| id == session_id) {
                 Some((_, entry)) => *entry = named,
@@ -115,14 +115,14 @@ impl<H: Host> Conductor<H> {
             .map(|(id, named)| {
                 let mut entry = Map::new();
                 entry.insert("name".to_owned(), Value::from(named.name.as_str()));
-                entry.insert("seenAt".to_owned(), js::number(named.seen_at));
+                entry.insert("seenAt".to_owned(), basics::number(named.seen_at));
                 (id.to_string(), Value::Object(entry))
             })
             .collect();
         let mut file = Map::new();
         file.insert("version".to_owned(), Value::from(NAMES_VERSION));
         file.insert("names".to_owned(), Value::Object(names));
-        let text = js::stringify(&Value::Object(file));
+        let text = basics::stringify(&Value::Object(file));
         Self::write_counted(&mut self.host, &mut self.later, &self.paths.names, &text);
     }
 }

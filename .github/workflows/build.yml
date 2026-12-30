@@ -86,7 +86,7 @@ jobs:
           apt-get update
           apt-get install --yes --no-install-recommends \
             build-essential ca-certificates curl desktop-file-utils git \
-            python3-pil gjs gir1.2-gdkpixbuf-2.0 librsvg2-common \
+            python3 \
             libegl1 libgl1 libwayland-client0 libwayland-egl1 libx11-6 libx11-xcb1 \
             libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 libxrender1
       - name: Checkout (actions/checkout v7.0.1)

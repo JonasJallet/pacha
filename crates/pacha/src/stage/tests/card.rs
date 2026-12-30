@@ -45,10 +45,10 @@ fn an_answer_and_a_closed_bubble_are_named_in_the_trace() {
     live.touch("Fermer", false);
     let told = live.told(&["panel: pointer", "panel at ", "gesture: "]);
     let lines = [
-        format!("panel: pointer Some({spot:?}), press true, release false, size [300.0 60.0]"),
-        "Primary pressed at (280, 26)".into(),
-        format!("panel: pointer Some({spot:?}), press false, release true, size [300.0 60.0]"),
-        "Primary released at (280, 26)".into(),
+        format!("panel: pointer Some({spot:?}), press true, release false, size [332.0 84.0]"),
+        "Primary pressed at (293, 31)".into(),
+        format!("panel: pointer Some({spot:?}), press false, release true, size [332.0 84.0]"),
+        "Primary released at (293, 31)".into(),
         format!("gesture: {CLOSED}"),
     ];
     let told = Vec::from_iter(told.iter().map(|line| after_its_time(line)));
@@ -150,7 +150,7 @@ fn each_answer_of_a_card_does_one_thing() {
     }
 
     let mut live = armed(card(1));
-    let edge = egui::pos2(280.0, 26.0);
+    let edge = egui::pos2(298.0, 36.0);
     live.press_panel(edge, true);
     live.press_panel(edge, false);
     let told = (live.told(&["gesture: "]), shown(&live), false);
@@ -223,10 +223,9 @@ fn a_masked_card_waits_again_once_it_is_shown() {
 fn covered_by_the_board(live: &mut Live) {
     open(live, "board");
     live.later(0.1);
-    let half_a_second = Duration::from_millis(500);
     assert!(
-        live.next > half_a_second,
-        "a card under the board asks for no frame, not one in {:?}",
+        live.next > Duration::from_millis(15),
+        "a card under the board asks for no frame of its own, not one in {:?}",
         live.next
     );
     live.frame(3.0, Vec::new(), vec![egui::Event::PointerGone]);
@@ -330,12 +329,12 @@ fn a_long_card_opens_and_closes() {
 fn a_long_card_scrolls() {
     let mut live = armed(card(5));
     let told = live.told(&["card ", "control \"Vu\""]);
-    let seen = r#"control "Vu" 236 15 46 22"#;
+    let seen = r#"control "Vu" 263 22 37 28"#;
     let lines = [
         seen,
-        "card 18 66 265 40 scrolled 0 of 51",
+        "card 32 79 268 25 scrolled 0 of 79",
         seen,
-        "card 18 66 265 61 scrolled 0 of 30",
+        "card 32 79 268 68 scrolled 0 of 36",
     ];
     assert_eq!(told, lines, "at 120 points high, then at its own height");
     let inside = egui::pos2(100.0, 90.0);
@@ -345,7 +344,7 @@ fn a_long_card_scrolls() {
     }
     let told = live.told(&["card "]);
     let last = told.last().map(String::as_str);
-    let scrolled = "card 18 66 265 61 scrolled 30 of 30";
+    let scrolled = "card 32 79 268 68 scrolled 36 of 36";
     assert_eq!(last, Some(scrolled), "the wheel on a long card");
 
     let next = engine::Bubble { id: 8, ..card(5) };
@@ -353,7 +352,7 @@ fn a_long_card_scrolls() {
     live.unveil();
     let told = live.told(&["card "]);
     let last = told.last().map(String::as_str);
-    let top = "card 18 66 265 61 scrolled 0 of 30";
+    let top = "card 32 79 268 68 scrolled 0 of 36";
     assert_eq!(last, Some(top), "the next card starts at its top");
 }
 
@@ -476,11 +475,14 @@ fn a_question_is_written_out_with_its_labels() {
 
 #[test]
 fn a_label_that_grew_too_wide_loses_its_button() {
-    let mut live = armed(question(&["O\u{335}ui bien sur", "Non a\u{307}"]));
+    let mut live = armed(question(&[
+        "O\u{335}ui bien sur et tout de suite",
+        "Non a\u{307}",
+    ]));
     let muted = |texts: &[&str]| {
         Vec::from_iter(texts.iter().map(|text| (String::from(*text), Tone::Muted)))
     };
-    let shown = muted(&["O‹U+0335›ui bien sur", "Non a‹U+0307›"]);
+    let shown = muted(&["O‹U+0335›ui bien sur et tout de suite", "Non a‹U+0307›"]);
     assert_eq!(card_lines(&live), shown);
     live.told(&[""]);
     live.later(0.1);
@@ -496,20 +498,10 @@ fn a_label_that_grew_too_wide_loses_its_button() {
     assert_eq!(card_lines(&live), [], "four labels had no button before");
 }
 
-const WIDE: [&[&str]; 6] = [
+const LABELS: [&[&str]; 3] = [
     &["Supprimer tout", "Garder", "Plus tard"],
-    &["SUPPRIMER TOUT", "Garder", "Plus tard"],
-    &["Oui", "Supprimer tout", "Non"],
-    &["Oui", "Non", "WWWWWWWWWWWWWW"],
-    &["Tout garder", "Oui", "Non"],
-    &["WWWWWWWWWWWWWW", "WWWWWWWWWWWWWW"],
-];
-
-const NARROW: [&[&str]; 4] = [
-    &["Oui", "Non", "Plus tard"],
-    &["Oui", "Tout garder", "Non"],
-    &["Supprimer tout", "Garder"],
     &["Rouge", "Bleu"],
+    &["Oui", "Non", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"],
 ];
 
 type Place = (String, egui::Rect);
@@ -521,7 +513,7 @@ fn drawn(shown: engine::Bubble) -> (Vec<Place>, Vec<Place>) {
     let panel = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
     let (mut buttons, shapes, _) = shapes_of(|ui, icons| {
         let inside = egui::UiBuilder::new().max_rect(panel);
-        let speech = |ui: &mut egui::Ui| speech(ui, &bubble, 150.0, &texts, icons).controls;
+        let speech = |ui: &mut egui::Ui| speech(ui, &bubble, None, 150.0, &texts, icons).controls;
         ui.scope_builder(inside, speech).inner
     });
     assert_eq!(buttons.remove(0).0, "Vu");
@@ -538,12 +530,12 @@ fn drawn(shown: engine::Bubble) -> (Vec<Place>, Vec<Place>) {
 
 #[test]
 fn an_answer_is_never_painted_over_another_one() {
-    for labels in WIDE.iter().chain(&NARROW) {
+    for labels in LABELS {
         let (buttons, words) = drawn(question(labels));
         let named =
             |places: &[Place]| Vec::from_iter(places.iter().map(|(label, _)| label.clone()));
-        assert_eq!(named(&buttons), *labels, "one button each, in order");
-        assert_eq!(named(&words), *labels, "one label each, in order");
+        assert_eq!(named(&buttons), labels, "one button each, in order");
+        assert_eq!(named(&words), labels, "one label each, in order");
         for ((label, button), (_, word)) in buttons.iter().zip(&words) {
             assert!(
                 button.contains_rect(*word),
@@ -559,7 +551,7 @@ fn an_answer_is_never_painted_over_another_one() {
 }
 
 #[test]
-fn answers_too_wide_for_one_row_go_one_under_the_other() {
+fn the_answers_of_a_question_go_one_under_the_other() {
     let places = |shown| {
         let (buttons, _) = drawn(shown);
         let place = |(_, rect): &Place| {
@@ -568,23 +560,16 @@ fn answers_too_wide_for_one_row_go_one_under_the_other() {
         };
         Vec::from_iter(buttons.iter().map(place))
     };
-    let under = |index| [0.0, 42.0 * index as f32, 265.0, 34.0];
-    for labels in WIDE {
+    let under = |index| [0.0, 48.0 * index as f32, 268.0, 40.0];
+    for labels in [LABELS[0], LABELS[1]] {
         let stacked = Vec::from_iter((0..labels.len()).map(under));
         assert_eq!(places(question(labels)), stacked, "{labels:?}");
     }
-    let (three, two) = (
-        vec![
-            [0.0, 0.0, 83.0, 34.0],
-            [91.0, 0.0, 83.0, 34.0],
-            [182.0, 0.0, 83.0, 34.0],
-        ],
-        vec![[0.0, 0.0, 129.0, 34.0], [137.0, 0.0, 129.0, 34.0]],
-    );
-    for labels in NARROW {
-        let row = if labels.len() == 3 { &three } else { &two };
-        assert_eq!(places(question(labels)), *row, "{labels:?}");
-    }
+    let mut asked = places(question(LABELS[2]));
+    let tall = asked.pop().unwrap();
+    assert_eq!(asked, [under(0), under(1)]);
+    assert!(tall[..3] == under(2)[..3] && tall[3] > 50.0, "{tall:?}");
+    let two = [[0.0, 0.0, 130.0, 40.0], [138.0, 0.0, 130.0, 40.0]];
     assert_eq!(places(card(1)), two, "« Refuser » and « Valider »");
 }
 
@@ -592,7 +577,7 @@ fn answers_too_wide_for_one_row_go_one_under_the_other() {
 fn answers_one_under_the_other_wait_and_answer_like_the_others() {
     for label in ["Supprimer tout", "Garder", "Plus tard"] {
         let answer = format!(r#"{{"type":"answer","requestId":"r1","label":"{label}"}}"#);
-        let mut live = seen_after_the_board(question(WIDE[0]));
+        let mut live = seen_after_the_board(question(LABELS[0]));
         let told = after_a_click(&mut live, label);
         assert_eq!(told, does(&[], "bubble"), "« {label} » too early");
         live.later(0.5);

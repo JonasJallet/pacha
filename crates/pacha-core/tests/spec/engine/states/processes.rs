@@ -1,7 +1,7 @@
 use crate::engine::{A, B, T0, hook, new_engine, record, session, settings, stamp};
+use pacha_core::basics;
 use pacha_core::engine::Effect;
 use pacha_core::ids::SessionId;
-use pacha_core::js;
 use pacha_core::reader::{HookEvent, ProcStat, ProcState, RegistryEntry};
 use pacha_core::time::Millis;
 use serde_json::json;
@@ -50,7 +50,7 @@ fn a_title_that_is_too_long_is_cut() {
         T0,
     );
     let name = session(&engine, A, T0).unwrap().name;
-    assert!(js::utf16_len(&name) <= 32, "{name}");
+    assert!(basics::utf16_len(&name) <= 32, "{name}");
 }
 
 #[test]

@@ -2,10 +2,10 @@ use super::{
     A, PATHS, SETTINGS, act, advance, boot, count, created, deliver, hook, kinds, last_board,
     outputs, running,
 };
+use pacha_core::basics;
 use pacha_core::brain::{Action, Brain, Output, WindowSettings};
 use pacha_core::conductor::{Home, ViewPrefs};
 use pacha_core::host::{ChangeKind, Level};
-use pacha_core::js;
 use pacha_core::memory::{Memory, Operation};
 use pacha_core::time::Millis;
 use serde_json::{Value, json};
@@ -34,6 +34,7 @@ fn default_prefs() -> ViewPrefs {
     ViewPrefs {
         coat: None,
         pattern: None,
+        theme: None,
         sound: true,
         volume: 50.0,
         close_ms: Some(10_000.0),
@@ -153,6 +154,43 @@ fn coat_pattern_sound_and_volume_are_kept_and_sent_back_to_the_view() {
         }
     );
     brain.stop(brain.host().time());
+}
+
+#[test]
+fn the_theme_is_kept_and_only_auto_light_or_dark_is_accepted() {
+    let mut brain = boot(|_| {});
+    outputs(&mut brain);
+    for value in ["dark", "light", "auto"] {
+        act(
+            &mut brain,
+            Action::Theme {
+                value: value.to_owned(),
+            },
+        );
+        act(
+            &mut brain,
+            Action::Theme {
+                value: "sepia".to_owned(),
+            },
+        );
+        assert_eq!(
+            brain.host().json(&PATHS.prefs).expect("prefs.json")["theme"],
+            json!(value)
+        );
+        let seen = outputs(&mut brain);
+        assert_eq!(
+            prefs_sent(&seen),
+            [&ViewPrefs {
+                theme: Some(value.to_owned()),
+                ..default_prefs()
+            }]
+        );
+    }
+    brain.stop(brain.host().time());
+    let mut damaged = boot(|world| world.put(&PATHS.prefs, r#"{"theme":"sepia"}"#));
+    let seen = outputs(&mut damaged);
+    assert_eq!(created(&seen).expect("view built").prefs, default_prefs());
+    damaged.stop(damaged.host().time());
 }
 
 #[test]
@@ -473,7 +511,7 @@ fn the_health_report_says_whether_a_bubble_is_shown() {
 }
 
 #[test]
-fn a_settings_reload_that_reads_badly_follows_the_javascript() {
+fn a_settings_reload_that_reads_badly_keeps_what_was_known() {
     let personal = r#"{"size":144,"settleMs":150}"#;
     let mut brain = boot(|world| world.put(&PATHS.user_settings, personal));
     let seen = outputs(&mut brain);
@@ -496,8 +534,8 @@ fn a_settings_reload_that_reads_badly_follows_the_javascript() {
         [&json!(128), &json!(700)]
     );
     assert_eq!(
-        js::stringify(&Value::Object(settings.clone())),
-        js::stringify(&js::parse(SETTINGS).expect("shipped settings")),
+        basics::stringify(&Value::Object(settings.clone())),
+        basics::stringify(&basics::parse(SETTINGS).expect("shipped settings")),
         "the shipped settings"
     );
     assert_eq!(running(&brain).1, 0);

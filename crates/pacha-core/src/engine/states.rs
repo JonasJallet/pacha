@@ -3,8 +3,8 @@ use super::{
     Effect, Engine, Entry, LoggedState, NoticeData, NoticeKind, ReplyBody, Session, SessionState,
     announced, attention_key, context_key, decided_key, find, find_mut, put, suspended_key, waits,
 };
+use crate::basics::present;
 use crate::ids::{RequestId, SessionId};
-use crate::js::present;
 use crate::reader::{HookEvent, ProcStat, ProcState, RegistryEntry};
 use crate::text::{button_text, exact_name, final_question, last_sentence, one_line, visible};
 use crate::time::Millis;

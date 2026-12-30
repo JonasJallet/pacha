@@ -1,9 +1,12 @@
 use super::{RADIUS, REACH, base, flat, kind, name, path, plain, points, started, timed};
 use crate::director::{T0, number, of, plays, poses, truthy};
+use pacha_core::basics;
 use pacha_core::director::{Field, YarnPoints};
-use pacha_core::js;
 use pacha_core::yarn::ROLL_MAX;
 use serde_json::{Value, json};
+
+const TAKEN: f64 = 625.0;
+const BEAT: f64 = 312.5;
 
 struct State {
     at: f64,
@@ -36,10 +39,10 @@ fn track(list: Vec<(f64, Value)>) -> Vec<State> {
         .collect()
 }
 
-fn occurrences(list: &[State], pose: &str) -> Vec<usize> {
+fn occurrences(list: &[State], game: &str) -> Vec<usize> {
     list.iter()
         .enumerate()
-        .filter(|(_, item)| kind(&item.command) == "pose" && name(&item.command) == pose)
+        .filter(|(_, item)| kind(&item.command) == "play" && name(&item.command) == game)
         .map(|(index, _)| index)
         .collect()
 }
@@ -55,10 +58,7 @@ fn found_after(
         .find(|(index, item)| after.is_some_and(|after| *index > after) && wanted(item))
 }
 
-#[expect(
-    clippy::float_cmp,
-    reason = "numbers compare as with === in JavaScript"
-)]
+#[expect(clippy::float_cmp, reason = "the same position, not a close one")]
 fn check_juggle(states: &[State], index: usize, start: f64) -> bool {
     let (x, right) = states
         .get(index)
@@ -67,11 +67,7 @@ fn check_juggle(states: &[State], index: usize, start: f64) -> bool {
     let spot = |[dx, dy]: [f64; 2]| (cat + if right { -dx } else { dx }, dy);
     let near = spot(points().near);
     let far = spot(points().far);
-    let play = found_after(states, Some(index), |item| {
-        kind(&item.command) == "play" && name(&item.command) == "swatUp"
-    });
-    assert!(play.is_some(), "it starts juggling");
-    let play_at = play.map_or(f64::NAN, |(_, item)| item.at);
+    let play_at = states.get(index).map_or(f64::NAN, |item| item.at);
     let juggled = found_after(states, Some(index), |item| {
         item.at == play_at && kind(&item.command) == "ball"
     })
@@ -79,28 +75,31 @@ fn check_juggle(states: &[State], index: usize, start: f64) -> bool {
     assert!(juggled.is_some(), "a ball path comes with the juggling");
     let juggled = juggled.unwrap_or_default();
     let last = juggled.last().map_or(f64::NAN, |&[ms, _, _]| ms);
+    let lasted = last - TAKEN;
     assert!(
-        (3000.0..=6000.0).contains(&last) && last % 600.0 == 0.0,
-        "juggled for {last} ms"
+        (3000.0..=6000.0).contains(&lasted) && lasted % (2.0 * BEAT) == 0.0,
+        "juggled for {lasted} ms"
     );
-    for &[ms, bx, by] in &juggled {
-        if ms % 300.0 == 0.0 {
-            let expected = if (ms / 300.0) % 2.0 == 0.0 { near } else { far };
+    for &[ms, bx, by] in juggled.iter().filter(|point| point[0] >= TAKEN) {
+        let beat = (ms - TAKEN) / BEAT;
+        let touch = beat.round();
+        if ((beat - touch) * BEAT).abs() < 1.0 {
+            let expected = if touch % 2.0 == 0.0 { near } else { far };
             assert!(
                 (bx - expected.0).abs() <= 1.0 && (by - expected.1).abs() <= 1.0,
                 "at {ms} ms the ball is at {bx}, {by}, not {}, {}",
                 expected.0,
                 expected.1
             );
-        } else if ms % 300.0 == 150.0 {
+        } else {
             assert!(
-                by > js::max(near.1, far.1),
+                by > basics::max(near.1, far.1),
                 "between two touches the ball flies: {by} at {ms} ms"
             );
         }
     }
-    let stop = found_after(states, play.map(|(at, _)| at), |item| {
-        kind(&item.command) == "stop" && name(&item.command) == "swatUp"
+    let stop = found_after(states, Some(index), |item| {
+        kind(&item.command) == "stop" && name(&item.command) == "juggle"
     });
     let end = states.last().map_or(f64::NAN, |item| item.at);
     if stop.is_none() && play_at + last > end {
@@ -123,10 +122,10 @@ fn check_juggle(states: &[State], index: usize, start: f64) -> bool {
 }
 
 #[test]
-fn a1_it_juggles_the_ball_with_both_paws_a_touch_every_300_ms() {
+fn a1_it_juggles_the_ball_with_both_paws_a_touch_every_312_ms() {
     let mut director = started(base(), &flat(), 3);
     let states = track(timed(&mut director, T0 + 1000.0, T0 + 171_000.0));
-    let found = occurrences(&states, "sitPlay");
+    let found = occurrences(&states, "juggle");
     assert!(!found.is_empty(), "it juggles");
     for index in found {
         check_juggle(&states, index, flat().x);
@@ -142,7 +141,7 @@ fn facing_right_the_contact_points_are_mirrored() {
         }
         let mut director = started(base(), &flat(), seed);
         let states = track(timed(&mut director, T0 + 1000.0, T0 + 121_000.0));
-        for index in occurrences(&states, "sitPlay") {
+        for index in occurrences(&states, "juggle") {
             let side = check_juggle(&states, index, flat().x);
             if !sides.contains(&side) {
                 sides.push(side);
@@ -154,14 +153,11 @@ fn facing_right_the_contact_points_are_mirrored() {
 }
 
 #[test]
-#[expect(
-    clippy::float_cmp,
-    reason = "numbers compare as with === in JavaScript"
-)]
+#[expect(clippy::float_cmp, reason = "the same position, not a close one")]
 fn a2_lying_flat_it_nibbles_the_ball_between_its_paws() {
     let mut director = started(base(), &flat(), 3);
     let states = track(timed(&mut director, T0 + 1000.0, T0 + 171_000.0));
-    let found = occurrences(&states, "belly");
+    let found = occurrences(&states, "nibble");
     assert!(!found.is_empty(), "it nibbles");
     for index in found {
         let State { x, right, at, .. } = states[index];
@@ -177,7 +173,7 @@ fn a2_lying_flat_it_nibbles_the_ball_between_its_paws() {
         let held: Vec<[f64; 3]> = nibbled
             .iter()
             .copied()
-            .filter(|&[ms, _, _]| ms >= 300.0)
+            .filter(|&[ms, _, _]| ms >= TAKEN)
             .collect();
         assert!(
             held.iter()
@@ -186,26 +182,19 @@ fn a2_lying_flat_it_nibbles_the_ball_between_its_paws() {
             json!(held.iter().take(3).collect::<Vec<_>>())
         );
         let total = nibbled.last().unwrap()[0];
-        let lasted = total - 300.0;
+        let lasted = total - TAKEN;
         assert!(
             (2950.0..=6000.0).contains(&lasted),
             "nibbled for {lasted} ms"
         );
-        let nibble = states.iter().enumerate().find(|(i, item)| {
-            *i > index && kind(&item.command) == "play" && name(&item.command) == "nibble"
-        });
-        assert!(nibble.is_some(), "nibble is played");
         if at + total > T0 + 171_000.0 {
             continue;
         }
-        let stand = states.iter().enumerate().position(|(i, item)| {
-            i > index && kind(&item.command) == "pose" && name(&item.command) == "stand"
+        let swat = states.iter().enumerate().position(|(i, item)| {
+            i > index && kind(&item.command) == "play" && name(&item.command) == "swat"
         });
-        let rolled = found_after(&states, stand, |item| kind(&item.command) == "ball");
-        assert!(
-            stand.is_some_and(|stand| stand > index) && rolled.is_some(),
-            "then it gets up and sends the ball rolling"
-        );
+        let rolled = found_after(&states, swat, |item| kind(&item.command) == "ball");
+        assert!(rolled.is_some(), "then it sends the ball rolling");
     }
 }
 
@@ -249,13 +238,13 @@ fn without_contact_points_it_only_pounces_and_swats() {
         3,
     );
     let commands = plain(timed(&mut director, T0 + 1000.0, T0 + 171_000.0));
-    let posed = poses(&commands);
+    let played = plays(&commands);
     assert!(
-        !posed.contains(&"sitPlay") && !posed.contains(&"belly"),
+        !played.contains(&"juggle") && !played.contains(&"nibble"),
         "{}",
-        posed.join(",")
+        played.join(",")
     );
-    assert!(plays(&commands).contains(&"pounce") && plays(&commands).contains(&"swat"));
+    assert!(played.contains(&"wiggle") && played.contains(&"swat"));
 }
 
 #[test]
@@ -291,7 +280,7 @@ fn now_and_then_it_sits_to_watch_the_ball() {
         .unwrap();
     let waited = list[next].0 - list[sit].0;
     assert!(
-        (2000.0..=4000.0).contains(&waited),
+        (2500.0..=4500.0).contains(&waited),
         "it watches for {waited} ms"
     );
     assert!(director.yarning(), "the game goes on");

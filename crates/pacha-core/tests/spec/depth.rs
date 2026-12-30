@@ -1,7 +1,7 @@
 use crate::brain::{RUN_CAT, START, Scene, fresh};
 use crate::conductor::{A, B, SETTINGS, deliver};
+use pacha_core::basics::{self, JSON_DEPTH};
 use pacha_core::brain::{Action, Input};
-use pacha_core::js::{self, JSON_DEPTH};
 use pacha_core::memory::Memory;
 use pacha_core::reader::{Hook, ProcStat, ProcState, parse_hook};
 use pacha_core::time::Millis;
@@ -147,15 +147,15 @@ fn session_line<'a>(scene: &'a Scene, id: &str) -> Option<&'a Value> {
 #[test]
 fn json_is_read_down_to_six_hundred_levels() {
     on_small_stack(|| {
-        assert!(js::parse(&nested(600)).is_some());
-        assert!(js::parse(&nested(601)).is_none());
+        assert!(basics::parse(&nested(600)).is_some());
+        assert!(basics::parse(&nested(601)).is_none());
     });
 }
 
 #[test]
 fn json_as_deep_as_the_bound_is_read_whole() {
     on_small_stack(|| {
-        let readers: [fn(&str) -> Option<Value>; 2] = [js::parse, js::parse_bounded];
+        let readers: [fn(&str) -> Option<Value>; 2] = [basics::parse, basics::parse_bounded];
         for read in readers {
             let deepest = read(&nested(JSON_DEPTH));
             assert!(deepest.as_ref().is_some_and(Value::is_array));

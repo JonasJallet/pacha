@@ -1,6 +1,6 @@
 use pacha_core::brain::{Board, Creation, WindowSettings};
 use pacha_core::conductor::{self, ViewPrefs};
-use pacha_core::director::{CatCommand, Ease, Pose};
+use pacha_core::director::{CatCommand, Pose};
 use pacha_core::engine::{
     self, Badge, BadgeTone, BubbleKind, Choice, ChoiceAction, DecisionCard, Mood, QuotaView,
     SessionLine, SessionState, View,
@@ -13,6 +13,7 @@ pub(super) fn settings(height: f64, margin_right: f64, margin_bottom: f64) -> Wi
         height,
         margin_right,
         margin_bottom,
+        still: false,
     }
 }
 
@@ -20,6 +21,7 @@ pub(super) fn prefs(coat: &str) -> ViewPrefs {
     ViewPrefs {
         coat: Some(coat.into()),
         pattern: None,
+        theme: Some("light".into()),
         sound: true,
         volume: 50.0,
         close_ms: None,
@@ -187,12 +189,8 @@ pub(super) fn waiting_board() -> Board {
     board
 }
 
-pub(super) fn sit(seconds: f64, ease: Ease) -> CatCommand {
-    CatCommand::Pose {
-        name: Pose::Sit,
-        seconds,
-        ease,
-    }
+pub(super) fn pose(name: Pose) -> CatCommand {
+    CatCommand::Pose { name, now: false }
 }
 
 pub(super) fn run(x: f64, y: f64, seconds: f64) -> CatCommand {

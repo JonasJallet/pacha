@@ -1,4 +1,4 @@
-use crate::js;
+use crate::basics;
 use serde::Serialize;
 
 pub const RADIUS: f64 = 30.0;
@@ -17,9 +17,9 @@ const SLOW_LANDING: f64 = 60.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Point {
-    #[serde(serialize_with = "js::serialize_number")]
+    #[serde(serialize_with = "basics::serialize_number")]
     pub x: f64,
-    #[serde(serialize_with = "js::serialize_number")]
+    #[serde(serialize_with = "basics::serialize_number")]
     pub y: f64,
 }
 
@@ -58,11 +58,11 @@ pub fn serialize_path<S: serde::Serializer>(
     path: &Vec<[f64; 3]>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    serializer.collect_seq(path.iter().map(|point| point.map(js::number)))
+    serializer.collect_seq(path.iter().map(|point| point.map(basics::number)))
 }
 
 pub(crate) fn tenth(value: f64) -> f64 {
-    js::round_half_up(value * 10.0) / 10.0
+    basics::round_half_up(value * 10.0) / 10.0
 }
 
 fn floor_at(floors: &[Floor], x: f64) -> Option<&Floor> {
@@ -107,16 +107,13 @@ struct Terrain<'a> {
 }
 
 impl Terrain<'_> {
-    #[expect(
-        clippy::float_cmp,
-        reason = "numbers compare as with === in JavaScript"
-    )]
+    #[expect(clippy::float_cmp, reason = "the same position, not a close one")]
     fn place(&self, value: f64) -> f64 {
-        let near = js::clamp(tenth(value), self.low, self.high);
+        let near = basics::clamp(tenth(value), self.low, self.high);
         if ground_at(self.floors, near) == ground_at(self.floors, value) {
             return near;
         }
-        js::clamp(
+        basics::clamp(
             if near > value {
                 (value * 10.0).floor() / 10.0
             } else {
@@ -130,9 +127,9 @@ impl Terrain<'_> {
     fn record(&self, path: &mut Vec<[f64; 3]>, time: f64, ball: &Ball) {
         let px = self.place(ball.x);
         path.push([
-            js::round_half_up(time * 1000.0),
+            basics::round_half_up(time * 1000.0),
             px,
-            js::max(tenth(ball.y), ground_at(self.floors, px)),
+            basics::max(tenth(ball.y), ground_at(self.floors, px)),
         ]);
     }
 }
@@ -149,15 +146,19 @@ impl Ball {
     fn advance(&mut self, terrain: &Terrain<'_>, flying: bool) -> f64 {
         let speed = self.vx.abs();
         let stop = speed / FRICTION;
-        let dt = if flying { TICK } else { js::min(TICK, stop) };
+        let dt = if flying {
+            TICK
+        } else {
+            basics::min(TICK, stop)
+        };
         let travelled = if dt >= stop {
             speed * stop / 2.0
         } else {
             speed * dt - FRICTION * dt * dt / 2.0
         };
-        let direction = js::sign(self.vx);
+        let direction = basics::sign(self.vx);
         self.x += direction * travelled;
-        let slower = js::max(0.0, speed - FRICTION * dt);
+        let slower = basics::max(0.0, speed - FRICTION * dt);
         self.vx = direction * slower;
         if flying {
             self.y += self.vy * dt - GRAVITY * dt * dt / 2.0;
@@ -176,10 +177,10 @@ impl Ball {
                 self.x,
                 self.y,
                 terrain.radius,
-                js::sign(self.vx),
+                basics::sign(self.vx),
             );
             if let Some(wall) = wall {
-                self.x = if js::sign(self.vx) > 0.0 {
+                self.x = if basics::sign(self.vx) > 0.0 {
                     2.0 * (wall - terrain.radius) - self.x
                 } else {
                     2.0 * (wall + terrain.radius) - self.x
@@ -201,10 +202,7 @@ impl Ball {
     }
 }
 
-#[expect(
-    clippy::float_cmp,
-    reason = "numbers compare as with === in JavaScript"
-)]
+#[expect(clippy::float_cmp, reason = "the same position, not a close one")]
 pub fn roll(from: Point, push: Push, ground: &Ground) -> Roll {
     let fallback = [Floor {
         left: f64::NEG_INFINITY,
@@ -219,24 +217,24 @@ pub fn roll(from: Point, push: Push, ground: &Ground) -> Roll {
     };
     let radius = RADIUS * ground.scale;
     let low = ground.left + radius;
-    let high = js::max(low, ground.right - radius);
+    let high = basics::max(low, ground.right - radius);
     let terrain = Terrain {
         floors,
         radius,
         low,
         high,
     };
-    let x = js::clamp(if from.x.is_finite() { from.x } else { low }, low, high);
-    let y = js::max(
+    let x = basics::clamp(if from.x.is_finite() { from.x } else { low }, low, high);
+    let y = basics::max(
         if from.y.is_finite() { from.y } else { 0.0 },
         ground_at(floors, x),
     );
-    let distance = js::max(0.0, push.distance);
+    let distance = basics::max(0.0, push.distance);
     let mut ball = Ball {
         x,
         y,
         vx: (if push.direction < 0.0 { -1.0 } else { 1.0 }) * (2.0 * FRICTION * distance).sqrt(),
-        vy: js::max(0.0, push.lift),
+        vy: basics::max(0.0, push.lift),
         bounced: false,
     };
     let mut path = vec![[0.0, tenth(x), tenth(y)]];
@@ -257,7 +255,7 @@ pub fn roll(from: Point, push: Push, ground: &Ground) -> Roll {
     }
     if path
         .last()
-        .is_none_or(|&[ms, _, _]| ms != js::round_half_up(time * 1000.0))
+        .is_none_or(|&[ms, _, _]| ms != basics::round_half_up(time * 1000.0))
     {
         terrain.record(&mut path, time, &ball);
     }

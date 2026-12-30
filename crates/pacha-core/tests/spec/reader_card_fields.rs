@@ -1,6 +1,6 @@
 use super::reader::line;
 use super::reader_cards::{card, numbered};
-use pacha_core::js;
+use pacha_core::basics;
 use pacha_core::reader::Tone;
 use serde_json::{Value, json};
 
@@ -27,7 +27,7 @@ fn a_sandbox_value_other_than_false_is_said_before_the_command() {
         "Bash",
         &json!({"command": "ls", "dangerouslyDisableSandbox": "x".repeat(300)}),
     );
-    assert_eq!(js::utf16_len(&long.lines[0].text), 58);
+    assert_eq!(basics::utf16_len(&long.lines[0].text), 58);
     assert!(long.lines[0].text.ends_with("x…"));
     assert_eq!(long.lines[1], line("ls", Tone::Plain));
     assert!(long.truncated);
@@ -379,7 +379,7 @@ fn hosts_cut_on_their_first_line_are_all_shown_after_the_command() {
         assert_eq!(request.lines[1], line("ls", Tone::Plain));
         if whole {
             assert_eq!(request.lines[0], line(&said, Tone::Removed));
-            assert_eq!(js::utf16_len(&said), 58);
+            assert_eq!(basics::utf16_len(&said), 58);
         } else {
             assert_eq!(request.lines[0], line(&format!("{first}…"), Tone::Removed));
             assert_eq!(request.lines[3], line(&said, Tone::Muted));

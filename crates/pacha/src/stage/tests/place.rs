@@ -1,7 +1,7 @@
 use eframe::egui;
 
 use super::live::Live;
-use super::motion::take;
+use super::motion::{settled, take};
 use crate::floor::Area;
 use crate::stage::window::{Found, Insets};
 
@@ -79,7 +79,9 @@ fn a_screen_unplugged_puts_a_carried_cat_down() {
     let (mut live, screens) = two_screens();
     let above = take(&mut live) + egui::vec2(-200.0, -150.0);
     live.unveil();
+    settled(&mut live);
     live.frame(2.0, vec![egui::Event::PointerMoved(above)], Vec::new());
+    let held = live.motion().to.1;
     live.notes();
     live.answers();
     let carried = |live: &Live| {
@@ -87,7 +89,7 @@ fn a_screen_unplugged_puts_a_carried_cat_down() {
         (game.carried.is_some(), game.motion.to.1)
     };
     see(&mut live, &screens);
-    assert_eq!(carried(&live), (true, 150.0), "the same screens");
+    assert_eq!(carried(&live), (true, held), "the same screens");
 
     see(&mut live, &screens[..1]);
     assert_eq!(carried(&live), (false, 0.0), "a screen less");
@@ -95,5 +97,5 @@ fn a_screen_unplugged_puts_a_carried_cat_down() {
     let told = live.told(&["carry: "]);
     assert_eq!(told, ["carry: landed, screen DP-1"], "a screen less");
     let answers = live.answers();
-    assert_eq!(answers, ["stop dangle", "pose crouch"], "told to the brain");
+    assert_eq!(answers, ["pose crouch"], "told to the brain");
 }

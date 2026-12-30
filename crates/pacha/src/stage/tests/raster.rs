@@ -89,7 +89,7 @@ impl Picture {
 
 pub(super) fn picture(bubble: &Bubble, down: f32, density: f32) -> Picture {
     let texts = Texts::new("fr");
-    let ctx = egui::Context::default();
+    let ctx = super::context();
     let (_handles, icons) = panel_icons(&ctx, 2.0).expect("panel icons");
     let size = egui::vec2(320.0, 420.0);
     let mut shapes = Vec::new();
@@ -111,7 +111,7 @@ pub(super) fn picture(bubble: &Bubble, down: f32, density: f32) -> Picture {
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
-            let scroll = speech(ui, bubble, 150.0, &texts, &icons).card_scroll;
+            let scroll = speech(ui, bubble, None, 150.0, &texts, &icons).card_scroll;
             area = scroll.map(|scroll| scroll.area);
         });
         output.textures_delta.clear();

@@ -50,12 +50,12 @@ fn ring(cat: &mut Director, times: [f64; 4]) -> Value {
     json!(drain(cat))
 }
 
-const WATCH_LEFT: &str = "pose curious 0.2 out, face false";
-const WATCH_RIGHT: &str = "pose curious 0.2 out, face true";
-const RUN_LEFT: &str = "face false, play run, move 100 0 3";
-const RUN_RIGHT: &str = "face true, play run, move 1200 0 0.667";
-const CLIMB: &str = "face true, wall right, play walk, climb 130 1.182";
-const LET_GO: &str = "wall null, stop walk, leap 1200 0 0.3 0";
+const WATCH_LEFT: &str = "pose curious true, face false";
+const WATCH_RIGHT: &str = "pose curious true, face true";
+const RUN_LEFT: &str = "face false, play run true, move 100 0 3";
+const RUN_RIGHT: &str = "face true, play run true, move 1200 0 0.667";
+const CLIMB: &str = "face true, wall right, play climb true, climb 130 1.444";
+const LET_GO: &str = "wall null, stop climb, leap 1200 0 0.3 0";
 
 #[test]
 fn a_high_dot_draws_the_cat_to_the_wall_up_to_150_pixels_from_the_edge() {
@@ -74,35 +74,35 @@ fn a_high_dot_keeps_the_cat_on_its_wall_up_to_150_pixels_from_the_edge() {
     let mut left = game(&from(100.0));
     assert_eq!(
         dot(&mut left, 30.0, 500.0, 2000.0),
-        "face false, wall left, play walk, climb 130 1.182"
+        "face false, wall left, play climb true, climb 130 1.444"
     );
     assert_eq!(dot(&mut left, 150.0, 500.0, 2500.0), "");
     assert_eq!(
         dot(&mut left, 151.0, 500.0, 2600.0),
-        "wall null, stop walk, leap 100 0 0.3 0"
+        "wall null, stop climb, leap 100 0 0.3 0"
     );
 }
 
 #[test]
 fn the_next_try_at_each_wall_comes_1500_ms_after_each_slide_to_the_millisecond() {
-    let slid = "stop walk, climb 0 0.5, wall null, pose curious 0.2 out";
+    let slid = "stop climb, climb 0 0.5, wall null, pose curious true";
     for (x, near, side) in [(1200.0, 1270.0, "right"), (100.0, 30.0, "left")] {
-        let climb = format!("pose stand 0.14 out, wall {side}, play walk, climb 130 1.182");
+        let climb = format!("pose stand true, wall {side}, play climb true, climb 130 1.444");
         let mut cat = game(&from(x));
         dot(&mut cat, near, 500.0, 2000.0);
         assert_eq!(
-            told(&ring(&mut cat, [3182.0, 3532.0, 4032.0, 4282.0])),
+            told(&ring(&mut cat, [3445.0, 3795.0, 4295.0, 4795.0])),
             slid
         );
-        assert_eq!(dot(&mut cat, near + 1.0, 500.0, 5531.0), "");
-        assert_eq!(cat.next_deadline(), Some(1_800_000_008_722.453_6));
-        assert_eq!(dot(&mut cat, near + 2.0, 500.0, 5532.0), climb);
+        assert_eq!(dot(&mut cat, near + 1.0, 500.0, 5794.0), "");
+        assert_eq!(cat.next_deadline(), Some(1_800_000_009_235.453_6));
+        assert_eq!(dot(&mut cat, near + 2.0, 500.0, 5795.0), climb);
         assert_eq!(
-            told(&ring(&mut cat, [6714.0, 7064.0, 7564.0, 7814.0])),
+            told(&ring(&mut cat, [7240.0, 7590.0, 8090.0, 8590.0])),
             slid
         );
-        assert_eq!(dot(&mut cat, near + 1.0, 500.0, 9063.0), "");
-        assert_eq!(dot(&mut cat, near + 2.0, 500.0, 9064.0), climb);
+        assert_eq!(dot(&mut cat, near + 1.0, 500.0, 9589.0), "");
+        assert_eq!(dot(&mut cat, near + 2.0, 500.0, 9590.0), climb);
     }
 }
 
@@ -115,7 +115,7 @@ fn between_two_near_edges_the_cat_takes_the_left_wall() {
     };
     assert_eq!(
         first_dot(&narrow, 120.0, 500.0),
-        "face false, play walk, move 100 0 0.182"
+        "face false, play walk true, move 100 0 0.182"
     );
 }
 
@@ -134,12 +134,12 @@ fn the_height_of_a_dot_counts_from_the_floor_below_it() {
     };
     assert_eq!(
         first_dot(&raised, 650.0, 405.0),
-        "face false, play run, move 700 200 1"
+        "face false, play run true, move 700 200 1"
     );
     let mut on_the_wall = on_the_ledge_after(400.0);
     assert_eq!(
         dot(&mut on_the_wall, 1520.0, 500.0, 2100.0),
-        "wall null, stop walk, leap 1590 300 0.3 0"
+        "wall null, stop climb, leap 1590 300 0.3 0"
     );
 }
 
@@ -147,13 +147,13 @@ fn the_height_of_a_dot_counts_from_the_floor_below_it() {
 fn the_ceiling_above_the_dot_says_whether_it_is_too_high() {
     assert_eq!(
         first_dot(&shelf(1550.0, 100.0, 200.0), 1449.0, 300.0),
-        "face false, play walk, move 1500 100 0.455"
+        "face false, play walk true, move 1500 100 0.455"
     );
     let mut on_the_wall = game(&shelf(1590.0, 300.0, 600.0));
     dot(&mut on_the_wall, 1460.0, 400.0, 2000.0);
     assert_eq!(
         dot(&mut on_the_wall, 1490.0, 340.0, 2100.0),
-        "wall null, stop walk, leap 1590 300 0.3 0"
+        "wall null, stop climb, leap 1590 300 0.3 0"
     );
 }
 
@@ -169,7 +169,7 @@ fn without_edges_to_read_the_walls_stand_at_the_ends_of_the_run() {
     };
     assert_eq!(
         first_dot(&left_of_zero, -40.0, 500.0),
-        "face true, play run, move -100 0 2"
+        "face true, play run true, move -100 0 2"
     );
     let edges = |edge| Field {
         left: edge,
@@ -218,10 +218,7 @@ fn a_dot_given_during_a_leap_of_luck_waits_for_the_landing() {
 fn a_leap_of_luck_starts_from_the_floor_and_stays_under_the_ceiling_of_the_cat() {
     let mut cat = game(&shelf(1550.0, 100.0, 200.0));
     assert_eq!(dot(&mut cat, 1300.0, 500.0, 2000.0), WATCH_LEFT);
-    assert_eq!(
-        told(&wait(&mut cat, 7000.0)),
-        "pose stand 0.1 out, play pounce, leap 1550 100 0.75 100"
-    );
+    assert_eq!(told(&wait(&mut cat, 7000.0)), "leap 1550 100 0.75 100");
 }
 
 #[test]
@@ -244,7 +241,7 @@ fn a_game_stopped_during_a_leap_of_luck_brings_the_cat_down_from_more_than_half_
         cat.drain();
         assert_eq!(
             told(&end(&mut cat, 6816.0)),
-            format!("{down}played 0 1000, face false, pose sit 0.25 back")
+            format!("{down}played 0 1000, face false, pose sit false")
         );
     }
 }
@@ -253,7 +250,7 @@ fn a_game_stopped_during_a_leap_of_luck_brings_the_cat_down_from_more_than_half_
 fn the_cat_walks_to_a_wall_two_pixels_away_and_climbs_one_closer() {
     assert_eq!(
         first_dot(&from(1198.0), 1270.0, 500.0),
-        "face true, play walk, move 1200 0 0.018"
+        "face true, play walk true, move 1200 0 0.018"
     );
     assert_eq!(first_dot(&from(1199.0), 1270.0, 500.0), CLIMB);
 }
@@ -262,11 +259,11 @@ fn the_cat_walks_to_a_wall_two_pixels_away_and_climbs_one_closer() {
 fn the_cat_runs_to_a_wall_more_than_160_pixels_away() {
     assert_eq!(
         first_dot(&from(1040.0), 1270.0, 500.0),
-        "face true, play walk, move 1200 0 1.455"
+        "face true, play walk true, move 1200 0 1.455"
     );
     assert_eq!(
         first_dot(&from(1039.5), 1270.0, 500.0),
-        "face true, play run, move 1200 0 0.535"
+        "face true, play run true, move 1200 0 0.535"
     );
 }
 
@@ -282,11 +279,11 @@ fn a_run_to_the_wall_that_stops_at_a_step_is_sent_again_for_each_dot() {
     let mut cat = game(&step_at_the_wall);
     assert_eq!(
         dot(&mut cat, 1270.0, 500.0, 2000.0),
-        "face true, play run, move 1199 0 0.663"
+        "face true, play run true, move 1199 0 0.663"
     );
     assert_eq!(
         dot(&mut cat, 1280.0, 500.0, 2300.0),
-        "stop run, play walk, move 1199 0 0.991"
+        "stop run, play walk true, move 1199 0 0.991"
     );
 }
 
@@ -296,7 +293,7 @@ fn a_chase_that_ends_at_the_wall_stops_before_the_climb() {
     dot(&mut cat, 1255.0, 0.0, 2000.0);
     assert_eq!(
         dot(&mut cat, 1270.0, 500.0, 2665.0),
-        "stop run, move 1199 0 0, wall right, play walk, climb 130 1.182"
+        "stop run, move 1199 0 0, wall right, play climb true, climb 130 1.444"
     );
 }
 
@@ -306,7 +303,7 @@ fn a_cat_crouched_at_the_wall_stands_up_to_climb() {
     dot(&mut cat, 1180.0, 0.0, 2000.0);
     assert_eq!(
         dot(&mut cat, 1270.0, 500.0, 2100.0),
-        "face true, move 1200 0 0, wall right, pose stand 0.14 out, play walk, climb 130 1.182"
+        "face true, move 1200 0 0, wall right, pose stand true, play climb true, climb 130 1.444"
     );
 }
 
@@ -314,7 +311,7 @@ fn a_cat_crouched_at_the_wall_stands_up_to_climb() {
 fn the_climb_stops_at_a_low_ceiling_and_never_goes_under_the_floor() {
     assert_eq!(
         first_dot(&shelf(1590.0, 100.0, 200.0), 1460.0, 403.0),
-        "face true, wall right, play walk, climb 200 0.909"
+        "face true, wall right, play climb true, climb 200 1.111"
     );
     let mut high_up = game(&shelf(1590.0, 420.0, 1000.0));
     assert_eq!(
@@ -328,36 +325,36 @@ fn the_climb_stops_at_a_low_ceiling_and_never_goes_under_the_floor() {
 fn a_climb_is_aimed_again_when_the_dot_moves_by_four_pixels() {
     let mut cat = on_the_ledge_after(400.0);
     assert_eq!(dot(&mut cat, 1460.0, 403.0, 2100.0), "");
-    assert_eq!(dot(&mut cat, 1460.0, 404.0, 2200.0), "climb 374 0.473");
+    assert_eq!(dot(&mut cat, 1460.0, 404.0, 2200.0), "climb 374 0.622");
 }
 
 #[test]
 fn a_climb_aimed_again_starts_from_where_the_cat_is() {
     let mut cat = on_the_ledge_after(400.0);
-    assert_eq!(dot(&mut cat, 1460.0, 420.0, 2300.0), "climb 390 0.518");
-    assert_eq!(dot(&mut cat, 1460.0, 440.0, 2500.0), "climb 410 0.5");
+    assert_eq!(dot(&mut cat, 1460.0, 420.0, 2300.0), "climb 390 0.7");
+    assert_eq!(dot(&mut cat, 1460.0, 440.0, 2500.0), "climb 410 0.722");
     let mut after_a_leap_of_luck = on_the_ledge_after(400.0);
-    wait(&mut after_a_leap_of_luck, 9200.0);
+    wait(&mut after_a_leap_of_luck, 9600.0);
     assert_eq!(
-        dot(&mut after_a_leap_of_luck, 1460.0, 420.0, 9200.0),
-        "climb 390 0.545"
+        dot(&mut after_a_leap_of_luck, 1460.0, 420.0, 9600.0),
+        "climb 390 0.718"
     );
 }
 
 #[test]
 fn a_clinging_cat_climbs_again_when_the_dot_moves_by_two_pixels() {
     let mut cat = on_the_ledge_after(400.0);
-    wait(&mut cat, 2700.0);
+    wait(&mut cat, 2850.0);
     assert_eq!(
-        dot(&mut cat, 1460.0, 402.0, 2700.0),
-        "play walk, climb 372 0.018"
+        dot(&mut cat, 1460.0, 402.0, 2850.0),
+        "play climb true, climb 372 0.022"
     );
     let mut down = on_the_ledge_after(400.0);
-    wait(&mut down, 2700.0);
-    assert_eq!(dot(&mut down, 1460.0, 399.0, 2700.0), "");
+    wait(&mut down, 2850.0);
+    assert_eq!(dot(&mut down, 1460.0, 399.0, 2850.0), "");
     assert_eq!(
-        dot(&mut down, 1460.0, 398.0, 2700.0),
-        "play walk, climb 368 0.018"
+        dot(&mut down, 1460.0, 398.0, 2850.0),
+        "play climb true, climb 368 0.022"
     );
 }
 
@@ -371,7 +368,7 @@ fn from_the_wall_the_cat_catches_a_dot_up_to_60_pixels_above_or_under_it() {
     ] {
         let mut cat = game(&shelf(1590.0, ground, 1000.0));
         dot(&mut cat, 1460.0, y, 2000.0);
-        wait(&mut cat, 3300.0);
+        wait(&mut cat, 3600.0);
         assert_eq!(cat.catches(), catches, "dot at {y}");
     }
 }
@@ -381,19 +378,19 @@ fn from_the_wall_a_caught_dot_counts_again_past_15_pixels_on_any_side() {
     for (x, near, beyond) in [(1460.0, 1475.0, 1476.0), (1476.0, 1461.0, 1460.0)] {
         let mut across = game(&shelf(1590.0, 300.0, 1000.0));
         dot(&mut across, x, 400.0, 2000.0);
-        wait(&mut across, 2700.0);
-        dot(&mut across, near, 400.0, 2700.0);
+        wait(&mut across, 2850.0);
+        dot(&mut across, near, 400.0, 2850.0);
         assert_eq!(across.catches(), 1, "from {x} to {near}");
-        dot(&mut across, beyond, 400.0, 2700.0);
+        dot(&mut across, beyond, 400.0, 2850.0);
         assert_eq!(across.catches(), 2, "from {x} to {beyond}");
     }
     for (near, beyond) in [(415.0, 416.0), (385.0, 384.0)] {
         let mut along = on_the_ledge_after(400.0);
-        wait(&mut along, 2700.0);
-        dot(&mut along, 1460.0, near, 2700.0);
-        wait(&mut along, 2900.0);
+        wait(&mut along, 2850.0);
+        dot(&mut along, 1460.0, near, 2850.0);
+        wait(&mut along, 3050.0);
         assert_eq!(along.catches(), 1, "from 400 to {near}");
-        dot(&mut along, 1460.0, beyond, 2900.0);
+        dot(&mut along, 1460.0, beyond, 3050.0);
         assert_eq!(along.catches(), 2, "from 400 to {beyond}");
     }
 }
@@ -401,21 +398,21 @@ fn from_the_wall_a_caught_dot_counts_again_past_15_pixels_on_any_side() {
 #[test]
 fn a_slide_that_starts_in_mid_climb_drops_the_rest_of_the_climb() {
     let mut cat = on_the_ledge_after(400.0);
-    assert_eq!(dot(&mut cat, 1460.0, 352.0, 2200.0), "");
+    assert_eq!(dot(&mut cat, 1460.0, 348.0, 2200.0), "");
     assert_eq!(cat.next_deadline(), Some(T0 + 2550.0));
-    assert_eq!(told(&wait(&mut cat, 2600.0)), "stop walk, climb 300 0.5");
+    assert_eq!(told(&wait(&mut cat, 2600.0)), "stop climb, climb 300 0.5");
     assert_eq!(cat.next_deadline(), Some(T0 + 3050.0));
 }
 
 #[test]
 fn a_dot_lost_during_the_slide_ends_it_with_a_leap_down() {
     let mut cat = high_at_the_right_edge(&from(1200.0));
-    wait(&mut cat, 3600.0);
+    wait(&mut cat, 3900.0);
     assert_eq!(
-        told(&laser_paths::dot(&mut cat, None, 0.0, 3600.0)),
+        told(&laser_paths::dot(&mut cat, None, 0.0, 3900.0)),
         "wall null, leap 1200 0 0.3 0"
     );
-    assert_eq!(told(&wait(&mut cat, 4100.0)), "");
+    assert_eq!(told(&wait(&mut cat, 4400.0)), "");
     assert_eq!(cat.next_deadline(), Some(T0 + 32_000.0));
 }
 
@@ -424,22 +421,22 @@ fn after_the_slide_a_dot_waits_until_the_cat_is_back_on_its_feet() {
     let slid = || {
         let mut cat = high_at_the_right_edge(&from(1200.0));
         assert_eq!(
-            told(&wait(&mut cat, 4100.0)),
-            "stop walk, climb 0 0.5, wall null"
+            told(&wait(&mut cat, 4400.0)),
+            "stop climb, climb 0 0.5, wall null"
         );
         cat
     };
     let mut given = slid();
-    assert_eq!(dot(&mut given, 700.0, 0.0, 4100.0), "");
-    assert_eq!(given.next_deadline(), Some(1_800_000_004_281.818));
+    assert_eq!(dot(&mut given, 700.0, 0.0, 4400.0), "");
+    assert_eq!(given.next_deadline(), Some(1_800_000_004_794.444_3));
     assert_eq!(
-        told(&wait(&mut given, 4300.0)),
-        "play turn, face false, play run, move 750 0 1.5"
+        told(&wait(&mut given, 4900.0)),
+        "face false, play run true, move 750 0 1.5"
     );
     let mut lost = slid();
-    assert_eq!(told(&laser_paths::dot(&mut lost, None, 0.0, 4100.0)), "");
-    assert_eq!(lost.next_deadline(), Some(1_800_000_004_281.818));
-    assert_eq!(told(&wait(&mut lost, 4300.0)), "");
+    assert_eq!(told(&laser_paths::dot(&mut lost, None, 0.0, 4400.0)), "");
+    assert_eq!(lost.next_deadline(), Some(1_800_000_004_794.444_3));
+    assert_eq!(told(&wait(&mut lost, 4900.0)), "");
     assert_eq!(lost.next_deadline(), Some(T0 + 32_000.0));
 }
 
@@ -447,8 +444,8 @@ fn after_the_slide_a_dot_waits_until_the_cat_is_back_on_its_feet() {
 fn a_clinging_cat_comes_down_when_the_dot_goes_low_or_leaves_the_edge() {
     for (x, y) in [(700.0, 0.0), (900.0, 500.0)] {
         let mut cat = high_at_the_right_edge(&from(1200.0));
-        wait(&mut cat, 3300.0);
-        assert_eq!(dot(&mut cat, x, y, 3300.0), "wall null, leap 1200 0 0.3 0");
+        wait(&mut cat, 3600.0);
+        assert_eq!(dot(&mut cat, x, y, 3600.0), "wall null, leap 1200 0 0.3 0");
     }
 }
 
@@ -464,13 +461,13 @@ fn a_dot_lost_during_the_fall_from_the_wall_lets_the_fall_end() {
 
 #[test]
 fn a_game_stopped_during_a_fall_from_the_wall_still_brings_the_cat_down() {
-    for lost in [3000.0, 3600.0] {
+    for lost in [3000.0, 3900.0] {
         let mut cat = high_at_the_right_edge(&from(1200.0));
         wait(&mut cat, lost);
         laser_paths::dot(&mut cat, None, 0.0, lost);
         assert_eq!(
             told(&end(&mut cat, lost + 100.0)),
-            "leap 1200 0 0.3 0, played 0 1200, face false, pose sit 0.25 back",
+            "leap 1200 0 0.3 0, played 0 1200, face false, pose sit false",
             "dot lost at {lost}"
         );
     }
@@ -482,32 +479,32 @@ fn heights_between_two_pixels_are_rounded_on_the_way_to_the_wall_and_on_it() {
     let mut walking = game(&half(1550.0));
     assert_eq!(
         dot(&mut walking, 1460.0, 400.0, 2000.0),
-        "face true, play walk, move 1590 300 0.364"
+        "face true, play walk true, move 1590 300 0.364"
     );
     assert_eq!(
         dot(&mut walking, 1400.0, 500.0, 2200.0),
-        "stop walk, move 1572 300 0, pose curious 0.2 out, play turn, face false"
+        "stop walk, move 1572 300 0, pose curious true, face false"
     );
     let mut sliding = game(&half(1590.0));
     assert_eq!(
         dot(&mut sliding, 1460.0, 400.4, 2000.0),
-        "face true, wall right, play walk, climb 370 0.636"
+        "face true, wall right, play climb true, climb 370 0.778"
     );
     assert_eq!(
-        told(&wait(&mut sliding, 3000.0)),
-        "stop walk, climb 300 0.5"
+        told(&wait(&mut sliding, 3200.0)),
+        "stop climb, climb 300 0.5"
     );
     let mut falling = game(&half(1590.0));
     dot(&mut falling, 1460.0, 400.0, 2000.0);
     assert_eq!(
         told(&laser_paths::dot(&mut falling, None, 0.0, 2500.0)),
-        "wall null, stop walk, leap 1590 300 0.3 0"
+        "wall null, stop climb, leap 1590 300 0.3 0"
     );
     let mut stopped = game(&half(1590.0));
     dot(&mut stopped, 1460.0, 400.0, 2000.0);
     assert_eq!(
         told(&end(&mut stopped, 2500.0)),
-        "wall null, leap 1590 300 0.3 0, played 0 1590, face false, stop walk, pose sit 0.25 back"
+        "wall null, leap 1590 300 0.3 0, played 0 1590, face false, stop climb, pose sit false"
     );
 }
 
@@ -519,14 +516,14 @@ fn a_cat_rounded_past_an_end_of_its_run_comes_back_to_it_on_the_way_down() {
             1180.0,
             1270.0,
             700.0,
-            "face false, play run, move 750 0 1.498",
+            "face false, play run true, move 750 0 1.498",
         ),
         (
             100.4,
             120.0,
             30.0,
             600.0,
-            "face true, play run, move 550 0 1.499",
+            "face true, play run true, move 550 0 1.499",
         ),
     ] {
         let mut cat = game(&Field {
@@ -537,6 +534,6 @@ fn a_cat_rounded_past_an_end_of_its_run_comes_back_to_it_on_the_way_down() {
         dot(&mut cat, near, 0.0, 2000.0);
         dot(&mut cat, high, 500.0, 2100.0);
         dot(&mut cat, low, 0.0, 2200.0);
-        assert_eq!(told(&wait(&mut cat, 2600.0)), format!("play turn, {back}"));
+        assert_eq!(told(&wait(&mut cat, 2600.0)), back);
     }
 }

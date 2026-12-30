@@ -236,7 +236,7 @@ fn a_notice_added_again_under_its_key_keeps_its_place() {
 }
 
 #[test]
-fn a_bubble_lasts_by_its_length_in_javascript_units() {
+fn a_bubble_lasts_by_its_length_in_units() {
     let mut engine = new_engine(json!({}));
     let cats = "🐱".repeat(20);
     engine.set_nickname(&A.into(), Nickname::read(&cats));

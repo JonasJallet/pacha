@@ -603,7 +603,7 @@ fn four_hundred_random_event_sequences_respect_the_engine_rules() {
 }
 
 #[test]
-fn seeds_1_and_400_end_on_the_draw_state_time_and_counters_of_the_javascript() {
+fn seeds_1_and_400_always_end_on_the_same_draw_state_time_and_counters() {
     let counters = |events, registry, bubbles_shown, bubbles_muted| Stats {
         events,
         registry,

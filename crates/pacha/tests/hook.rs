@@ -6,7 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use pacha_core::js::JSON_DEPTH;
+use pacha_core::basics::JSON_DEPTH;
 use pacha_desk::paths::Paths;
 use serde_json::{Value, json};
 

@@ -4,11 +4,10 @@ use pacha_core::brain::{Action, Board};
 use pacha_core::engine::{QuotaLine, QuotaView, SessionLine, SessionState};
 use pacha_core::ids::{Nickname, SessionId};
 
-use super::card::CARD_EDGE;
 use super::panel::Outcome;
+use super::theme::{Palette, colors};
 use super::widgets::{
-    CALM, INFO, INK, MUTED, PILL, PILL_HOVER, PanelIcons, ROUND, ROW_HOVER, SELECTION, URGENT,
-    balloon, draw_icon, round_button, seen_pill, small_pill, tile,
+    PanelIcons, ROUND, balloon, draw_icon, round_button, seen_pill, small_pill, tile,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,7 +43,8 @@ pub(super) fn tile_tips(texts: &Texts, yarn_allowed: bool, moved: bool) -> [Stri
         texts.get(if moved { "table.home" } else { "table.atHome" }),
     ]
 }
-const CROSS_ROOM: f32 = 21.0;
+const CROSS_ROOM: f32 = 24.0;
+const TITLE_ROW: f32 = 18.0;
 const NAME_ROW: f32 = 22.0;
 const STATE_ROW: f32 = 20.0;
 const NICKNAME_MAX: usize = 32;
@@ -68,18 +68,14 @@ fn unseen(session: &SessionLine) -> bool {
         )
 }
 
-fn dot_color(session: &SessionLine) -> egui::Color32 {
+fn dot_color(session: &SessionLine, colors: &Palette) -> egui::Color32 {
     let color = match session.state {
-        SessionState::Permission | SessionState::Question | SessionState::Failed => URGENT,
-        SessionState::Done => INFO,
-        SessionState::Busy => CALM,
-        SessionState::Idle => MUTED,
+        SessionState::Permission | SessionState::Question | SessionState::Failed => colors.urgent,
+        SessionState::Done => colors.info,
+        SessionState::Busy => colors.calm,
+        SessionState::Idle => colors.muted,
     };
-    if session.seen {
-        egui::Color32::from_gray(200)
-    } else {
-        color
-    }
+    if session.seen { colors.edge } else { color }
 }
 
 fn select_all(ui: &egui::Ui, field: egui::Id, open: &Renaming) {
@@ -112,9 +108,10 @@ impl Row<'_> {
         renaming: &mut Option<Renaming>,
         outcome: &mut Outcome,
     ) {
+        let colors = colors(ui);
         let (spot, _) = ui.allocate_exact_size(egui::vec2(11.0, 16.0), egui::Sense::hover());
         ui.painter()
-            .circle_filled(spot.center(), 4.5, dot_color(self.session));
+            .circle_filled(spot.center(), 4.5, dot_color(self.session, colors));
         let room = (ui.available_width() - PENCIL - ui.spacing().item_spacing.x).max(10.0);
         if let Some(open) = renaming
             .as_mut()
@@ -136,25 +133,26 @@ impl Row<'_> {
         open: &mut Renaming,
         outcome: &mut Outcome,
     ) -> bool {
+        let colors = colors(ui);
         let field = egui::Id::unique(("nickname", self.session.id.as_str()));
         if open.fresh {
             select_all(ui, field, open);
             open.fresh = false;
         }
         let (rect, _) = ui.allocate_exact_size(egui::vec2(room, NAME_ROW), egui::Sense::hover());
-        ui.painter().rect_filled(rect, NAME_ROW / 2.0, PILL);
+        ui.painter().rect_filled(rect, NAME_ROW / 2.0, colors.field);
         let mut draft = open.draft.clone();
         let edit = egui::TextEdit::singleline(&mut draft)
             .id(field)
             .frame(egui::Frame::NONE)
             .font(egui::FontId::proportional(13.5))
-            .text_color(INK)
+            .text_color(colors.ink)
             .char_limit(NICKNAME_MAX)
             .desired_width(room - 18.0);
         let visuals = ui.visuals_mut();
-        visuals.text_cursor.stroke.color = INK;
-        visuals.selection.bg_fill = SELECTION;
-        visuals.selection.stroke.color = INK;
+        visuals.text_cursor.stroke.color = colors.ink;
+        visuals.selection.bg_fill = colors.selection;
+        visuals.selection.stroke.color = colors.ink;
         let response = ui.put(rect.shrink2(egui::vec2(9.0, 2.0)), edit);
         outcome
             .controls
@@ -185,6 +183,7 @@ impl Row<'_> {
     }
 
     fn show_name(&self, ui: &mut egui::Ui, room: f32) {
+        let colors = colors(ui);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(room, NAME_ROW), egui::Sense::hover());
         ui.new_child(
             egui::UiBuilder::new()
@@ -195,7 +194,7 @@ impl Row<'_> {
             egui::Label::new(
                 egui::RichText::new(&self.session.name)
                     .size(13.5)
-                    .color(INK),
+                    .color(colors.ink),
             )
             .truncate(),
         );
@@ -208,6 +207,7 @@ impl Row<'_> {
         renaming: &mut Option<Renaming>,
         outcome: &mut Outcome,
     ) {
+        let colors = colors(ui);
         let shown = hovered && !self.discreet && renaming.is_none();
         let (rect, response) = ui.allocate_exact_size(
             egui::vec2(PENCIL, PENCIL),
@@ -223,14 +223,18 @@ impl Row<'_> {
             ui.painter().circle_filled(
                 rect.center(),
                 PENCIL / 2.0,
-                if over { PILL_HOVER } else { PILL },
+                if over {
+                    colors.field_over
+                } else {
+                    colors.field
+                },
             );
             draw_icon(
                 ui.painter(),
                 self.icons.pencil,
                 rect.center(),
                 18.0,
-                if over { INK } else { MUTED },
+                if over { colors.ink } else { colors.muted },
             );
             outcome.controls.push((label, rect));
             if response
@@ -249,16 +253,17 @@ impl Row<'_> {
     }
 
     fn state_line(&self, ui: &mut egui::Ui, typing: bool, outcome: &mut Outcome) {
+        let colors = colors(ui);
         ui.add_space(21.0);
         if typing {
             ui.label(
                 egui::RichText::new(self.texts.get("table.renameHelp"))
                     .size(11.5)
-                    .color(MUTED),
+                    .color(colors.muted),
             );
         } else {
             let label = format!("{} · {}", self.session.label, self.session.since_text);
-            ui.label(egui::RichText::new(label).size(12.0).color(MUTED));
+            ui.label(egui::RichText::new(label).size(12.0).color(colors.muted));
             if unseen(self.session)
                 && small_pill(ui, &self.texts.get("bubble.seen"), self.icons.check).clicked()
             {
@@ -276,6 +281,7 @@ fn session_row(
     renaming: &mut Option<Renaming>,
     outcome: &mut Outcome,
 ) {
+    let colors = colors(ui);
     let editing = renaming
         .as_ref()
         .is_some_and(|open| open.session == row.session.id);
@@ -291,7 +297,7 @@ fn session_row(
         .push((format!("row {}", row.session.name), area));
     if hovered && !editing && !row.discreet {
         ui.painter()
-            .rect_filled(area.expand2(egui::vec2(4.0, 2.0)), 8.0, ROW_HOVER);
+            .rect_filled(area.expand2(egui::vec2(4.0, 2.0)), 8.0, colors.row);
     }
     ui.allocate_ui_with_layout(
         egui::vec2(width, NAME_ROW),
@@ -321,28 +327,28 @@ pub(super) struct TableView<'a> {
 
 impl TableView<'_> {
     fn header(&self, ui: &mut egui::Ui, sessions: &[SessionLine], outcome: &mut Outcome) {
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), 22.0),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.label(
-                    egui::RichText::new(self.texts.get("table.title"))
-                        .size(12.5)
-                        .color(MUTED),
-                );
-                if sessions.iter().any(unseen) {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add_space(CROSS_ROOM);
-                        let label = self.texts.get("table.allSeen");
-                        let response = seen_pill(ui, &label, self.icons.seen);
-                        outcome.controls.push((label, response.rect));
-                        if response.clicked() {
-                            outcome.actions.push(Action::SeenAll);
-                        }
-                    });
-                }
-            },
+        let line = egui::vec2(ui.available_width(), TITLE_ROW);
+        let (line, _) = ui.allocate_exact_size(line, egui::Sense::hover());
+        let around = egui::UiBuilder::new()
+            .max_rect(line.expand2(egui::vec2(0.0, 2.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center));
+        let ui = &mut ui.new_child(around);
+        ui.label(
+            egui::RichText::new(self.texts.get("table.title"))
+                .size(12.5)
+                .color(colors(ui).muted),
         );
+        if sessions.iter().any(unseen) {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(CROSS_ROOM);
+                let label = self.texts.get("table.allSeen");
+                let response = seen_pill(ui, &label, self.icons.seen);
+                outcome.controls.push((label, response.rect));
+                if response.clicked() {
+                    outcome.actions.push(Action::SeenAll);
+                }
+            });
+        }
     }
 
     fn rows(
@@ -352,11 +358,12 @@ impl TableView<'_> {
         renaming: &mut Option<Renaming>,
         outcome: &mut Outcome,
     ) {
+        let colors = colors(ui);
         if sessions.is_empty() {
             ui.label(
                 egui::RichText::new(self.texts.get("table.empty"))
                     .size(14.0)
-                    .color(INK),
+                    .color(colors.ink),
             );
         }
         let shown = sessions.get(..8).unwrap_or(sessions);
@@ -387,16 +394,17 @@ impl TableView<'_> {
             } else {
                 self.texts.fill("table.more", &[("n", &count)])
             };
-            ui.label(egui::RichText::new(more).size(12.0).color(MUTED));
+            ui.label(egui::RichText::new(more).size(12.0).color(colors.muted));
         }
     }
 
     fn quota(&self, ui: &mut egui::Ui) {
+        let colors = colors(ui);
         if let Some(line) = self
             .board
             .and_then(|board| quota_line(self.texts, &board.view.quota))
         {
-            ui.label(egui::RichText::new(line).size(12.0).color(MUTED));
+            ui.label(egui::RichText::new(line).size(12.0).color(colors.muted));
         }
     }
 
@@ -444,12 +452,13 @@ impl TableView<'_> {
     }
 
     fn health(&self, ui: &mut egui::Ui) {
+        let colors = colors(ui);
         if let Some(board) = self.board.filter(|board| !board.health.is_empty()) {
             ui.vertical(|ui| {
                 ui.set_max_width(ui.available_width() - 2.0 * ROUND - 6.0 - 8.0);
                 ui.spacing_mut().item_spacing.y = 1.0;
                 for line in board.health.split(" · ") {
-                    ui.label(egui::RichText::new(line).size(10.5).color(MUTED));
+                    ui.label(egui::RichText::new(line).size(10.5).color(colors.muted));
                 }
             });
         }
@@ -477,12 +486,13 @@ impl TableView<'_> {
 }
 
 fn separator(ui: &mut egui::Ui) {
+    let colors = colors(ui);
     let (rule, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 9.0), egui::Sense::hover());
     ui.painter().hline(
         rule.x_range(),
         rule.center().y,
-        egui::Stroke::new(1.0, CARD_EDGE),
+        egui::Stroke::new(1.0, colors.rule),
     );
 }
 
@@ -492,7 +502,7 @@ pub(super) fn table(
     renaming: &mut Option<Renaming>,
 ) -> Outcome {
     let mut outcome = Outcome::default();
-    let framed = balloon(ui, view.tail_x, true, None, |ui| {
+    let framed = balloon(ui, view.tail_x, true, view.icons, false, |ui| {
         let sessions = view
             .board
             .map_or(&[][..], |board| board.view.sessions.as_slice());

@@ -6,60 +6,17 @@
     reason = "pixel geometry in f32"
 )]
 
-pub mod anim;
+pub mod cat;
 pub mod coat;
 pub mod error;
 pub mod flags;
 pub mod paint;
-pub mod skin;
 
 pub use error::PuppetError;
 pub use resvg::tiny_skia;
 
 pub mod builtin {
-    pub const RIG: &str = include_str!("../../../skins/polite/rig.json");
-    pub const MOVES: &str = include_str!("../../../skins/polite/moves.json");
-    pub const ART: &str = include_str!("../../../skins/polite/cat.svg");
     pub const YARN: &str = include_str!("../../../skins/polite/yarn.svg");
     pub const ICONS: &str = include_str!("../../../skins/polite/icons.svg");
     pub const COATS: &str = include_str!("../../../skins/polite/coats.json");
-    pub const PATTERNS: [(&str, &str, &str); 6] = [
-        (
-            "spots",
-            "Spots",
-            include_str!("../../../skins/polite/patterns/spots.svg"),
-        ),
-        (
-            "plain",
-            "Plain",
-            include_str!("../../../skins/polite/patterns/plain.svg"),
-        ),
-        (
-            "tabby",
-            "Tabby",
-            include_str!("../../../skins/polite/patterns/tabby.svg"),
-        ),
-        (
-            "siamese",
-            "Siamese",
-            include_str!("../../../skins/polite/patterns/siamese.svg"),
-        ),
-        (
-            "tuxedo",
-            "Tuxedo",
-            include_str!("../../../skins/polite/patterns/tuxedo.svg"),
-        ),
-        (
-            "calico",
-            "Calico",
-            include_str!("../../../skins/polite/patterns/calico.svg"),
-        ),
-    ];
-
-    pub fn pattern(id: &str) -> Option<&'static str> {
-        PATTERNS
-            .iter()
-            .find(|(known, _, _)| *known == id)
-            .map(|(_, _, template)| *template)
-    }
 }
