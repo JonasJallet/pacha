@@ -11,7 +11,7 @@ use super::window::{ABOVE, ASIDE, BELOW};
 use super::{Stage, note};
 
 pub(super) const HELD_BELOW: f32 = 130.0;
-pub(super) const CLIMB_BELOW: f32 = 150.0;
+pub(super) const CLIMB_BELOW: f32 = 180.0;
 const FASTEST: f64 = 1.0 / 75.0;
 const UNSEEN: f64 = 0.01;
 pub(super) const RING: f32 = 2.0;

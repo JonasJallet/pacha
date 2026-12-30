@@ -4,39 +4,20 @@ use eframe::egui::PointerButton::Primary;
 use super::live::Live;
 use super::press;
 use crate::floor::Area;
-use crate::stage::motion::{HANGS, Motion, SCRUFF, TILT_DOWN, TILT_UP, WALL, fall, tilt_toward};
+use crate::stage::motion::{
+    HANGS, HEADROOM, Motion, Rise, SCRUFF, TILT_DOWN, TILT_UP, UPRIGHT, WALL, fall, tilt_toward,
+};
 use crate::stage::window::ASIDE;
 
 #[test]
-fn at_the_wall_it_rises_then_stays() {
-    let tilt = tilt_toward(None, None, Some(true), 1.0).expect("a turn");
-    assert!(tilt.right, "the right wall");
-    assert_eq!(tilt.weight(1.0), 0.0, "it starts standing");
-    let middle = tilt.weight(1.0 + TILT_UP / 2.0);
-    assert!(middle > 0.3 && middle < 0.7, "{middle}");
-    assert_eq!(tilt.weight(1.0 + TILT_UP), 1.0, "then against the wall");
-}
-
-#[test]
-fn at_the_foot_of_the_wall_it_turns_back_onto_its_feet() {
-    let tilt = tilt_toward(None, Some(false), None, 2.0).expect("a turn");
-    assert!(!tilt.right, "the left wall");
-    assert_eq!(tilt.weight(2.0), 1.0, "it starts against the wall");
-    assert_eq!(tilt.weight(2.0 + TILT_DOWN), 0.0, "then standing");
-    const { assert!(TILT_DOWN <= 0.25) };
-}
-
-#[test]
-fn an_interrupted_turn_resumes_from_where_it_is() {
-    let up = tilt_toward(None, None, Some(true), 0.0).unwrap();
-    let halfway = up.weight(TILT_UP / 2.0);
-    let down = tilt_toward(Some(&up), Some(true), None, TILT_UP / 2.0).unwrap();
-    assert!(
-        (down.weight(TILT_UP / 2.0) - halfway).abs() < 1e-6,
-        "no jump"
-    );
-    assert!(down.seconds < TILT_DOWN, "it has less way to go");
-    assert_eq!(down.weight(TILT_UP / 2.0 + down.seconds), 0.0);
+fn a_turn_at_the_wall_lasts_as_long_as_the_body_takes() {
+    let up = tilt_toward(None, None, Some(true), 1.0).expect("a turn");
+    assert!(up.right, "the right wall");
+    assert!(!up.done(1.0) && up.done(1.0 + TILT_UP), "{up:?}");
+    let down = tilt_toward(Some(&up), Some(true), None, 1.1).expect("a turn back");
+    assert!(down.right, "it leaves the wall it was at");
+    assert!(!down.done(1.1) && down.done(1.1 + TILT_DOWN), "{down:?}");
+    const { assert!(TILT_DOWN < 0.5) };
 }
 
 #[test]
@@ -51,24 +32,61 @@ fn without_a_wall_change_no_new_turn() {
     );
 }
 
+fn risen(upright: f32) -> Rise {
+    Rise { upright, lift: 0.0 }
+}
+
 #[test]
-fn the_feet_slide_to_the_wall_as_it_rises() {
+fn the_feet_reach_the_wall_as_the_body_rises() {
     let live = Live::new();
     let scale = 0.5;
     for (right, wall) in [(false, WALL * scale), (true, 1920.0 - WALL * scale)] {
         let mut game = live.laser((900.0, 40.0));
-        assert_eq!(game.feet(1.0, scale), (900.0, 40.0), "standing");
-        game.wall = Some(right);
-        game.tilt = tilt_toward(None, None, Some(right), 1.0);
-        assert_eq!(game.feet(1.0, scale), (900.0, 40.0), "it starts there");
-        let (x, y) = game.feet(1.0 + TILT_UP / 2.0, scale);
-        let halfway = f32::midpoint(900.0, wall);
-        assert!(
-            (x - halfway).abs() < 1.0 && (y - 40.0).abs() < 0.1,
-            "{x}, {y}"
+        assert_eq!(
+            game.feet(1.0, scale, risen(0.2)),
+            (900.0, 40.0),
+            "away from it"
         );
-        assert_eq!(game.feet(1.0 + TILT_UP, scale), (wall, 40.0), "against it");
+        game.wall = Some(right);
+        assert_eq!(
+            game.feet(1.0, scale, risen(0.0)),
+            (900.0, 40.0),
+            "on its feet"
+        );
+        let halfway = (f32::midpoint(900.0, wall), 40.0 + UPRIGHT * scale / 2.0);
+        assert_eq!(game.feet(1.0, scale, risen(0.5)), halfway, "halfway up");
+        let against = (wall, 40.0 + UPRIGHT * scale);
+        assert_eq!(game.feet(1.0, scale, risen(1.0)), against, "against it");
+        let leaps = Rise {
+            upright: 0.5,
+            lift: UPRIGHT,
+        };
+        let (_, y) = game.feet(1.0, scale, leaps);
+        assert_eq!(y, 40.0, "a leap already lifts it");
+        game.wall = None;
+        game.tilt = tilt_toward(None, Some(right), None, 2.0);
+        assert_eq!(
+            game.feet(2.1, scale, risen(0.5)),
+            halfway,
+            "on its way back"
+        );
+        let after = 2.0 + TILT_DOWN;
+        assert_eq!(game.feet(after, scale, risen(0.2)), (900.0, 40.0), "gone");
     }
+}
+
+#[test]
+fn a_tall_cat_keeps_its_head_on_the_screen_at_the_wall() {
+    let live = Live::new();
+    let mut game = live.laser((900.0, 256.0));
+    game.wall = Some(true);
+    let (_, y) = game.feet(1.0, 2.0, risen(1.0));
+    let highest = 1080.0 - HEADROOM * 2.0;
+    assert_eq!(y, highest, "stopped by the top of the screen");
+    let mut game = live.laser((900.0, 600.0));
+    game.wall = Some(true);
+    let (_, y) = game.feet(1.0, 2.0, risen(1.0));
+    assert_eq!(y, 600.0, "never lower than where it climbs");
 }
 
 #[test]

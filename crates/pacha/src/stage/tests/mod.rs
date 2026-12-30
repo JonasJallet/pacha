@@ -8,6 +8,7 @@ mod card_ground;
 mod card_marks;
 mod card_rows;
 mod cat;
+mod climb;
 mod games;
 mod input;
 mod letters;

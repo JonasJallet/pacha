@@ -517,7 +517,7 @@ impl Stage {
             self.game
                 .as_ref()
                 .filter(|game| !game.over)
-                .map(|game| game.feet(at, scale))
+                .map(|game| game.feet(at, scale, self.actor.rise()))
         };
         if let Some((x, y)) = feet {
             self.actor

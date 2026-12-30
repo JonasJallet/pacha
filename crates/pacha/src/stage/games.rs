@@ -6,7 +6,7 @@ use pacha_core::director::{CatCommand, Field};
 use pacha_puppet::builtin;
 use pacha_puppet::paint::yarn_layers;
 
-use super::motion::{Motion, Tilt, WALL};
+use super::motion::{HEADROOM, Motion, Rise, Tilt, UPRIGHT, WALL};
 use super::widgets::LASER;
 use super::window::{ASIDE, BELOW, BESIDE, overlay};
 use super::{Stage, note};
@@ -105,9 +105,9 @@ impl Game {
         self.motion.at(at).0
     }
 
-    pub(super) fn feet(&self, at: f64, scale: f32) -> (f32, f32) {
+    pub(super) fn feet(&self, at: f64, scale: f32, rise: Rise) -> (f32, f32) {
         let (x, y) = self.motion.at(at);
-        let Some((right, weight)) = self.lean(at) else {
+        let Some(right) = self.lean(at) else {
             return (x, y);
         };
         let wall = if right {
@@ -115,18 +115,20 @@ impl Game {
         } else {
             WALL * scale
         };
-        (x + (wall - x) * weight, y)
+        let top = floor_at(&self.terrain.floors, x).map_or(self.terrain.height, |floor| floor.top);
+        let highest = top - (HEADROOM + rise.lift) * scale;
+        let above = (UPRIGHT * rise.upright - rise.lift).max(0.0);
+        let height = (y + above * scale).min(highest.max(y));
+        (x + (wall - x) * rise.upright, height)
     }
 
     pub(super) fn gliding(&self, at: f64) -> bool {
         self.motion.gliding(at) || self.tilt.is_some_and(|tilt| !tilt.done(at))
     }
 
-    pub(super) fn lean(&self, at: f64) -> Option<(bool, f32)> {
-        if let Some(tilt) = self.tilt.filter(|tilt| !tilt.done(at)) {
-            return Some((tilt.right, tilt.weight(at)));
-        }
-        self.wall.map(|right| (right, 1.0))
+    pub(super) fn lean(&self, at: f64) -> Option<bool> {
+        let leaving = || self.tilt.filter(|tilt| !tilt.done(at));
+        self.wall.or_else(|| leaving().map(|tilt| tilt.right))
     }
 }
 

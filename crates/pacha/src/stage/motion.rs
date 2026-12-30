@@ -6,9 +6,11 @@ use super::window::{ASIDE, BELOW, BESIDE};
 use super::{Stage, note};
 use crate::floor::{floor_at, home_after, terrain};
 
-pub(super) const WALL: f32 = 76.0;
-pub(super) const TILT_UP: f64 = 0.2;
-pub(super) const TILT_DOWN: f64 = 0.25;
+pub(super) const WALL: f32 = 84.0;
+pub(super) const UPRIGHT: f32 = 148.0;
+pub(super) const HEADROOM: f32 = 320.0;
+pub(super) const TILT_UP: f64 = 0.6;
+pub(super) const TILT_DOWN: f64 = 0.3;
 const GRAVITY: f64 = 2500.0;
 pub(super) const SCRUFF: f32 = 214.0;
 pub(super) const HANGS: f32 = 50.0;
@@ -40,23 +42,19 @@ pub(super) fn fall(from: (f32, f32), to: (f32, f32), start: f64) -> Motion {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Rise {
+    pub(super) upright: f32,
+    pub(super) lift: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Tilt {
     pub(super) right: bool,
-    from: f32,
-    pub(super) to: f32,
     start: f64,
     pub(super) seconds: f64,
 }
 
 impl Tilt {
-    pub(super) fn weight(&self, at: f64) -> f32 {
-        if self.seconds <= 0.0 || at >= self.start + self.seconds {
-            return self.to;
-        }
-        let t = ((at - self.start) / self.seconds).clamp(0.0, 1.0) as f32;
-        self.from + (self.to - self.from) * t * t * (3.0 - 2.0 * t)
-    }
-
     pub(super) fn done(&self, at: f64) -> bool {
         at >= self.start + self.seconds
     }
@@ -71,20 +69,10 @@ pub(super) fn tilt_toward(
     if was == wall {
         return previous.copied();
     }
-    let right = wall.or(was)?;
-    let from = previous
-        .filter(|tilt| !tilt.done(at))
-        .map_or(if was.is_some() { 1.0 } else { 0.0 }, |tilt| {
-            tilt.weight(at)
-        });
-    let to = if wall.is_some() { 1.0 } else { 0.0 };
-    let full = if wall.is_some() { TILT_UP } else { TILT_DOWN };
     Some(Tilt {
-        right,
-        from,
-        to,
+        right: wall.or(was)?,
         start: at,
-        seconds: full * f64::from((to - from).abs()),
+        seconds: if wall.is_some() { TILT_UP } else { TILT_DOWN },
     })
 }
 
@@ -144,7 +132,7 @@ impl Stage {
         let (Some(game), Some(anchor)) = (&self.game, self.anchor) else {
             return Spot::at_home(whole, scale);
         };
-        let (x, y) = game.feet(at, scale);
+        let (x, y) = game.feet(at, scale, self.actor.rise());
         let feet = egui::pos2(
             whole.left() + game.terrain.left + x - anchor.left(),
             whole.top() + game.terrain.top + game.terrain.base - anchor.top() - y - BELOW * scale,

@@ -2,6 +2,8 @@ use pacha_core::director::{Animation, Pose, Stroll};
 use pacha_puppet::cat::{Act, Cat, Marks, Outfit, Posture, View, draw};
 use pacha_puppet::tiny_skia::Pixmap;
 
+use super::motion::Rise;
+
 const RANGE: f64 = 400.0;
 const SMALLEST_WAY: f64 = 24.0;
 const NARROW: f64 = 80.0;
@@ -399,6 +401,13 @@ impl Actor {
             }
             Walk::Pounced { left } => Some(Walk::Pounced { left: left - since }),
         };
+    }
+
+    pub(super) fn rise(&self) -> Rise {
+        Rise {
+            upright: self.cat.upright() as f32,
+            lift: self.cat.lift() as f32,
+        }
     }
 
     pub(super) fn head(&self) -> (f64, f64) {

@@ -242,7 +242,7 @@ impl Stage {
                 if let Some(tilt) = tilt.filter(|_| turned) {
                     note(&format!(
                         "game: turns {} in {:.2} s",
-                        if tilt.to > 0.5 {
+                        if wall.is_some() {
                             "against the wall"
                         } else {
                             "onto its feet"

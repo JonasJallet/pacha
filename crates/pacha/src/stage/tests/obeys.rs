@@ -296,8 +296,8 @@ fn the_wall_turns_the_cat_and_the_trace_says_so() {
         assert_eq!(live.notes(), lines, "{side:?}");
     };
     let (right, left) = (Some(Side::Right), Some(Side::Left));
-    let against = "game: turns against the wall in 0.20 s";
-    let upright = "game: turns onto its feet in 0.25 s";
+    let against = "game: turns against the wall in 0.60 s";
+    let upright = "game: turns onto its feet in 0.30 s";
     lean(right, 1.0, Some(true), [r#"game: wall "right""#, against]);
     lean(None, 2.0, None, ["game: wall null", upright]);
     lean(left, 3.0, Some(false), [r#"game: wall "left""#, against]);
@@ -398,7 +398,7 @@ fn told(command: &CatCommand, scene: Scene) -> &'static [&'static str] {
         (CatCommand::Face { right: false }, Wool) => &["yarn: faces left at 1.000 s"],
         (CatCommand::Wall { .. }, Laser) => &[
             r#"game: wall "right""#,
-            "game: turns against the wall in 0.20 s",
+            "game: turns against the wall in 0.60 s",
         ],
         (CatCommand::Move { .. }, Laser) => &["game: runs from (400, 0) to (500, 0) in 0.50 s"],
         (CatCommand::Move { .. }, Wool) => &["yarn: runs from (400, 0) to (500, 0) in 0.50 s"],

@@ -51,6 +51,7 @@ const SOONEST_CHANGE: f64 = 0.05;
 const TURN_PULL: f64 = 26.0;
 const TURN_BRAKE: f64 = 0.53;
 const TURN_FORCE: f64 = 0.28;
+const LEVEL: f64 = 0.4;
 const TAKE_OFF: f64 = 0.14;
 const TOUCH_DOWN: f64 = 0.74;
 const BRISK: f64 = 0.35;
@@ -283,6 +284,15 @@ impl Cat {
 
     pub fn posture(&self) -> Posture {
         self.score.plan.to
+    }
+
+    pub fn lift(&self) -> f64 {
+        self.stance.pose.lift
+    }
+
+    pub fn upright(&self) -> f64 {
+        let leaning = self.stance.pose.pitch.to_radians().sin();
+        clamp((leaning - LEVEL) / (1.0 - LEVEL), 0.0, 1.0)
     }
 
     pub fn head(&self) -> (f64, f64) {
