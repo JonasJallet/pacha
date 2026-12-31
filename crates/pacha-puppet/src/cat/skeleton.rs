@@ -46,6 +46,7 @@ pub(super) struct Frame {
     pub(super) across: f64,
     pitch: Option<(f64, f64)>,
     lift: f64,
+    near: f64,
 }
 
 impl Frame {
@@ -57,6 +58,7 @@ impl Frame {
             across,
             pitch: (pitch != 0.0).then(|| pitch.to_radians().sin_cos()),
             lift: stance.pose.lift,
+            near: stance.near(),
         }
     }
 
@@ -68,6 +70,7 @@ impl Frame {
             }
             None => (f, y),
         };
+        let s = s * self.near;
         let z = f * self.across + s * self.along;
         Dot {
             x: -f * self.along + s * self.across,
@@ -186,7 +189,7 @@ fn leg(pose: &Pose, frame: &Frame, paw: Paw) -> Leg {
         height,
         roll,
         sit,
-        z: near * 18.0 * frame.along
+        z: near * 18.0 * frame.near * frame.along
             + roll * 44.0
             + depth * frame.across
             + if raised { 12.0 } else { 0.0 },
@@ -232,11 +235,7 @@ fn foreleg(pose: &Pose, frame: &Frame, paw: Paw, near: f64, roll: f64) -> Vec<Do
         y: foot.y,
         s: foot.s,
     };
-    let elbow = if paw.is_near() {
-        pose.elbow * smooth(85.0, 135.0, foot.y)
-    } else {
-        0.0
-    };
+    let elbow = pose.elbow_at(foot.y);
     let low = (pose.chest_y + pose.belly * pose.chest_r * 0.5).max(19.0);
     let raised = clamp((foot.y - low - 40.0) * 0.42, 0.0, 24.0) * (1.0 - elbow);
     let mut root = Spot {
@@ -265,7 +264,11 @@ fn foreleg(pose: &Pose, frame: &Frame, paw: Paw, near: f64, roll: f64) -> Vec<Do
     if pose.glass > 0.01 {
         [root, by] = against_the_glass(pose, end, near, [root, bone, by]);
     }
-    let big = if paw.is_near() { pose.near_big } else { 0.0 };
+    let big = if paw.is_near() {
+        pose.near_big
+    } else {
+        pose.far_big
+    };
     let mut dots: Vec<Dot> = (0..=30)
         .map(|i| {
             let t = f64::from(i) / 30.0;
@@ -396,13 +399,13 @@ fn tail(pose: &Pose, frame: &Frame, aloft: f64) -> Vec<Dot> {
 }
 
 impl Stance {
+    pub(super) fn near(&self) -> f64 {
+        if self.mirrored { -1.0 } else { 1.0 }
+    }
+
     pub(super) fn yaw(&self) -> f64 {
         let turned = -self.pose.turn * self.face + self.glance.turn;
-        let whole = if self.spin > 0.0 {
-            std::f64::consts::TAU * self.spin.powf(1.94)
-        } else {
-            0.0
-        };
+        let whole = std::f64::consts::TAU * self.spin.signum() * self.spin.abs().powf(1.94);
         1.05 * (turned / 1.05).tanh() + whole
     }
 

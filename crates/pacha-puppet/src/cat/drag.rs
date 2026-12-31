@@ -1,6 +1,6 @@
 use super::Stance;
 use super::curve::clamp;
-use super::pose::Paw;
+use super::pose::{Paw, swapped};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct World {
@@ -35,6 +35,11 @@ pub(super) struct Drag {
 }
 
 impl Drag {
+    pub(super) fn mirror(&mut self) {
+        self.feet = self.feet.map(swapped);
+        self.lifts = swapped(self.lifts);
+    }
+
     pub(super) fn step(&mut self, stance: &mut Stance, world: World, h: f64) {
         let pose = &stance.pose;
         let x = world.x - pose.hip_f * stance.face;
@@ -50,7 +55,7 @@ impl Drag {
         let y_speed = clamp((y - before.y) / h, -900.0, 900.0);
         let along = clamp((x_speed - before.x_speed) / h, -9000.0, 9000.0);
         let up = clamp((y_speed - before.y_speed) / h, -9000.0, 9000.0);
-        let turning = clamp((stance.angle - before.angle) / h, -14.0, 14.0);
+        let turning = clamp((stance.angle - before.angle) / h, -14.0, 14.0) * stance.near();
         self.hip = Some(Hip {
             x,
             y,
@@ -79,9 +84,10 @@ impl Drag {
 
     fn tread(&mut self, stance: &mut Stance, world: World, h: f64) {
         let (across, along) = stance.angle.sin_cos();
+        let aside = across * stance.near();
         let feet = Paw::ALL.map(|paw| {
             let foot = stance.pose.foot(paw);
-            world.x - foot.f * along + foot.s * across
+            world.x - foot.f * along + foot.s * aside
         });
         let before = self.feet.replace(feet);
         let Some(before) = before.filter(|_| !world.walks) else {

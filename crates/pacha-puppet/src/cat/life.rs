@@ -122,7 +122,7 @@ impl Lively {
         stance.pose.tail_bend += amount * 9.0 * (clock * 1.5).sin();
         stance.pose.tail_curl += amount * 30.0 * (clock * 1.5 - 0.9).sin();
         stance.pose.tail_root += amount * 2.5 * (clock * 1.5 + 0.7).sin();
-        stance.pose.tail_wrap += amount * 8.0 * (clock * 0.8).sin();
+        stance.pose.tail_wrap += amount * 8.0 * (clock * 0.8).sin() * stance.near();
     }
 
     fn weigh(&mut self, wanted: &Life, h: f64) {
@@ -144,6 +144,7 @@ impl Lively {
     fn breathe(&mut self, stance: &mut Stance, wanted: &Life, clock: f64, h: f64) {
         self.rate += (wanted.rate - self.rate) * (1.0 - (-h * 2.0).exp());
         self.breath += h * self.rate;
+        let near = stance.near();
         let pose = &mut stance.pose;
         let deep = self.weights.breath;
         let chest = (TAU * self.breath).sin();
@@ -162,7 +163,7 @@ impl Lively {
         pose.hip_f += 0.9 * slow * loose;
         pose.tilt += 1.1 * other * loose;
         pose.head_f += 1.1 * slow * loose;
-        pose.sway += 1.2 * slow * loose;
+        pose.sway += 1.2 * slow * loose * near;
     }
 
     fn look(&mut self, stance: &mut Stance, random: &mut Random, clock: f64, h: f64) {

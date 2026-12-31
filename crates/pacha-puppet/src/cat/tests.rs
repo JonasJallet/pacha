@@ -1,6 +1,7 @@
 use super::moves::Repeats;
 use super::pose::SIT;
 use super::raster::Raster;
+use super::skeleton::Dot;
 use super::*;
 use crate::builtin::COATS;
 use crate::coat::{Coats, DEFAULT_COAT};
@@ -203,6 +204,96 @@ fn a_cat_that_turns_round_as_it_runs_keeps_its_face_clear() {
                 let face = stance.face;
                 assert!(hidden < 20, "step {step}, turned to {face:.2}: {hidden}");
             });
+        }
+    }
+}
+
+fn turned(act: Act, right: bool, alive: bool) -> Cat {
+    let mut cat = Cat::new(score(act).plan.from.act(), 5);
+    cat.enliven(alive);
+    cat.pin(true);
+    cat.face(right);
+    run(&mut cat, 2.0, |_| {});
+    cat.play(act, true);
+    while cat.act() != act {
+        cat.step(STEP);
+    }
+    cat
+}
+
+fn parts(cat: &Cat) -> Vec<(&'static str, Vec<Dot>)> {
+    let skeleton = Skeleton::new(cat.stance());
+    let mut parts = vec![
+        ("head", vec![skeleton.head]),
+        ("body", skeleton.body),
+        ("tail", skeleton.tail),
+    ];
+    let mut legs = skeleton.legs;
+    legs.sort_by(|one, other| one.z.total_cmp(&other.z));
+    parts.extend(legs.map(|leg| {
+        let depth = Dot {
+            z: leg.z,
+            ..leg.foot
+        };
+        ("leg", leg.dots.into_iter().chain([depth]).collect())
+    }));
+    parts
+}
+
+#[test]
+fn it_does_to_the_right_all_it_does_to_the_left() {
+    for act in Act::ALL {
+        let (mut left, mut right) = (turned(*act, false, false), turned(*act, true, false));
+        let mut time = 0.0;
+        while time < act.lasts().min(6.0) {
+            for ((name, one), (_, other)) in parts(&left).iter().zip(&parts(&right)) {
+                for (one, other) in one.iter().zip(other) {
+                    let apart = (one.x + other.x).hypot(one.y - other.y);
+                    let apart = apart.max((one.z - other.z).abs());
+                    assert!(
+                        apart < 0.1,
+                        "{act:?} at {time:.2} s: the {name} is {apart:.1} away"
+                    );
+                }
+            }
+            left.step(STEP);
+            right.step(STEP);
+            time += STEP;
+        }
+    }
+}
+
+#[test]
+fn it_turns_round_in_any_act_without_a_jump() {
+    for act in Act::ALL {
+        for moment in [0.2, 0.5, 0.8] {
+            for right in [false, true] {
+                let mut cat = turned(*act, !right, true);
+                run(&mut cat, moment * act.lasts().min(6.0), |_| {});
+                cat.face(right);
+                let mut before = cat.marks();
+                let mut last: Option<[f64; 36]> = None;
+                run(&mut cat, 0.8, |cat| {
+                    let marks = cat.marks();
+                    let mut moved = [0.0; 36];
+                    for (moved, (now, before)) in
+                        moved.iter_mut().zip(marks.0.iter().zip(&before.0))
+                    {
+                        *moved = now - before;
+                    }
+                    if let Some(last) = last.filter(|_| cat.act() == *act) {
+                        let jolts = moved
+                            .iter()
+                            .zip(&last)
+                            .map(|(now, last)| (now - last).abs());
+                        for (index, jolt) in jolts.enumerate().take(30).skip(13) {
+                            assert!(jolt < 16.0, "{act:?} at {moment}: {jolt:.1} at {index}");
+                        }
+                    }
+                    last = Some(moved);
+                    before = marks;
+                });
+            }
         }
     }
 }

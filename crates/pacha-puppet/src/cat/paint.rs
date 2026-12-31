@@ -15,7 +15,6 @@ pub(super) const EDGE: f64 = 12.0;
 pub(super) const LINE: f64 = 5.0;
 const PAD: Rgb = [0xee, 0x8e, 0x9e];
 const TAIL_LINKS: f64 = 34.0;
-const OUT_OF_REACH: f64 = 75.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
@@ -320,11 +319,7 @@ impl<'a> Painter<'a> {
     fn raised(&self, brush: &mut Brush<'_>, leg: &Leg, coat: Coat) {
         let color = self.color(leg);
         if leg.paw.is_fore() {
-            let elbow = if leg.paw.is_near() {
-                self.stance.pose.elbow * smooth(85.0, 135.0, leg.height)
-            } else {
-                0.0
-            };
+            let elbow = self.stance.pose.elbow_at(leg.height);
             let hidden = if !leg.paw.is_near() && self.stance.pose.belly > -0.9 {
                 0.42
             } else {
@@ -414,7 +409,7 @@ impl<'a> Painter<'a> {
         let pose = &self.stance.pose;
         let (shown, size) = match leg.paw {
             Paw::NearFore => (pose.near_pad, 1.0 + pose.near_big),
-            Paw::FarFore => (pose.far_pad, 1.0),
+            Paw::FarFore => (pose.far_pad, 1.0 + pose.far_big),
             Paw::NearHind | Paw::FarHind => return,
         };
         if shown <= 0.02 {
@@ -505,11 +500,6 @@ impl<'a> Painter<'a> {
         brush.restore(kept);
     }
 
-    fn behind_the_head(&self, leg: &Leg) -> f64 {
-        let pose = &self.stance.pose;
-        (pose.head_f - pose.foot(leg.paw).f) * self.skeleton.frame.across
-    }
-
     fn paws_over_head(&self, brush: &mut Brush<'_>) {
         let chin = self.skeleton.head.y + 60.0;
         for leg in self.legs {
@@ -517,7 +507,7 @@ impl<'a> Painter<'a> {
             if leg.paw == Paw::FarHind || leg.height <= 62.0 || top - 15.0 >= chin {
                 continue;
             }
-            if leg.paw == Paw::NearHind && self.behind_the_head(leg) > OUT_OF_REACH {
+            if leg.paw == Paw::NearHind && leg.sit < 0.5 {
                 continue;
             }
             if leg.paw.is_near() {

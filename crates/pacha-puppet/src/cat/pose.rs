@@ -1,3 +1,5 @@
+use super::curve::smooth;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Trait {
     Body,
@@ -122,6 +124,7 @@ traits! {
     far_pad: Body = 0.0,
     glass: Head = 0.0,
     near_big: Body = 0.0,
+    far_big: Body = 0.0,
 }
 
 macro_rules! pose {
@@ -160,7 +163,33 @@ impl Paw {
     }
 }
 
+pub(super) const fn swapped<T: Copy>([near_fore, far_fore, near_hind, far_hind]: [T; 4]) -> [T; 4] {
+    [far_fore, near_fore, far_hind, near_hind]
+}
+
 impl Pose {
+    pub(super) fn mirrored(mut self) -> Pose {
+        let feet = swapped(Paw::ALL.map(|paw| self.foot(paw)));
+        for (paw, foot) in Paw::ALL.into_iter().zip(feet) {
+            self.set_foot(paw, Foot { s: -foot.s, ..foot });
+        }
+        Pose {
+            sway: -self.sway,
+            head_s: -self.head_s,
+            tail_side: -self.tail_side,
+            tail_wrap: -self.tail_wrap,
+            near_pad: self.far_pad,
+            far_pad: self.near_pad,
+            near_big: self.far_big,
+            far_big: self.near_big,
+            ..self
+        }
+    }
+
+    pub(super) fn elbow_at(&self, height: f64) -> f64 {
+        self.elbow * smooth(85.0, 135.0, height)
+    }
+
     pub(super) const fn foot(&self, paw: Paw) -> Foot {
         let (f, y, s, angle) = match paw {
             Paw::NearFore => (

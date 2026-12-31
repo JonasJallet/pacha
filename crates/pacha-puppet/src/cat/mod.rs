@@ -35,7 +35,7 @@ use drag::Drag;
 use life::Lively;
 use moves::{Move, Score, score, way};
 use paint::EDGE;
-use pose::{COUNT, Paw, Pose, TRAITS, Values};
+use pose::{COUNT, Paw, Pose, TRAITS, Values, swapped};
 use skeleton::{Frame, Skeleton};
 
 pub(crate) use brush::Rgb;
@@ -79,6 +79,7 @@ struct Stance {
     spin: f64,
     glance: Glance,
     aloft: f64,
+    mirrored: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -144,6 +145,12 @@ impl Blend {
         }
         Pose::from_values(shown)
     }
+
+    fn mirror(&mut self) {
+        for values in [&mut self.last, &mut self.speed] {
+            *values = Pose::from_values(*values).mirrored().values();
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -168,6 +175,7 @@ pub struct Cat {
     right: bool,
     side: f64,
     side_speed: f64,
+    whirl: f64,
     pace: f64,
     speed: f64,
     swing: Swing,
@@ -248,6 +256,7 @@ impl Cat {
             right: false,
             side: 0.0,
             side_speed: 0.0,
+            whirl: 1.0,
             pace: 1.0,
             speed: 0.0,
             swing: Swing::default(),
@@ -260,6 +269,7 @@ impl Cat {
                 spin: 0.0,
                 glance: Glance::default(),
                 aloft: 0.0,
+                mirrored: false,
             },
         };
         cat.step(STEP);
@@ -435,12 +445,26 @@ impl Cat {
     }
 
     fn start(&mut self, score: &'static Score, at: f64) {
-        const SOON: f64 = 1.0 / 120.0;
-        self.blend.enter(&score.at(at), &score.at(at + SOON), SOON);
         self.score = score;
         self.time = at;
         self.ahead = 0.0;
         self.pace = 1.0;
+        self.whirl = -self.facing();
+        self.glide();
+    }
+
+    fn glide(&mut self) {
+        const SOON: f64 = 1.0 / 120.0;
+        let now = self.score.at(self.time);
+        let soon = self.score.at(self.time + SOON * self.pace);
+        self.blend.enter(&now, &soon, SOON);
+    }
+
+    fn show_the_other_side(&mut self) {
+        self.stance.mirrored = !self.stance.mirrored;
+        self.blend.mirror();
+        self.drag.mirror();
+        self.glide();
     }
 
     fn next(&mut self) {
@@ -490,10 +514,12 @@ impl Cat {
         let hip = frame.dot(pose.hip_f, pose.hip_y, pose.sway, 0.0);
         let mid = frame.dot(pose.mid_f, pose.mid_y, 0.0, 0.0);
         let chest = frame.dot(pose.chest_f, pose.chest_y, 0.0, 0.0);
-        let [near_fore, far_fore, near_hind, far_hind] = Paw::ALL.map(|paw| {
+        let feet = Paw::ALL.map(|paw| {
             let foot = pose.foot(paw);
             frame.dot(foot.f, foot.y, foot.s, 0.0)
         });
+        let feet = if stance.mirrored { swapped(feet) } else { feet };
+        let [left_fore, right_fore, left_hind, right_hind] = feet;
         let (middle, tip) = skeleton::tail_marks(stance, &frame);
         let flight = match self.act() {
             Act::Fly | Act::Knock => self.time * 40.0,
@@ -522,14 +548,14 @@ impl Cat {
             chest.x,
             chest.y,
             pose.chest_r,
-            near_fore.x,
-            near_fore.y,
-            far_fore.x,
-            far_fore.y,
-            near_hind.x,
-            near_hind.y,
-            far_hind.x,
-            far_hind.y,
+            left_fore.x,
+            left_fore.y,
+            right_fore.x,
+            right_fore.y,
+            left_hind.x,
+            left_hind.y,
+            right_hind.x,
+            right_hind.y,
             middle.x,
             middle.y,
             tip.x,
@@ -540,6 +566,9 @@ impl Cat {
     }
 
     fn step(&mut self, h: f64) {
+        if self.stance.mirrored != (self.side > 0.5) {
+            self.show_the_other_side();
+        }
         self.clock += h;
         self.time += h * self.pace;
         if self.score.plan.is_still() && !self.queue.is_empty() && self.time > SOONEST_CHANGE {
@@ -606,7 +635,7 @@ impl Cat {
         self.side_speed += pull * h;
         self.side = clamp(self.side + self.side_speed * h, -0.02, 1.02);
         let spin = if plan.spins {
-            smooth(0.1, 0.8, self.time / plan.lasts)
+            self.whirl * smooth(0.1, 0.8, self.time / plan.lasts)
         } else {
             0.0
         };
@@ -621,6 +650,7 @@ impl Cat {
             spin,
             glance: self.stance.glance,
             aloft: self.aloft,
+            mirrored: self.stance.mirrored,
         };
         self.speed += (plan.speed * self.pace - self.speed) * (1.0 - (-h * 9.0).exp());
         if self.speed > 0.5 && !self.pinned {
