@@ -6,7 +6,7 @@ use crate::cat::{Cat, numbers};
 use crate::clock::{pause, wait};
 use crate::hand::Button;
 use crate::measure::processor;
-use crate::rect::{Rect, usual_corner};
+use crate::rect::{Rect, UNDER_THE_SCREENS, usual_corner};
 use crate::scene::Scene;
 
 const NEAR_THE_FLOOR: f64 = 30.0;
@@ -105,6 +105,10 @@ fn hunts_across(scene: &Scene, pair: &Pair) {
     let covered = wait(6000, covers);
     let is = "during a game, the window covers both screens";
     scene.check(is, covered, scene.cat_place());
+    let place = scene.cat_place();
+    let lowest = first.bottom().max(second.bottom());
+    let is = "it goes past them, so that the desktop keeps its bar";
+    scene.check(is, place.bottom() == lowest + UNDER_THE_SCREENS, place);
 
     let (spent, start) = (processor(cat.pid()), Instant::now());
     hand.glide(there, 40.0, 30);

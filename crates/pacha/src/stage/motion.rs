@@ -1,7 +1,7 @@
 use eframe::egui;
 
 use super::cat::{CLIMB_BELOW, HELD_BELOW, Spot};
-use super::games::Game;
+use super::games::{Game, window_over};
 use super::window::{ASIDE, BELOW, BESIDE};
 use super::{Stage, note};
 use crate::floor::{floor_at, home_after, terrain};
@@ -162,7 +162,7 @@ impl Stage {
             pointer.x - terrain.left,
             terrain.top + terrain.base - pointer.y,
         );
-        let size = egui::vec2(terrain.width, terrain.height);
+        let size = window_over(&terrain);
         self.game = Some(Game {
             terrain,
             areas: self.areas.clone(),

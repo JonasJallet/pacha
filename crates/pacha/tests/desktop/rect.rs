@@ -1,5 +1,6 @@
 pub(crate) type Point = (f64, f64);
 
+pub(crate) const UNDER_THE_SCREENS: i32 = 1;
 const HEIGHT: i32 = 130;
 const MARGIN: i32 = 48;
 

@@ -18,7 +18,7 @@ pub(crate) fn play(scene: &Scene) {
     follows_the_sessions(scene, &cat);
     opens_its_board(scene, &cat, place);
     changes_the_pointer(scene, &cat, place);
-    lives_with_a_window(scene, place);
+    lives_with_a_window(scene, &cat, place);
     is_petted(scene, place);
     rests(scene, &cat);
     scene.check("the cat is still running", cat.is_running(), ());
@@ -43,7 +43,7 @@ fn sits_in_its_corner(scene: &Scene, place: Rect) {
     let kind = "_NET_WM_WINDOW_TYPE";
     let dock = desk.has(window, kind, "_NET_WM_WINDOW_TYPE_DOCK");
     scene.check("it is a dock for the desktop", dock, ());
-    let skipped = desk.has(window, "_NET_WM_STATE", "_NET_WM_STATE_SKIP_TASKBAR");
+    let skipped = !desk.is_managed(window);
     scene.check("it is not in the taskbar", skipped, ());
     let quiet = !desk.has_keyboard(window);
     scene.check("it did not take the keyboard", quiet, ());
@@ -146,10 +146,10 @@ fn changes_the_pointer(scene: &Scene, cat: &Cat, place: Rect) {
     scene.check("away from the cat, the arrow comes back", back, pointer);
 }
 
-fn lives_with_a_window(scene: &Scene, place: Rect) {
+fn lives_with_a_window(scene: &Scene, cat: &Cat, place: Rect) {
     let desk = &scene.desk;
     let screen = desk.screens()[0];
-    let cat = desk.cat().unwrap().window;
+    let window = desk.cat().unwrap().window;
     let behind = Rect {
         x: screen.right() - 560,
         y: screen.bottom() - 360,
@@ -164,12 +164,12 @@ fn lives_with_a_window(scene: &Scene, place: Rect) {
     desk.activate(other);
     let focused = wait(3000, || desk.has_keyboard(other));
     scene.check("the other window has the keyboard", focused, ());
-    let in_front = || {
+    let in_front = |ours| {
         let order = desk.stacking();
         let rank = |wanted| order.iter().position(|window| *window == wanted);
-        rank(cat) > rank(other)
+        rank(ours) > rank(other)
     };
-    let stays = in_front();
+    let stays = in_front(window);
     scene.check("the cat stays in front of an ordinary window", stays, ());
     scene.hand.click(place.body());
     pause(500);
@@ -188,13 +188,32 @@ fn lives_with_a_window(scene: &Scene, place: Rect) {
     let on_the_cat = desk.receiver(place.body());
     scene.check(
         "the cat itself receives it",
-        on_the_cat == Some(cat),
-        (on_the_cat, cat),
+        on_the_cat == Some(window),
+        (on_the_cat, window),
     );
     scene.picture("7-in-front-of-a-window");
+    scene.close_panel(cat);
     desk.fill_the_screen(other, true);
-    let behind = wait(3000, || !in_front());
-    scene.check("it steps back behind a fullscreen window", behind, ());
+    let filled = wait(3000, || desk.place(other) == Some(screen));
+    pause(600);
+    let stays = in_front(window);
+    let is = "the cat stays in front of a fullscreen window";
+    scene.check(is, filled && stays, (filled, stays));
+    scene.open_board(cat);
+    let board = desk.panel().unwrap();
+    let shown = in_front(board.window);
+    scene.check("its board too", shown, ());
+    let stuck = desk.has(board.window, "_NET_WM_STATE", "_NET_WM_STATE_STICKY");
+    scene.check("the board is on every workspace", stuck, ());
+    scene.hand.click(board.place.at(0.5, 0.1));
+    pause(500);
+    scene.check(
+        "a click on the board leaves the keyboard to the fullscreen window",
+        desk.has_keyboard(other),
+        (),
+    );
+    scene.picture("7b-in-front-of-a-fullscreen-window");
+    scene.close_panel(cat);
     desk.fill_the_screen(other, false);
     pause(600);
     desk.close(other);

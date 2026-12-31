@@ -4,6 +4,7 @@ use eframe::egui::PointerButton::Primary;
 use super::live::Live;
 use super::press;
 use crate::floor::Area;
+use crate::stage::games::UNDER_THE_SCREENS;
 use crate::stage::motion::{
     HANGS, HEADROOM, Motion, Rise, SCRUFF, TILT_DOWN, TILT_UP, UPRIGHT, WALL, fall, tilt_toward,
 };
@@ -222,7 +223,8 @@ fn the_edges_and_the_floors_hold_a_dropped_cat() {
 fn a_carry(live: &mut Live, strip: (f32, f32)) {
     let hand = take(live);
     let size = live.stage.veil.as_ref().map(|veil| veil.size);
-    assert_eq!(size, Some(strip), "the window becomes the strip");
+    let window = (strip.0, strip.1 + UNDER_THE_SCREENS);
+    assert_eq!(size, Some(window), "the window covers the strip");
     let early = egui::Event::PointerMoved(egui::pos2(30.0, 30.0));
     live.frame(1.4, vec![early], Vec::new());
     assert!(live.stage.veil.is_some(), "moved while the window changes");

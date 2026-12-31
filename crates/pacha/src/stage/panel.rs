@@ -20,7 +20,7 @@ use super::letters::Letters;
 use super::settings::{PageView, mascot_pixmap, settings};
 use super::theme::heavier;
 use super::widgets::{PanelIcons, SIDE, UNDER, icon_scale, panel_icons};
-use super::window::{ABOVE, TALL, overlay};
+use super::window::{ABOVE, TALL, panel};
 use super::{Stage, note};
 use crate::veil::{After, Veil};
 
@@ -176,7 +176,7 @@ impl Stage {
     pub(super) fn panel(&mut self, ctx: &egui::Context) {
         let Some(anchor) = self.anchor else { return };
         let spot = self.panel_spot(anchor);
-        let builder = overlay("Pacha")
+        let builder = panel("Pacha")
             .with_inner_size([PANEL_WINDOW, spot.height])
             .with_position(spot.place);
         let fresh = self.panel_comes_back(ctx);
@@ -239,6 +239,8 @@ impl Stage {
         self.born = born;
         self.parting = (!outcome.hidden && !calm).then_some(seen);
         self.renaming = renaming;
+        #[cfg(all(unix, not(target_os = "macos")))]
+        self.let_the_panel_type();
         if outcome.focus {
             self.ask_for_the_keyboard(ctx);
         }
@@ -292,7 +294,7 @@ impl Stage {
             return;
         };
         let (spot, shown) = (parting.spot, self.shown(parting));
-        let builder = overlay("Pacha")
+        let builder = panel("Pacha")
             .with_inner_size([PANEL_WINDOW, spot.height])
             .with_position(spot.place);
         ctx.show_viewport_immediate(

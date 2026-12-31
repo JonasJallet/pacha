@@ -6,7 +6,7 @@ use crate::cat::{Cat, numbers};
 use crate::clock::{pause, wait};
 use crate::hand::Button;
 use crate::measure::{private_memory, processor, spent_since, threads};
-use crate::rect::{Rect, beside, corner_edge, usual_corner, usual_size, window_size};
+use crate::rect::{Rect, UNDER_THE_SCREENS, beside, corner_edge, usual_corner, usual_size, window_size};
 use crate::scene::Scene;
 
 const UNIT: f64 = 130.0 / 300.0;
@@ -39,7 +39,9 @@ pub(crate) fn play(scene: &Scene) {
 }
 
 fn covers(scene: &Scene) -> bool {
-    scene.desk.cat().map(|cat| cat.place) == Some(scene.desk.work_area())
+    let area = scene.desk.work_area();
+    let height = area.height + UNDER_THE_SCREENS;
+    scene.desk.cat().map(|cat| cat.place) == Some(Rect { height, ..area })
 }
 
 fn is_put_away(scene: &Scene) -> bool {

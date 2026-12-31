@@ -24,6 +24,7 @@ pub(crate) fn play(scene: &Scene) {
     scene.hand.press_key(SHIFT);
     scene.close_panel(&cat);
     renames_a_session(scene, &cat);
+    gives_the_keyboard_back(scene, &cat);
     shows_the_nickname_again(scene, &cat);
     let mut errors = cat.errors();
     cat.kill();
@@ -87,6 +88,29 @@ fn renames_a_session(scene: &Scene, cat: &Cat) {
     scene.picture("3-renamed");
     let kept = wait(3000, || nickname(scene) == "Boutique");
     scene.check("the nickname is kept", kept, nickname(scene));
+}
+
+fn gives_the_keyboard_back(scene: &Scene, cat: &Cat) {
+    let desk = &scene.desk;
+    let place = Rect {
+        x: 40,
+        y: 80,
+        width: 260,
+        height: 160,
+    };
+    let other = desk.open_window("Neighbour", place);
+    need(8000, "the other window", || desk.stacking().contains(&other));
+    pause(500);
+    scene.hand.click(desk.place(other).unwrap().middle());
+    let taken = wait(3000, || desk.has_keyboard(other));
+    scene.check("the other window takes the keyboard", taken, ());
+    scene.click_on(cat, "row Boutique");
+    pause(500);
+    let left = desk.has_keyboard(other);
+    let is = "once the session is renamed, a click on the board leaves it there";
+    scene.check(is, left, ());
+    desk.close(other);
+    pause(300);
 }
 
 fn shows_the_nickname_again(scene: &Scene, cat: &Cat) {

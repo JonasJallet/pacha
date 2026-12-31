@@ -34,7 +34,7 @@ impl Stage {
         let Some(shaper) = self.shaper.as_mut() else {
             return;
         };
-        let new = shaper.clear_backgrounds();
+        let new = shaper.dress_new_windows();
         if self.yarn_shown
             && let Some(cat) = x11_id(frame)
         {
@@ -44,6 +44,13 @@ impl Stage {
             for id in new {
                 note(&format!("transparent background: window {id:#x}"));
             }
+        }
+    }
+
+    pub(super) fn let_the_panel_type(&mut self) {
+        let types = self.renaming.is_some();
+        if let Some(shaper) = self.shaper.as_mut() {
+            shaper.let_the_panel_type(types);
         }
     }
 

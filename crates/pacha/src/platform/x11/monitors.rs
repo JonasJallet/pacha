@@ -5,6 +5,8 @@ use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::randr::{self, ConnectionExt as _, NotifyMask};
 use x11rb::rust_connection::RustConnection;
 
+use super::stray::bring_back;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Monitor {
     pub name: String,
@@ -52,6 +54,7 @@ pub(crate) struct Monitors {
     connection: RustConnection,
     root: u32,
     changed: Arc<AtomicBool>,
+    moved: Arc<AtomicBool>,
 }
 
 impl Monitors {
@@ -66,11 +69,16 @@ impl Monitors {
             .ok()?;
         watch.flush().ok()?;
         let changed = Arc::new(AtomicBool::new(false));
-        let flag = changed.clone();
+        let moved = Arc::new(AtomicBool::new(false));
+        let (flag, stray) = (changed.clone(), moved.clone());
         std::thread::Builder::new()
             .name("screens".into())
             .spawn(move || {
                 while watch.wait_for_event().is_ok() {
+                    let lit = read(&watch, watch_root).unwrap_or_default();
+                    if bring_back(&watch, watch_root, &lit) {
+                        stray.store(true, Ordering::Release);
+                    }
                     flag.store(true, Ordering::Release);
                     wake();
                 }
@@ -80,6 +88,7 @@ impl Monitors {
             connection,
             root,
             changed,
+            moved,
         })
     }
 
@@ -87,49 +96,56 @@ impl Monitors {
         self.changed.swap(false, Ordering::AcqRel)
     }
 
-    pub(crate) fn read(&self) -> Option<Vec<Monitor>> {
-        let connection = &self.connection;
-        let resources = connection
-            .randr_get_screen_resources_current(self.root)
-            .ok()?
-            .reply()
-            .ok()?;
-        let primary = connection
-            .randr_get_output_primary(self.root)
-            .ok()?
-            .reply()
-            .ok()?
-            .output;
-        let cookies: Vec<_> = resources
-            .crtcs
-            .iter()
-            .filter_map(|&crtc| {
-                connection
-                    .randr_get_crtc_info(crtc, resources.config_timestamp)
-                    .ok()
-            })
-            .collect();
-        let mut crtcs = Vec::with_capacity(cookies.len());
-        for cookie in cookies {
-            let info = cookie.reply().ok()?;
-            let output = match info.outputs.first() {
-                Some(&output) => connection
-                    .randr_get_output_info(output, resources.config_timestamp)
-                    .ok()
-                    .and_then(|cookie| cookie.reply().ok())
-                    .map(|reply| (output, String::from_utf8_lossy(&reply.name).into_owned())),
-                None => None,
-            };
-            crtcs.push(Crtc {
-                x: info.x,
-                y: info.y,
-                width: info.width,
-                height: info.height,
-                output,
-            });
-        }
-        Some(lit(crtcs, primary))
+    pub(crate) fn moved_a_window(&self) -> bool {
+        self.moved.swap(false, Ordering::AcqRel)
     }
+
+    pub(crate) fn read(&self) -> Option<Vec<Monitor>> {
+        read(&self.connection, self.root)
+    }
+}
+
+fn read(connection: &RustConnection, root: u32) -> Option<Vec<Monitor>> {
+    let resources = connection
+        .randr_get_screen_resources_current(root)
+        .ok()?
+        .reply()
+        .ok()?;
+    let primary = connection
+        .randr_get_output_primary(root)
+        .ok()?
+        .reply()
+        .ok()?
+        .output;
+    let cookies: Vec<_> = resources
+        .crtcs
+        .iter()
+        .filter_map(|&crtc| {
+            connection
+                .randr_get_crtc_info(crtc, resources.config_timestamp)
+                .ok()
+        })
+        .collect();
+    let mut crtcs = Vec::with_capacity(cookies.len());
+    for cookie in cookies {
+        let info = cookie.reply().ok()?;
+        let output = match info.outputs.first() {
+            Some(&output) => connection
+                .randr_get_output_info(output, resources.config_timestamp)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|reply| (output, String::from_utf8_lossy(&reply.name).into_owned())),
+            None => None,
+        };
+        crtcs.push(Crtc {
+            x: info.x,
+            y: info.y,
+            width: info.width,
+            height: info.height,
+            output,
+        });
+    }
+    Some(lit(crtcs, primary))
 }
 
 fn open() -> Option<(RustConnection, u32)> {

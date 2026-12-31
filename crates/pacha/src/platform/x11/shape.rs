@@ -4,13 +4,16 @@ use x11rb::protocol::shape::{self, SK, SO};
 use x11rb::protocol::xproto::{ClipOrdering, Rectangle};
 use x11rb::rust_connection::RustConnection;
 
+use super::panel::Panel;
+
 const BAND: u32 = 6;
 const MARGIN: i32 = 4;
 
 pub(crate) struct Shaper {
-    connection: RustConnection,
+    pub(super) connection: RustConnection,
+    pub(super) panel: Option<Panel>,
     last: Option<Sent>,
-    cleared: Vec<u32>,
+    dressed: Vec<u32>,
 }
 
 struct Sent {
@@ -30,8 +33,9 @@ impl Shaper {
         let (connection, _) = x11rb::connect(None).ok()?;
         Some(Shaper {
             connection,
+            panel: None,
             last: None,
-            cleared: Vec::new(),
+            dressed: Vec::new(),
         })
     }
 
@@ -69,7 +73,7 @@ impl Shaper {
 }
 
 impl Shaper {
-    pub(crate) fn clear_backgrounds(&mut self) -> Vec<u32> {
+    pub(crate) fn dress_new_windows(&mut self) -> Vec<u32> {
         use x11rb::protocol::xproto::{AtomEnum, ChangeWindowAttributesAux, ConnectionExt};
         let Some(root) = self
             .connection
@@ -97,12 +101,12 @@ impl Shaper {
         else {
             return Vec::new();
         };
-        self.cleared.retain(|id| tree.children.contains(id));
+        self.dressed.retain(|id| tree.children.contains(id));
         let pid = std::process::id();
         let asked: Vec<_> = tree
             .children
             .iter()
-            .filter(|id| !self.cleared.contains(id))
+            .filter(|id| !self.dressed.contains(id))
             .map(|&id| {
                 (
                     id,
@@ -120,6 +124,7 @@ impl Shaper {
             .collect();
         let mut done = Vec::new();
         for id in ours {
+            self.welcome(id);
             let depth = self
                 .connection
                 .get_geometry(id)
@@ -135,7 +140,7 @@ impl Shaper {
                 cookie.ignore_error();
                 done.push(id);
             }
-            self.cleared.push(id);
+            self.dressed.push(id);
         }
         if !done.is_empty() {
             let _ = self.connection.flush();

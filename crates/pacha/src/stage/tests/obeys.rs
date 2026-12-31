@@ -9,6 +9,7 @@ use super::samples::{
     ball, board, bubble, climb, creation, leap, played, pose, prefs, run, settings,
 };
 use crate::floor::Home;
+use crate::stage::games::UNDER_THE_SCREENS;
 use crate::stage::motion::Motion;
 use crate::stage::view_trace;
 use crate::stage::window::Look;
@@ -210,7 +211,8 @@ fn an_accepted_game_starts_and_a_refused_one_is_forgotten() {
     assert!(live.stage.game.is_some() && live.stage.offered.is_none());
     assert!(!live.stage.menu);
     let veil = live.stage.veil.as_ref().map(|veil| veil.size);
-    assert_eq!(veil, Some((1920.0, 1080.0)), "playing: the whole strip");
+    let window = (1920.0, 1080.0 + UNDER_THE_SCREENS);
+    assert_eq!(veil, Some(window), "playing: the whole strip");
     assert_eq!(untimed(live.notes()), ["game: started"]);
     live.stage.offered = Some(live.laser((400.0, 0.0)));
     live.stage.step(&live.ctx);

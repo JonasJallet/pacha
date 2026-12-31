@@ -17,6 +17,7 @@ use crate::yarn::{
 };
 
 const POINTER_GAP: f64 = 0.09;
+pub(super) const UNDER_THE_SCREENS: f32 = if cfg!(target_os = "linux") { 1.0 } else { 0.0 };
 const BALL_TURN: f32 = std::f32::consts::FRAC_PI_6;
 
 pub(super) fn offer_refused(offered: bool, commands: &[CatCommand], wanted: &CatCommand) -> bool {
@@ -94,6 +95,10 @@ impl Yarn {
 
 pub(super) fn stalled(playing: bool, wide: bool, veiled: bool) -> bool {
     playing && !wide && !veiled
+}
+
+pub(super) fn window_over(terrain: &Terrain) -> egui::Vec2 {
+    egui::vec2(terrain.width, terrain.height + UNDER_THE_SCREENS)
 }
 
 impl Game {

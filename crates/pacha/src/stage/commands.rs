@@ -2,6 +2,7 @@ use eframe::egui;
 use pacha_core::director::{Animation, CatCommand, Pose, Side, Sound, Stroll};
 
 use super::actor::Room;
+use super::games::window_over;
 use super::motion::{Motion, tilt_toward};
 use super::window::{ASIDE, BESIDE};
 use super::{Stage, note};
@@ -120,7 +121,7 @@ impl Stage {
 
     fn start_the_game(&mut self, ctx: &egui::Context) {
         if let Some(game) = self.offered.take() {
-            let size = egui::vec2(game.terrain.width, game.terrain.height);
+            let size = window_over(&game.terrain);
             self.game = Some(game);
             self.resize(ctx, size);
             self.menu = false;

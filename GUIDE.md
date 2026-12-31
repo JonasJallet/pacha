@@ -180,7 +180,7 @@ The “Yarn” tile. The cat plays on its own with a ball at the bottom of your 
 ### Its window
 
 - Over the cat and its badge, the pointer becomes a hand: they are clickable. The empty space around it lets clicks through.
-- It steps back behind a fullscreen window.
+- On Linux, it stays in front of a fullscreen window, a video for example, and so do its bubbles. A click on them leaves the keyboard to that window. The lock screen and the overview hide it.
 - During a laser game or while carried, its window covers the usable area of all screens (not the system bars): there, the mouse is the red dot, or the hand carrying it.
 
 ## Commands

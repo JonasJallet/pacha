@@ -90,8 +90,20 @@ impl Desktop {
         })
     }
 
+    fn managed(&self) -> Vec<Window> {
+        self.numbers(self.root, "_NET_CLIENT_LIST")
+    }
+
+    pub(crate) fn is_managed(&self, window: Window) -> bool {
+        self.managed().contains(&window)
+    }
+
     pub(crate) fn stacking(&self) -> Vec<Window> {
-        self.numbers(self.root, "_NET_CLIENT_LIST_STACKING")
+        let managed = self.managed();
+        let asked = self.x.query_tree(self.root).unwrap();
+        let all = asked.reply().unwrap().children.into_iter();
+        all.filter(|window| managed.contains(window) || self.is_ours(*window))
+            .collect()
     }
 
     pub(crate) fn panes(&self) -> Vec<Pane> {

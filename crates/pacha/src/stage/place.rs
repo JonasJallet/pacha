@@ -129,6 +129,15 @@ impl Stage {
         }
         let scale = window.scale_factor();
         let now = self.time();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if self
+            .monitors
+            .as_ref()
+            .is_some_and(crate::platform::x11::Monitors::moved_a_window)
+        {
+            self.placed_for = None;
+            self.placed_at = None;
+        }
         let monitors = self
             .read_monitors(now)
             .unwrap_or_else(|| monitors_of_winit(window));

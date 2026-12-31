@@ -115,6 +115,16 @@ pub(super) fn corner(
 }
 
 pub(super) fn overlay(title: &str) -> egui::ViewportBuilder {
+    bare(title)
+        .with_window_type(egui::X11WindowType::Dock)
+        .with_override_redirect(true)
+}
+
+pub(super) fn panel(title: &str) -> egui::ViewportBuilder {
+    bare(title).with_window_type(egui::X11WindowType::Notification)
+}
+
+fn bare(title: &str) -> egui::ViewportBuilder {
     let builder = egui::ViewportBuilder::default()
         .with_title(title)
         .with_app_id("pacha")
@@ -124,8 +134,7 @@ pub(super) fn overlay(title: &str) -> egui::ViewportBuilder {
         .with_taskbar(false)
         .with_active(false)
         .with_has_shadow(false)
-        .with_always_on_top()
-        .with_window_type(egui::X11WindowType::Dock);
+        .with_always_on_top();
     if cfg!(windows) {
         builder
             .with_minimize_button(false)
