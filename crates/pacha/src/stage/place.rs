@@ -319,6 +319,14 @@ impl Stage {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn settle_new_windows(&mut self) {
+        if self.clear_tries > 0 {
+            self.clear_tries -= 1;
+            crate::platform::settle_windows();
+        }
+    }
+
     fn away(&self, scale: f64) -> i32 {
         (self.actor.offset() * f64::from(self.look.scale()) * scale).round() as i32
     }

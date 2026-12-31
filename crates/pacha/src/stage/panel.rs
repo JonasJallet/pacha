@@ -182,7 +182,7 @@ impl Stage {
         let fresh = self.panel_comes_back(ctx);
         let stage_now = self.time();
         self.veil_a_new_panel(fresh, spot.height, stage_now);
-        #[cfg(all(unix, not(target_os = "macos")))]
+        #[cfg(unix)]
         if fresh {
             self.clear_tries = 3;
         }

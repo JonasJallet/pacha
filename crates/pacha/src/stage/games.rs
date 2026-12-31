@@ -334,7 +334,7 @@ impl Stage {
         };
         if !self.yarn_shown {
             self.yarn_shown = true;
-            #[cfg(all(unix, not(target_os = "macos")))]
+            #[cfg(unix)]
             {
                 self.clear_tries = 3;
             }

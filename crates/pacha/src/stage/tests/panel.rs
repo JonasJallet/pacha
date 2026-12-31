@@ -275,13 +275,13 @@ fn the_panel_waits_for_its_window_then_takes_its_height() {
                 live.show(Output::ShowBubble(message(8)));
             }
         }
-        #[cfg(all(unix, not(target_os = "macos")))]
+        #[cfg(unix)]
         {
             live.stage.clear_tries = 0;
         }
         live.later(0.1);
         assert_eq!(times_shown(&mut live), 0, "{change}, first frame");
-        #[cfg(all(unix, not(target_os = "macos")))]
+        #[cfg(unix)]
         {
             let tries = if change == "the way back" { 2 } else { 0 };
             assert_eq!(live.stage.clear_tries, tries, "{change}, backgrounds");

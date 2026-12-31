@@ -159,7 +159,7 @@ struct Stage {
     monitors: Option<crate::platform::x11::Monitors>,
     #[cfg(all(unix, not(target_os = "macos")))]
     monitor_list: Option<(Vec<crate::platform::x11::Monitor>, f64)>,
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     clear_tries: u8,
     was_wide: bool,
     veil: Option<Veil>,
@@ -304,7 +304,7 @@ impl Stage {
             monitors: None,
             #[cfg(all(unix, not(target_os = "macos")))]
             monitor_list: None,
-            #[cfg(all(unix, not(target_os = "macos")))]
+            #[cfg(unix)]
             clear_tries: 3,
             was_wide: false,
             veil: None,
@@ -458,6 +458,8 @@ impl Stage {
         self.look_around(whole, spot, at);
         #[cfg(all(unix, not(target_os = "macos")))]
         self.dress_new_windows(frame);
+        #[cfg(target_os = "macos")]
+        self.settle_new_windows();
         if self.veil.is_some() {
             return;
         }

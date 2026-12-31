@@ -14,7 +14,7 @@ mod windows;
 pub(crate) mod x11;
 
 #[cfg(target_os = "macos")]
-pub(crate) use macos::{screen_edges, settle};
+pub(crate) use macos::{screen_edges, settle, settle_windows};
 #[cfg(unix)]
 pub(crate) use unix::{leave_session, map_file};
 #[cfg(windows)]

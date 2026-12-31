@@ -24,7 +24,7 @@ Without the package, `pacha install` does the hookup by hand: it copies the prog
 
 The code is written for all three systems. Outside Linux, **it has never been run**. `tools/check-targets.sh` puts it through the compiler's type check for Windows and for macOS, and through the lints with `PACHA_CHECK=clippy`: this proves that each system's own code is well written, not that it behaves well. It needs both targets once, `rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin` run in the repository, and fails when one is missing.
 
-- The window: transparent, borderless, above the others, out of the taskbar, against the taskbar (Windows) or the Dock (macOS). On macOS, no Dock icon, no menu bar, on every desktop.
+- The window: transparent, borderless, above the others, out of the taskbar, against the taskbar (Windows) or the Dock (macOS). On macOS, no Dock icon, no menu bar, on every desktop. A fullscreen window should not hide it: it is topmost on Windows, and it asks to join the fullscreen spaces on macOS.
 - A single screen, the main one: carrying happens there, and the laser too.
 - `install`: on Windows, the event script is written without a shell, and the status line is not wrapped (no quota, no context).
 - Autostart: the registry "Run" key (Windows), `~/Library/LaunchAgents` (macOS).
